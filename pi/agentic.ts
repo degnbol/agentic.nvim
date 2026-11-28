@@ -1,7 +1,7 @@
 // pi extension loaded by agentic.nvim (`pi --extension`): every tool call
 // goes to the client for a permission decision before it runs. The client
-// reads the select's title (prefix + JSON of the call) and answers with one
-// of the option ids.
+// reads the select's title (a prefix, then JSON of the call and `agentId`, the
+// pi session id of the caller) and answers with one of the option ids.
 //
 // A patched pi-claude-bridge emits Claude Code's auto mode verdict for each
 // tool call on `claude-bridge:safeguard` before pi's `tool_call`. The title
@@ -27,7 +27,13 @@ export default function (pi: ExtensionAPI) {
     safeguards.delete(event.toolCallId);
     const title =
       TITLE_PREFIX +
-      JSON.stringify({ toolCallId: event.toolCallId, toolName: event.toolName, input: event.input, safeguard });
+      JSON.stringify({
+        agentId: ctx.sessionManager.getSessionId(),
+        toolCallId: event.toolCallId,
+        toolName: event.toolName,
+        input: event.input,
+        safeguard,
+      });
     const choice = await ctx.ui.select(title, OPTION_IDS, {
       signal: ctx.signal,
       blockedKind: "permission",

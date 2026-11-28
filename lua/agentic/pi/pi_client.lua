@@ -8,12 +8,16 @@ local PiToolCalls = require("agentic.pi.pi_tool_calls")
 local PiTurns = require("agentic.pi.pi_turns")
 local UsageLimit = require("agentic.acp.usage_limit")
 
---- The pi extension that sends every tool call for a permission decision.
-local EXTENSION = vim.fs.joinpath(
+local PI_DIR = vim.fs.joinpath(
     assert(vim.fs.root(debug.getinfo(1, "S").source:sub(2), "lua")),
-    "pi",
-    "agentic.ts"
+    "pi"
 )
+
+--- The pi extensions that every pi process loads.
+local EXTENSIONS = {
+    vim.fs.joinpath(PI_DIR, "agentic.ts"),
+    vim.fs.joinpath(PI_DIR, "agents.ts"),
+}
 
 --- How long `load_session` waits for the resumed process to answer.
 local LOAD_TIMEOUT_MS = 10000
@@ -206,7 +210,10 @@ end
 --- @param callback fun(session_id: string|nil, setup: table|nil, err: agentic.AgentClient.Error|nil)
 function PiClient:_open(cwd, extra_args, timeout_ms, callback)
     local config = self.provider_config
-    local args = { "--mode", "rpc", "--extension", EXTENSION }
+    local args = { "--mode", "rpc" }
+    for _, extension in ipairs(EXTENSIONS) do
+        vim.list_extend(args, { "--extension", extension })
+    end
     vim.list_extend(args, config.args or {})
     vim.list_extend(args, extra_args)
 

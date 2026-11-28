@@ -111,8 +111,10 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 
 ### Plans
 
+- P1 [FEAT-compaction.md](notes/FEAT-compaction.md): Compaction as Claude Code does it — reviewed
 - P1 [TRACK-token-usage.md](notes/TRACK-token-usage.md): Reduce token usage — reviewed
 - P2 [FEAT-stale-read-warning.md](notes/FEAT-stale-read-warning.md): stale-read warning on Edit/Write
+- P2 [REFACTOR-permissions-extension.md](notes/REFACTOR-permissions-extension.md): Permission decision as a pi extension — reviewed
 - P3 [FEAT-ask-tool.md](notes/FEAT-ask-tool.md): questions to the user as a tool with a panel — draft
 - P3 [FEAT-context-usage.md](notes/FEAT-context-usage.md): tell the agent its context usage past a threshold — spec
 - P3 [FEAT-gutter-identity.md](notes/FEAT-gutter-identity.md): gutter identity glyphs — reviewed (open questions)

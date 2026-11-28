@@ -7,7 +7,7 @@ STYLUA   ?= $(shell which stylua 2>/dev/null || echo "$(HOME)/.local/share/nvim/
 PROJECT ?= .
 LOGDIR  ?= .luals-log
 
-.PHONY: luals selene selene-file format-check format format-file check test validate helptags install-git-hooks plan-index plan-index-check
+.PHONY: luals selene selene-file format-check format format-file check test validate helptags install-git-hooks plan-index plan-index-check ts-check ts-test
 
 # Each test file runs in a fresh nvim process so module-level state, stubs,
 # autocmds, and `vim.schedule`-queued callbacks cannot leak between files.
@@ -90,6 +90,19 @@ format:
 format-file:
 	"$(STYLUA)" "$(FILE)"
 
+# Dev dependencies of the pi extensions: type declarations and tsc
+pi/node_modules: pi/package.json pi/package-lock.json
+	cd pi && npm ci && touch node_modules
+
+# Type-check the pi extensions
+ts-check: pi/node_modules
+	cd pi && node_modules/.bin/tsc --noEmit
+
+# Run the tests of the pi extensions (pi/**/*.test.ts). Node runs TypeScript
+# without a build step.
+ts-test:
+	cd pi && node --test
+
 # Static checks only; `validate` adds helptags and tests
 check: format-check luals selene
 
@@ -118,11 +131,19 @@ validate:
 	rc_test=$$?; \
 	echo "test: $$rc_test (took $$(($$(date +%s) - start))s) - log: .local/agentic_test_output.log"; \
 	start=$$(date +%s); \
+	make ts-check > .local/agentic_ts_check_output.log 2>&1; \
+	rc_ts_check=$$?; \
+	echo "ts-check: $$rc_ts_check (took $$(($$(date +%s) - start))s) - log: .local/agentic_ts_check_output.log"; \
+	start=$$(date +%s); \
+	make ts-test > .local/agentic_ts_test_output.log 2>&1; \
+	rc_ts_test=$$?; \
+	echo "ts-test: $$rc_ts_test (took $$(($$(date +%s) - start))s) - log: .local/agentic_ts_test_output.log"; \
+	start=$$(date +%s); \
 	make plan-index-check > .local/agentic_plans_output.log 2>&1; \
 	rc_plans=$$?; \
 	echo "plans: $$rc_plans (took $$(($$(date +%s) - start))s) - log: .local/agentic_plans_output.log"; \
 	echo "Total: $$(($$(date +%s) - total_start))s"; \
-	if [ $$rc_format -ne 0 ] || [ $$rc_luals -ne 0 ] || [ $$rc_selene -ne 0 ] || [ $$rc_helptags -ne 0 ] || [ $$rc_test -ne 0 ] || [ $$rc_plans -ne 0 ]; then \
+	if [ $$rc_format -ne 0 ] || [ $$rc_luals -ne 0 ] || [ $$rc_selene -ne 0 ] || [ $$rc_helptags -ne 0 ] || [ $$rc_test -ne 0 ] || [ $$rc_ts_check -ne 0 ] || [ $$rc_ts_test -ne 0 ] || [ $$rc_plans -ne 0 ]; then \
 		echo "Validation failed! Check log files for details."; \
 		exit 1; \
 	fi

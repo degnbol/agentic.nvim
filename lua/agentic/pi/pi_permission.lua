@@ -21,6 +21,7 @@ local OPTION_NAMES = {
 
 --- A tool call the extension asks about.
 --- @class agentic.pi.PiPermission.Call
+--- @field agentId string The pi session id of the agent that makes the call
 --- @field toolCallId string
 --- @field toolName string
 --- @field input table The call's arguments after pi's normalisation

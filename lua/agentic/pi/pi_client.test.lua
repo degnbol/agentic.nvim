@@ -194,17 +194,18 @@ describe("agentic.pi.PiClient", function()
     local ASSISTANT =
         { type = "message_start", message = { role = "assistant" } }
 
-    it("starts pi in the session's cwd with the extension", function()
+    it("starts pi in the session's cwd with the extensions", function()
         local result
         client:create_session("/w", recording(), function(r)
             result = r
         end)
         local process = processes[1]
+        local args = process.opts.args
         assert.equal("/w", process.opts.cwd)
-        assert.same({ "--mode", "rpc", "--extension" }, {
-            unpack(process.opts.args, 1, 3),
-        })
-        assert.is_true(process.opts.args[4]:match("/pi/agentic%.ts$") ~= nil)
+        assert.same({ "--mode", "rpc", "--extension" }, { unpack(args, 1, 3) })
+        assert.is_true(args[4]:match("/pi/agentic%.ts$") ~= nil)
+        assert.equal("--extension", args[5])
+        assert.is_true(args[6]:match("/pi/agents%.ts$") ~= nil)
         answer_setup(process, "s1")
         assert.equal("s1", result.sessionId)
         local model = result.configOptions[1]
@@ -508,7 +509,8 @@ describe("agentic.pi.PiClient", function()
             err = e
         end)
         local process = processes[1]
-        assert.same({ "--session", "s9" }, { unpack(process.opts.args, 5, 6) })
+        local args = process.opts.args
+        assert.same({ "--session", "s9" }, { unpack(args, #args - 1, #args) })
         timers[#timers]()
         assert.equal(AgentClient.ERROR_CODES.TRANSPORT_ERROR, err.code)
         assert.is_true(process.stopped)
