@@ -159,7 +159,6 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 - [IDEA-background-processes-window.md](notes/IDEA-background-processes-window.md): background processes window
 - [IDEA-budget-sessions-left.md](notes/IDEA-budget-sessions-left.md): estimate how many sessions the budget has left
 - [IDEA-demo.md](notes/IDEA-demo.md): README demos
-- [IDEA-login-service-check.md](notes/IDEA-login-service-check.md): check the provider service before offering a login
 - [IDEA-lsp-rename-tooling.md](notes/IDEA-lsp-rename-tooling.md): LSP rename and lookup tools for the agent
 - [IDEA-permission-arity.md](notes/IDEA-permission-arity.md): permission rules with arity
 - [IDEA-queue-overlooked-question.md](notes/IDEA-queue-overlooked-question.md): a queued message answers a question that was never seen

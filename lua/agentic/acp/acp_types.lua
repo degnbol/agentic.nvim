@@ -30,7 +30,6 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @field protocolVersion number
 --- @field agentCapabilities? agentic.acp.AgentCapabilities
 --- @field agentInfo? agentic.acp.AgentInfo
---- @field authMethods? agentic.acp.AuthMethod[]
 
 --- @class agentic.acp.FileSystemCapability
 --- @field readTextFile boolean
@@ -45,14 +44,6 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @field image boolean
 --- @field audio boolean
 --- @field embeddedContext boolean
-
---- @class agentic.acp.AuthMethod
---- @field id string
---- @field name string
---- @field description? string
---- @field type? string "agent" (also when absent), "terminal", or a type this client does not run
---- @field args? string[]
---- @field env? table<string, string>
 
 --- Which credential resolved, as the agent reports it. `kind` follows the
 --- agent's own credential precedence, which need not match how the user

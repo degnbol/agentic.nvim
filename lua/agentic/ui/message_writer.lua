@@ -2390,11 +2390,11 @@ end
 --- prose run.
 ---
 --- While the last error is the last thing written in its turn, the line is a
---- response to it (when queued prompts send, a login offer) and goes dimmed,
+--- response to it (when queued prompts send, a returned prompt) and goes dimmed,
 --- with no sign, directly under the error and any responses already there.
 --- Otherwise it is a standalone notice (a rejected `/grant` scope, a
 --- truncated queue): its own block, in the error style, with no region.
---- @param text string The action hint text (e.g. "Run /login to re-authenticate.")
+--- @param text string The action hint text (e.g. "Prompt returned to the input.")
 function MessageWriter:write_error_action(text)
     self:flush_thought_run()
     self:_release_prose_pin()

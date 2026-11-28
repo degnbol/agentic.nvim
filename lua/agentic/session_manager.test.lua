@@ -3752,8 +3752,6 @@ describe("agentic.SessionManager", function()
         local MessageWriter = require("agentic.ui.message_writer")
         local Recovery = require("agentic.session_recovery")
         --- @type TestStub
-        local login_stub
-        --- @type TestStub
         local renew_stub
         --- @type TestStub
         local auto_continue_stub
@@ -3764,7 +3762,6 @@ describe("agentic.SessionManager", function()
 
         before_each(function()
             restore_stub = spy.stub(Recovery, "restore_refused_prompt")
-            login_stub = spy.stub(Recovery, "offer_login")
             renew_stub = spy.stub(Recovery, "renew_session")
             auto_continue_stub = spy.stub(Recovery, "offer_auto_continue")
             schedule_stub = spy.stub(vim, "schedule")
@@ -3775,7 +3772,6 @@ describe("agentic.SessionManager", function()
 
         after_each(function()
             restore_stub:revert()
-            login_stub:revert()
             renew_stub:revert()
             auto_continue_stub:revert()
             schedule_stub:revert()
@@ -4566,45 +4562,11 @@ describe("agentic.SessionManager", function()
             end)
         end)
 
-        it("billing_error offers no login, renewal or auto-continue", function()
+        it("billing_error offers no renewal or auto-continue", function()
             local session = make_session("billing_error")
             session:_handle_input_submit("hello")
-            assert.spy(login_stub).was.called(0)
             assert.spy(renew_stub).was.called(0)
             assert.spy(auto_continue_stub).was.called(0)
-        end)
-
-        it("auth required offers login", function()
-            local session = make_session(nil, {
-                code = AgentClientMock.ERROR_CODES.AUTH_REQUIRED,
-                message = "Authentication required",
-            })
-            session:_handle_input_submit("hello")
-            assert.spy(login_stub).was.called(1)
-            assert.spy(renew_stub).was.called(0)
-        end)
-
-        -- The code is the signal, not the classification of the message.
-        it(
-            "a transport error classed as authentication offers no login",
-            function()
-                local session = make_session("authentication_error", {
-                    code = AgentClientMock.ERROR_CODES.TRANSPORT_ERROR,
-                    message = "disconnected",
-                })
-                session:_handle_input_submit("hello")
-                assert.spy(login_stub).was.called(0)
-            end
-        )
-
-        it("auth required with a usage-limit body offers login", function()
-            local session = make_session("usage_limit", {
-                code = AgentClientMock.ERROR_CODES.AUTH_REQUIRED,
-                message = "Authentication required",
-            })
-            session:_handle_input_submit("hello")
-            assert.spy(login_stub).was.called(1)
-            assert.spy(renew_stub).was.called(0)
         end)
 
         describe("usage limit", function()
@@ -4847,20 +4809,6 @@ describe("agentic.SessionManager", function()
 
                 assert.equal(2, session.agent.usage_limit.attempt)
             end)
-        end)
-
-        -- A turn that worked is the only evidence the refreshed credentials
-        -- took, and so the only thing that re-arms the cheap recovery.
-        it("clears a spent live re-auth retry on success", function()
-            local session = make_session(nil, nil, {})
-            session._reauth_live_retry = true
-            session.agent.prompt_answer = function(_self, _sid, _p, cb)
-                cb({ stopReason = "end_turn" }, nil)
-            end
-
-            session:_handle_input_submit("hello")
-
-            assert.is_false(session._reauth_live_retry)
         end)
 
         describe("persisting the conversation", function()
@@ -5751,20 +5699,6 @@ describe("agentic.SessionManager", function()
             assert.equal(2, grant_spy.call_count)
             assert.equal("", grant_spy.calls[1][2])
             assert.equal("root", grant_spy.calls[2][2])
-            assert.equal(0, dispatch_spy.call_count)
-        end)
-
-        it("dispatches /login to the login flow", function()
-            local Recovery = require("agentic.session_recovery")
-            local login_stub = spy.stub(Recovery, "login")
-            MiniTest.finally(function()
-                login_stub:revert()
-            end)
-
-            session:_handle_input_submit("/login console-login")
-
-            assert.equal("console-login", login_stub.calls[1][2])
-            assert.equal("function", type(login_stub.calls[1][3]))
             assert.equal(0, dispatch_spy.call_count)
         end)
 

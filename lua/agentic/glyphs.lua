@@ -154,7 +154,6 @@ Glyphs.PROVIDER = "󰚥"
 Glyphs.RESUME = "󰁯"
 --- nf-md-directions_fork: the link row between a chat and its fork.
 Glyphs.FORK = "󰙁"
-Glyphs.AUTH = "󰍂"
 Glyphs.INFO = "󰋼"
 
 --- Per-command glyph, keyed on the command word without its leading slash (the
@@ -215,7 +214,7 @@ Glyphs.COMMAND = {
     insights = "󱕍",
     ["team-onboarding"] = "󱟄",
     -- Account
-    login = Glyphs.AUTH,
+    login = "󰍂",
     logout = "󰍃",
     -- Diagnostics
     doctor = "󰓙",

@@ -61,7 +61,6 @@ function PiClient:new(config, on_ready)
         provider_config = config,
         agent_capabilities = { loadSession = true },
         agent_info = { name = "pi", version = "" },
-        auth_methods = {},
         usage_limit = UsageLimit:new(function() end),
         _sessions = {},
         _stopping = {},

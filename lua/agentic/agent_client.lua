@@ -7,9 +7,7 @@
 --- @field provider_config agentic.UserConfig.Pi
 --- @field agent_info? agentic.acp.AgentInfo
 --- @field agent_capabilities? agentic.acp.AgentCapabilities
---- @field auth_methods? agentic.acp.AuthMethod[]
 --- @field auth_status? agentic.acp.AuthStatus Identity the agent process authenticates with; nil while none is reported, which is distinct from a reported `kind = "none"`
---- @field login_job? vim.SystemObj|table The running login: a terminal method's process, or a token while an authenticate request is out
 --- @field usage_limit agentic.acp.UsageLimit The provider account's usage limit. A restart keeps it
 local AgentClient = {}
 AgentClient.__index = AgentClient
@@ -182,28 +180,6 @@ function AgentClient:unsubscribe(_session_id)
     not_implemented("unsubscribe")
 end
 
---- Ask the agent to authenticate with one of its `agent` methods. The
---- default fails with `METHOD_NOT_FOUND`.
---- @param _method_id string
---- @param callback fun(err: agentic.AgentClient.Error|nil)
-function AgentClient:authenticate(_method_id, callback)
-    not_supported(function(_, err)
-        callback(err)
-    end)
-end
-
---- An interactive process that runs a terminal auth method.
---- @class agentic.acp.TerminalAuthInvocation
---- @field cmd string[] The provider command, its configured args, then the method's args
---- @field env table<string, string> Variables to add to nvim's environment: the provider env with the method's env on top
-
---- How to run a terminal auth method. The default has none.
---- @param _method agentic.acp.AuthMethod A `terminal` method
---- @return agentic.acp.TerminalAuthInvocation|nil
-function AgentClient:terminal_auth_invocation(_method)
-    return nil
-end
-
 --- Directories a skill loaded in this session may live under, in precedence
 --- order (see `SkillPath.roots`). The default knows none.
 --- @param _session_id string|nil
@@ -237,7 +213,6 @@ end
 --- Error codes: JSON-RPC's, and the client's own
 AgentClient.ERROR_CODES = {
     -- ACP / JSON-RPC codes
-    AUTH_REQUIRED = -32000,
     METHOD_NOT_FOUND = -32601,
     INVALID_PARAMS = -32602,
     INTERNAL_ERROR = -32603,
@@ -443,18 +418,6 @@ end
 --- @param _message string Text for the subagent to receive
 --- @return string|nil instruction Nil when the main agent cannot message it
 function AgentClient:subagent_message_instruction(_agent_id, _label, _message)
-    return nil
-end
-
---- How an auth method runs: in the agent through `authenticate`, or in the
---- client as an interactive process.
---- @param method agentic.acp.AuthMethod
---- @return "agent"|"terminal"|nil kind Nil for a type this client does not run
-function AgentClient.auth_method_kind(method)
-    local kind = method.type or "agent"
-    if kind == "agent" or kind == "terminal" then
-        return kind
-    end
     return nil
 end
 

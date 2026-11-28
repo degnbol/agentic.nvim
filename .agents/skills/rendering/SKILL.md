@@ -93,7 +93,7 @@ An error is a region too: `## Error` under `Glyphs.ERROR`, the wrapped body
 `ErrorReport.format` builds (the provider's words, then any class hint), and a
 rail over heading and body. Its identity sign is in
 `NS_DECORATIONS`, not `NS_USER_ACTIONS` — `[[`/`]]` walks user actions. What
-the client does about the error (a send time, a login offer) goes in dimmed
+the client does about the error (a send time, a returned prompt) goes in dimmed
 rows directly under the rail. See `write_error_message` and
 `write_error_action`.
 

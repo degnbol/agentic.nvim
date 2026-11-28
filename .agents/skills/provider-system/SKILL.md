@@ -483,8 +483,7 @@ There are two paths that use this asymmetry differently:
   cut (`_start_fork_from_history`) (all through `replace_with_history`,
   which also replays the saved messages into the chat buffer), a provider
   switch, and `renew_session` (`session_recovery.lua`: same client, new ACP
-  session) after a usage limit, and for every session on a client that
-  `restart_client` restarts after a re-login. `new_session` stashes the
+  session) after a usage limit. `new_session` stashes the
   history on `self._history_to_send`.
   On the first `send_prompt`, `ChatHistory.prepend_history_messages`
   (`ui/chat_history.lua`) injects them as text Content blocks

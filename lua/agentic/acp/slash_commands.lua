@@ -43,11 +43,6 @@ local builtins = {
         menu = "Grant edits under a path",
         info = "Auto-approve recoverable edits under a path or glob. `.` is the cwd, `root` its git root, `off` clears every grant; no argument opens a picker",
     },
-    login = {
-        word = "login",
-        menu = "Log in to the provider",
-        info = "Run one of the provider's login methods: /login [method id]. No argument: the configured or only method, else a choice",
-    },
 }
 
 --- Add a builtin to every command list set from now on.

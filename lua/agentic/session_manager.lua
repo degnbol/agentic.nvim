@@ -145,7 +145,6 @@ end
 --- @field _continue_mark? integer Queued-region tag of the automatic "continue"
 --- @field _load_state? agentic.SessionManager.LoadState How the replay of a session/load in flight is handled. Nil with no load, or once its replay was given up. Set only through `_set_load_state`
 --- @field _replay_hold? agentic.SessionManager.HeldUpdate[] Conversation updates of a session/load replay, held until the load completes. Set exactly while `_load_state` is `holding`
---- @field _reauth_live_retry boolean Set when a re-login was answered by keeping the live session, cleared by the next successful turn; a re-login while still set restarts the provider subprocess instead
 --- @field _transient_attempt number Consecutive silent retries of transient server errors (0 = none this chain)
 --- @field _checktime_scheduled boolean Coalesces rapid checktime calls into one deferred check
 --- @field extensions table<string, any> Per-session state of extensions, keyed by extension name
@@ -347,7 +346,6 @@ function SessionManager:new()
         destroyed = false,
         --- @type string|nil Smart path of the most recently edited .md file (plan candidate)
         _last_edited_md = nil,
-        _reauth_live_retry = false,
         _transient_attempt = 0,
         _foreground = "idle",
         _untaken = {},
@@ -1487,7 +1485,7 @@ function SessionManager:_delete_session()
             self:_cancel_session()
             -- Deleting is the one transition with no new_session after it, so
             -- nothing else supersedes the callbacks left in flight: a turn
-            -- callback would write the file back, a re-auth callback would
+            -- callback would write the file back, a renewal callback would
             -- renew what the user just removed.
             self:_advance_session_epoch()
             self:_truncate_queue()
@@ -2735,13 +2733,6 @@ function SessionManager:_command_grant(arg, on_done)
     self._grant_command:run(arg, on_done)
 end
 
---- `/login`. See `Recovery.login`.
---- @param arg string
---- @param on_done fun()|nil
-function SessionManager:_command_login(arg, on_done)
-    Recovery.login(self, arg, on_done --[[@as fun()]])
-end
-
 --- Commands answered entirely in the client, with no provider round-trip.
 ---
 --- Keyed by the exact command word, which carries the word boundary
@@ -2798,12 +2789,6 @@ local LOCAL_COMMANDS = {
         async = true,
         session_ending = false,
         method = "_command_grant",
-    },
-    login = {
-        takes_arg = true,
-        async = true,
-        session_ending = false,
-        method = "_command_login",
     },
     delete = {
         takes_arg = false,
@@ -3684,7 +3669,6 @@ function SessionManager:_end_turn(state)
             self.agent.usage_limit:clear_attempts()
         end
         self._transient_attempt = 0
-        self._reauth_live_retry = false
         Recovery.surface_unexpected_response(self, state)
         if on_returned and state.stop_reason == "refusal" then
             on_returned("refusal")
@@ -3705,9 +3689,7 @@ function SessionManager:_end_turn(state)
             )
             self._transient_attempt = 0
         end
-        if err.code == AgentClient.ERROR_CODES.AUTH_REQUIRED then
-            Recovery.offer_login(self)
-        elseif error_type == "usage_limit" then
+        if error_type == "usage_limit" then
             -- claude-agent-acp reuses a stalled query after this error,
             -- so the next prompt can end with no content. It keeps one
             -- query per ACP session, so a new ACP session gets a fresh
@@ -3745,9 +3727,6 @@ function SessionManager:_end_turn(state)
                 Recovery.offer_auto_continue(self, limit)
             end
         end
-        -- No other error clears the limit's attempts: a client restart
-        -- after a re-login fails sibling sessions' turns with transport
-        -- errors, which say nothing about the limit.
     end
 
     -- Above the history save below, so the corrected statuses are the ones
@@ -4384,8 +4363,6 @@ end
 function SessionManager:destroy()
     self:_emit("destroy", {})
     self.destroyed = true
-
-    Recovery.stop_login(self)
 
     self:_cancel_session()
     self.widget:destroy()

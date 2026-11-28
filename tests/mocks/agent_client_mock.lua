@@ -23,7 +23,6 @@ function AgentClientMock:new(config, on_ready)
         state = "connecting",
         protocol_version = 1,
         agent_info = { name = "mock", version = "" },
-        auth_methods = {},
         _ready_waiters = {},
         _unanswered = {},
     }, self) --[[@as tests.mocks.AgentClientMock]]

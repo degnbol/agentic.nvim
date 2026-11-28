@@ -16,7 +16,6 @@ describe("agentic.acp.ErrorReport", function()
             local lines, error_type = ErrorReport.format(err)
 
             assert.equal("401 Invalid authentication credentials", lines[1])
-            -- No hint line — auth re-login is handled by the caller
             assert.equal(1, #lines)
             assert.equal("authentication_error", error_type)
         end)

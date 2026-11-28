@@ -708,10 +708,6 @@ and appear in slash-command completion.
     `/context`         Token-usage readout for the session.
     `/grant [path]`    Grant a path for auto-approval. See
                        |agentic-permissions-grant|.
-    `/login [method]`  Log in with one of the provider's login methods.
-                       Without an argument it runs the only method, else
-                       asks. A login already running is stopped.
-                       Takes the place of a provider's own `/login`.
     `/skeptic [on|off]`
                        Background claim checks. See |agentic-skeptic|.
 

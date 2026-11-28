@@ -5311,14 +5311,14 @@ describe("agentic.ui.MessageWriter", function()
                 { "## Error", "", "401 Auth failed", "" }
             )
 
-            writer:write_error_action("Run /login to re-authenticate.")
+            writer:write_error_action("Prompt returned to the input.")
 
             local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
 
             -- Action text should be appended after existing content
             local found = false
             for _, line in ipairs(lines) do
-                if line == "Run /login to re-authenticate." then
+                if line == "Prompt returned to the input." then
                     found = true
                 end
             end
