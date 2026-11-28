@@ -154,6 +154,16 @@ function AgentClient:set_config_option(
     not_implemented("set_config_option")
 end
 
+--- Compact the session's conversation: a summary takes the place of its
+--- older part. The subscriber gets the start and the end as
+--- `compaction_update`s. Stops a running turn first.
+--- @param _session_id string A root session
+--- @param _instructions string|nil What the summary must focus on
+--- @param _callback fun(result: table|nil, err: agentic.AgentClient.Error|nil) Runs when the compaction completes, fails or is cancelled
+function AgentClient:compact(_session_id, _instructions, _callback)
+    not_implemented("compact")
+end
+
 --- Stop the session's current work.
 --- @param _session_id string A main session, or a subagent
 function AgentClient:stop_generation(_session_id)

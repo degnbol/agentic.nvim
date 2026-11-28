@@ -412,25 +412,17 @@ describe("agentic.SessionManager", function()
         end)
 
         it(
-            "writes a compaction's start, then its end with the streamed summary",
+            "writes a compaction's start, then its end with the summary",
             function()
                 local session = make_session()
                 session:_on_session_update({
                     sessionUpdate = "compaction_update",
-                    compactionId = "c",
                     status = "in_progress",
                 })
-                for _, text in ipairs({ "Line one\n", "Line two" }) do
-                    session:_on_session_update({
-                        sessionUpdate = "compaction_summary_chunk",
-                        compactionId = "c",
-                        content = { type = "text", text = text },
-                    })
-                end
                 session:_on_session_update({
                     sessionUpdate = "compaction_update",
-                    compactionId = "c",
                     status = "completed",
+                    summary = "Line one\nLine two\n",
                 })
 
                 assert.equal("Compacting conversation", notices[1].title)
@@ -439,10 +431,19 @@ describe("agentic.SessionManager", function()
             end
         )
 
+        it("writes a cancelled compaction with no summary", function()
+            make_session():_on_session_update({
+                sessionUpdate = "compaction_update",
+                status = "cancelled",
+            })
+
+            assert.equal("Compaction cancelled", notices[1].title)
+            assert.is_nil(notices[1].fold_body)
+        end)
+
         it("shows why a compaction failed", function()
             make_session():_on_session_update({
                 sessionUpdate = "compaction_update",
-                compactionId = "c",
                 status = "failed",
                 error = "Prompt too long",
             })
@@ -833,6 +834,7 @@ describe("agentic.SessionManager", function()
                 _set_load_state = SessionManager._set_load_state,
                 _advance_session_epoch = SessionManager._advance_session_epoch,
                 _submit_defer_reason = SessionManager._submit_defer_reason,
+                _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
             } --[[@as agentic.SessionManager]]
             with_names(with_turn_state(with_subagents(session)))
@@ -3728,6 +3730,7 @@ describe("agentic.SessionManager", function()
                 _reset_turn_state = SessionManager._reset_turn_state,
                 _drain_queue = SessionManager._drain_queue,
                 _submit_defer_reason = SessionManager._submit_defer_reason,
+                _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
                 _foreground = "idle",
                 _untaken = {},
@@ -3936,6 +3939,7 @@ describe("agentic.SessionManager", function()
                 _reset_turn_state = SessionManager._reset_turn_state,
                 _drain_queue = SessionManager._drain_queue,
                 _submit_defer_reason = SessionManager._submit_defer_reason,
+                _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
                 _foreground = "idle",
                 _untaken = {},
@@ -4279,9 +4283,9 @@ describe("agentic.SessionManager", function()
             it("returns a command with no context", function()
                 local session = session_with_context()
 
-                session:_handle_input_submit("/compact")
+                session:_handle_input_submit("/review")
 
-                assert.equal("/compact", restore_stub.calls[1][2])
+                assert.equal("/review", restore_stub.calls[1][2])
                 assert.same(
                     { selections = {}, files = {}, diagnostics = {} },
                     restore_stub.calls[1][3]
@@ -5573,6 +5577,7 @@ describe("agentic.SessionManager", function()
                 _delete_session = delete_spy,
                 _dispatch_turn = dispatch_spy,
                 _submit_defer_reason = SessionManager._submit_defer_reason,
+                _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
                 _in_flight = SessionManager._in_flight,
                 _replaying = SessionManager._replaying,
@@ -5721,6 +5726,42 @@ describe("agentic.SessionManager", function()
             assert.equal(0, dispatch_spy.call_count)
         end)
 
+        it("sends /compact as a compaction, not as a prompt", function()
+            local compact_spy = spy.new(function() end)
+            session.agent.compact = compact_spy --[[@as function]]
+            session._session_epoch = 0
+
+            session:_handle_input_submit("/compact Focus on tests")
+
+            assert.equal(0, dispatch_spy.call_count)
+            assert.equal("s-1", compact_spy.calls[1][2])
+            assert.equal("Focus on tests", compact_spy.calls[1][3])
+            assert.equal("compacting", session:_busy_reason())
+
+            compact_spy.calls[1][4]({ summary = "S" }, nil)
+            assert.is_nil(session:_busy_reason())
+
+            session:_handle_input_submit("/compact")
+            assert.is_nil(compact_spy.calls[2][3])
+        end)
+
+        -- Its callback belongs to the conversation it compacted.
+        it(
+            "leaves a replaced session alone when its compaction ends",
+            function()
+                local compact_spy = spy.new(function() end)
+                session.agent.compact = compact_spy --[[@as function]]
+                session._session_epoch = 0
+                session:_handle_input_submit("/compact")
+                session._session_epoch = 1
+                session._compacting = true
+
+                compact_spy.calls[1][4](nil, nil)
+
+                assert.is_true(session._compacting)
+            end
+        )
+
         it("sends an unadvertised command without a warning", function()
             local warning_spy = spy.new(function() end)
             session.message_writer.write_error_action = warning_spy --[[@as function]]
@@ -5747,6 +5788,7 @@ describe("agentic.SessionManager", function()
                 _untaken = {},
                 _taken = {},
                 _submit_defer_reason = SessionManager._submit_defer_reason,
+                _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
                 _in_flight = SessionManager._in_flight,
                 _replaying = SessionManager._replaying,
@@ -5798,6 +5840,20 @@ describe("agentic.SessionManager", function()
             assert.equal("usage_limited", session:_submit_defer_reason("hello"))
         end)
 
+        -- An automatic drain must not spend a queued `/compact` on a limit.
+        it("defers /compact as it defers a prompt", function()
+            local session = ready_session()
+            assert.is_nil(session:_submit_defer_reason("/compact"))
+            session.agent.usage_limit.resets_at = os.time() + 600
+            assert.equal(
+                "usage_limited",
+                session:_submit_defer_reason("/compact")
+            )
+            assert.is_nil(session:_submit_defer_reason("/context"))
+            session._foreground = "running"
+            assert.equal("in_flight", session:_submit_defer_reason("/compact"))
+        end)
+
         it("names the session's own readiness ahead of the limit", function()
             local session = ready_session()
             session.agent.usage_limit.resets_at = os.time() + 600
@@ -5828,6 +5884,7 @@ describe("agentic.SessionManager", function()
                 _set_generating = function() end,
                 _sync_modified = function() end,
                 _submit_defer_reason = SessionManager._submit_defer_reason,
+                _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
                 _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
@@ -7200,6 +7257,7 @@ describe("agentic.SessionManager", function()
                     table.insert(sink.queued, text)
                 end,
                 _submit_defer_reason = SessionManager._submit_defer_reason,
+                _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
                 _in_flight = SessionManager._in_flight,
                 _replaying = SessionManager._replaying,
@@ -7263,6 +7321,55 @@ describe("agentic.SessionManager", function()
 
             assert.is_true(session:_handle_input_submit("/context"))
 
+            assert.equal(1, sink.inner)
+        end)
+
+        -- pi's compaction aborts a running turn, so `/compact` waits for it.
+        it(
+            "holds /compact behind a running turn and without a session",
+            function()
+                local gates = {
+                    in_flight = function(sm)
+                        sm._foreground = "running"
+                    end,
+                    not_ready = function(sm)
+                        sm.session_id = nil
+                    end,
+                }
+                for _, close_gate in pairs(gates) do
+                    local session, sink = gated(close_gate)
+
+                    assert.is_false(session:_handle_input_submit("/compact"))
+
+                    assert.equal(0, sink.inner)
+                    assert.same({ "/compact" }, sink.queued)
+                end
+            end
+        )
+
+        it(
+            "runs /compact on an idle session, also under a usage limit",
+            function()
+                local session, sink = gated(function(sm)
+                    sm.agent.usage_limit.resets_at = os.time() + 600
+                end)
+
+                assert.is_true(session:_handle_input_submit("/compact"))
+                assert.equal(1, sink.inner)
+            end
+        )
+
+        -- pi rejects a prompt sent during a manual compaction.
+        it("holds a prompt while a compaction runs", function()
+            local session, sink = gated(function(sm)
+                sm._compacting = true
+            end)
+
+            assert.is_false(session:_handle_input_submit("hi"))
+            assert.is_false(session:_handle_input_submit("/compact"))
+            assert.is_true(session:_handle_input_submit("/context"))
+
+            assert.same({ "hi", "/compact" }, sink.queued)
             assert.equal(1, sink.inner)
         end)
 
@@ -7393,6 +7500,7 @@ describe("agentic.SessionManager", function()
                 _rename_session = rename_spy,
                 _dispatch_turn = dispatch_spy,
                 _submit_defer_reason = SessionManager._submit_defer_reason,
+                _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
                 _in_flight = SessionManager._in_flight,
                 _replaying = SessionManager._replaying,

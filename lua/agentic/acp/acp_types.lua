@@ -303,16 +303,9 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- A compaction of the conversation started or ended.
 --- @class agentic.acp.CompactionUpdate
 --- @field sessionUpdate "compaction_update"
---- @field compactionId string
---- @field status "in_progress"|"completed"|"failed"|"cancelled"|string
---- @field summary? agentic.acp.Content[]|vim.NIL The summary the conversation continues from
---- @field error? string|vim.NIL Why a `failed` compaction failed
-
---- A chunk of the summary of the running compaction.
---- @class agentic.acp.CompactionSummaryChunk
---- @field sessionUpdate "compaction_summary_chunk"
---- @field compactionId string
---- @field content agentic.acp.Content
+--- @field status "in_progress"|"completed"|"failed"|"cancelled"
+--- @field summary? string The summary the conversation continues from. Set when `status` is `completed`
+--- @field error? string Why a `failed` compaction failed
 
 --- The foreground work state of a session (ACP v2).
 --- @class agentic.acp.StateUpdate : agentic.acp.SubagentWorkState
@@ -328,7 +321,6 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @alias agentic.acp.SessionUpdateMessage
 --- | agentic.acp.Notice
 --- | agentic.acp.CompactionUpdate
---- | agentic.acp.CompactionSummaryChunk
 --- | agentic.acp.StateUpdate
 --- | agentic.acp.UserMessage
 --- | agentic.acp.SubagentUpdate

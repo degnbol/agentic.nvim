@@ -17,6 +17,7 @@ local PI_DIR = vim.fs.joinpath(
 local EXTENSIONS = {
     vim.fs.joinpath(PI_DIR, "agentic.ts"),
     vim.fs.joinpath(PI_DIR, "agents.ts"),
+    vim.fs.joinpath(PI_DIR, "compaction.ts"),
 }
 
 --- How long `load_session` waits for the resumed process to answer.
@@ -471,6 +472,29 @@ function PiClient:send_prompt(session_id, prompt, callback)
     end)
 end
 
+--- Compact the session's conversation: a summary takes the place of its
+--- older part. The subscriber gets the start and the end as
+--- `compaction_update`s. pi stops a running turn first.
+--- @param session_id string
+--- @param instructions string|nil What the summary must focus on
+--- @param callback fun(result: table|nil, err: agentic.AgentClient.Error|nil) Runs when the compaction completes, fails or is cancelled
+function PiClient:compact(session_id, instructions, callback)
+    local session = self._sessions[session_id]
+    if not session then
+        vim.schedule(function()
+            callback(nil, {
+                code = AgentClient.ERROR_CODES.TRANSPORT_ERROR,
+                message = "No pi process for this session",
+            })
+        end)
+        return
+    end
+    session.process:request(
+        { type = "compact", customInstructions = instructions },
+        callback
+    )
+end
+
 --- Report turn signals to the subscriber, in order. A taken prompt also runs
 --- its callback, and an `idle` state also sends the session's usage.
 --- @param session_id string
@@ -571,6 +595,25 @@ function PiClient:_on_event(session_id, process, event)
         subscriber.on_session_update({
             sessionUpdate = "config_option_update",
             configOptions = config_options(session.options),
+        }, session_id)
+    elseif event.type == "compaction_start" then
+        subscriber.on_session_update({
+            sessionUpdate = "compaction_update",
+            status = "in_progress",
+        }, session_id)
+    elseif event.type == "compaction_end" then
+        local result = Json.present(event.result)
+        subscriber.on_session_update({
+            sessionUpdate = "compaction_update",
+            status = result and "completed"
+                or event.aborted and "cancelled"
+                or "failed",
+            -- `compaction.ts` keeps the summary apart from its wrapping.
+            summary = result
+                and (
+                    vim.tbl_get(result, "details", "summary") or result.summary
+                ),
+            error = Json.present(event.errorMessage),
         }, session_id)
     elseif event.type == "extension_error" then
         Logger.notify(

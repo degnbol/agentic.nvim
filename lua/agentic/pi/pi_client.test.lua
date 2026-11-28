@@ -206,6 +206,8 @@ describe("agentic.pi.PiClient", function()
         assert.is_true(args[4]:match("/pi/agentic%.ts$") ~= nil)
         assert.equal("--extension", args[5])
         assert.is_true(args[6]:match("/pi/agents%.ts$") ~= nil)
+        assert.equal("--extension", args[7])
+        assert.is_true(args[8]:match("/pi/compaction%.ts$") ~= nil)
         answer_setup(process, "s1")
         assert.equal("s1", result.sessionId)
         local model = result.configOptions[1]
@@ -430,6 +432,77 @@ describe("agentic.pi.PiClient", function()
         })
         assert.equal("No API key", err.message)
         assert.same({}, named(log, "taken"))
+    end)
+
+    it("sends a compaction with its instructions", function()
+        local process = created()
+        local result, err
+        client:compact("s1", "Focus on tests", function(r, e)
+            result, err = r, e
+        end)
+        local request = take(process, "compact")
+        assert.equal("Focus on tests", request.command.customInstructions)
+        request.callback({ summary = "S" })
+        assert.equal("S", result.summary)
+        assert.is_nil(err)
+
+        client:compact("s1", nil, function() end)
+        assert.is_nil(take(process, "compact").command.customInstructions)
+
+        client:compact("gone", nil, function(_, e)
+            err = e
+        end)
+        deferred.drain()
+        assert.equal(AgentClient.ERROR_CODES.TRANSPORT_ERROR, err.code)
+    end)
+
+    it("reports a compaction's start and each kind of end", function()
+        local process, log = created()
+        local first = #named(log, "update")
+        emit(process, {
+            { type = "compaction_start", reason = "threshold" },
+            {
+                type = "compaction_end",
+                reason = "threshold",
+                result = { summary = "WRAPPED", details = { summary = "S" } },
+                aborted = false,
+            },
+            {
+                type = "compaction_end",
+                reason = "manual",
+                result = { summary = "PI" },
+                aborted = false,
+            },
+            { type = "compaction_end", reason = "manual", aborted = true },
+            {
+                type = "compaction_end",
+                reason = "manual",
+                aborted = false,
+                errorMessage = "Compaction failed: Already compacted",
+            },
+        })
+        local updates = vim.tbl_map(function(entry)
+            return entry[2]
+        end, vim.list_slice(named(log, "update"), first + 1))
+        assert.same({
+            { sessionUpdate = "compaction_update", status = "in_progress" },
+            {
+                sessionUpdate = "compaction_update",
+                status = "completed",
+                summary = "S",
+            },
+            {
+                sessionUpdate = "compaction_update",
+                status = "completed",
+                summary = "PI",
+            },
+            { sessionUpdate = "compaction_update", status = "cancelled" },
+            {
+                sessionUpdate = "compaction_update",
+                status = "failed",
+                error = "Compaction failed: Already compacted",
+            },
+        }, updates)
     end)
 
     it("fails an audio prompt without sending it", function()

@@ -28,6 +28,11 @@ local builtins = {
         menu = "Clear conversation",
         info = "Clear conversation, optionally named: /clear [name]",
     },
+    compact = {
+        word = "compact",
+        menu = "Compact the conversation",
+        info = "Put a summary in place of the older part of the conversation: /compact [what the summary must focus on]",
+    },
     rename = {
         word = "rename",
         menu = "Rename session",

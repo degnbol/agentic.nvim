@@ -162,8 +162,8 @@ Glyphs.INFO = "󰋼"
 --- forwarded command's prompt row (`write_user_prompt`).
 ---
 --- Keyed by word rather than by who handles it, because that split is not the
---- reader's: `/compact` goes to the provider and `/context` is answered here,
---- and both are the user asking about the same thing. Which words exist is
+--- reader's: `/skill:review` goes to the provider and `/context` is answered
+--- here, and both are the user giving a command. Which words exist is
 --- provider-specific, so an unlisted one is expected, not an error — it takes
 --- `COMMAND_DEFAULT`.
 ---

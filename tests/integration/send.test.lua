@@ -317,7 +317,7 @@ describe("Context panels across a /command head", function()
 
     it("keeps attached files until the next prose prompt", function()
         -- Not a local command, so it dispatches a turn without the context.
-        submit("/compact")
+        submit("/review")
 
         assert.equal(1, child.lua_get([[#_G._dispatched]]))
         local listed = child.lua_get([[

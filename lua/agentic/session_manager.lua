@@ -126,7 +126,7 @@ end
 --- @field agents_panel agentic.ui.AgentsPanel
 --- @field chat_history agentic.ui.ChatHistory
 --- @field _thought_response_id? string `messageId` of the main agent's last thought chunk
---- @field _compaction_summary? string Summary text of the running compaction streamed so far
+--- @field _compacting? boolean True from when a `/compact` request is sent until its response arrives
 --- @field _title_user_set? boolean Set once the user picks a title via /rename; blocks the provider's auto-summary from overriding it
 --- @field _history_to_send? agentic.ui.ChatHistory History whose messages to prepend on next prompt submit, as a text transcript (the history prefix)
 --- @field _session_epoch integer Monotonic counter incremented on each new_session/load; guards stale create_session callbacks
@@ -1290,11 +1290,6 @@ function SessionManager:_on_session_update(update, source_session_id)
         self:_on_notice(update)
     elseif update.sessionUpdate == "compaction_update" then
         self:_on_compaction_update(update)
-    elseif update.sessionUpdate == "compaction_summary_chunk" then
-        local text = vim.tbl_get(update, "content", "text")
-        if text then
-            self._compaction_summary = (self._compaction_summary or "") .. text
-        end
     else
         -- TODO: Move this to Logger from notify to debug when confidence is high
         Logger.notify(
@@ -1332,13 +1327,12 @@ local COMPACTION_ENDS = {
     cancelled = "Compaction cancelled",
 }
 
---- Write a notice at a compaction's start, and one at its end that holds the
---- summary folded: the one the update gives, else the chunks streamed.
+--- Write a notice at a compaction's start, and one at its end with the
+--- summary in a fold.
 --- @param update agentic.acp.CompactionUpdate
 function SessionManager:_on_compaction_update(update)
     local mid_turn = self:_turn_open()
     if update.status == "in_progress" then
-        self._compaction_summary = nil
         self.message_writer:write_notice({
             glyph = Glyphs.COMMAND.compact,
             title = "Compacting conversation",
@@ -1346,17 +1340,12 @@ function SessionManager:_on_compaction_update(update)
         })
         return
     end
-    local summary = vim.tbl_map(function(block)
-        return block.text or ""
-    end, Json.present(update.summary) or {})
-    local text = #summary > 0 and table.concat(summary)
-        or self._compaction_summary
-    self._compaction_summary = nil
     self.message_writer:write_notice({
         glyph = Glyphs.COMMAND.compact,
-        title = COMPACTION_ENDS[update.status] or update.status,
-        detail = Json.present(update.error),
-        fold_body = text and vim.split(vim.trim(text), "\n", { plain = true })
+        title = COMPACTION_ENDS[update.status],
+        detail = update.error,
+        fold_body = update.summary
+                and vim.split(vim.trim(update.summary), "\n", { plain = true })
             or nil,
         mid_turn = mid_turn,
     })
@@ -1542,7 +1531,6 @@ local CONVERSATION_UPDATES = {
     session_message = true,
     notice = true,
     compaction_update = true,
-    compaction_summary_chunk = true,
 }
 
 --- Run a replay update through its handler's method.
@@ -2733,7 +2721,34 @@ function SessionManager:_command_grant(arg, on_done)
     self._grant_command:run(arg, on_done)
 end
 
---- Commands answered entirely in the client, with no provider round-trip.
+--- `/compact [instructions]`: compact the conversation. `arg` is what the
+--- summary must focus on, "" for none. Notifies the user when the request
+--- does not reach the agent.
+--- @param arg string
+--- @param on_done fun() Runs when the compaction completes, fails or is cancelled
+function SessionManager:_command_compact(arg, on_done)
+    local epoch = self._session_epoch
+    self._compacting = true
+    self.agent:compact(
+        self.session_id,
+        arg ~= "" and arg or nil,
+        function(_, err)
+            if self.destroyed or epoch ~= self._session_epoch then
+                return
+            end
+            self._compacting = nil
+            if err and err.code == AgentClient.ERROR_CODES.TRANSPORT_ERROR then
+                Logger.notify(
+                    "Compaction failed: " .. err.message,
+                    vim.log.levels.ERROR
+                )
+            end
+            on_done()
+        end
+    )
+end
+
+--- Commands the client runs itself, instead of sending them as a prompt.
 ---
 --- Keyed by the exact command word, which carries the word boundary
 --- structurally instead of each entry re-anchoring it: `/newsflash` and
@@ -2748,6 +2763,10 @@ end
 --- rather than reading the gate — which is clear, the command needing no
 --- provider round-trip.
 ---
+--- `takes_turn` marks a command that needs the session to itself, as a
+--- prompt does: it waits for a running turn and for a session
+--- (`_submit_defer_reason`). The other commands run at once, in any state.
+---
 --- `session_ending` marks the commands that end the current session, so
 --- running one on text the user did not mean as a command destroys work.
 --- Pasted notes, changelogs and transcripts quote them as examples — this
@@ -2756,19 +2775,30 @@ end
 ---
 --- `method` names the `SessionManager` method that runs the command, called
 --- with the argument ("" for none) and the `async` commands' `on_done`.
---- @type table<string, { takes_arg: boolean, async: boolean, session_ending: boolean, method: string }>
+--- @type table<string, { takes_arg: boolean, async: boolean, session_ending: boolean, takes_turn: boolean, method: string }>
 local LOCAL_COMMANDS = {
     new = {
         takes_arg = true,
         async = false,
         session_ending = true,
+        takes_turn = false,
         method = "_command_new",
     },
     clear = {
         takes_arg = true,
         async = false,
         session_ending = true,
+        takes_turn = false,
         method = "_command_new",
+    },
+    -- pi's compaction aborts a running turn, and pi rejects a prompt while
+    -- one runs.
+    compact = {
+        takes_arg = true,
+        async = true,
+        session_ending = false,
+        takes_turn = true,
+        method = "_command_compact",
     },
     -- ACP providers don't emit context info over the protocol, so this
     -- shows the last known usage_update locally.
@@ -2776,24 +2806,28 @@ local LOCAL_COMMANDS = {
         takes_arg = false,
         async = false,
         session_ending = false,
+        takes_turn = false,
         method = "_display_context_usage",
     },
     rename = {
         takes_arg = true,
         async = false,
         session_ending = false,
+        takes_turn = false,
         method = "_command_rename",
     },
     grant = {
         takes_arg = true,
         async = true,
         session_ending = false,
+        takes_turn = false,
         method = "_command_grant",
     },
     delete = {
         takes_arg = false,
         async = false,
         session_ending = true,
+        takes_turn = false,
         method = "_delete_session",
     },
 }
@@ -2843,12 +2877,13 @@ function SessionManager.register_local_command(name, spec)
         takes_arg = spec.takes_arg,
         async = false,
         session_ending = false,
+        takes_turn = false,
         method = method,
     }
     SlashCommands.register_builtin(name, spec.description)
 end
 
---- @alias agentic.SubmitDeferReason "usage_limited"|"in_flight"|"loading"|"not_ready"
+--- @alias agentic.SubmitDeferReason "usage_limited"|"in_flight"|"compacting"|"loading"|"not_ready"
 
 --- How a turn returned its prompt to the user: the model refused it, the
 --- provider's usage limit turned it away before it produced anything, or the
@@ -2867,22 +2902,25 @@ end
 local SUBMIT_HOLDS = {
     loading = "the session is still loading",
     not_ready = "no session yet",
+    compacting = "the conversation is being compacted",
 }
 
 --- Why `prompt` cannot go out as a turn of its own right now, or nil if it can.
 ---
---- `loading` and `not_ready` mean the session cannot take a prompt at all.
---- They come first, so a caller that ignores the other reasons still holds
---- for them. `in_flight` sequences automatic sends one block per turn.
---- `usage_limited` holds them until the usage limit's timer fires.
+--- `loading`, `not_ready` and `compacting` mean the session cannot take a
+--- prompt at all. They come first, so a caller that ignores the other reasons
+--- still holds for them. `in_flight` sequences automatic sends one block per
+--- turn. `usage_limited` holds them until the usage limit's timer fires.
 ---
---- Local commands are never deferred — they need no provider round-trip, so
---- they answer mid-turn and before a session exists, which is what makes
---- `/new` and `/delete` usable to recover a wedged one.
+--- A local command without `takes_turn` (`LOCAL_COMMANDS`) is never
+--- deferred: it needs no provider round-trip, so it runs mid-turn and
+--- before a session exists. This makes `/new` and `/delete` usable to
+--- recover a stuck session.
 --- @param prompt string
 --- @return agentic.SubmitDeferReason|nil
 function SessionManager:_submit_defer_reason(prompt)
-    if parse_local_command(prompt) then
+    local word = parse_local_command(prompt)
+    if word and not LOCAL_COMMANDS[word].takes_turn then
         return nil
     end
     local busy = self:_busy_reason()
@@ -2895,11 +2933,24 @@ function SessionManager:_submit_defer_reason(prompt)
     return nil
 end
 
+--- Why a prompt the user sends now must wait, as a phrase, or nil when it can
+--- go out: the reasons of `SUBMIT_HOLDS`, and a running turn for a local
+--- command with `takes_turn`.
+--- @param prompt string
+--- @return string|nil cause
+function SessionManager:_submit_hold(prompt)
+    local reason = self:_submit_defer_reason(prompt)
+    if reason == "in_flight" and parse_local_command(prompt) then
+        return "a turn is running"
+    end
+    return SUBMIT_HOLDS[reason]
+end
+
 --- Why the session cannot take a turn of its own right now, or nil if it
 --- can: `loading` while a session/load replays, `not_ready` without a
---- session or a ready agent, `in_flight` while the agent works or holds a
---- prompt not yet taken in.
---- @return "loading"|"not_ready"|"in_flight"|nil
+--- session or a ready agent, `compacting` while a `/compact` runs,
+--- `in_flight` while the agent works or holds a prompt not yet taken in.
+--- @return "loading"|"not_ready"|"compacting"|"in_flight"|nil
 function SessionManager:_busy_reason()
     -- session_id is assigned before the session/load RPC, so the readiness
     -- check below reads clear while a session is still being replayed.
@@ -2908,6 +2959,9 @@ function SessionManager:_busy_reason()
     end
     if not (self.session_id and self.agent and self.agent.state == "ready") then
         return "not_ready"
+    end
+    if self._compacting then
+        return "compacting"
     end
     -- Not is_generating: stop_generation clears that flag before the turn
     -- ends, so a drain gated on it would dispatch into a turn that is still
@@ -2946,6 +3000,9 @@ end
 --- (claude-agent-acp queues it on `session.turnQueue`), so the text goes out
 --- now and the running turn is the user's to interrupt with `<C-c>`.
 ---
+--- A local command with `takes_turn` waits for the running turn, because
+--- the provider does not queue it.
+---
 --- A deferred submit stays in the input as a queued region. With
 --- `from_buffer` the caller tags its range, otherwise the text is added at the
 --- end of the input.
@@ -2954,7 +3011,7 @@ end
 --- @return boolean dispatched
 function SessionManager:_handle_input_submit(input_text, opts)
     opts = opts or {}
-    if SUBMIT_HOLDS[self:_submit_defer_reason(input_text)] then
+    if self:_submit_hold(input_text) then
         if not opts.from_buffer then
             self:_queue_input(input_text)
         end
@@ -2984,7 +3041,7 @@ end
 --- @param author string|nil Who wrote the prompt, a key of `Glyphs.AUTHOR`; nil for the user
 --- @return string|nil held_cause Why the prompt was held, as a phrase; nil when sent
 function SessionManager:_relay(instruction, on_returned, author)
-    local held_cause = SUBMIT_HOLDS[self:_submit_defer_reason(instruction)]
+    local held_cause = self:_submit_hold(instruction)
     if not held_cause then
         self:_send_user_prompt(instruction, {}, {}, on_returned, author)
     end
@@ -3056,10 +3113,12 @@ function SessionManager:_advance_session_epoch()
     self:_set_load_state(nil)
 end
 
---- Forget the agent's foreground work and the prompts it took in, as idle,
---- and return the prompts it has not taken in.
+--- Set the turn state to idle: forget the agent's foreground work, a
+--- running `/compact` and the prompts it took in. Return the prompts it
+--- has not taken in.
 function SessionManager:_reset_turn_state()
     self._foreground = "idle"
+    self._compacting = nil
     self._taken = {}
     local untaken = self._untaken
     self._untaken = {}

@@ -111,7 +111,6 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 
 ### Plans
 
-- P1 [FEAT-compaction.md](notes/FEAT-compaction.md): Compaction as Claude Code does it — reviewed
 - P1 [TRACK-token-usage.md](notes/TRACK-token-usage.md): Reduce token usage — reviewed
 - P2 [FEAT-stale-read-warning.md](notes/FEAT-stale-read-warning.md): stale-read warning on Edit/Write
 - P2 [REFACTOR-permissions-extension.md](notes/REFACTOR-permissions-extension.md): Permission decision as a pi extension — reviewed

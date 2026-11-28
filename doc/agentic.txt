@@ -694,9 +694,9 @@ Global `<Plug>` mappings for binding from any buffer:
 ------------------------------------------------------------------------------
 7.1 LOCAL COMMANDS                                    *agentic-commands-local*
 
-Slash commands the plugin answers itself, without forwarding them to the
-provider. They are available whether or not the provider advertises them,
-and appear in slash-command completion.
+Slash commands the plugin runs itself, instead of sending them to the
+agent as a prompt. They are available whether or not the provider
+advertises them, and appear in slash-command completion.
 
     `/new [name]`      Start a fresh session, named if a name is given.
     `/clear [name]`    Alias of `/new`.
@@ -706,6 +706,14 @@ and appear in slash-command completion.
                        UI. Prompts first while
                        `sessions.confirm_delete` is on.
     `/context`         Token-usage readout for the session.
+    `/compact [instructions]`
+                       Compact the conversation: a summary takes the place
+                       of its older part. The instructions say what the
+                       summary must focus on. Waits for a running turn.
+                       `keymaps.widget.stop_generation` cancels it. The
+                       chat shows a notice at the start and at the end,
+                       with the summary folded under the end notice. This
+                       also applies to a compaction that pi starts itself.
     `/grant [path]`    Grant a path for auto-approval. See
                        |agentic-permissions-grant|.
     `/skeptic [on|off]`
@@ -722,7 +730,7 @@ completion. pi skills run as `/skill:<name>`.
 ------------------------------------------------------------------------------
 7.3 COMMAND NOTICES                                          *agentic-notices*
 
-`/grant`, `/rename`, `/context`, a model switch and a resumed
+`/grant`, `/rename`, `/context`, `/compact`, a model switch and a resumed
 session report back in the chat as a notice heading. `[[` and `]]` stop on
 notices as well as prompts (|agentic-keymaps-agent|).
 
