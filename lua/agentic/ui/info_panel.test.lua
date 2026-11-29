@@ -90,29 +90,40 @@ describe("agentic.ui.InfoPanel", function()
     end)
 
     describe("lines", function()
-        it("joins the known agent values", function()
-            assert.equal(
-                "- Agent: Claude · Opus · Effort: High · Plan",
-                line_starting({
-                    provider = "Claude",
-                    model = "Opus",
-                    thought_level = "Effort: High",
-                    mode = "Plan",
-                }, "- Agent:")
+        it("shows the provider, then the known model values", function()
+            assert.same(
+                {
+                    "- Provider: Claude",
+                    "- Model: Opus · Effort: High · Plan",
+                },
+                vim.list_slice(
+                    texts({
+                        provider = "Claude",
+                        model = "Opus",
+                        thought_level = "Effort: High",
+                        mode = "Plan",
+                    }),
+                    1,
+                    2
+                )
             )
             assert.equal(
-                "- Agent: Claude",
-                line_starting({ provider = "Claude" }, "- Agent:")
+                "- Model: ",
+                line_starting({ provider = "Claude" }, "- Model:")
             )
         end)
 
-        it("shows the name after the agent, when there is one", function()
+        it("shows the name after the model, when there is one", function()
             assert.same(
-                { "- Agent: Claude", "- Name: agentic-nvim-06" },
+                {
+                    "- Provider: Claude",
+                    "- Model: ",
+                    "- Name: agentic-nvim-06",
+                },
                 vim.list_slice(
                     texts({ provider = "Claude", name = "agentic-nvim-06" }),
                     1,
-                    2
+                    3
                 )
             )
             assert.is_nil(line_starting({ provider = "Claude" }, "- Name:"))
@@ -142,7 +153,10 @@ describe("agentic.ui.InfoPanel", function()
                 provider = "Claude",
                 auth = { kind = "api_key", label = "API key" },
             })
-            assert.same({ "- Agent: Claude", "- Account: API key" }, lines)
+            assert.same(
+                { "- Provider: Claude", "- Model: ", "- Account: API key" },
+                lines
+            )
         end)
 
         it("joins only the identity parts the account reports", function()
@@ -155,7 +169,8 @@ describe("agentic.ui.InfoPanel", function()
                 },
             })
             assert.same({
-                "- Agent: Claude",
+                "- Provider: Claude",
+                "- Model: ",
                 "- Account: Claude Pro",
                 "  - a@b.c · Pro",
             }, lines)
@@ -380,8 +395,8 @@ describe("agentic.ui.InfoPanel", function()
                 -1,
                 { details = true }
             )
-            -- Below the agent and account lines.
-            local line = vim.api.nvim_buf_get_lines(bufnr, 2, 3, false)[1]
+            -- Below the provider, model and account lines.
+            local line = vim.api.nvim_buf_get_lines(bufnr, 3, 4, false)[1]
             local spans = vim.tbl_map(function(mark)
                 return {
                     mark[2],
@@ -390,10 +405,10 @@ describe("agentic.ui.InfoPanel", function()
                 }
             end, marks)
             assert.same({
-                { 2, "5h", "AgenticBudgetWarning" },
-                { 2, "90% used", "AgenticBudgetWarning" },
-                { 2, "limit in ", "AgenticBudgetWarning" },
-                { 2, "~20m", "AgenticBudgetWarning" },
+                { 3, "5h", "AgenticBudgetWarning" },
+                { 3, "90% used", "AgenticBudgetWarning" },
+                { 3, "limit in ", "AgenticBudgetWarning" },
+                { 3, "~20m", "AgenticBudgetWarning" },
             }, spans)
         end)
     end)

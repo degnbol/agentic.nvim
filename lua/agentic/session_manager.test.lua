@@ -2542,10 +2542,11 @@ describe("agentic.SessionManager", function()
 
             session:render_info()
 
-            assert.same(
-                { "- Agent: Claude", "- Account: not logged in" },
-                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-            )
+            assert.same({
+                "- Provider: Claude",
+                "- Model: ",
+                "- Account: not logged in",
+            }, vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
             assert.spy(resize_spy).was.called(1)
             assert.equal("info", resize_spy.calls[1][2])
         end)

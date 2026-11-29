@@ -149,8 +149,8 @@ end
 --- @return agentic.ui.Chunk[][]
 function InfoPanel.lines(snap, now)
     local texts = {
-        "- Agent: "
-            .. join(snap.provider, snap.model, snap.thought_level, snap.mode),
+        "- Provider: " .. snap.provider,
+        "- Model: " .. join(snap.model, snap.thought_level, snap.mode),
     }
     if snap.name then
         table.insert(texts, "- Name: " .. snap.name)
