@@ -205,7 +205,13 @@ row:
   `web-tree-sitter.wasm` and `zsh.wasm`, committed, so the plugin needs no
   `npm install` or tree-sitter CLI at runtime. `make pi-build` builds it
   from the pinned grammar revision; `make validate` fails when `pi/dist/`
-  is stale.
+  is stale. Pin tree-sitter-zsh `77eee01` (v0.64.3) or later: from that
+  revision `>!`, `>>|`, `&>|`, `<>` etc. are operator tokens, which the
+  Lua reference relies on.
+- A named-fd redirect (`{fd}>f`) is a `file_redirect` with no operator
+  child; the operator is inside the `file_descriptor` text. In the Lua
+  reference it raises a Lua error in `redirect_operands`;
+  `shell/redirect.ts` treats it as unmodelled.
 
 ### Interface to Neovim
 Records from any agent (`pi/agents.ts`) go to the root agent's session,
