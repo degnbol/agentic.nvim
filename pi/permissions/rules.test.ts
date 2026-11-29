@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { allowKind, classify } from "./rules/classify.ts";
+import { rulesFrom } from "./rules/load.ts";
+import { loadZsh, parse } from "./shell/parse.ts";
+import { deliver, type Leaf } from "./shell/words.ts";
+
+const parser = await loadZsh(join(import.meta.dirname, "../dist"));
+const rules = rulesFrom(JSON.parse(readFileSync(join(import.meta.dirname, "rules.json"), "utf8")));
+
+/** The leaf of a one-command source. */
+function leafOf(src: string): Leaf {
+  const result = parse(parser, src);
+  assert.ok(result.ok, src);
+  const command = result.tree.rootNode.descendantsOfType("command")[0]!;
+  const env = new Map<string, string>();
+  const leaf = {
+    name: deliver(command.childForFieldName("name")!.namedChild(0)!, env)!.text,
+    words: command.childrenForFieldName("argument").map((n) => deliver(n, env, true)!),
+  };
+  result.tree.delete();
+  return leaf;
+}
+
+/** `reject`, `prompt` or the allow kind of a command at the read_only tier. */
+function outcome(src: string): string {
+  const c = classify(leafOf(src), rules);
+  if (c.deny === "every") return "reject";
+  return allowKind(c, "read_only") ?? "prompt";
+}
+
+test("the bundled rules gate mlr's code channels", () => {
+  const cases: [string, string][] = [
+    ["mlr --prepipe 'touch y; cat' cat x.tsv", "prompt"],
+    ["mlr --prepipex 'touch y' cat x.tsv", "prompt"],
+    ["mlr -s args cat x.tsv", "prompt"],
+    ["mlr --load s.mlr put '$y=1' x.tsv", "prompt"],
+    ["mlr put -f s.mlr x.tsv", "prompt"],
+    ["mlr -t filter -f s.mlr x.tsv", "prompt"],
+    ["mlr -t cat then put -f s.mlr x.tsv", "prompt"],
+    ["mlr -t put -s n=1 '$b=@n' x.tsv", "prompt"],
+    ["mlr -t cat then tee t.tsv x.tsv", "prompt"],
+    ["mlr -t cat + split -n 1 x.tsv", "prompt"],
+    ["mlr -n put 'end{print system(\"touch x\")}'", "prompt"],
+    ["mlr -n put 'end{print | \"sh\", \"x\"}'", "prompt"],
+    ["mlr -t sort -nr a x.tsv", "read_only"],
+    ["mlr -t sort -f a x.tsv", "read_only"],
+    ["mlr -t cat then sort -f a x.tsv", "read_only"],
+    ["mlr --prepipe-gunzip -t cat x.tsv.gz", "read_only"],
+  ];
+  for (const [src, expected] of cases) assert.equal(outcome(src), expected, src);
+});
+
+test("the bundled rules gate ImageMagick's msl: and @ inputs", () => {
+  const cases: [string, string][] = [
+    ["magick identify -verbose MSL:s.msl", "prompt"],
+    ["identify @list.txt", "prompt"],
+    ["identify -format '%[mean]' msl:s.msl", "prompt"],
+    ["magick identify -verbose a.png", "read_only"],
+    ["identify a.png b.jpg", "read_only"],
+  ];
+  for (const [src, expected] of cases) assert.equal(outcome(src), expected, src);
+});
+
+test("the bundled rules read tar's old-style bundle", () => {
+  const cases: [string, string][] = [
+    ["tar tfI x.tar prog", "prompt"],
+    ["tar fI x.tar prog -t", "prompt"],
+    ["tar xf a.tar", "prompt"],
+    ["tar tzf x.tar", "read_only"],
+    ["tar -tf x.tar", "read_only"],
+    ["tar -tvf x.tar", "read_only"],
+    ["bsdtar tfI x.tar prog", "prompt"],
+    ["bsdtar tf x.tar", "read_only"],
+  ];
+  for (const [src, expected] of cases) assert.equal(outcome(src), expected, src);
+});
+
+test("the bundled deny gates reject only when every parse matches", () => {
+  const cases: [string, string][] = [
+    ["rm -rf x", "reject"],
+    ["rm -f x", "reject"],
+    ["rm -r -- -f", "prompt"],
+    ["find . -delete", "reject"],
+    ["find . -name x -delete", "reject"],
+    ["date -s 12:00", "reject"],
+    ["awk '{system(\"x\")}' f", "reject"],
+    ["awk -F, '{print $1}' systems.csv", "prompt"],
+    ["awk -f stats.awk /var/log/system.log", "prompt"],
+  ];
+  for (const [src, expected] of cases) assert.equal(outcome(src), expected, src);
+});

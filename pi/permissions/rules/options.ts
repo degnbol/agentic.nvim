@@ -1,0 +1,184 @@
+/** Hinted kind per arity token (`-x`, `--name`, `-name`), in one scope. */
+export type Kinds = ReadonlyMap<string, "taker" | "boolean">;
+
+/** Whether an option word takes the next word as its value. */
+export type TakesNext = "always" | "never" | "maybe";
+
+/** The option in a word that takes a value, and its value under each parser convention: `-X=GET` gives `GET` (pflag) and `=GET` (getopt). */
+export type OptionValue = { id: string; values: string[] };
+
+/** The part of a word before its first whitespace. */
+const head = (word: string) => /^\S*/.exec(word)![0];
+
+/** Whether a word is a long option with one dash (`-delete`) per the hints: the whole word is a hinted token. */
+const isOneDashLong = (word: string, kinds: Kinds) => !word.startsWith("--") && word.length > 2 && kinds.has(word);
+
+/**
+ * Whether an option word takes the next word as its value.
+ *
+ * Args:
+ *     word: A dash word other than `-` and `--`.
+ *     kinds: The hinted kind per token.
+ *
+ * Returns:
+ *     `never` for `--x=v`. A bare `--x`, or a hinted `-name`, follows its
+ *     kind, else `maybe`. A cluster `-abc` follows its first letter that is
+ *     not a hinted boolean: a taker gives `always` as the last letter, else
+ *     `never` (the rest is its value); an unhinted letter gives `maybe`.
+ *     A cluster of hinted booleans only gives `never`.
+ */
+export function takesNext(word: string, kinds: Kinds): TakesNext {
+  if (word.startsWith("--") || isOneDashLong(word, kinds)) {
+    if (word.startsWith("--") && word.indexOf("=", 2) >= 0) return "never";
+    const kind = kinds.get(word);
+    return kind === undefined ? "maybe" : kind === "taker" ? "always" : "never";
+  }
+  const letters = word.slice(1);
+  for (let i = 0; i < letters.length; i++) {
+    const kind = kinds.get(`-${letters[i]}`);
+    if (kind === "taker") return i === letters.length - 1 ? "always" : "never";
+    if (kind !== "boolean") return "maybe";
+  }
+  return "never";
+}
+
+/**
+ * The identifiers an option word carries in every reading of a cluster. Only the
+ * text before its first whitespace counts.
+ *
+ * Args:
+ *     word: A dash word.
+ *     kinds: The hinted kind per token.
+ *
+ * Returns:
+ *     `name` for `--name[=v]` and a hinted `-name`. For `-abc`, the letters
+ *     up to and including the first that is not a hinted boolean: a later
+ *     letter may be its value.
+ */
+export function sureIdentifiers(word: string, kinds: Kinds): string[] {
+  const first = head(word);
+  if (first.startsWith("--")) {
+    const name = /^[^=]+/.exec(first.slice(2))?.[0];
+    return name ? [name] : [];
+  }
+  if (isOneDashLong(first, kinds)) return [first.slice(1)];
+  const ids: string[] = [];
+  for (const letter of first.slice(1)) {
+    ids.push(letter);
+    if (kinds.get(`-${letter}`) !== "boolean") break;
+  }
+  return ids;
+}
+
+/**
+ * The option in a word that takes a value, and that value. `--name=v` gives
+ * `v`. A hinted taker `--name` or `-name` gives the next word. In a cluster,
+ * hinted booleans are skipped and the first other letter must be a hinted
+ * taker: it gets the next word as the last letter, else the rest of the
+ * word. A rest that starts with `=` also gives the rest without it (`-X=GET`
+ * is `GET` in pflag, `=GET` in getopt).
+ *
+ * Args:
+ *     word: A dash word other than `-` and `--`.
+ *     next: The word after it.
+ *     kinds: The hinted kind per token.
+ *
+ * Returns:
+ *     The option and its values, or undefined when no option in the word
+ *     takes a value, an unhinted letter comes first, or a taker is the last
+ *     word.
+ */
+export function optionValue(word: string, next: string | undefined, kinds: Kinds): OptionValue | undefined {
+  if (word.startsWith("--") || isOneDashLong(word, kinds)) {
+    const assigned = /^--([^=]+)=(.*)$/s.exec(word);
+    if (assigned) return { id: assigned[1]!, values: [assigned[2]!] };
+    return kinds.get(word) === "taker" && next !== undefined ? { id: word.replace(/^--?/, ""), values: [next] } : undefined;
+  }
+  const letters = word.slice(1);
+  for (let i = 0; i < letters.length; i++) {
+    const letter = letters[i]!;
+    const kind = kinds.get(`-${letter}`);
+    if (kind === "taker") {
+      const rest = letters.slice(i + 1);
+      if (rest === "") return next === undefined ? undefined : { id: letter, values: [next] };
+      return { id: letter, values: rest.startsWith("=") ? [rest, rest.slice(1)] : [rest] };
+    }
+    if (kind !== "boolean") return undefined;
+  }
+  return undefined;
+}
+
+/**
+ * The identifiers one dash word with no whitespace may carry: its letters and
+ * the whole name for `-abc`, the name for `--name[=v]`. In `-abc`, a letter
+ * in `takers` ends the letters: the rest is its value.
+ *
+ * Args:
+ *     segment: One whitespace-free part of a word.
+ *     takers: Letters that take a value.
+ *
+ * Returns:
+ *     The candidates, and whether the word holds a value.
+ */
+function segmentCandidates(segment: string, takers: ReadonlySet<string>): [string[], boolean] {
+  let name = segment;
+  if (segment.startsWith("--")) {
+    const eq = segment.indexOf("=", 2);
+    if (eq >= 2) name = segment.slice(0, eq);
+  }
+  const valued = name !== segment;
+  if (name === "-" || name === "--") return [[], valued];
+  if (name.startsWith("--")) return [[name.slice(2)], valued];
+  const body = name.slice(1);
+  const out = new Set<string>();
+  for (const letter of body) {
+    out.add(letter);
+    if (takers.has(letter)) return [[...out], true];
+  }
+  out.add(body);
+  return [[...out], false];
+}
+
+/**
+ * The identifiers a word may carry as an option, over-approximated: an extra
+ * candidate can only widen an ask or deny match, and a real one is missed only
+ * when `takers` is wrong. Each whitespace-separated segment that starts with
+ * `-` is its own dash word, as perl reads `-p -i` in one word as two switches.
+ * Other segments, and every segment after a `--name=value` one, are dropped:
+ * getopt stops at the whitespace, or has taken the rest as a value.
+ *
+ * Args:
+ *     word: A word.
+ *     takers: Letters that take a value in every scope: in a cluster, the
+ *         rest of the segment is that letter's value.
+ *
+ * Returns:
+ *     The candidates; none for a word that is not a dash word.
+ */
+export function optionCandidates(word: string, takers: ReadonlySet<string>): string[] {
+  if (!word.startsWith("-")) return [];
+  const out = new Set<string>();
+  for (const segment of word.split(/\s+/)) {
+    if (!segment.startsWith("-")) continue;
+    const [candidates, valued] = segmentCandidates(segment, takers);
+    for (const c of candidates) out.add(c);
+    if (valued) break;
+  }
+  return [...out];
+}
+
+/**
+ * Whether a candidate matches a rule identifier: a letter exactly, a longer
+ * candidate when it is a prefix of the rule's name (GNU long options take
+ * abbreviations, `--out` for `--output`).
+ *
+ * Args:
+ *     candidates: The identifiers a word may carry.
+ *     rule: Identifiers of a gate.
+ *
+ * Returns:
+ *     True when some candidate matches some rule identifier.
+ */
+export function matchOptions(candidates: readonly string[], rule: readonly string[]): boolean {
+  return candidates.some((c) => rule.some((r) => (c.length === 1 ? c === r : r.startsWith(c))));
+}

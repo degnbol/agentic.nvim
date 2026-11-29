@@ -16,6 +16,9 @@ export type Word = {
   knowledge: Knowledge;
 };
 
+/** A simple command: its name without a leading system bin directory (`/usr/bin/git` is `git`), and its argument words. */
+export type Leaf = { name: string; words: readonly Word[] };
+
 /** Known variables: each name with its value, a literal that `isSafeLiteral` accepts. */
 export type Env = ReadonlyMap<string, string>;
 
