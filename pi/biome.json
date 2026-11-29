@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": { "includes": ["**/*.ts"] },
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "linter": {
+    "rules": {
+      "style": { "noNonNullAssertion": "off" },
+      "suspicious": { "noTemplateCurlyInString": "off" }
+    }
+  }
+}

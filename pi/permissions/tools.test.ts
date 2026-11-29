@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import { homedir } from "node:os";
+import { test } from "node:test";
+import { toolTarget } from "./tools.ts";
+
+const cwd = "/work/repo";
+
+test("toolTarget gives the kind and absolute paths of pi's tools", () => {
+  assert.deepEqual(toolTarget("read", { path: "src/a.ts" }, cwd), { kind: "read", paths: ["/work/repo/src/a.ts"] });
+  assert.deepEqual(toolTarget("edit", { path: "/x/a.ts", edits: [] }, cwd), { kind: "edit", paths: ["/x/a.ts"] });
+  assert.deepEqual(toolTarget("write", { path: "../b", content: "" }, cwd), { kind: "write", paths: ["/work/b"] });
+  assert.deepEqual(toolTarget("grep", { pattern: "x" }, cwd), { kind: "search", paths: ["/work/repo"] });
+  assert.deepEqual(toolTarget("find", { pattern: "*.ts", path: "src" }, cwd), { kind: "search", paths: ["/work/repo/src"] });
+  assert.deepEqual(toolTarget("ls", {}, cwd), { kind: "search", paths: ["/work/repo"] });
+  assert.deepEqual(toolTarget("bash", { command: "ls" }, cwd), { kind: "execute", command: "ls", paths: [] });
+});
+
+test("toolTarget resolves a path as pi does", () => {
+  const paths = ["@a", "~", "~/a", "file:///x/a", "a\u00A0b"].map((path) => toolTarget("read", { path }, cwd).paths[0]);
+  assert.deepEqual(paths, ["/work/repo/a", homedir(), `${homedir()}/a`, "/x/a", "/work/repo/a b"]);
+});
+
+test("toolTarget gives kind other for an unknown tool or invalid input", () => {
+  for (const [name, input] of [
+    ["lsp", { operation: "hover" }],
+    ["powershell", { command: "ls" }],
+    ["bash", { command: 1 }],
+    ["read", {}],
+    ["grep", { pattern: "x", path: 2 }],
+  ] as const) {
+    assert.deepEqual(toolTarget(name, input, cwd), { kind: "other", paths: [] }, name);
+  }
+});

@@ -151,7 +151,7 @@ test("a previous summary leads the messages, as in the live session, and its too
   assert.match(result!.compaction!.summary, /<tools-used-before-summary>grep, read, bash<\/tools-used-before-summary>/);
   const messages = calls[0]!.context.messages;
   assert.equal(messages[1]!.role, "user");
-  assert.match(texts(messages[1]).join(""), /compacted into the following summary:\n\n<summary>\n<system-reminder>[^]*Summary:\nEARLIER\n<\/summary>/);
+  assert.match(texts(messages[1]).join(""), /compacted into the following summary:\n\n<summary>\n<system-reminder>[\s\S]*Summary:\nEARLIER\n<\/summary>/);
   assert.deepEqual(messages.slice(2, -1), TURNS.slice(0, 9));
 });
 
@@ -204,7 +204,7 @@ test("a reply without a <summary> block is asked for once more, then taken whole
   assert.equal(retried.calls.length, 2);
   const [first, second] = retried.calls.map((call) => texts(call.context.messages.at(-1)).join(""));
   assert.ok(second!.startsWith(first!));
-  assert.match(second!.slice(first!.length), /^\n\nFor this reply only: [^]*do not answer it/);
+  assert.match(second!.slice(first!.length), /^\n\nFor this reply only: [\s\S]*do not answer it/);
   assert.deepEqual(retried.calls[1]!.context.messages.slice(0, -1), retried.calls[0]!.context.messages.slice(0, -1));
   assert.equal((result?.compaction?.details as { summary: string } | undefined)?.summary, "BODY");
 
