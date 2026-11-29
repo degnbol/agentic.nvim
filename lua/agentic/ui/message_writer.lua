@@ -3451,7 +3451,10 @@ function MessageWriter:update_tool_call_block(tool_call_block)
             "Tool call update for unknown block: "
                 .. tostring(tool_call_block.tool_call_id),
             vim.log.levels.WARN,
-            { title = "Agentic sync: missing tracker" }
+            {
+                title = "Agentic sync: missing tracker",
+                key = "tool-call-update-unknown-block",
+            }
         )
         return
     end

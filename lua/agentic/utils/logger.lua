@@ -47,13 +47,47 @@ local function format_debug_message(...)
     return log_parts
 end
 
+--- Keys of the notifications shown in this Neovim session, for the calls
+--- that give a `key` and no `shown` set.
+--- @type table<string, true>
+local session_shown = {}
+
+--- @class agentic.utils.Logger.NotifyOpts
+--- @field title? string
+--- @field key? string Identity of the notification. Default: its level and text
+--- @field shown? table<string, true> Keys shown so far, updated by the call. Default: one set for the Neovim session
+
+--- Show a notification. A call that gives `key` or `shown` is hidden when
+--- its key is in the shown set and its level is below ERROR. A call that
+--- gives neither always shows. With `Config.log` set, every call is written
+--- to the log (`debug_to_file`), shown or hidden.
 --- @param msg string Content of the notification to show to the user.
 --- @param level vim.log.levels|nil One of the values from `vim.log.levels`. Defaults to WARN
---- @param opts table|nil Optional parameters. Unused by default.
+--- @param opts agentic.utils.Logger.NotifyOpts|nil Only `title` goes to `vim.notify`
 function Logger.notify(msg, level, opts)
+    msg = tostring(msg)
+    level = level or vim.log.levels.WARN
+    opts = opts or {}
+    local caller = debug.getinfo(2, "Sl")
+    local shown = opts.shown or session_shown
+    local key = opts.key or (level .. "\n" .. msg)
+    local hidden = (opts.key or opts.shown) ~= nil
+        and level < vim.log.levels.ERROR
+        and shown[key] == true
+    shown[key] = true
+    Logger.debug_to_file(
+        "notify from " .. caller.short_src .. ":" .. caller.currentline,
+        hidden and "hidden" or "shown",
+        "level " .. level,
+        opts.title or "",
+        msg
+    )
+    if hidden then
+        return
+    end
+
     vim.schedule(function()
-        local ok, res =
-            pcall(vim.notify, msg, level or vim.log.levels.WARN, opts or {})
+        local ok, res = pcall(vim.notify, msg, level, { title = opts.title })
 
         if not ok then
             print(
@@ -64,11 +98,6 @@ function Logger.notify(msg, level, opts)
             )
         end
     end)
-end
-
-local mkdir_ok, mkdir_err = pcall(vim.fn.mkdir, Logger.LOG_DIR, "p")
-if not mkdir_ok then
-    Logger.notify("Log folder: " .. mkdir_err)
 end
 
 --- Print a debug message that can be read by `:messages`
@@ -106,6 +135,11 @@ function Logger.debug_to_file(...)
         reported_write_error = true
         Logger.notify("Debug log: " .. err)
     end
+end
+
+local mkdir_ok, mkdir_err = pcall(vim.fn.mkdir, Logger.LOG_DIR, "p")
+if not mkdir_ok then
+    Logger.notify("Log folder: " .. mkdir_err)
 end
 
 return Logger

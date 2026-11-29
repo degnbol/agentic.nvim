@@ -302,6 +302,22 @@ describe("agentic.pi.PiClient", function()
         assert.equal(2, #named(log, "taken"))
     end)
 
+    it("gives each process its own set of shown notifications", function()
+        client:create_session("/w", recording(), function() end)
+        client:create_session("/w", recording(), function() end)
+        local notice = { id = "u1", method = "notify", message = "rate" }
+        processes[1]:ui_request(notice)
+        processes[1]:ui_request(notice)
+        processes[2]:ui_request(notice)
+
+        local sets = vim.tbl_map(function(call)
+            return call[3].shown
+        end, notify_stub.calls)
+        assert.equal(3, #sets)
+        assert.is_true(sets[1] == sets[2])
+        assert.is_true(sets[1] ~= sets[3])
+    end)
+
     it(
         "shows a multi-replacement edit's diff before asking, then rejects",
         function()

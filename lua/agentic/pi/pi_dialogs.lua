@@ -13,10 +13,11 @@ local NOTIFY_LEVELS = {
 }
 
 --- Show an extension UI request and answer it. Fire-and-forget requests get
---- no answer: `notify` is shown, the others are dropped.
+--- no answer: `notify` goes to `Logger.notify`, the others are dropped.
 --- @param request table An `extension_ui_request`
 --- @param respond fun(response: table) Sends the `extension_ui_response` fields
-function M.show(request, respond)
+--- @param shown table<string, true> Keys of the notifications shown so far, used only by `notify`
+function M.show(request, respond, shown)
     local method = request.method
     local title = request.title or ""
     if method == "select" then
@@ -42,7 +43,7 @@ function M.show(request, respond)
         Logger.notify(
             request.message or "",
             NOTIFY_LEVELS[request.notifyType] or vim.log.levels.INFO,
-            { title = "pi" }
+            { title = "pi", shown = shown }
         )
     end
 end

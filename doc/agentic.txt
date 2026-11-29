@@ -615,9 +615,8 @@ they find no file, they open the edited file at that row's line. A count is
 ignored there.
 
 A `to_input` key moves to an input and runs there as typed, at the input's
-cursor, with its count, register and user mappings: from a background
-subagent's transcript to its message input (|agentic-subagents|), from the
-chat, a panel or any other transcript to the session's. It uses the input's
+cursor, with its count, register and user mappings: from the chat, a panel
+or a transcript to the session's input. It uses the input's
 window in the current tabpage, else opens the input panel below the chat's
 window (|agentic-buffers|) when the current tabpage shows the chat, else
 opens one below the current window.
@@ -1006,7 +1005,6 @@ subagent's or the skeptic's ACP session:
     Chat                      `agentic://<cid>`
     Panel                     `agentic://<cid>/<panel>`
     Subagent transcript       `agentic://<cid>/subagent/<agent key>`
-    Subagent message input    `agentic://<cid>/subagent/<agent key>/input`
     Skeptic transcript        `agentic://<cid>/skeptic/<skeptic key>`
 
 |:edit|, |:split|, |:tabedit|, |gf|, |CTRL-W_f| and |CTRL-W_gf| on a name
@@ -1202,13 +1200,7 @@ ends the subagents that the provider then reports ended.
 A permission prompt from a subagent whose transcript has no window in the
 current tabpage shows on the chat (|agentic-permissions-prompt|).
 
-A `to_input` key in a background subagent's transcript opens its message
-input. `:w` there sends the text to the subagent through the main agent, as
-your prompt in the chat; `@path` stays text. A blocking subagent has no
-message input: in its transcript, `to_input` keys go to the session's input.
-A background subagent from a saved history gets its input when it runs again.
-
-`<C-c>` in a subagent's transcript or message input sends the interrupt to
+`<C-c>` in a subagent's transcript sends the interrupt to
 that subagent; the main agent's turn goes on.
 
 Transcripts are saved with the session (|agentic-buffers|) and come back on a
@@ -1445,6 +1437,12 @@ limit that reset to file buffers, add this once snacks is loaded:
 to `agentic/agentic.log` under |stdpath()| `log`, e.g.
 `~/.local/state/nvim/agentic/agentic.log`; at 10 MB the file moves to
 `agentic.log.1`, replacing the previous one. The two are independent.
+
+An info or warning notification from a pi extension shows once per distinct
+message for each pi process. A few warnings that repeat, such as "Tool call
+update for unknown block", show once per Neovim session. Other notifications
+and all errors show each time. With `log` set, `agentic.log` has every
+notification, shown or hidden.
 
 Text the provider process writes outside the protocol shows as a warning, once
 per distinct message. With `log` set, the full text is in `agentic.log`.

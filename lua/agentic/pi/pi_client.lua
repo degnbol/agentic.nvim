@@ -211,6 +211,8 @@ function PiClient:_open(cwd, extra_args, timeout_ms, callback)
     --- @type string|nil
     local session_id
     local finished = false
+    --- @type table<string, true>
+    local shown_notices = {}
     --- @type agentic.pi.PiProcess
     local process
     process = PiProcess:new({
@@ -224,7 +226,7 @@ function PiClient:_open(cwd, extra_args, timeout_ms, callback)
             end
         end,
         on_ui_request = function(request)
-            self:_on_ui_request(session_id, process, request)
+            self:_on_ui_request(session_id, process, request, shown_notices)
         end,
         on_exit = function()
             if session_id then
@@ -636,14 +638,15 @@ end
 --- @param session_id string|nil Nil while the session is being set up
 --- @param process agentic.pi.PiProcess
 --- @param request table An `extension_ui_request`
-function PiClient:_on_ui_request(session_id, process, request)
+--- @param shown_notices table<string, true> Keys of the notifications the process has shown
+function PiClient:_on_ui_request(session_id, process, request, shown_notices)
     local session = session_id and self._sessions[session_id]
     local subscriber = session_id and self.subscribers[session_id]
     local call = PiPermission.parse(request)
     if not call then
         PiDialogs.show(request, function(response)
             process:respond_ui(request.id, response)
-        end)
+        end, shown_notices)
         return
     end
     if not (session and subscriber and session.process == process) then
