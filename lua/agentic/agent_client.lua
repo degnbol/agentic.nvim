@@ -6,7 +6,6 @@
 --- @field provider_name agentic.UserConfig.ProviderName Config key of the provider this client runs
 --- @field provider_config agentic.UserConfig.Pi
 --- @field agent_info? agentic.acp.AgentInfo
---- @field agent_capabilities? agentic.acp.AgentCapabilities
 --- @field auth_status? agentic.acp.AuthStatus Identity the agent process authenticates with; nil while none is reported, which is distinct from a reported `kind = "none"`
 --- @field usage_limit agentic.acp.UsageLimit The provider account's usage limit. A restart keeps it
 local AgentClient = {}
@@ -348,14 +347,6 @@ end
 --- @return string|nil task_id Nil when it is not a launch's reply
 function AgentClient:launch_reply_task(_update)
     return nil
-end
-
---- Whether a replayed prompt is one the provider adds itself during a
---- session/load replay, not one the user sent.
---- @param _text string
---- @return boolean
-function AgentClient:is_replay_only_prompt(_text)
-    return false
 end
 
 --- The shell the provider's execute tool runs commands in, when the client

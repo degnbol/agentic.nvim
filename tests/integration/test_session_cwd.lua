@@ -21,7 +21,6 @@ _G.bind = function(s, id)
     s.session_id = id
     s.chat_history.chat_id = id
     s.chat_history.session_id = id
-    s.agent.agent_capabilities = { loadSession = true }
     s.agent._send_request = function(_, method, _, cb)
         if method == "session/load" then _G.load_cb = cb end
     end

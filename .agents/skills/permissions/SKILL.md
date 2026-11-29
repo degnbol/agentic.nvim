@@ -28,7 +28,9 @@ below reduces prompt fatigue inside that escalation surface; the one
 exception that *grants* new authorisation is `/grant`, which compensates
 with git-recoverability gates.
 
-For the claude provider, a PreToolUse hook (`permission_hook.lua`, matcher
+No hook runs now: nothing exports `AGENTIC_SOCK`, so `permission_hook.sh`
+exits at once. What follows describes it until it is removed. For the claude
+provider, a PreToolUse hook (`permission_hook.lua`, matcher
 `Bash|Write|Edit`) also runs `decide` before the SDK's check, which in auto
 mode is an LLM classifier in place of the `canUseTool` prompt. Its `deny`
 always holds; its `allow` can still fall through to the SDK (in auto mode, or when a settings deny/ask rule

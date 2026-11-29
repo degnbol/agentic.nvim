@@ -93,7 +93,6 @@ local function with_turn_state(session)
     session._foreground = session._foreground or "idle"
     session._untaken = session._untaken or {}
     session._taken = session._taken or {}
-    session._replaying = SessionManager._replaying
     session._turn_open = SessionManager._turn_open
     session._in_flight = SessionManager._in_flight
     return session
@@ -307,7 +306,6 @@ describe("agentic.SessionManager", function()
                 },
                 _sync_history_context = function() end,
                 _persist_history = SessionManager._persist_history,
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
                 _history_changed = SessionManager._history_changed,
                 _sync_modified = SessionManager._sync_modified,
@@ -376,7 +374,6 @@ describe("agentic.SessionManager", function()
                         table.insert(notices, notice)
                     end,
                 },
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
                 _on_notice = SessionManager._on_notice,
                 _on_compaction_update = SessionManager._on_compaction_update,
@@ -480,7 +477,6 @@ describe("agentic.SessionManager", function()
                 _update_chat_header = function() end,
                 chat_history = ChatHistory:new(),
                 _sync_modified = SessionManager._sync_modified,
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
                 _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
@@ -537,7 +533,6 @@ describe("agentic.SessionManager", function()
                 _update_chat_header = function() end,
                 chat_history = ChatHistory:new(),
                 _sync_modified = SessionManager._sync_modified,
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
                 _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
@@ -605,7 +600,6 @@ describe("agentic.SessionManager", function()
                 _update_chat_header = update_chat_header or noop,
                 chat_history = ChatHistory:new(),
                 _sync_modified = SessionManager._sync_modified,
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
                 _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
@@ -653,11 +647,11 @@ describe("agentic.SessionManager", function()
 
         it("keeps the load state", function()
             local session = make_session()
-            session._load_state = "loading"
+            session._loading = true
 
             session:_reset_conversation()
 
-            assert.equal("loading", session._load_state)
+            assert.is_true(session._loading)
         end)
 
         it("renders the info panel without the usage", function()
@@ -808,7 +802,7 @@ describe("agentic.SessionManager", function()
             local session = {
                 session_id = nil, -- skip the cancel/clear-content block
                 agent = { state = "ready", usage_limit = limit },
-                _load_state = "loading",
+                _loading = true,
                 _session_epoch = 0,
                 permission_manager = {
                     clear = function() end,
@@ -831,7 +825,6 @@ describe("agentic.SessionManager", function()
                 _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
-                _set_load_state = SessionManager._set_load_state,
                 _advance_session_epoch = SessionManager._advance_session_epoch,
                 _submit_defer_reason = SessionManager._submit_defer_reason,
                 _submit_hold = SessionManager._submit_hold,
@@ -841,10 +834,10 @@ describe("agentic.SessionManager", function()
 
             -- As `new_session` runs them.
             session:_cancel_session()
-            assert.equal("loading", session._load_state)
+            assert.is_true(session._loading)
             session:_advance_session_epoch()
 
-            assert.is_nil(session._load_state)
+            assert.is_falsy(session._loading)
             -- Only the fresh session's own readiness is left to wait on.
             assert.equal("not_ready", session:_submit_defer_reason("hello"))
             -- The usage limit is the provider account's.
@@ -876,7 +869,6 @@ describe("agentic.SessionManager", function()
                 _is_first_message = true,
                 agent = {
                     state = "ready",
-                    agent_capabilities = { loadSession = true },
                     subscribers = {},
                     load_session = function(
                         _self,
@@ -961,8 +953,6 @@ describe("agentic.SessionManager", function()
                 _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
-                _set_load_state = SessionManager._set_load_state,
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
                 _build_handlers = SessionManager._build_handlers,
                 _grant_command = { apply_defaults = noop },
@@ -1003,7 +993,7 @@ describe("agentic.SessionManager", function()
                 cwd = "/tmp",
                 model = "m",
             }, session._pending_load)
-            assert.is_nil(session._load_state)
+            assert.is_falsy(session._loading)
             assert.is_nil(captured_load_cb)
         end)
 
@@ -1017,24 +1007,12 @@ describe("agentic.SessionManager", function()
             assert.is_nil(session._pending_load)
         end)
 
-        it("sends a load for an agent with no capabilities", function()
-            local saved = ChatHistory:new("chat-1")
-            saved.session_id = "acp-1"
-            assert.is_nil(saved:save(vim.uv.fs_realpath("/tmp")))
-            local session = make_load_session()
-            session.agent.agent_capabilities = nil
-
-            session:_do_load_acp_session("chat-1", "/tmp")
-
-            assert.is_not_nil(captured_load_cb)
-        end)
-
         it("enters a load state while the load is in flight", function()
             local session = make_load_session()
 
             session:_do_load_acp_session("test-session-id", "/tmp")
 
-            assert.equal("loading", session._load_state)
+            assert.is_true(session._loading)
         end)
 
         it("clears the outgoing session's permission state", function()
@@ -1060,7 +1038,7 @@ describe("agentic.SessionManager", function()
 
                 session:_do_load_acp_session("test-session-id", "/tmp")
 
-                assert.equal("loading", session._load_state)
+                assert.is_true(session._loading)
             end)
 
             it("takes the title of the saved file", function()
@@ -1143,7 +1121,7 @@ describe("agentic.SessionManager", function()
             -- Simulate successful completion
             captured_load_cb(nil, nil)
 
-            assert.is_nil(session._load_state)
+            assert.is_falsy(session._loading)
         end)
 
         it("writes nothing after the session is destroyed", function()
@@ -1189,12 +1167,12 @@ describe("agentic.SessionManager", function()
             -- Simulate failure
             captured_load_cb(nil, { message = "not found" })
 
-            assert.is_nil(session._load_state)
+            assert.is_falsy(session._loading)
             notify_stub:revert()
         end)
 
-        -- session_id is assigned before the load RPC, so without this flag the
-        -- readiness check reads clear while the session is still replaying.
+        -- session_id is assigned before the load starts pi, so without this
+        -- flag the readiness check reads clear while pi opens the session.
         it("defers submits for the length of the load", function()
             local session = with_turn_state(make_load_session())
             session.agent.state = "ready"
@@ -1248,37 +1226,40 @@ describe("agentic.SessionManager", function()
             )
         end
 
-        it("falls back quietly when the agent cannot load", function()
-            local session = make_load_session()
-            session.agent.agent_capabilities = { loadSession = false }
-            session.agent.load_session = AgentClientMock.load_session
-            session.agent.ERROR_CODES = AgentClientMock.ERROR_CODES
-            local send = spy.new(function() end)
-            session.agent._send_request = send
-            local read_stub = spy.stub(ChatHistory, "read_saved")
-            read_stub:returns({
-                session_id = "test-session-id",
-                title = "",
-                timestamp = 0,
-                messages = { { type = "user", text = "hi" } },
-            })
-            local notify_stub = spy.stub(Logger, "notify")
-            local fallback = spy.new(function() end)
-            session._new_session_after_failed_load = fallback
-            local render = spy.new(function() end)
-            session._render_history = render
+        it(
+            "re-creates from the rendered history when the agent cannot load",
+            function()
+                local session = make_load_session()
+                session.agent.load_error = { code = -32603, message = "gone" }
+                session.agent.load_session = AgentClientMock.load_session
+                session.agent.ERROR_CODES = AgentClientMock.ERROR_CODES
+                local send = spy.new(function() end)
+                session.agent._send_request = send
+                local read_stub = spy.stub(ChatHistory, "read_saved")
+                read_stub:returns({
+                    session_id = "test-session-id",
+                    title = "",
+                    timestamp = 0,
+                    messages = { { type = "user", text = "hi" } },
+                })
+                local notify_stub = spy.stub(Logger, "notify")
+                local fallback = spy.new(function() end)
+                session._new_session_after_failed_load = fallback
+                local render = spy.new(function() end)
+                session._render_history = render
 
-            session:_do_load_acp_session("test-session-id", "/tmp")
-            read_stub:revert()
-            notify_stub:revert()
+                session:_do_load_acp_session("test-session-id", "/tmp")
+                read_stub:revert()
+                notify_stub:revert()
 
-            assert.spy(send).was.called(0)
-            assert.spy(notify_stub).was.called(0)
-            assert.equal("test-session-id", fallback.calls[1][2])
-            assert.equal("hi", fallback.calls[1][3].messages[1].text)
-            assert.spy(render).was.called(0)
-            assert.is_nil(session._load_state)
-        end)
+                assert.spy(send).was.called(0)
+                assert.spy(notify_stub).was.called(1)
+                assert.equal("test-session-id", fallback.calls[1][2])
+                assert.equal("hi", fallback.calls[1][3].messages[1].text)
+                assert.spy(render).was.called(1)
+                assert.is_false(session._loading)
+            end
+        )
 
         -- The success branch is the only drain on this path, and the failure
         -- branch must not also drain — it reaches one via the local-history
@@ -1361,7 +1342,7 @@ describe("agentic.SessionManager", function()
                 -- Step 3: load completes, its load state ends
                 assert.is_not_nil(captured_load_cb)
                 captured_load_cb(nil, nil) -- success
-                assert.is_nil(session._load_state)
+                assert.is_falsy(session._loading)
 
                 -- Step 4: stale create_session response arrives AFTER load
                 -- This is the race: no load state, but epoch mismatch
@@ -1521,135 +1502,6 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("_replay_entry", function()
-        --- A session whose root is `root`, with the file's subagent `c-file`.
-        --- @return agentic.SessionManager
-        local function make_session()
-            return {
-                session_id = "root",
-                chat_history = { subagents = { ["c-file"] = {} } },
-                agent = {
-                    subagent_task_id = function(_, update)
-                        return update.tag
-                    end,
-                    is_replay_only_prompt = function(_, text)
-                        return text == "summary"
-                    end,
-                },
-                _replay_entry = SessionManager._replay_entry,
-            } --[[@as agentic.SessionManager]]
-        end
-
-        --- @param text string
-        --- @param source string
-        --- @return { kind: string, args: table }
-        local function user_chunk(text, source)
-            return {
-                kind = "on_session_update",
-                args = {
-                    {
-                        sessionUpdate = "user_message_chunk",
-                        content = { type = "text", text = text },
-                    },
-                    source,
-                },
-            }
-        end
-
-        it("keys a main prompt, which starts a tail", function()
-            assert.same(
-                { key = "prompt:go", starts = true },
-                make_session():_replay_entry(user_chunk("go", "root"))
-            )
-        end)
-
-        it("keys a replay-only prompt, which starts no tail", function()
-            assert.same(
-                { key = "prompt:summary", starts = false },
-                make_session():_replay_entry(user_chunk("summary", "root"))
-            )
-        end)
-
-        it("gives a metadata chunk no key", function()
-            assert.same(
-                { starts = false },
-                make_session():_replay_entry(user_chunk("<env>x</env>", "root"))
-            )
-        end)
-
-        it("gives a child's prompt no entry, with no agent entry", function()
-            assert.is_nil(make_session():_replay_entry(user_chunk("go", "c1")))
-        end)
-
-        it("gives a tagged update on the root no entry", function()
-            local held = user_chunk("go", "root")
-            held.args[1].tag = "toolu_1"
-            assert.is_nil(make_session():_replay_entry(held))
-        end)
-
-        it("keys a main tool call and a main message row", function()
-            local session = make_session()
-            assert.same(
-                { key = "tool:t1", starts = true },
-                session:_replay_entry({
-                    kind = "on_tool_call",
-                    args = { { tool_call_id = "t1" }, "root" },
-                })
-            )
-            assert.same(
-                { key = "message:m1", starts = true },
-                session:_replay_entry({
-                    kind = "on_session_update",
-                    args = {
-                        { sessionUpdate = "session_message", messageId = "m1" },
-                        "root",
-                    },
-                })
-            )
-        end)
-
-        it("gives a subagent's tool call no entry by its tag", function()
-            assert.is_nil(make_session():_replay_entry({
-                kind = "on_tool_call",
-                args = {
-                    { tool_call_id = "t1", task_id = "toolu_1" },
-                    "root",
-                },
-            }))
-        end)
-
-        it("gives a tool call update and a subagent update no entry", function()
-            local session = make_session()
-            assert.is_nil(session:_replay_entry({
-                kind = "on_tool_call_update",
-                args = { { tool_call_id = "t1" }, "root" },
-            }))
-            assert.is_nil(session:_replay_entry({
-                kind = "on_session_update",
-                args = {
-                    { sessionUpdate = "subagent_update", sessionId = "c9" },
-                    "root",
-                },
-            }))
-        end)
-
-        it("gives main agent text an unkeyed entry", function()
-            assert.same(
-                { starts = false },
-                make_session():_replay_entry({
-                    kind = "on_session_update",
-                    args = {
-                        {
-                            sessionUpdate = "agent_message_chunk",
-                            content = { type = "text", text = "x" },
-                        },
-                        "root",
-                    },
-                })
-            )
-        end)
-    end)
-
     describe("_send_synthetic_prompt", function()
         it("sends the prompt with a synthetic user row", function()
             local dispatch = spy.new(function() end)
@@ -1719,7 +1571,6 @@ describe("agentic.SessionManager", function()
                 _foreground = "idle",
                 _untaken = {},
                 _taken = {},
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
             } --[[@as agentic.SessionManager]]
             session.main_view = fake_main_view(session)
@@ -2031,10 +1882,6 @@ describe("agentic.SessionManager", function()
             return notice_spy.calls[1][2]
         end
 
-        it("leaves a load's replay open", function()
-            assert.is_true(notice_for({ _load_state = "loading" }).mid_turn)
-        end)
-
         -- `stop_generation` clears `is_generating` before the callback runs.
         it("leaves a stopped turn open until its callback", function()
             assert.is_true(notice_for({ _foreground = "running" }).mid_turn)
@@ -2062,7 +1909,6 @@ describe("agentic.SessionManager", function()
                 _foreground = "idle",
                 _untaken = {},
                 _taken = {},
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
             }
             return session
@@ -2266,7 +2112,6 @@ describe("agentic.SessionManager", function()
                 _foreground = "idle",
                 _untaken = {},
                 _taken = {},
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
             } --[[@as agentic.SessionManager]]
             return session, notice_spy
@@ -2418,7 +2263,6 @@ describe("agentic.SessionManager", function()
                 _foreground = "idle",
                 _untaken = {},
                 _taken = {},
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
             } --[[@as agentic.SessionManager]]
             return session, notice_spy
@@ -2462,7 +2306,6 @@ describe("agentic.SessionManager", function()
                 _foreground = "idle",
                 _untaken = {},
                 _taken = {},
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
             } --[[@as agentic.SessionManager]]
 
@@ -3355,7 +3198,7 @@ describe("agentic.SessionManager", function()
         end)
 
         it("lowercases the kind before dispatching", function()
-            -- opencode capitalises kinds; display_kind hides the difference.
+            -- display_kind hides the casing of a kind.
             local session, recorded = make_session({
                 kind = "Edit",
                 status = "completed",
@@ -3590,7 +3433,6 @@ describe("agentic.SessionManager", function()
                 },
                 _view_for = SessionManager._view_for,
                 _try_record_edit_range = SessionManager._try_record_edit_range,
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
             } --[[@as agentic.SessionManager]]
             with_subagents(session)
@@ -3722,7 +3564,6 @@ describe("agentic.SessionManager", function()
                 config_options = { current_model_id = noop },
                 _sync_history_context = SessionManager._sync_history_context,
                 _persist_history = SessionManager._persist_history,
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
                 _history_changed = SessionManager._history_changed,
                 _sync_modified = SessionManager._sync_modified,
@@ -3931,7 +3772,6 @@ describe("agentic.SessionManager", function()
                 config_options = { current_model_id = noop },
                 _sync_history_context = SessionManager._sync_history_context,
                 _persist_history = SessionManager._persist_history,
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
                 _history_changed = SessionManager._history_changed,
                 _sync_modified = SessionManager._sync_modified,
@@ -4375,7 +4215,7 @@ describe("agentic.SessionManager", function()
 
                 it("returns the cause of a held relay", function()
                     local session = refusing_session({ stopReason = "refusal" })
-                    session._load_state = "loading"
+                    session._loading = true
 
                     assert.equal(
                         "the session is still loading",
@@ -4441,7 +4281,7 @@ describe("agentic.SessionManager", function()
 
             it("returns the cause of a held prompt", function()
                 local session = make_session(nil, nil, {})
-                session._load_state = "loading"
+                session._loading = true
 
                 assert.equal(
                     "the session is still loading",
@@ -5581,7 +5421,6 @@ describe("agentic.SessionManager", function()
                 _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
                 _in_flight = SessionManager._in_flight,
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
                 _run_local_command = SessionManager._run_local_command,
                 _drain_queue = SessionManager._drain_queue,
@@ -5792,7 +5631,6 @@ describe("agentic.SessionManager", function()
                 _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
                 _in_flight = SessionManager._in_flight,
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
             } --[[@as agentic.SessionManager]]
         end
@@ -5807,9 +5645,9 @@ describe("agentic.SessionManager", function()
             assert.equal("in_flight", session:_submit_defer_reason("hello"))
         end)
 
-        it("defers while a session/load is in flight", function()
+        it("defers while a load is in flight", function()
             local session = ready_session()
-            session._load_state = "loading"
+            session._loading = true
             assert.equal("loading", session:_submit_defer_reason("hello"))
         end)
 
@@ -5878,7 +5716,6 @@ describe("agentic.SessionManager", function()
                 },
                 session_id = "s-1",
                 _advance_session_epoch = SessionManager._advance_session_epoch,
-                _set_load_state = SessionManager._set_load_state,
                 _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
@@ -5887,7 +5724,6 @@ describe("agentic.SessionManager", function()
                 _submit_defer_reason = SessionManager._submit_defer_reason,
                 _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
             } --[[@as agentic.SessionManager]]
             with_turn_state(with_subagents(session))
@@ -5908,7 +5744,6 @@ describe("agentic.SessionManager", function()
                 is_generating = true,
                 widget = { set_running = running },
                 _advance_session_epoch = SessionManager._advance_session_epoch,
-                _set_load_state = SessionManager._set_load_state,
                 _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
@@ -5928,23 +5763,20 @@ describe("agentic.SessionManager", function()
         it("ends the outgoing load", function()
             local session = {
                 _session_epoch = 0,
-                _load_state = "holding",
-                _replay_hold = {},
+                _loading = true,
                 widget = { set_running = function() end },
                 _advance_session_epoch = SessionManager._advance_session_epoch,
                 _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
                 _set_generating = SessionManager._set_generating,
-                _set_load_state = SessionManager._set_load_state,
                 _sync_modified = function() end,
             } --[[@as agentic.SessionManager]]
             with_turn_state(with_subagents(session))
 
             session:_advance_session_epoch()
 
-            assert.is_nil(session._load_state)
-            assert.is_nil(session._replay_hold)
+            assert.is_false(session._loading)
         end)
 
         -- The refused callback is what would have cleared it.
@@ -5961,7 +5793,6 @@ describe("agentic.SessionManager", function()
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
                 _set_generating = SessionManager._set_generating,
-                _set_load_state = SessionManager._set_load_state,
                 _sync_modified = function() end,
             } --[[@as agentic.SessionManager]]
             with_turn_state(with_subagents(session))
@@ -5972,66 +5803,14 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("_set_load_state", function()
-        --- @type integer
-        local chat
-
-        before_each(function()
-            -- Not a scratch buffer: `nofile` keeps `modified` false.
-            chat = vim.api.nvim_create_buf(false, false)
-        end)
-
-        after_each(function()
-            vim.api.nvim_buf_delete(chat, { force = true })
-        end)
-
-        --- A session whose history holds an unsaved prompt.
-        --- @return agentic.SessionManager
-        local function make_session()
-            local history = ChatHistory:new()
-            history:add_message({ type = "user", text = "hi" })
-            return with_turn_state(with_subagents({
-                chat_history = history,
-                widget = { buf_nrs = { agent = chat } },
-                _set_load_state = SessionManager._set_load_state,
-                _sync_modified = SessionManager._sync_modified,
-            } --[[@as agentic.SessionManager]]))
-        end
-
-        it("holds a replay only while holding", function()
-            local session = make_session()
-            for _, case in ipairs({
-                { state = "holding", hold = {} },
-                { state = "loading", hold = nil },
-                { state = "dropping", hold = nil },
-                { state = nil, hold = nil },
-            }) do
-                session:_set_load_state(case.state)
-                assert.same(case.hold, session._replay_hold)
-            end
-        end)
-
-        -- A history a load is filling counts as saved.
-        it("resyncs the chat's modified flag", function()
-            local session = make_session()
-
-            session:_set_load_state("loading")
-            assert.is_false(vim.bo[chat].modified)
-
-            session:_set_load_state(nil)
-            assert.is_true(vim.bo[chat].modified)
-        end)
-    end)
-
     describe("_refresh", function()
-        --- @param load_state agentic.SessionManager.LoadState|nil
+        --- @param loading boolean
         --- @return agentic.SessionManager
-        local function make_session(load_state)
+        local function make_session(loading)
             local noop = function() end
             local session = with_turn_state(with_subagents({
                 is_generating = false,
-                _load_state = load_state,
-                _replay_hold = load_state == "holding" and {} or nil,
+                _loading = loading,
                 widget = {},
                 message_writer = { reset_turn_state = noop },
                 tail_lines = { clear_step = spy.new(noop), show_prompts = noop },
@@ -6039,35 +5818,21 @@ describe("agentic.SessionManager", function()
                 _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
-                _set_load_state = SessionManager._set_load_state,
-                _take_replay_update = SessionManager._take_replay_update,
                 _sync_modified = noop,
             } --[[@as agentic.SessionManager]]))
             return session
         end
 
-        it("drops the rest of a held replay", function()
-            local session = make_session("holding")
+        it("leaves a load to its callback", function()
+            local session = make_session(true)
 
             session:_refresh()
 
-            assert.equal("dropping", session._load_state)
-            assert.is_true(
-                session:_take_replay_update("on_session_update", {}, nil)
-            )
-            assert.is_nil(session._replay_hold)
-        end)
-
-        it("ends a load that holds no replay", function()
-            local session = make_session("loading")
-
-            session:_refresh()
-
-            assert.is_nil(session._load_state)
+            assert.is_true(session._loading)
         end)
 
         it("clears the step a lost callback left shown", function()
-            local session = make_session(nil)
+            local session = make_session(false)
 
             session:_refresh()
 
@@ -6178,7 +5943,6 @@ describe("agentic.SessionManager", function()
                 _update_chat_header = function() end,
                 chat_history = ChatHistory:new(),
                 _sync_modified = SessionManager._sync_modified,
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
                 _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
@@ -6255,7 +6019,6 @@ describe("agentic.SessionManager", function()
                 _foreground = "idle",
                 _untaken = {},
                 _taken = {},
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
                 _on_tool_call_update = SessionManager._on_tool_call_update,
                 _on_permission_decided = SessionManager._on_permission_decided,
@@ -7174,12 +6937,6 @@ describe("agentic.SessionManager", function()
                 assert.is_not_nil(clocks:elapsed("tc-1"))
             end)
 
-            it("starts no clock during a load's replay", function()
-                session._load_state = "loading"
-                tool_call("tc-1")
-                assert.is_nil(clocks:elapsed("tc-1"))
-            end)
-
             it("waits on a prompt and runs from an allow", function()
                 tool_call("tc-1")
                 request_permission(nil)
@@ -7213,18 +6970,6 @@ describe("agentic.SessionManager", function()
                     assert.is_nil(clocks:elapsed("tc-1"))
                 end
             )
-
-            it("reports no call a load replayed", function()
-                session._load_state = "loading"
-                tool_call("tc-1")
-                session._load_state = nil
-                session:_on_tool_call_update({
-                    tool_call_id = "tc-1",
-                    status = "completed",
-                })
-                assert.same({}, clocks:take_reports())
-                assert.is_nil(session.chat_history.messages[1].duration_ms)
-            end)
         end)
     end)
 
@@ -7261,7 +7006,6 @@ describe("agentic.SessionManager", function()
                 _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
                 _in_flight = SessionManager._in_flight,
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
                 _handle_input_submit = SessionManager._handle_input_submit,
             }
@@ -7303,7 +7047,7 @@ describe("agentic.SessionManager", function()
                     sm.session_id = nil
                 end,
                 loading = function(sm)
-                    sm._load_state = "loading"
+                    sm._loading = true
                 end,
             }
             for _, close_gate in pairs(gates) do
@@ -7504,7 +7248,6 @@ describe("agentic.SessionManager", function()
                 _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
                 _in_flight = SessionManager._in_flight,
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
                 _run_local_command = SessionManager._run_local_command,
                 _drain_queue = SessionManager._drain_queue,
@@ -8000,7 +7743,6 @@ describe("agentic.SessionManager", function()
                 config_options = { current_model_id = function() end },
                 _sync_history_context = SessionManager._sync_history_context,
                 _persist_history = SessionManager._persist_history,
-                _replaying = SessionManager._replaying,
                 _turn_open = SessionManager._turn_open,
                 _sync_modified = SessionManager._sync_modified,
                 _in_flight = SessionManager._in_flight,
@@ -8196,14 +7938,6 @@ describe("agentic.SessionManager", function()
             assert.equal(0, drain.call_count)
         end)
 
-        it("does not drain while the session loads", function()
-            session._load_state = "loading"
-            session:_on_session_update(chunk("X", "first"))
-            session:_on_session_update(chunk("Y", "reply"))
-
-            assert.equal(0, drain.call_count)
-        end)
-
         it("writes a thought chunk unfiltered", function()
             session:_on_session_update(chunk("X", "answer"))
             --- @type agentic.acp.AgentThoughtChunk
@@ -8237,14 +7971,6 @@ describe("agentic.SessionManager", function()
             session:_on_session_update(chunk("X", "b"))
 
             assert.same({ true, false }, live(main_write))
-        end)
-
-        it("writes the chat's chunks not live during a replay", function()
-            session._load_state = "loading"
-
-            session:_on_session_update(chunk("X", "a"))
-
-            assert.same({ false }, live(main_write))
         end)
 
         it("writes a subagent's chunks live while it is open", function()

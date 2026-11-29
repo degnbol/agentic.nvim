@@ -10,9 +10,9 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- @field text string Raw user input text, not the buffer formatted content
 --- @field timestamp integer Unix timestamp when message was sent
 --- @field provider_name string
---- @field synthetic? boolean Sent by the plugin, not typed. Kept as a session/load alignment key; every rendering of the history skips it, so a replay reads the response as one continuous turn
+--- @field synthetic? boolean Sent by the plugin, not typed. Every rendering of the history skips it, so the response reads as one continuous turn
 --- @field author? string Who wrote the prompt when not the user, a key of `Glyphs.AUTHOR`
---- @field model? string The model the prompt was sent with. Absent on files saved before it was recorded and on prompts from a session/load replay
+--- @field model? string The model the prompt was sent with. Absent on files saved before it was recorded
 
 --- @class agentic.ui.ChatHistory.AgentMessage
 --- @field type "agent"
@@ -561,40 +561,6 @@ end
 function ChatHistory:session_label(session_id)
     local block = session_id and self:tool_call(session_id)
     return block and block.subagent and block.subagent.label or "main agent"
-end
-
---- One sequence entry per main-chat message but fork links, in order. Tool
---- calls, prompts and session message rows are keyed and start a tail. A
---- synthetic prompt is keyed but does not start one. Other rows have no key.
----
---- A fork link gives no entry: no replay holds it, and an unkeyed entry
---- after the file's last keyed one would hide where the file ends.
---- @return agentic.utils.SequenceTail.Entry[]
-function ChatHistory:sequence_entries()
-    local entries = {} --- @type agentic.utils.SequenceTail.Entry[]
-    for _, msg in ipairs(self.messages) do
-        if msg.type == "tool_call" then
-            -- `tostring`: the field is optional, and a row without an id
-            -- matches nothing.
-            table.insert(
-                entries,
-                { key = "tool:" .. tostring(msg.tool_call_id), starts = true }
-            )
-        elseif msg.type == "user" then
-            table.insert(
-                entries,
-                { key = "prompt:" .. msg.text, starts = not msg.synthetic }
-            )
-        elseif msg.type == "session_message" then
-            table.insert(
-                entries,
-                { key = "message:" .. msg.message_id, starts = true }
-            )
-        elseif msg.type ~= "fork_link" then
-            table.insert(entries, { starts = false })
-        end
-    end
-    return entries
 end
 
 --- Prepend the main chat's messages to `prompt` as a text transcript (ACP

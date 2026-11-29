@@ -537,9 +537,9 @@ local HEADS = {
         }
     end,
 
-    -- opencode and mistral-vibe mint `SubAgent` blocks without `subagent`.
-    -- With it, the argument is the name of the agent's transcript buffer, on
-    -- a row of its own so `gf` on it opens the transcript.
+    -- A `SubAgent` block without `subagent` gets the default head. With it,
+    -- the argument is the name of the agent's transcript buffer, on a row of
+    -- its own so `gf` on it opens the transcript.
     subagent = function(call)
         local subagent = call.block.subagent
         if not subagent then
@@ -640,7 +640,7 @@ local BODIES = {
         local flags = search_title_flags(call.argument)
         local pattern = call.block.search_pattern
             or first_quoted_string(call.argument)
-        -- Claude's Grep tool and opencode's grep run ripgrep.
+        -- pi's grep runs ripgrep.
         local translation = pattern
             and not flags.multiline
             and GrepRegex.translate({ pattern }, { "rust" }, nil)
@@ -837,10 +837,9 @@ local function diff_section(call)
     local source_lines = call_diff.source_lines
     local hunks = vim.list_extend({}, call_diff.hunks)
 
-    -- No matching block and a non-empty old_text means the Edit's old_string
-    -- isn't in the file. This happens with opencode when the diff data arrives
-    -- after the edit has been applied. Render the diff directly from the
-    -- old/new arrays without file matching.
+    -- No hunk and a non-empty `diff.old` means the old text is not in the
+    -- file, as when the diff arrives after the edit is applied. Render the
+    -- diff from the old/new arrays without file matching.
     if #hunks == 0 and diff.old and #diff.old > 0 then
         table.insert(hunks, {
             start_line = 1,

@@ -12,7 +12,6 @@ vim.cmd("Agentic")
 _G.Registry = require("agentic.session_registry")
 _G.s = _G.Registry.current()
 _G.agent = _G.s.agent
-_G.agent.agent_capabilities = { loadSession = true }
 _G.agent.state = "ready"
 _G.cbs = {}
 _G.agent._send_request = function(_, method, _, cb)

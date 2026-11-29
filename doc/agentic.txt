@@ -468,12 +468,12 @@ agentic.new_session({opts})
 agentic.load_acp_session({id}, {cwd}, {model}, {mods})
     Load the saved chat {id} into a new session and show its chat in the
     target window, as |agentic.open()| does. {id} is a chat id (|agentic-buffer-names|),
-    or the ACP session id of a session with no saved file, which loads into
-    a new chat. Optional {cwd} for the working directory and {model} for
+    or the pi session id of a session with no saved chat, which loads into
+    an empty chat. Optional {cwd} for the working directory and {model} for
     the model id; a nil {cwd} or {model} takes the saved value. Optional
-    {mods} as in |agentic.open()|. On failure, the saved transcript is
-    replayed as context on the next prompt. When the session is already
-    open, shows its chat instead.
+    {mods} as in |agentic.open()|. When pi cannot open the session, the
+    saved transcript is sent as context with the next prompt. When the
+    session is already open, shows its chat instead.
 
                                                    *agentic.resolve_session()*
 agentic.resolve_session({query}, {callback})
@@ -1237,8 +1237,8 @@ The agents panel has a row for each subagent that works or whose transcript
 is listed, in aligned columns: state, mode, agent type, transcript name,
 label. The state is `working`, else how its last run ended. `toggle_agents`
 shows or hides it; without a row, it stays closed. With
-`windows.agents.auto_open`, it opens when a subagent starts work, but not
-while a resumed session replays; it closes when its last row goes.
+`windows.agents.auto_open`, it opens when a subagent starts work; it
+closes when its last row goes.
 
     Key              Mode    Description ~
     `gf`, `<CR>`       n       Open the row's transcript in the chat's window

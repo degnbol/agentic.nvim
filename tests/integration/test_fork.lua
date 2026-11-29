@@ -12,7 +12,6 @@ vim.cmd("Agentic")
 local Registry = require("agentic.session_registry")
 _G.s = Registry.current()
 _G.agent = _G.s.agent
-_G.agent.agent_capabilities = { loadSession = true }
 _G.agent.state = "ready"
 _G.sent = {}
 _G.cbs = {}

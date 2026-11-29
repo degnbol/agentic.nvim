@@ -393,28 +393,18 @@ describe("agentic.Subagents", function()
                 Config.windows.agents.auto_open = true
                 local subagents, open_panel, bufnr = make_closed()
 
-                subagents:_start_agent("c1", false)
+                subagents:_start_agent("c1")
 
                 assert.is_true(vim.bo[bufnr].buflisted)
                 assert.spy(open_panel).was.called(1)
                 assert.equal("agents", open_panel.calls[1][2])
             end)
 
-            it("opens no panel in a replay", function()
-                Config.windows.agents.auto_open = true
-                local subagents, open_panel, bufnr = make_closed()
-
-                subagents:_start_agent("c1", true)
-
-                assert.is_true(vim.bo[bufnr].buflisted)
-                assert.spy(open_panel).was.called(0)
-            end)
-
             it("opens no panel without auto_open", function()
                 Config.windows.agents.auto_open = false
                 local subagents, open_panel = make_closed()
 
-                subagents:_start_agent("c1", false)
+                subagents:_start_agent("c1")
 
                 assert.spy(open_panel).was.called(0)
             end)

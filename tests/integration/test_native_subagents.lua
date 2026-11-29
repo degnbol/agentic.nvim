@@ -1326,7 +1326,6 @@ describe("subagents on load and re-create from history", function()
         child.setup()
         child.lua(SETUP)
         child.lua([[
-_G.s.agent.agent_capabilities = { loadSession = true }
 _G.s.agent._send_request = function(_, method, _, cb)
     if method == "session/load" then _G.load_cb = cb end
 end
@@ -1368,30 +1367,14 @@ assert(_G.saved:save(vim.uv.fs_realpath("/tmp")) == nil)
         child.stop()
     end)
 
-    --- Run a session/load of `sid-x` whose replay announces `c1`, sends its
-    --- prompt, output and reply, and ends it as bare `idle`, then complete it.
+    --- Run a load of `sid-x`, then complete it.
     --- @param before_complete string|nil Lua run before the load completes
-    --- @param complete string|nil Lua that completes the load, by default a direct call of its callback
-    local function load(before_complete, complete)
-        child.lua([[
-_G.s:_do_load_acp_session("sid-x", "/tmp")
-_G.update = function(source, update)
-    _G.s.agent.subscribers["sid-x"].on_session_update(update, source)
-end
-_G.announce("c1", "finder", "sid-x", { state = "running" })
-_G.message("toolu_1", "sid-x", "c1", "Find it.")
-_G.chunk("c1", "replayed chunk", "toolu_1")
-_G.update("sid-x", {
-    sessionUpdate = "session_message", messageId = "toolu_1:reply",
-    senderSessionId = "c1", recipientSessionId = "sid-x",
-    content = { { type = "text", text = "replayed reply" } },
-})
-_G.state("c1", { state = "idle" }, "sid-x")
-]])
+    local function load(before_complete)
+        child.lua([[_G.s:_do_load_acp_session("sid-x", "/tmp")]])
         if before_complete then
             child.lua(before_complete)
         end
-        child.lua(complete or [[_G.load_cb({}, nil)]])
+        child.lua([[_G.load_cb({}, nil)]])
         child.flush()
     end
 
@@ -1410,85 +1393,6 @@ _G.mid_file = table.concat(vim.fn.readfile(
             child.lua_get("_G.mid_file"):find("saved finding", 1, true)
         )
         assert.is_false(child.lua_get("_G.s.chat_history.dirty"))
-    end)
-
-    it(
-        "a load whose replay sends the incoming view first writes one link",
-        function()
-            child.lua([[
-_G.s:_do_load_acp_session("sid-x", "/tmp")
-_G.update = function(source, update)
-    _G.s.agent.subscribers["sid-x"].on_session_update(update, source)
-end
-_G.announce("c1", "finder", "sid-x", { state = "running" })
-_G.message("toolu_1", "sid-x", "c1", "Find it.")
-for _, view in ipairs({
-    { session = "c1", link = "senderMessageId" },
-    { session = "sid-x", link = "recipientMessageId" },
-}) do
-    _G.update(view.session, {
-        sessionUpdate = "session_message", messageId = "toolu_send",
-        senderSessionId = "sid-x", recipientSessionId = "c1",
-        content = { { type = "text", text = "Also lib/." } },
-        [view.link] = "toolu_send",
-    })
-end
-_G.load_cb({}, nil)
-]])
-            child.flush()
-
-            -- The message is new, so both views are in the tail.
-            local chat = child.lua_get([[_G.text(_G.s.widget.buf_nrs.agent)]])
-            assert.equal(1, count(chat, "## Also lib/."))
-            child.lua([[vim.fn.bufload(_G.transcript("c1").bufnr)]])
-            local transcript = child.lua_get([[_G.ttext("c1")]])
-            assert.equal(1, count(transcript, "Also lib/."))
-            assert.equal(1, count(transcript, "## Find it."))
-        end
-    )
-
-    --- Load `sid-x` with a replay that announces `c1` and sends its model,
-    --- then run `after_load`, what the bridge sends after the load response.
-    --- @param after_load string
-    local function load_then(after_load)
-        child.lua([[
-_G.s:_do_load_acp_session("sid-x", "/tmp")
-_G.update = function(source, update)
-    _G.s.agent.subscribers["sid-x"].on_session_update(update, source)
-end
-_G.announce("c1", "finder", "sid-x", { state = "running" })
-_G.message("toolu_1", "sid-x", "c1", "Find it.")
-_G.child_options("c1", "replayed-model")
-_G.load_cb({}, nil)
-]])
-        child.flush()
-        child.lua(after_load)
-    end
-
-    it("a child the load leaves ended shows no model", function()
-        load_then([[_G.child_options("c1", "late-model")]])
-
-        assert.is_false(
-            child.lua_get(
-                [[vim.api.nvim_buf_is_loaded(_G.transcript("c1").bufnr)]]
-            )
-        )
-        child.lua([[vim.fn.bufload(_G.transcript("c1").bufnr)]])
-        assert.is_nil(child.lua_get([[_G.ttext("c1")]]):find("Loaded", 1, true))
-    end)
-
-    it("a child running after the load shows the model it runs", function()
-        load_then([[
-_G.state("c1", { state = "running" }, "sid-x")
-_G.child_options("c1", "late-model")
-]])
-
-        local transcript = child.lua_get([[_G.ttext("c1")]])
-        assert.equal(1, count(transcript, "**Loaded"))
-        assert.equal(
-            1,
-            count(transcript, "**Loaded replayed-model** · replayed-model")
-        )
     end)
 
     it("a load takes the kinds and delegations from the file", function()
@@ -1565,36 +1469,6 @@ assert(_G.saved:save(vim.uv.fs_realpath("/tmp")) == nil)
         end)
 
         it(
-            "a load whose file holds it shows it once and leaves the parent's transcript unloaded",
-            function()
-                load([[_G.announce("c2", "helper", "c1", false)]])
-
-                assert.equal(
-                    6,
-                    child.lua_get("#_G.s.chat_history.subagent_messages")
-                )
-                assert.is_false(
-                    child.lua_get([[_G.transcript("c1"):is_loaded()]])
-                )
-                child.lua([[vim.fn.bufload(_G.transcript("c1").bufnr)]])
-                assert.equal(
-                    1,
-                    count(
-                        child.lua_get([[_G.ttext("c1")]]),
-                        child.lua_get([[_G.tname("c2")]])
-                    )
-                )
-                assert.equal(
-                    0,
-                    count(
-                        child.lua_get([[_G.text(_G.s.widget.buf_nrs.agent)]]),
-                        child.lua_get([[_G.tname("c2")]])
-                    )
-                )
-            end
-        )
-
-        it(
             "a re-create from history points its block at the new transcript",
             function()
                 child.lua([[
@@ -1625,33 +1499,6 @@ _G.new_cb({ sessionId = "sid-live" }, nil)
             end
         )
     end)
-
-    it(
-        "a load without a file shows a nested launch once in its parent's transcript",
-        function()
-            child.lua([[
-_G.s:_do_load_acp_session("sid-y", "/tmp")
-_G.update = function(source, update)
-    _G.s.agent.subscribers["sid-y"].on_session_update(update, source)
-end
-_G.announce("c1", "finder", "sid-y", { state = "running" })
-_G.call("c1", "t1")
-_G.announce("c2", "helper", "c1")
-_G.load_cb({}, nil)
-]])
-            child.flush()
-
-            local name = child.lua_get([[_G.tname("c2")]])
-            assert.equal(1, count(child.lua_get([[_G.ttext("c1")]]), name))
-            assert.equal(
-                0,
-                count(
-                    child.lua_get([[_G.text(_G.s.widget.buf_nrs.agent)]]),
-                    name
-                )
-            )
-        end
-    )
 
     it(
         "a re-create from history in another session manager links the new buffers",
@@ -2017,23 +1864,6 @@ _G.update("root", {
         assert.is_nil(
             child.lua_get("_G.chat()"):find("Please rebase.", 1, true)
         )
-    end)
-
-    it("a load does not drain", function()
-        child.lua([[
-_G.s._load_state = "loading"
-_G.receive()
-_G.update("root", {
-    sessionUpdate = "agent_thought_chunk",
-    messageId = "msg_1",
-    content = { type = "text", text = "pondering" },
-})
-_G.s:_on_tool_call({
-    tool_call_id = "t1", kind = "read", status = "pending", argument = "a.txt",
-}, "root")
-]])
-
-        assert.equal(1, child.lua_get("#_G.sides"))
     end)
 
     it("a replayed row shows the sender's name", function()

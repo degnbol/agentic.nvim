@@ -22,11 +22,8 @@ end
 --- The protocol's own kind vocabulary — the values a bridge is allowed to
 --- assign, as against the CamelCase ones an adapter mints on top.
 ---
---- Membership is what separates "the bridge said this" from "this plugin
---- decided this", and both readings matter: `ACPClient` warns about a kind no
---- provider should have sent, and `strip_kind_prefix` in
---- `ui/tool_call_layout.lua` undoes a bridge-written title only for a kind the
---- bridge wrote. Key through `normalise` — opencode capitalises these.
+--- Membership separates "the bridge said this" from "this plugin decided
+--- this". Key through `normalise`.
 --- @type table<string, boolean>
 M.PROTOCOL_KINDS = {
     read = true,

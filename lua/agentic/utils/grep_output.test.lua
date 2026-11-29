@@ -47,11 +47,6 @@ describe("GrepOutput.text_starts", function()
         { line = "--", prefixes = numbered, starts = {} },
         { line = "no prefix here", prefixes = numbered, starts = {} },
         { line = "a:b", prefixes = { "^", "^[^:]+:" }, starts = { 0, 2 } },
-        {
-            line = "  Line 57: foo",
-            prefixes = GrepOutput.SEARCH_PREFIXES,
-            starts = { 11 },
-        },
     }
 
     for _, c in ipairs(cases) do

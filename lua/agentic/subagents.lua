@@ -566,8 +566,7 @@ end
 --- @param child_id string
 --- @param label string
 --- @param parent_session_id string The session that announced it
---- @param replayed boolean From a session/load replay: the transcript starts unloaded, so its first load renders the session file's rows
-function Subagents:_open_agent(child_id, label, parent_session_id, replayed)
+function Subagents:_open_agent(child_id, label, parent_session_id)
     local history = self._host.history()
     if not history.subagents[child_id] then
         history:set_subagent_task(child_id, nil)
@@ -609,9 +608,6 @@ function Subagents:_open_agent(child_id, label, parent_session_id, replayed)
     )
     self._host.history_changed()
 
-    if replayed then
-        transcript:unload()
-    end
     self:read_record(child_id)
 end
 
@@ -619,15 +615,14 @@ end
 --- a resumed agent's comes back after `:bd`, its model when known
 --- (`_announce_model`), a header without the last run's end, and a
 --- background one's message input. With
---- `Config.windows.agents.auto_open`, outside a replay, the agents panel opens.
+--- `Config.windows.agents.auto_open`, the agents panel opens.
 --- @param child_id string
---- @param replayed boolean From a session/load replay
-function Subagents:_start_agent(child_id, replayed)
+function Subagents:_start_agent(child_id)
     local agent = self._agents[child_id]
     self:_set_open(agent, true)
     local transcript = self:transcript(child_id)
     vim.bo[transcript.bufnr].buflisted = true
-    if Config.windows.agents.auto_open and not replayed then
+    if Config.windows.agents.auto_open then
         self._widget:open_panel("agents")
     end
     self:_announce_model(agent)
@@ -799,8 +794,7 @@ end
 --- from a later ACP version, neither starts nor ends it.
 --- @param update agentic.acp.SubagentUpdate
 --- @param source_session_id string The session it arrived on, the child's parent
---- @param replayed boolean From a session/load replay: a transcript it opens starts unloaded
-function Subagents:update(update, source_session_id, replayed)
+function Subagents:update(update, source_session_id)
     local child_id = update.sessionId
     local agent = self._agents[child_id]
     local title = agent and agent.title
@@ -814,7 +808,7 @@ function Subagents:update(update, source_session_id, replayed)
     local label = description or title or child_id
 
     if not agent then
-        self:_open_agent(child_id, label, source_session_id, replayed)
+        self:_open_agent(child_id, label, source_session_id)
         agent = self._agents[child_id]
     elseif update.title ~= nil or update.description ~= nil then
         local block = self:_agent_block(child_id)
@@ -837,7 +831,7 @@ function Subagents:update(update, source_session_id, replayed)
     end
     if state.state == "running" or state.state == "requires_action" then
         if not agent.open then
-            self:_start_agent(child_id, replayed)
+            self:_start_agent(child_id)
         end
     elseif state.state == "idle" or state.state == "unknown" then
         self:end_agent(child_id, state)

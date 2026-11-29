@@ -12,7 +12,7 @@ description:
   `lua/agentic/acp/` (adapters, transport, client), `lua/agentic/pi/`,
   `lua/agentic/agent_client.lua` or `lua/agentic/session_manager.lua`'s
   update routing, or debugging provider-specific
-  bridge quirks (claude-agent-acp, opencode, pi, gemini, codex).
+  pi quirks.
 ---
 
 # Provider System
@@ -284,10 +284,7 @@ docstrings give each contract and default. Provider-specific behaviour is read
 through these overrides, never from shared code.
 
 Override a `__` handler when the provider sends data in non-standard fields
-(e.g. `rawInput`, `rawOutput`), needs synthetic events (Gemini synthesizes
-`tool_call` from permission request), or skips events (Gemini sends no
-`tool_call_update` for a rejected call; it overrides `__on_permission_resolved`
-to end the call `failed`).
+(e.g. `rawInput`, `rawOutput`), needs synthetic events, or skips events.
 
 An adapter whose provider has a plan mode sets `exits_plan` on the block of the
 call that leaves it, and overrides `plan_file(request)` (default nil) to name
@@ -367,15 +364,9 @@ command:
 | Provider | Advertised | Unknown `/word` |
 | --- | --- | --- |
 | claude-agent-acp | 72, all `[%w_-]+` | `end_turn`, zero usage, one chunk `Unknown command: …` |
-| opencode | 32, all `[%w_-]+` | `end_turn` with **no session updates at all** — dropped silently |
 
-No advertised name on either escapes the shape rule. The plugin does not warn
-on an unknown `/word`, so on opencode a stray one vanishes with no trace.
-
-gemini, codex, cursor, auggie and vibe are unverified — not installed here, and
-their adapters carry no slash-command logic at all (only `rawInput.command`
-display remaps), so nothing in-repo either supports or contradicts the
-interception claim for them.
+No advertised name escapes the shape rule. pi expands a command only at
+the start of the prompt message (`AgentSession.prompt`).
 
 ### `thought_level` (effort) ConfigOption — claude-agent-acp
 
@@ -426,14 +417,6 @@ lookup, or compose a table that includes both casings. The chat is not a
 reliable signal that the right `kind` arrived — normalising hides the
 difference.
 
-### opencode kind remapping
-
-opencode gives a subagent call kind `think` and several tools kind `other`.
-`__handle_tool_call` and `__handle_tool_call_update` both turn `think` into
-`SubAgent`; `__handle_tool_call` also re-kinds by tool `name`
-(`KIND_BY_NAME`), and updates keep that kind. It keys on `name` because a
-child session's calls arrive with `title` prefixed `<child title>: `.
-
 ### Response boundaries come from `messageId` (claude-agent-acp)
 
 Message and thought chunks carry `update.messageId`, the API id of the model
@@ -455,11 +438,10 @@ original `request.options` array and read its `kind` field. Never compare
 
 ### Chat buffer is UI only — the model never reads it
 
-The chat buffer is a client-side rendering artefact. On `session/load`
-the provider replays its own conversation history (the SDK rebuilds
-context from session JSON it owns, not from anything the client
-stored), and on `session/prompt` the model only sees the prompt
-content the client sends.
+The chat buffer is a client-side rendering artefact. On a load the
+agent resumes its own session file, not anything the client stored, and
+on `session/prompt` the model only sees the prompt content the client
+sends.
 
 Consequence for feature design: anything that needs to reach the model
 must travel through `session/prompt` — either embedded in the next
@@ -471,18 +453,16 @@ the model's context.
 
 There are two paths that use this asymmetry differently:
 
-- **Path A — load: ACP `session/load`.** Sends the saved `sessionId` and
-  the provider replays its own history via `session/update`
-  notifications. `_history_to_send` is *not* set. Used by
-  `SessionResume.resume`. Path B when the load fails (an agent without
-  `loadSession` fails it at once) and the session file is readable. A fork
-  the provider can cut sends ACP `session/fork` instead (`_do_start_fork`);
-  as here, the provider holds the conversation.
+- **Path A — load: `AgentClient:load_session`.** The chat renders from
+  the saved chat file, and `PiClient` starts pi on the saved `sessionId`
+  (`--session`); pi replays nothing. `_history_to_send` is *not* set. Used
+  by `SessionResume.resume`. Path B when pi cannot open the session (its
+  session file is gone) and the chat file is readable.
 - **Path B — re-create from history: `new_session({ history })`.** Used by
-  Path A's fallback, `restart_session` and a fork the provider does not
-  cut (`_start_fork_from_history`) (all through `replace_with_history`,
-  which also replays the saved messages into the chat buffer), a provider
-  switch, and `renew_session` (`session_recovery.lua`: same client, new ACP
+  Path A's fallback, `restart_session` and a fork
+  (`_start_fork_from_history`; `PiClient` cuts no fork) (all through `replace_with_history`,
+  which also replays the saved messages into the chat buffer), and
+  `renew_session` (`session_recovery.lua`: same client, new ACP
   session) after a usage limit. `new_session` stashes the
   history on `self._history_to_send`.
   On the first `send_prompt`, `ChatHistory.prepend_history_messages`
@@ -491,32 +471,6 @@ There are two paths that use this asymmetry differently:
   call (…): …\nResult:\n…"`) ahead of the user's prompt. The provider
   sees one large user message — tool-call provenance is collapsed
   into prose, no native conversation state.
-
-This is the inverse of the "user_message_chunk replay" point below:
-that section explains what the *client* receives on Path A (the
-provider's history); this point explains what the *model* receives
-(nothing the client wrote into its own buffer, only what the client
-sent via session/prompt — including the Path B text prefix on the
-first prompt after a re-create).
-
-### user_message_chunk contains full prompt content
-
-Path A only.
-
-During `session/load` replay, the provider sends `user_message_chunk` events for
-each content block in the original `session/prompt` request — not just user-typed
-text. This includes system metadata (`<environment_info>`, `<command-name>`,
-`<local-command-stdout>`, `<selected_code>` etc.) and instruction text ("IMPORTANT:
-Focus and respect the line numbers…"). Only one chunk per turn contains actual
-user prose.
-
-`ACPClient:__handle_session_update` normally drops all `user_message_chunk`
-events because the plugin writes user messages locally on prompt submit. During `session/load`, it
-forwards them instead (gated by `_loading_sessions[session_id]`).
-`ACPPayloads.is_prompt_text` tells the user's prose from the rest.
-
-Any new code that processes replayed user messages must account for this: expect
-multiple chunks per turn, most of which are system content.
 
 ### Process output never reaches a chat
 
@@ -541,47 +495,6 @@ prompt generator — the bytes never leave the bridge, so:
 - The viable workaround avoids the stalled generator: a new ACP session
   when the limit is reported (Path B `renew_session`).
 
-### Silent upstream failure — opencode + litellm
-
-Observed 2026-04-23 with opencode configured against a litellm backend using an
-invalid API key. `session/prompt` returned a **successful** response shape with
-no JSON-RPC error, no stderr, and no `agent_message_chunk` notifications:
-
-```lua
-response = {
-  stopReason = "end_turn",
-  usage = { inputTokens = 0, outputTokens = 0, totalTokens = 0 },
-  _meta = {},
-}
-err = nil
-```
-
-Same response shape as the claude-agent-acp stall (see "Prompt loop stall"
-above), but a different root cause: opencode swallows the upstream auth
-rejection and reports normal completion.
-
-**Zero-usage `end_turn` is not a reliable signal.** It can mean auth
-rejection (the documented opencode + litellm case) but it also appears in
-otherwise-working sessions — stalled generators per "Prompt loop stall",
-cancelled turns reusing the prompt loop, models that simply return
-nothing. There is no protocol-level way to distinguish these from a
-client. A first-turn-only gate was tried and removed: `_is_first_message`
-is also reset by a Path B renewal, so "first turn" doesn't
-correspond to "first user prompt to the live agent", and the heuristic
-produced false-positive Error blocks for normal empty responses.
-
-**Surfacing rule** (implemented as `Recovery.surface_unexpected_response`
-in `session_recovery.lua`, called from the `send_prompt` success branch
-in `_handle_input_submit_inner`): render `response.stopReason` +
-`response.usage` verbatim when `stopReason` is non-nil and not
-`end_turn` or `cancelled`. That covers the provider-initiated reasons
-(`max_tokens`, `max_turn_requests`, `refusal`) which arrive on the
-success path and would otherwise be silently dropped. `end_turn`
-(normal completion) and `cancelled` (user pressed Ctrl-C, see "Tool call
-lifecycle" above) are skipped. Auth-rejection cases like opencode +
-litellm now manifest as an empty chat once the turn ends; the user
-resolves them by checking provider credentials.
-
 ### Error classification keys on `err.data.errorKind`
 
 `ErrorReport.format` classifies JSON-RPC errors from the
@@ -593,10 +506,10 @@ remain as the display source and the fallback class for bridges lacking it.
 
 Edit diffs travel in the standard ACP `content[]` array as
 `{type="diff", path, oldText, newText}` (`oldText` is null for a Write).
-`ACPClient:find_content_diff` scans for that entry — opencode puts a
-status-text entry first on write/edit completion, so `content[1]` is not
-reliable and `extract_content_body`, which only inspects `content[1]`, is
-not a substitute.
+`ACPClient:find_content_diff` scans for that entry: a provider may put a
+status-text entry first, so `content[1]` is not reliable and
+`extract_content_body`, which only inspects `content[1]`, is not a
+substitute.
 
 **For claude-agent-acp, never rebuild the diff from `rawInput`.** That
 bridge streams tool input field-by-field and omits `content` from the
@@ -605,11 +518,3 @@ as a whole-file deletion, and diffs are frozen after first render (see
 "Key design rules for adapters"), so the partial one is what sticks.
 `replace_all` is the only diff field still read from `rawInput`; the
 content entry holds one old/new pair however many sites it applies to.
-
-The claude and opencode adapters use the helper. Codex/gemini/mistral
-still index `content[1]` directly; codex and gemini also skip the
-`entry.type` check, so a status-text entry at that index would give them
-an empty diff, which renders as a whole-file deletion. Unverified —
-neither bridge is known to put anything else first. Auggie builds the
-diff from `rawInput`, which is safe there because that bridge sends
-complete input.

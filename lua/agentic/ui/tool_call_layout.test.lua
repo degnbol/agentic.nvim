@@ -701,9 +701,9 @@ describe("agentic.ui.ToolCallLayout", function()
             )
         end)
 
-        -- opencode capitalises the kinds it assigns, so the strip keys on
-        -- membership of the protocol vocabulary rather than on casing.
-        it("strips a capitalised bridge kind's prefix too", function()
+        -- The strip keys on membership of the protocol vocabulary rather
+        -- than on casing.
+        it("strips a capitalised protocol kind's prefix too", function()
             assert.equal(
                 "### `/tmp/plain.txt`",
                 heading("Read", "Read /tmp/plain.txt")
@@ -2197,11 +2197,6 @@ describe("agentic.ui.ToolCallLayout", function()
         it("leaves a multiline search block alone", function()
             local texts = search_texts('grep -n -P "foo" x', { "3:foo" })
             assert.same({}, texts.terms)
-        end)
-
-        it("matches the text of opencode's search output", function()
-            local texts = search_texts('rg "foo"', { "  Line 57: foo" })
-            assert.same({ "foo" }, texts.terms)
         end)
 
         it("skips a quoted option value in a search title", function()

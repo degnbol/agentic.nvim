@@ -33,7 +33,6 @@ local Recovery = require("agentic.session_recovery")
 local RunClocks = require("agentic.ui.run_clocks")
 local SessionRegistry = require("agentic.session_registry")
 local SessionResume = require("agentic.session_resume")
-local SequenceTail = require("agentic.utils.sequence_tail")
 local ShellParse = require("agentic.utils.shell_parse")
 local SideRecords = require("agentic.ui.side_records")
 local SlashCommands = require("agentic.acp.slash_commands")
@@ -75,13 +74,6 @@ function P.invoke_hook(hook_name, data)
         end)
     end
 end
-
---- How the replay of a session/load in flight is handled:
---- - `loading`: its replay arrives and is written as it comes.
---- - `holding`: the session file rendered the chat, and the replay is held.
---- - `dropping`: the held replay was given up. The rest of it is dropped
----   until the load ends or a turn starts.
---- @alias agentic.SessionManager.LoadState "loading"|"holding"|"dropping"
 
 --- @class agentic.SessionManager.PendingLoad
 --- @field chat_id string The chat to load, or the ACP id of a session with no saved file
@@ -130,7 +122,8 @@ end
 --- @field _title_user_set? boolean Set once the user picks a title via /rename; blocks the provider's auto-summary from overriding it
 --- @field _history_to_send? agentic.ui.ChatHistory History whose messages to prepend on next prompt submit, as a text transcript (the history prefix)
 --- @field _session_epoch integer Monotonic counter incremented on each new_session/load; guards stale create_session callbacks
---- @field _pending_load? agentic.SessionManager.PendingLoad A session/load deferred until the agent is ready
+--- @field _pending_load? agentic.SessionManager.PendingLoad A load deferred until the agent is ready
+--- @field _loading boolean A load waits for the agent to open its session
 --- @field _pending_fork? agentic.SessionManager.ForkStart A fork the constructor's on-ready starts instead of a new session
 --- @field _cwd string Working directory of the ACP session. Also selects the project folder of its session file
 --- @field _usage? agentic.ui.InfoPanel.Usage
@@ -143,8 +136,6 @@ end
 --- @field _untaken agentic.SessionManager.SentPrompt[] Prompts sent and not yet taken in, oldest first
 --- @field _taken agentic.SessionManager.SentPrompt[] Prompts taken in whose turn has not ended, oldest first. ACP v1 takes a prompt in when it is sent, so it can hold several
 --- @field _continue_mark? integer Queued-region tag of the automatic "continue"
---- @field _load_state? agentic.SessionManager.LoadState How the replay of a session/load in flight is handled. Nil with no load, or once its replay was given up. Set only through `_set_load_state`
---- @field _replay_hold? agentic.SessionManager.HeldUpdate[] Conversation updates of a session/load replay, held until the load completes. Set exactly while `_load_state` is `holding`
 --- @field _transient_attempt number Consecutive silent retries of transient server errors (0 = none this chain)
 --- @field _checktime_scheduled boolean Coalesces rapid checktime calls into one deferred check
 --- @field extensions table<string, any> Per-session state of extensions, keyed by extension name
@@ -218,17 +209,11 @@ function SessionManager:_sync_history_context(history)
 end
 
 --- Sync the session context onto `history` and write it to disk. A history
---- with no session id is left alone, and so is one a session/load is still
---- filling: until the load ends it is a partial copy of its file, and writing
---- it would drop the rest. A history without a prompt from the user is left
---- alone too: it holds no conversation to resume.
+--- with no session id is left alone, and so is one without a prompt from the
+--- user: it holds no conversation to resume.
 --- @param history agentic.ui.ChatHistory
 function SessionManager:_persist_history(history)
-    if
-        not history.session_id
-        or self:_replaying()
-        or not history:has_prompt()
-    then
+    if not history.session_id or not history:has_prompt() then
         return
     end
 
@@ -250,8 +235,7 @@ end
 --- Each is true while `history` is unsaved; the chat's also while a turn or
 --- a subagent works. Running work counts even once written: quitting would
 --- cut it off, so `:qa`, `:wqa` and `:bd` refuse until it ends. A
---- history a session/load is filling is a copy of its file, so it counts as
---- saved, and one without a prompt from the user has nothing to save. A no-op
+--- history without a prompt from the user has nothing to save. A no-op
 --- for any history but the current one, so a callback holding a replaced
 --- history cannot touch the flags.
 --- @param history agentic.ui.ChatHistory
@@ -259,9 +243,7 @@ function SessionManager:_sync_modified(history)
     if history ~= self.chat_history then
         return
     end
-    local unsaved = history.dirty
-        and not self:_replaying()
-        and history:has_prompt()
+    local unsaved = history.dirty and history:has_prompt()
     -- Nil once the widget is destroyed.
     local chat = self.widget.buf_nrs.agent
     if chat and vim.api.nvim_buf_is_valid(chat) then
@@ -279,26 +261,10 @@ function SessionManager:_in_flight()
     return self._foreground ~= "idle" or #self._untaken > 0
 end
 
---- Set the load state, and with it the replay hold (a new empty one for
---- `holding`, else nil) and the chat's `modified` flag.
---- @param state agentic.SessionManager.LoadState|nil
-function SessionManager:_set_load_state(state)
-    self._load_state = state
-    self._replay_hold = state == "holding" and {} or nil
-    self:_sync_modified(self.chat_history)
-end
-
---- Whether a session/load's replay of past work is still arriving.
---- @return boolean
-function SessionManager:_replaying()
-    return self._load_state == "loading" or self._load_state == "holding"
-end
-
---- Whether a turn or a load's replay is still arriving, whose own end will
---- finalize the writer.
+--- Whether a turn is in progress. Its end finalizes the message writer.
 --- @return boolean
 function SessionManager:_turn_open()
-    return self._foreground ~= "idle" or self:_replaying()
+    return self._foreground ~= "idle"
 end
 
 --- Set `is_generating` and show it in the chat header.
@@ -313,7 +279,6 @@ end
 --- turn's end writes it.
 --- @param history agentic.ui.ChatHistory
 function SessionManager:_history_changed(history)
-    -- A session/load writes once, at its end.
     if not self:_turn_open() then
         self:_persist_history(history)
     else
@@ -342,6 +307,7 @@ function SessionManager:new()
         _is_first_message = true,
         is_generating = false,
         _session_epoch = 0,
+        _loading = false,
         _cwd = vim.fn.getcwd(),
         destroyed = false,
         --- @type string|nil Smart path of the most recently edited .md file (plan candidate)
@@ -379,7 +345,7 @@ function SessionManager:new()
                 local fork = self._pending_fork --[[@as agentic.SessionManager.ForkStart]]
                 self._pending_fork = nil
                 self:_do_start_fork(fork)
-            elseif not self._load_state then
+            elseif not self._loading then
                 self:new_session({ keep_cwd = true })
             end
         end)
@@ -902,18 +868,11 @@ function SessionManager:_bind_owner_keymaps(bufnr)
 end
 
 --- Write the history to the session file. Warns and writes nothing before
---- the session exists or while it loads.
+--- the session exists.
 function SessionManager:_write_session()
     if not self.chat_history.session_id then
         Logger.notify(
             "No session yet, so no session file to write",
-            vim.log.levels.WARN
-        )
-        return
-    end
-    if self:_replaying() then
-        Logger.notify(
-            "The session is still loading from its file, so there is nothing to write",
             vim.log.levels.WARN
         )
         return
@@ -1062,7 +1021,6 @@ end
 --- While a turn runs, the row leaves it open; otherwise the row ends the turn.
 --- @param row agentic.ui.ChatHistory.SessionMessage
 function SessionManager:_write_chat_row(row)
-    -- A load replays a running conversation.
     local mid_turn = self:_turn_open()
     SessionResume.write_row(self.message_writer, row, mid_turn, function(id)
         return self._subagents:peer_detail(id)
@@ -1135,10 +1093,10 @@ end
 
 --- Write an agent's message or thought chunk to the chat, or to the
 --- transcript of the subagent that sent it, and append its text to the
---- history. While that agent still runs, outside a replay, a message chunk
---- shows the prose cursor. A message chunk that opens a new response loses
---- its leading newlines, and is dropped if no text is left. A thought chunk
---- is written as sent.
+--- history. While that agent still runs, a message chunk shows the prose
+--- cursor. A message chunk that opens a new response loses its leading
+--- newlines, and is dropped if no text is left. A thought chunk is written
+--- as sent.
 --- @param update agentic.acp.AgentMessageChunk|agentic.acp.AgentThoughtChunk
 --- @param source_session_id string|nil The session that sent it: the root, or a subagent's child session
 function SessionManager:_on_agent_chunk(update, source_session_id)
@@ -1169,10 +1127,7 @@ function SessionManager:_on_agent_chunk(update, source_session_id)
             starts_thinking = message_id ~= self._thought_response_id
             self._thought_response_id = message_id
         end
-        if
-            not self:_replaying()
-            and (starts_response or (starts_thinking and #self._taken == 0))
-        then
+        if starts_response or (starts_thinking and #self._taken == 0) then
             self:_drain_side_records()
         end
     end
@@ -1181,7 +1136,7 @@ function SessionManager:_on_agent_chunk(update, source_session_id)
         -- Late chunks of an ended subagent are not live.
         live = self._subagents:is_open(child_id --[[@as string]])
     else
-        live = self:_turn_open() and not self:_replaying()
+        live = self:_turn_open()
     end
     view.writer:write_message_chunk(chunk, starts_response, live)
     view.tail_lines:reposition()
@@ -1220,38 +1175,9 @@ function SessionManager:_on_session_update(update, source_session_id)
     then
         self:_on_agent_chunk(update, source_session_id)
     elseif update.sessionUpdate == "subagent_update" then
-        self._subagents:update(
-            update,
-            source_session_id --[[@as string]],
-            self:_replaying()
-        )
+        self._subagents:update(update, source_session_id --[[@as string]])
     elseif update.sessionUpdate == "session_message" then
         self._subagents:message(update, source_session_id --[[@as string]])
-    elseif update.sessionUpdate == "user_message_chunk" then
-        -- Arrives during session/load replay (ACPClient filters it out in
-        -- normal operation). Format as a user heading and write to chat.
-        -- The provider sends each content block from the original prompt as
-        -- a separate event.
-        local text = update.content and update.content.text
-        -- A subagent's is its prompt, which its block holds.
-        if
-            text
-            and text ~= ""
-            and not self._subagents:agent_of(source_session_id, nil)
-            and not self.agent:subagent_task_id(update)
-            and ACPPayloads.is_prompt_text(text)
-        then
-            --- @type agentic.ui.ChatHistory.UserMessage
-            local user_msg = {
-                type = "user",
-                text = text,
-                timestamp = os.time(),
-                provider_name = self.agent.provider_config.name,
-            }
-            self.message_writer:write_user_prompt(text, nil, nil, user_msg)
-            self.chat_history:add_message(user_msg)
-            self:_history_changed(self.chat_history)
-        end
     elseif update.sessionUpdate == "available_commands_update" then
         self:_set_available_commands(update.availableCommands)
     elseif update.sessionUpdate == "config_option_update" then
@@ -1361,22 +1287,14 @@ function SessionManager:_refresh()
         -- will set is_generating = false anyway.
         self:_set_generating(false)
     end
-    -- A lost session/new, session/load or session/fork callback leaves its
-    -- step shown.
+    -- A lost new-session, load or fork callback leaves its step shown.
     self.tail_lines:clear_step()
 
     -- Release the gate states a lost update can wedge. A turn whose `idle`
-    -- never arrives, a prompt never taken in or a session/load that never
-    -- completes would otherwise defer every later submit with no way back,
-    -- and unwedging that is what this function is for.
+    -- never arrives or a prompt never taken in would otherwise defer every
+    -- later submit with no way back, and unwedging that is what this
+    -- function is for. A load is left alone: its callback always runs.
     self:_reset_turn_state()
-    -- The rest of a held replay would otherwise render below the file and save
-    -- as duplicates. A later load adds what the dropped part held.
-    if self._load_state == "holding" then
-        self:_set_load_state("dropping")
-    elseif self._load_state == "loading" then
-        self:_set_load_state(nil)
-    end
     -- A subagent the provider never reports as ended holds the chat modified.
     self._subagents:close_all({ state = "unknown" })
 
@@ -1506,82 +1424,21 @@ function SessionManager:_delete_session()
     end
 end
 
---- One conversation update of a session/load replay, as its handler got it.
---- @class agentic.SessionManager.HeldUpdate
---- @field kind "on_session_update"|"on_tool_call"|"on_tool_call_update" The handler that got it
---- @field args { [1]: table, [2]: string|nil } The update and the session that sent it
-
---- The method each replay handler runs.
---- @type table<string, string>
-local REPLAY_METHODS = {
-    on_session_update = "_on_session_update",
-    on_tool_call = "_on_tool_call",
-    on_tool_call_update = "_on_tool_call_update",
-}
-
---- The `sessionUpdate` values of the conversation, as opposed to provider
---- state (commands, modes, config options, usage, plan). Tool calls and their
---- updates have handlers of their own.
---- @type table<string, true>
-local CONVERSATION_UPDATES = {
-    user_message_chunk = true,
-    agent_message_chunk = true,
-    agent_thought_chunk = true,
-    subagent_update = true,
-    session_message = true,
-    notice = true,
-    compaction_update = true,
-}
-
---- Run a replay update through its handler's method.
---- @param held agentic.SessionManager.HeldUpdate
-function SessionManager:_dispatch_held(held)
-    self[REPLAY_METHODS[held.kind]](self, held.args[1], held.args[2])
-end
-
---- Build the ACP client handlers table. Conversation updates of a session/load
---- replay are held or dropped instead of handled.
+--- Build the agent client handlers table.
 --- @return agentic.AgentClient.ClientHandlers
 function SessionManager:_build_handlers()
     --- @type agentic.AgentClient.ClientHandlers
     return {
         on_session_update = function(update, source_session_id)
-            if
-                not (
-                    CONVERSATION_UPDATES[update.sessionUpdate]
-                    and self:_take_replay_update(
-                        "on_session_update",
-                        update,
-                        source_session_id
-                    )
-                )
-            then
-                self:_on_session_update(update, source_session_id)
-            end
+            self:_on_session_update(update, source_session_id)
         end,
 
         on_tool_call = function(tool_call, source_session_id)
-            if
-                not self:_take_replay_update(
-                    "on_tool_call",
-                    tool_call,
-                    source_session_id
-                )
-            then
-                self:_on_tool_call(tool_call, source_session_id)
-            end
+            self:_on_tool_call(tool_call, source_session_id)
         end,
 
-        on_tool_call_update = function(tool_call_update, source_session_id)
-            if
-                not self:_take_replay_update(
-                    "on_tool_call_update",
-                    tool_call_update,
-                    source_session_id
-                )
-            then
-                self:_on_tool_call_update(tool_call_update)
-            end
+        on_tool_call_update = function(tool_call_update)
+            self:_on_tool_call_update(tool_call_update)
         end,
 
         on_request_permission = function(request, callback)
@@ -1614,128 +1471,6 @@ function SessionManager:_build_handlers()
             end
         end,
     }
-end
-
---- Append an update to `_replay_hold` while `holding`, or drop it while
---- `dropping`.
---- @param kind "on_session_update"|"on_tool_call"|"on_tool_call_update" The handler that got it
---- @param update table
---- @param source_session_id string|nil
---- @return boolean taken False when the update is neither held nor dropped
-function SessionManager:_take_replay_update(kind, update, source_session_id)
-    if self._load_state == "holding" then
-        table.insert(
-            self._replay_hold,
-            { kind = kind, args = { update, source_session_id } }
-        )
-        return true
-    end
-    return self._load_state == "dropping"
-end
-
---- The sequence entry of one held replay update. Nil when the update makes no
---- main-chat row: a `tool_call_update`, or an update from a subagent.
---- `subagent_update` counts as a subagent's, because the bridge replays a
---- subagent under an id of its own, which no key could match.
---- @param held agentic.SessionManager.HeldUpdate
---- @return agentic.utils.SequenceTail.Entry|nil
-function SessionManager:_replay_entry(held)
-    local update, source_session_id = held.args[1], held.args[2]
-    if held.kind == "on_tool_call_update" then
-        return nil
-    end
-    -- Not from the subagents: no held `subagent_update` has been dispatched yet.
-    if source_session_id ~= self.session_id then
-        return nil
-    end
-    if held.kind == "on_tool_call" then
-        if update.task_id then
-            return nil
-        end
-        return { key = "tool:" .. update.tool_call_id, starts = true }
-    end
-    local kind = update.sessionUpdate
-    if
-        kind == "subagent_update"
-        or self.agent:subagent_task_id(
-            update --[[@as agentic.acp.SessionUpdateMessage]]
-        )
-    then
-        return nil
-    end
-    if kind == "session_message" then
-        return { key = "message:" .. update.messageId, starts = true }
-    end
-    local text = kind == "user_message_chunk"
-        and vim.tbl_get(update, "content", "text")
-    if text and text ~= "" and ACPPayloads.is_prompt_text(text) then
-        return {
-            key = "prompt:" .. text,
-            starts = not self.agent:is_replay_only_prompt(text),
-        }
-    end
-    return { starts = false }
-end
-
---- Dispatch the part of a held session/load replay that the rendered history
---- does not hold. Warns and dispatches nothing when the replay cannot be
---- matched to the history.
----
---- An update from the tail's start on is dispatched, except a
---- `tool_call_update` of a call the tail did not dispatch: a block the history
---- rendered is never changed. Before the start, only a subagent's view of a
---- message whose main view is in the tail is dispatched.
---- @param hold agentic.SessionManager.HeldUpdate[]
-function SessionManager:_dispatch_replay_tail(hold)
-    local entries, held_index = {}, {}
-    --- @type table<integer, true> Held indices of the main-chat updates
-    local is_main = {}
-    for i, held in ipairs(hold) do
-        local entry = self:_replay_entry(held)
-        if entry then
-            table.insert(entries, entry)
-            held_index[#entries] = i
-            is_main[i] = true
-        end
-    end
-    local start =
-        SequenceTail.tail_start(self.chat_history:sequence_entries(), entries)
-    if not start then
-        Logger.notify(
-            "The provider's replay of this session does not match its session file; showing the file only",
-            vim.log.levels.WARN
-        )
-        return
-    end
-    local first = held_index[start] or #hold + 1
-
-    --- @type table<string, true>
-    local tail_messages = {}
-    for i = first, #hold do
-        local update = hold[i].args[1]
-        if update.sessionUpdate == "session_message" and is_main[i] then
-            tail_messages[update.messageId] = true
-        end
-    end
-    --- @type table<string, true>
-    local tail_calls = {}
-    for i, held in ipairs(hold) do
-        local update = held.args[1]
-        if held.kind == "on_tool_call_update" then
-            if tail_calls[update.tool_call_id] then
-                self:_dispatch_held(held)
-            end
-        elseif
-            i >= first
-            or update.sessionUpdate == "session_message"
-                and tail_messages[update.messageId]
-        then
-            if held.kind == "on_tool_call" then
-                tail_calls[update.tool_call_id] = true
-            end
-            self:_dispatch_held(held)
-        end
-    end
 end
 
 --- Whether a tool call status is one the provider reports as the call's end.
@@ -1777,11 +1512,7 @@ function SessionManager:_on_tool_call(tool_call, source_session_id)
         self.permission_manager:take_causes(id),
         agent_key
     )
-    if
-        self._run_clocks
-        and not self:_replaying()
-        and not has_ended(tool_call.status)
-    then
+    if self._run_clocks and not has_ended(tool_call.status) then
         self._run_clocks:start(id, child_id == nil)
     end
     self:_sync_job_stop(id)
@@ -1816,27 +1547,20 @@ function SessionManager:_on_permission_decided(tool_call_id, causes)
     end
 end
 
---- Capture the pre-edit line position for an Edit, using the accumulated
---- MessageWriter tracker. The base ACPClient builder does not forward
---- `diff` on the initial `tool_call` notification; Claude's adapter
---- populates `diff` only on the tool_call_update path. We therefore try
---- to record from BOTH `_on_tool_call` and `_on_tool_call_update`, and
---- use the merged tracker state instead of the partial update.
+--- Record the pre-edit line range of an Edit from its merged tool call
+--- tracker. The `diff` can arrive on the tool call or on a later update, so
+--- the tracker is read, not one update.
 ---
---- Idempotent (skips if already pending/finalized). Skips completed tool
---- calls — disk is post-edit at that point and `diff.old` no longer
---- matches. Skips the session/load replay for the same reason: the bridge
---- replays each past Edit as `pending`, but disk already holds the edit, so
---- `diff.old` is either gone or found at a post-edit position.
+--- Idempotent: skips an Edit whose range is pending or final. Skips a
+--- completed tool call, because the file then holds the edit and `diff.old`
+--- no longer matches.
 ---
---- The range is recorded here, not searched for at grant-check time. Claude's
---- Edit tool sends no line numbers, the bridge flattens `rawOutput` to a
---- success string (dropping the SDK's `structuredPatch`), and a check-time
---- search for `diff.new` is ambiguous for short replacements such as `}`,
---- `end` or a blank line.
+--- The range is recorded now, not searched for when a grant is checked: pi's
+--- edit tool sends no line numbers, and a later search for `diff.new` is
+--- ambiguous for short replacements such as `}`, `end` or a blank line.
 --- @param tool_call_id string
 function SessionManager:_try_record_edit_range(tool_call_id)
-    if not tool_call_id or self:_replaying() then
+    if not tool_call_id then
         return
     end
     if self.permission_manager:has_edit_range(tool_call_id) then
@@ -2947,14 +2671,14 @@ function SessionManager:_submit_hold(prompt)
 end
 
 --- Why the session cannot take a turn of its own right now, or nil if it
---- can: `loading` while a session/load replays, `not_ready` without a
+--- can: `loading` while a load waits for the agent, `not_ready` without a
 --- session or a ready agent, `compacting` while a `/compact` runs,
 --- `in_flight` while the agent works or holds a prompt not yet taken in.
 --- @return "loading"|"not_ready"|"compacting"|"in_flight"|nil
 function SessionManager:_busy_reason()
-    -- session_id is assigned before the session/load RPC, so the readiness
-    -- check below reads clear while a session is still being replayed.
-    if self:_replaying() then
+    -- session_id is assigned before the load starts the agent, so the
+    -- readiness check below reads clear while the agent opens the session.
+    if self._loading then
         return "loading"
     end
     if not (self.session_id and self.agent and self.agent.state == "ready") then
@@ -3100,7 +2824,7 @@ end
 --- every epoch bump strands the outgoing session's turn, whose `idle` no
 --- longer arrives, and the prompts it had not taken in, which go back to the
 --- input. A load or a re-create from history leaves `_cancel_session` unrun.
---- The same holds for the load state of a load the refused callback would
+--- The same holds for the loading flag of a load the refused callback would
 --- have ended, and for `is_generating` and the step line, which the refused
 --- callbacks would have cleared. The usage limit is the provider account's,
 --- and stays.
@@ -3110,7 +2834,7 @@ function SessionManager:_advance_session_epoch()
     self._subagents:forget()
     self:_reset_turn_state()
     self:_set_generating(false)
-    self:_set_load_state(nil)
+    self._loading = false
 end
 
 --- Set the turn state to idle: forget the agent's foreground work, a
@@ -3279,7 +3003,7 @@ end
 --- happen once per submit happens on the first *prose* block instead: the
 --- session title, the history prefix, the system info and the context
 --- panels. A command is not a message about the work, and any text block ahead
---- of one shadows it for opencode.
+--- of one shadows it.
 --- @param input_text string
 function SessionManager:_handle_input_submit_inner(input_text)
     local word, arg = parse_local_command(input_text)
@@ -3333,13 +3057,9 @@ function SessionManager:_handle_input_submit_inner(input_text)
 
     -- Context blocks (system info, selected code, files, diagnostics) go
     -- BEFORE the user text for regular messages. For slash commands (/compact,
-    -- /model, etc.), context blocks are omitted entirely because some providers
-    -- (e.g. opencode) join ALL text blocks to detect the leading `/`, and any
-    -- preceding text would shadow the command. The Claude Code SDK instead
-    -- extracts its `inputString` from the last text block only, so context
-    -- before user text works for claude-agent-acp. Its hooks are the exception:
-    -- a UserPromptSubmit payload's `.prompt` is the join of every text block,
-    -- so a keyword-matching hook reads these blocks as the user's own words.
+    -- /model, etc.), context blocks are omitted entirely: `PiClient` joins all
+    -- text blocks into one message, and pi expands a command only at the
+    -- message's start, so any preceding text would shadow the command.
     if self._is_first_message and not is_command then
         self._is_first_message = false
 
@@ -3588,12 +3308,6 @@ end
 --- @param prompt agentic.acp.Content[]
 --- @param sent agentic.SessionManager.SentPrompt
 function SessionManager:_dispatch_turn(prompt, sent)
-    -- What arrives from here on answers this turn, not a replay `_refresh`
-    -- abandoned.
-    if self._load_state == "dropping" then
-        self:_set_load_state(nil)
-    end
-
     -- Before the send: ACP v1 takes the prompt in within it.
     table.insert(self._untaken, sent)
     self:_untaken_changed()
@@ -3956,12 +3670,6 @@ function SessionManager:new_session(opts)
 
         -- A load or another new_session superseded this create while it was
         -- in flight.
-        --
-        -- Only remove the subscriber — do NOT send session/cancel. Sending
-        -- cancel for the stale session while session/load is active or just
-        -- completed can confuse providers (observed: claude-agent-acp drops
-        -- loaded session context when a cancel arrives for a different session
-        -- around the same time).
         if epoch ~= self._session_epoch then
             self.agent:unsubscribe(response.sessionId)
             return
@@ -4020,12 +3728,13 @@ function SessionManager:new_session(opts)
     end)
 end
 
---- Load a saved chat, or an existing ACP session with no saved file (e.g.
---- from claude-agent-acp), with ACP `session/load`. The agent replays the
---- conversation via session/update notifications. Call it only while the
---- agent is ready, or before this session first sees it ready (just
+--- Load a saved chat: render its history and start the agent on its
+--- session, which the agent does not replay. A session of the agent with no
+--- saved chat loads into an empty chat. When the agent cannot open the
+--- session, the session is re-created from the history. Call it only while
+--- the agent is ready, or before this session first sees it ready (just
 --- created). Otherwise the load is deferred and may never run.
---- @param chat_id string The chat id, or the full ACP session id of a session with no saved file, which loads into a new chat
+--- @param chat_id string The chat id, or the full session id of an agent session with no saved chat
 --- @param cwd? string Original working directory for the session.
 ---   When nil, the cwd recorded in the saved session file, else vim.fn.getcwd().
 --- @param model? string Model id saved with the session, applied after load
@@ -4088,7 +3797,8 @@ function SessionManager:open_buf(sub_id, part)
     return self:buf_of(nil, nil)
 end
 
---- Internal: actually send session/load after the agent is ready.
+--- Internal: render the saved chat and start the agent on its session, once
+--- the agent is ready.
 --- @param chat_id string See `load_acp_session`
 --- @param cwd? string See `load_acp_session`
 --- @param model? string Model id to reapply after load (queued until options arrive).
@@ -4096,26 +3806,15 @@ function SessionManager:_do_load_acp_session(chat_id, cwd, model)
     local saved_data = ChatHistory.read_saved(chat_id)
     local saved_history = saved_data
         and ChatHistory.from_data(saved_data, chat_id)
-    -- Without a file, the id given is an ACP id.
+    -- Without a file, the id given is the agent's session id.
     local session_id = saved_data and saved_data.session_id or chat_id
-    -- The file renders the chat and the replay adds only what comes after the
-    -- file's end. Without `loadSession` the load fails at once, and the
-    -- fallback renders the file.
-    local from_file = saved_history ~= nil
-        and vim.tbl_get(self.agent, "agent_capabilities", "loadSession")
-            == true
 
-    -- The load state stops the constructor's deferred new_session, the epoch
-    -- rejects an in-flight one.
+    -- The loading flag stops the constructor's deferred new_session, the
+    -- epoch rejects an in-flight one.
     self:_advance_session_epoch()
-    self:_set_load_state(from_file and "holding" or "loading")
+    self._loading = true
     local epoch = self._session_epoch
 
-    -- Clean up the old session's UI state and subscriber, but do NOT send
-    -- session/cancel to the provider. Sending cancel immediately before
-    -- session/load disrupts some providers (claude-agent-acp loses loaded
-    -- session context). The old ACP session is orphaned — it will expire
-    -- on the provider side or be replaced by the loaded session's subscriber.
     if self.session_id then
         self.agent:unsubscribe(self.session_id)
     end
@@ -4124,42 +3823,27 @@ function SessionManager:_do_load_acp_session(chat_id, cwd, model)
     self.tail_lines:show_step("loading session")
 
     self.session_id = session_id
-    if not from_file then
-        self.chat_history.session_id = session_id
-        self.chat_history.timestamp = os.time()
-        -- The saved chat keeps its key until the fallback installs its file.
-        if saved_data then
-            self.chat_history.chat_id = chat_id
-            self:_name_buffers()
-        end
-    end
     self._cwd = cwd and FileSystem.canonical_path(cwd)
         or saved_data and saved_data.cwd
         or vim.fn.getcwd()
     self:_session_changed(session_id, false)
 
-    local handlers = self:_build_handlers()
-
     if saved_history then
-        -- Replayed views and the tail reuse the saved kinds and summaries,
-        -- and no later message to an agent the file shows delegated to is its
+        -- No later message to an agent the file shows delegated to is its
         -- first delegation.
         self._subagents:seed_message_infos(saved_history)
-    end
-    if from_file then
-        --- @cast saved_history agentic.ui.ChatHistory
         self:_install_history(saved_history)
         self:_render_history()
+    else
+        self.chat_history.session_id = session_id
+        self.chat_history.timestamp = os.time()
     end
 
     self.agent:load_session(
         session_id,
         self._cwd,
         {},
-        handlers,
-        -- Unscheduled: a response callback runs on the main loop already, and
-        -- this one must run whole before any notification sent after the
-        -- response, each of which is scheduled once.
+        self:_build_handlers(),
         function(result, err)
             -- `/new` (exempt from the load gate) or a destroy superseded this
             -- load: the session belongs to them now. An error has already
@@ -4170,58 +3854,28 @@ function SessionManager:_do_load_acp_session(chat_id, cwd, model)
                 end
                 return
             end
+            self._loading = false
             if err then
-                -- An agent that never advertised `session/load` fails it as
-                -- expected.
-                local capabilities = self.agent.agent_capabilities
-                if capabilities and capabilities.loadSession == true then
-                    local details = err.data and err.data.details
-                        or err.message
-                        or "Unknown error"
-                    Logger.notify(
-                        string.format(
-                            "session/load failed: %s — falling back to local history",
-                            details
-                        ),
-                        vim.log.levels.WARN
-                    )
-                end
-                self:_set_load_state(nil)
-                -- With `from_file` the same object as `self.chat_history`.
+                Logger.notify(
+                    string.format(
+                        "Could not open session %s: %s — re-creating it from the chat history",
+                        session_id:sub(1, 8),
+                        err.message or "Unknown error"
+                    ),
+                    vim.log.levels.WARN
+                )
+                -- The same object as `self.chat_history`.
                 self:_new_session_after_failed_load(chat_id, saved_history)
                 return
             end
-
-            -- Not `holding` once `_refresh` dropped the hold.
-            if self._load_state == "holding" then
-                local hold = self._replay_hold --[[@as agentic.SessionManager.HeldUpdate[] ]]
-                -- Still replaying: the tail's edits are on disk already, so
-                -- `_try_record_edit_range` must skip them.
-                self:_set_load_state("loading")
-                self:_dispatch_replay_tail(hold)
-            end
-            self:_set_load_state(nil)
             self.tail_lines:clear_step()
 
-            if not from_file then
-                -- After the replay, whose spawns made the transcripts they
-                -- had a block for.
-                self._subagents:add_history_transcripts()
-            end
-
-            -- The options the provider returned with session/load, so they
-            -- hold the loaded session's mode and model rather than stale
-            -- state from a pre-switch session.
+            -- The options the agent returned with the load, so they hold the
+            -- loaded session's model rather than stale state from a
+            -- pre-switch session.
             if result then
                 self:_apply_session_options(result)
                 self:render_info()
-            end
-
-            -- A load whose replay added nothing to the file writes nothing.
-            -- The model saved here can be the one from before the switch to
-            -- the saved model takes effect; the next turn's save corrects it.
-            if self.chat_history.dirty then
-                self:_history_changed(self.chat_history)
             end
 
             self.message_writer:write_notice({
@@ -4234,40 +3888,31 @@ function SessionManager:_do_load_acp_session(chat_id, cwd, model)
                             or self.agent.provider_name
                     ),
                 },
-                -- A turn sent after `_refresh` dropped the hold can still run.
-                mid_turn = self:_turn_open(),
             })
             self:_reapply_model(model)
             self:_refresh_name()
 
-            -- The only drain on this path: the load state keeps the
+            -- The only drain on this path: the loading flag keeps the
             -- constructor's on-ready from running new_session, and
-            -- replace_with_history does not run. Placed after the welcome
-            -- write, never at the top of the callback — the error branch
-            -- above reaches a drain of its own and a top-of-callback one
-            -- would double-send.
+            -- replace_with_history does not run. The error branch above
+            -- reaches a drain of its own.
             --
             -- `_reapply_model` switches to the saved model asynchronously,
-            -- so a drained turn may run on the provider default rather than
+            -- so a drained turn may run on the agent's default rather than
             -- the session's own model.
             self:_drain_queue()
         end
     )
 end
 
---- Fallback when ACP session/load fails: drop what the partial replay showed,
---- then re-create the session from `history`. Without a history, warn, leave
---- the queue as draft and start an empty session in the same working
---- directory.
+--- Fallback when the agent cannot open a loaded session: re-create the
+--- session from `history`. Without a history, warn, leave the queue as draft
+--- and start an empty session in the same working directory.
 --- @param chat_id string The id the load was asked for
 --- @param history agentic.ui.ChatHistory|nil The session's file, nil when it could not be read
 function SessionManager:_new_session_after_failed_load(chat_id, history)
-    -- What the replay wrote. Context the user added meanwhile stays. Clearing
-    -- the failed id keeps `new_session` from sending `session/cancel` for it.
+    -- Keeps `new_session` from sending `session/cancel` for the failed id.
     self.session_id = nil
-    self:clear_chat()
-    self.todo_list:clear()
-    self.file_activity:clear()
     if not history then
         Logger.notify(
             "No local history found for session " .. chat_id:sub(1, 8),
@@ -4405,7 +4050,7 @@ function SessionManager:add_buffer_diagnostics_to_context(bufnr)
     return self.diagnostics_list:add_many(diagnostics)
 end
 
---- Store the mode and model options of a session/new or session/load result.
+--- Store the mode and model options of a new-session or load result.
 --- @param response table The RPC result
 function SessionManager:_apply_session_options(response)
     if response.configOptions then

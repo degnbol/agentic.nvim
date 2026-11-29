@@ -147,9 +147,7 @@ end
 
 --- Record a file operation. Idempotent in the pair of `op.tool_call_id` and
 --- the canonical `op.path`: a provider may repeat a completion (hook retry
---- cycles), and `session/load` replays every tool call into the same handlers
---- on top of the log read from the session file. One tool call may record
---- several paths.
+--- cycles). One tool call may record several paths.
 --- @param op { tool_call_id: string, path: string, op: agentic.ui.FileActivity.OpClass, dest_path?: string, ranges?: agentic.ui.MessageWriter.HunkRange[], source?: "parsed" }
 --- @return boolean recorded False when this tool call and path were already in the log
 function FileActivity:record(op)

@@ -2621,7 +2621,7 @@ describe("agentic.ui.PermissionManager", function()
     end)
 
     describe("resolve_request", function()
-        it("reads an opencode command from the tracker", function()
+        it("reads a command from the tracker", function()
             writer.tool_call_blocks["tc-oc"] = {
                 tool_call_id = "tc-oc",
                 kind = "execute",

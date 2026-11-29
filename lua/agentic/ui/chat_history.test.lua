@@ -648,58 +648,6 @@ describe("ChatHistory", function()
         end)
     end)
 
-    describe("sequence_entries", function()
-        it("keys main-chat tool calls, prompts and message rows", function()
-            local history = ChatHistory:new()
-            for _, msg in ipairs({
-                {
-                    type = "user",
-                    text = "hi",
-                    timestamp = 0,
-                    provider_name = "p",
-                },
-                { type = "thought", text = "hm", provider_name = "p" },
-                {
-                    type = "tool_call",
-                    tool_call_id = "tc-1",
-                    status = "completed",
-                },
-                { type = "agent", text = "done", provider_name = "p" },
-                {
-                    type = "user",
-                    text = "continue",
-                    timestamp = 0,
-                    provider_name = "p",
-                    synthetic = true,
-                },
-                {
-                    type = "session_message",
-                    message_id = "m-1",
-                    view = "received",
-                    kind = "result",
-                    text = "r",
-                },
-                {
-                    type = "agent",
-                    text = "child",
-                    provider_name = "p",
-                    agent_key = "tc-1",
-                },
-            }) do
-                history:add_message(msg)
-            end
-
-            assert.same({
-                { key = "prompt:hi", starts = true },
-                { starts = false },
-                { key = "tool:tc-1", starts = true },
-                { starts = false },
-                { key = "prompt:continue", starts = false },
-                { key = "message:m-1", starts = true },
-            }, history:sequence_entries())
-        end)
-    end)
-
     describe("session_label", function()
         --- @return agentic.ui.ChatHistory
         local function history()
@@ -2027,13 +1975,6 @@ describe("ChatHistory", function()
                 assert.is_false(
                     history_of({ link("from", "sid-src") }):has_prompt()
                 )
-            end)
-
-            it("is not a sequence entry", function()
-                assert.same({
-                    { key = "prompt:q", starts = true },
-                    { starts = false },
-                }, linked():sequence_entries())
             end)
 
             it("starts the prompt count of the session list", function()

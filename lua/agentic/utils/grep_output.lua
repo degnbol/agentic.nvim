@@ -24,9 +24,9 @@ function M.prefix_patterns(layout)
 end
 
 --- Lua patterns for a match-line prefix in agent search-tool output:
---- `path:N:`, `N:`, and opencode's `  Line N: `.
+--- `path:N:` and `N:`.
 --- @type string[]
-M.SEARCH_PREFIXES = { "^[^:]+:%d+:", "^%d+:", "^  Line %d+: " }
+M.SEARCH_PREFIXES = { "^[^:]+:%d+:", "^%d+:" }
 
 --- Where the matched text starts in a line, under each prefix that parses.
 --- @param line string one output line

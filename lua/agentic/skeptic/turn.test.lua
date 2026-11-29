@@ -196,8 +196,6 @@ describe("agentic.skeptic.Turn", function()
             assert.same({}, Turn.collect(history, seen).reports)
         end)
 
-        -- On opencode the block's body is the subagent's prompt until it
-        -- completes.
         it("takes no report from an unfinished block", function()
             local history = history_of({
                 spawn("child-1", "in_progress", { "Find the files." }),

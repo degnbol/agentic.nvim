@@ -1,6 +1,6 @@
 ---
 name: session-lifecycle
-description: Session lifecycle races, epoch guard, cross-turn MessageWriter state, and header state pipeline. Use when editing SessionManager, ChatHistory, session creation, load (Path A) or re-create-from-history (Path B) paths, the _pending_load/_load_state/_session_epoch/destroyed guards, turn state (_foreground, _untaken, _in_flight, _turn_open), MessageWriter cross-turn flags (reset at turn boundary), ChatWidget header rendering, WindowDecoration, or vim.b[buf].agentic_header. Covers "session resume", "epoch guard", "MessageWriter cross-turn state", and "header state pipeline".
+description: Session lifecycle races, epoch guard, cross-turn MessageWriter state, and header state pipeline. Use when editing SessionManager, ChatHistory, session creation, load (Path A) or re-create-from-history (Path B) paths, the _pending_load/_loading/_session_epoch/destroyed guards, turn state (_foreground, _untaken, _in_flight, _turn_open), MessageWriter cross-turn flags (reset at turn boundary), ChatWidget header rendering, WindowDecoration, or vim.b[buf].agentic_header. Covers "session resume", "epoch guard", "MessageWriter cross-turn state", and "header state pipeline".
 ---
 
 # Session lifecycle
@@ -8,16 +8,14 @@ description: Session lifecycle races, epoch guard, cross-turn MessageWriter stat
 | Term | Meaning | Not |
 |---|---|---|
 | resume | The user action: go on with a saved conversation (picker, `:AgenticResume`, `agentic.load_acp_session()`). Ends on Path A or Path B. | ACP `session/resume`, which the plugin does not send |
-| load | ACP `session/load` (Path A). The agent replays the conversation. Every resume of a session not open in a chat starts here. | reading the session file ("read the saved file") |
+| load | Path A: render the saved chat file, then start the agent on its session (`AgentClient:load_session`). The agent replays nothing. Every resume of a session not open in a chat starts here. | reading the session file ("read the saved file") |
 | re-create from history | Path B: a new ACP session carrying the saved history (`new_session({ history })`). Callers: `provider-system` § "Chat buffer is UI only". | |
-| replay | Saved messages written into a chat buffer: by the agent during a load (`session/update`), or from the file (`replay_messages`). | |
+| replay | Saved messages written into a chat buffer from the file (`replay_messages`). | |
 
 ## Session lifecycle races and the epoch guard
 
 For Path A and Path B and what each sends on the wire, see the
-`provider-system` skill § "Chat buffer is UI only". A `session/load` with a
-session file renders the file; the replay is held and only its tail after
-the file is dispatched (`_dispatch_replay_tail`).
+`provider-system` skill § "Chat buffer is UI only".
 
 Two races leave a callback acting on a session that has moved on:
 
@@ -25,7 +23,7 @@ Two races leave a callback acting on a session that has moved on:
    synchronously for a ready cached client. The constructor wraps the
    inner logic in `vim.schedule`. When `load_acp_session()` is called immediately
    after construction (from `SessionResume.resume`), the deferred callback fires
-   after `_do_load_acp_session` — without the `_load_state` guard it would call
+   after `_do_load_acp_session` — without the `_loading` guard it would call
    `new_session()`, replacing the loaded session.
 
 2. **Session destroyed while its `session/new` is in flight:** the unused
@@ -37,23 +35,23 @@ Two races leave a callback acting on a session that has moved on:
 
 **Guards:**
 
-- `_pending_load` / `_load_state` — on-ready starts no new session while
+- `_pending_load` / `_loading` — on-ready starts no new session while
   either is set (race 1). A session transition (`_advance_session_epoch`)
-  clears `_load_state`. Checked after `_pending_load`, `_pending_fork` makes
+  clears `_loading`. Checked after `_pending_load`, `_pending_fork` makes
   on-ready start a fork (`_do_start_fork`) instead; `fork_at_cursor` sets it
   on the new manager before the deferred on-ready runs.
 - `_session_epoch` counter — monotonically incremented by `new_session()`,
   `_do_load_acp_session`, `_do_start_fork` (before `session/fork`) and
   `_delete_session` (which ends a conversation with no `new_session` behind
-  it). The `create_session`, `session/load` and `session/fork` callbacks
+  it). The `create_session`, `load_session` and `session/fork` callbacks
   capture the epoch at call time and reject a response that a later
   transition superseded (e.g. `/new` during a load). Long-running side flows
   capture it too: `renew_session` holds the epoch across the close of the
   old session so it creates no session for a replaced conversation.
 - `destroyed` flag — set in `SessionManager:destroy`; `SessionRegistry.destroy`
-  is a no-op once it is set. Checked at the top of the `create_session` and
-  `session/fork` callbacks for race 2 (`destroy` advances neither the epoch
-  nor the load state).
+  is a no-op once it is set. Checked at the top of the `create_session`,
+  `load_session` and `session/fork` callbacks for race 2 (`destroy` advances neither the epoch
+  nor `_loading`).
 
 **Rules:**
 
@@ -70,7 +68,7 @@ Two races leave a callback acting on a session that has moved on:
 ## Turn state: `_foreground`, `_untaken`, `_turn_open`
 
 A turn follows the client's `on_prompt_taken` and `on_turn_state`
-(`ACPClient:send_prompt` derives both on ACP v1), not the prompt answer.
+(`PiTurns` derives both from pi's events), not the prompt answer.
 A sent prompt waits in `_untaken`; `_on_prompt_taken` writes it to the chat
 (user prompts) and history and moves it to `_taken`. The turn boundary is `_on_turn_state` `idle` while
 `_foreground` is not idle (`_end_turn`); an `idle` while idle is a snapshot
@@ -78,13 +76,12 @@ and ends nothing. A turn no prompt started has no `_taken` entry.
 
 `_in_flight` (`_foreground` not idle, or a prompt untaken) gates no submit,
 only `_drain_queue`, which advances the queue one block per turn. A turn end
-with a prompt still to run (`#_untaken > 0`, or v1's `more`) runs the
+with a prompt still to run (`#_untaken > 0`, or the `idle` state's `more`) runs the
 boundary but not the idle signals (`_set_generating(false)`,
 `_notify_attention`) or the drain; `_dispatch_turn`'s error path sends the
 signals when a failed untaken prompt was the last thing in flight. Whatever asks whether the writer's turn
 will still be finalized (`mid_turn` of `write_notice` and chat rows, history
-saves, side-record drains) reads `_turn_open`: foreground work or a load's
-replay. Not `is_generating`, the header's running state, which
+saves, side-record drains) reads `_turn_open`: foreground work. Not `is_generating`, the header's running state, which
 `stop_generation` clears before the turn's `idle`. `_reset_turn_state`
 (`_refresh`, `_advance_session_epoch`) sets idle and returns untaken prompts
 to the input.

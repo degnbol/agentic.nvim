@@ -10,6 +10,7 @@ local UsageLimit = require("agentic.acp.usage_limit")
 --- @field protocol_version integer 1 derives the turn states from each prompt answer; 2 leaves them to the test
 --- @field _ready_waiters fun(client: agentic.AgentClient)[]
 --- @field _unanswered table<string, integer> Per session id, the prompts sent and not yet answered
+--- @field load_error? agentic.AgentClient.Error Every `load_session` fails with it, without a request
 local AgentClientMock = setmetatable({}, { __index = AgentClient })
 AgentClientMock.__index = AgentClientMock
 
@@ -152,14 +153,10 @@ function AgentClientMock:load_session(
     handlers,
     callback
 )
-    if
-        not self.agent_capabilities or not self.agent_capabilities.loadSession
-    then
+    if self.load_error then
+        local err = self.load_error
         vim.schedule(function()
-            callback(nil, {
-                code = self.ERROR_CODES.PROTOCOL_ERROR,
-                message = "Agent does not support loading sessions",
-            })
+            callback(nil, err)
         end)
         return
     end

@@ -25,7 +25,7 @@ See `:help agentic-vs-tui` for a comparison to e.g. Claude TUI.
   - Set new keymaps that put common custom prompts in the input. Comes with `<localLeader>c` for "Continue"
 - Completion of any terms mentioned in chat
 - Navigation keymap (default: `[[` and `]]`) for cursor jump between prompts.
-- `:AgenticResume [{query}]` — the session picker, or the saved session the query matches (`session_id` prefix, else exact title, case-insensitive). Several matches open the picker on them. Resuming shows the chat and sends `session/load` to the agent. With `sessions.cd_on_load` (default `true`), nvim's working directory is changed to the session's recorded cwd.
+- `:AgenticResume [{query}]` — the session picker, or the saved session the query matches (`session_id` prefix, else exact title, case-insensitive). Several matches open the picker on them. Resuming shows the saved chat and starts pi on the session. With `sessions.cd_on_load` (default `true`), nvim's working directory is changed to the session's recorded cwd.
 
 ### Rendering
 

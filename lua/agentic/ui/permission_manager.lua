@@ -366,11 +366,9 @@ end
 
 --- A request's kind, tool call, edit diff and Bash cwd, with what the request
 --- leaves out filled in from its tool call tracker:
---- - kind: the tracker's kind when it is an approved kind. opencode's
----   `external_directory` requests and Claude's Skill requests arrive with
----   kind="other".
+--- - kind: the tracker's kind when it is an approved kind.
 --- - tool_call: a copy with the tracker's command as `rawInput.command` when
----   the request has none (opencode sends `metadata: {}` on shell requests).
+---   the request has none.
 --- All four are nil when the request has no tool call.
 --- @param request agentic.acp.RequestPermission
 --- @return string|nil kind
@@ -523,17 +521,8 @@ function PermissionManager:drop_bash_cwd(tool_call_id)
     self._bash_cwds[tool_call_id] = nil
 end
 
---- Read the file path from a tool call's rawInput. Different ACP providers
---- use slightly different field names; check the common ones in order.
----
---- Known field usage by provider:
----   - claude-agent-acp, auggie-acp: `file_path` (snake_case)
----   - opencode-acp: `path` (`filePath` in sessions migrated from 1.x)
----   - pi: `path` (absolute)
----   - gemini-acp, codex-acp, mistral-vibe-acp: path arrives via
----     `update.locations[]` or `update.content[]`, not `rawInput` — these
----     providers will return nil here and rely on the adapter to surface
----     the path through `tool_call.argument` instead.
+--- Read the file path from a tool call's rawInput, under any of the common
+--- field names. pi's tools use `path` (absolute).
 --- @param raw table|nil
 --- @return string|nil
 local function raw_input_path(raw)
@@ -548,9 +537,8 @@ local function raw_input_path(raw)
         or raw.sourcePath
 end
 
---- Read the destination path from a `move`'s rawInput. None of the surveyed
---- providers currently send move/rename destinations via rawInput, so the
---- camelCase aliases are defensive — if a future provider emits them.
+--- Read the destination path from a `move`'s rawInput, under any of the
+--- common field names.
 --- @param raw table|nil
 --- @return string|nil
 local function raw_input_destination(raw)

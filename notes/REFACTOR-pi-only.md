@@ -6,9 +6,9 @@ Depends:
 ## Relevant files
 - `lua/agentic/acp/` — what remains after the ACP client and adapters went
 - `lua/agentic/agent_client.lua`, `lua/agentic/pi/`, `pi/agentic.ts`
-- `lua/agentic/session_manager.lua` — `_on_session_update`, the load replay (`_load_state`, `_replay_hold`, `_take_replay_update`, `_replay_entry`, `_dispatch_replay_tail`, `CONVERSATION_UPDATES`), `_new_session_after_failed_load`, `fork_at_cursor`
+- `lua/agentic/session_manager.lua` — `_on_session_update`, `fork_at_cursor`
 - `lua/agentic/subagents.lua`, `ui/subagent_transcript.lua`, `ui/subagent_input.lua`
-- `lua/agentic/permission_hook.lua`, `hooks/permission_hook.sh`, `hooks/subagent_hook.lua`
+- `lua/agentic/permission_hook.lua`, `hooks/permission_hook.sh`
 - `lua/agentic/utils/acp_kind.lua`, `lua/agentic/acp/canonical_tool_call.lua`
 - Skills: `provider-system`, `session-lifecycle`, `subagents`, `permissions`
 - `pi-claude-bridge` (`https://github.com/elidickinson/pi-claude-bridge`): README § Session history, § Provider options, § Hooks written for Claude Code; `src/index.ts` (the provider query options), `src/cc-child.ts` (`CLAUDE_MD_EXCLUDES`, `CC_CHILD_ENV`), `src/rate-limit.ts`
@@ -19,9 +19,8 @@ pi is the only provider: the ACP client and its adapters are gone. Claude
 runs on pi through `pi-claude-bridge`: it uses the Agent SDK with Claude
 Code's own login and system prompt, keeps a Claude Code session file in step
 with pi's history, and pi runs the tools, billed to the plan (dotfiles
-`config/pi/install.sh`). What remains of the ACP layer (the session load
-replay, the login flow, the permission hook, the ACP-named shapes) has no
-user, or serves pi under ACP names.
+`config/pi/install.sh`). What remains of the ACP layer (the permission
+hook, the ACP-named shapes) has no user, or serves pi under ACP names.
 
 The bridge uses Claude Code as the model client only. It starts Claude Code
 with `tools: []`, `permissionMode: "bypassPermissions"`, user settings only,
@@ -32,24 +31,15 @@ supplies today is therefore absent, or comes from somewhere else (step 9).
 ## Changes
 
 ### Remove
-3. `session_manager.lua`: the session load replay; a load is "render the chat
-   JSON and start pi on the session file". The re-create from history stays
-   only for a missing pi session file.
-5. `hooks/subagent_hook.lua` and `AGENTIC_SOCK` in the transport. The
-   permission hook and the settings.json glob layer go in
-   `REFACTOR-permissions-extension.md`.
-6. Every provider reference that `rg -n -i 'opencode|gemini|codex|cursor|auggie|mistral'`
-   finds in `lua/`, `tests/`, `doc/` and `.claude/skills/`. The `opencode`
-   entry in `permissions.json` stays: it gates the `opencode` CLI. Dotfiles:
-   `config/opencode/`, after its guards are ported to pi extensions.
+6. Dotfiles: `config/opencode/`, after its guards are ported to pi
+   extensions.
 
 ### Tests
 7. A test stand-in for the pi process replaces
    `tests/mocks/agent_client_mock.lua` (an ACP-shaped client that
    `tests/helpers/child.lua` puts in place of `PiClient`) and
    `tests/mocks/acp_transport_mock.lua`. It answers pi's RPC commands with
-   pi's events, so the integration tests run the real `PiClient`. After
-   steps 3 and 5, which delete code that many of these tests cover; before
+   pi's events, so the integration tests run the real `PiClient`. Before
    step 8, which changes how `PiClient` calls the session manager.
 
 ### Rename
@@ -58,13 +48,15 @@ supplies today is therefore absent, or comes from somewhere else (step 9).
    the rest of `lua/agentic/acp/` out of `acp/` (the transport to
    `lua/agentic/pi/`). `PiClient` calls one handler
    per event (`on_message_chunk`, `on_usage`, …) in place of
-   `on_session_update` with a `sessionUpdate` string.
+   `on_session_update` with a `sessionUpdate` string. The skills
+   `provider-system` and `subagents` are rewritten around pi, against the
+   new names: they still describe the ACP client, its adapters and
+   claude-agent-acp as live.
 
 ### Capabilities that came from Claude Code
 9. Each row gets one choice: a bridge option, a pi package, our own pi
    extension, or drop it. Each choice is harness work; how the UI shows
-   its result is designed in step 10. The permission check row is decided
-   first, before step 3. A pi package whose UI is TUI only
+   its result is designed in step 10. A pi package whose UI is TUI only
    (`custom()`, TUI components) shows nothing in the Neovim chat.
 
    | Capability | Under the bridge | Choices |

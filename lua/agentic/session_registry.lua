@@ -108,10 +108,8 @@ function SessionRegistry.destroy(session)
     end
 end
 
---- Find the session whose ACP session id is `session_id`, across all sessions
---- (hence all providers — one bridge per provider, all sharing the same
---- $AGENTIC_SOCK, so a hook RPC must resolve globally).
---- Linear scan; there is at most a handful of live sessions.
+--- Find the session whose agent session id is `session_id`, across all
+--- sessions. Linear scan; there is at most a handful of live sessions.
 --- @param session_id string
 --- @return agentic.SessionManager|nil
 function SessionRegistry.session_for_acp_id(session_id)

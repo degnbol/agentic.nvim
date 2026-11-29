@@ -53,10 +53,8 @@ subagent context as a `BackgroundSession`.
 
 ## Providers
 
-The plugin advertises `clientCapabilities.subagents` to every provider; only
-claude-agent-acp announces child sessions over ACP. opencode and
-mistral-vibe subagent calls are plain `SubAgent` blocks, with no transcript.
-Override points: `provider-system` skill § Adapter override points.
+`PiClient` announces no child sessions: `pi/agents.ts` runs agents inside
+the pi process, and no transcript shows them yet.
 
 ## Event flow
 
