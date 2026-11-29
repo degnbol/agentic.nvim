@@ -10,7 +10,7 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- @field text string Raw user input text, not the buffer formatted content
 --- @field timestamp integer Unix timestamp when message was sent
 --- @field provider_name string
---- @field synthetic? boolean Sent by the plugin, not typed. Every rendering of the history skips it, so the response reads as one continuous turn
+--- @field synthetic? boolean Sent by the plugin, not typed. Only chats saved before the plugin stopped sending such prompts have it. Every rendering of the history skips it, so the response reads as one continuous turn
 --- @field author? string Who wrote the prompt when not the user, a key of `Glyphs.AUTHOR`
 --- @field model? string The model the prompt was sent with. Absent on files saved before it was recorded
 
@@ -19,7 +19,6 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- @field provider_name string
 --- @field text string Agent response text (concatenated chunks)
 --- @field agent_key? string Key of the subagent that owns the message: its task id, else its child session id while that is unknown
---- @field response_id? string `messageId` of the last model response whose text the message holds, in the current ACP session. Absent when the provider sends none, on files saved before it was recorded, and on messages carried over from an earlier ACP session
 
 --- @class agentic.ui.ChatHistory.ThoughtMessage : agentic.ui.ChatHistory.AgentMessage
 --- @field type "thought"
@@ -344,34 +343,6 @@ function ChatHistory:copy_prefix(count)
     return copy
 end
 
---- The response to end a provider's copy of the main history on: the
---- `response_id` of the last message other than side records and fork
---- links, when that message is an agent message or a thought.
---- @return string|nil response_id
-function ChatHistory:fork_point()
-    for i = #self.messages, 1, -1 do
-        local msg = self.messages[i]
-        if msg.type ~= "side_records" and msg.type ~= "fork_link" then
-            if msg.type == "agent" or msg.type == "thought" then
-                return msg.response_id
-            end
-            return nil
-        end
-    end
-    return nil
-end
-
---- Remove `response_id` from every message. Leaves `dirty` as it is: an id
---- names a response of one ACP session, so a file holding it is not behind
---- a history without it.
-function ChatHistory:clear_response_ids()
-    for _, list in ipairs({ self.messages, self.subagent_messages }) do
-        for _, msg in ipairs(list) do
-            msg.response_id = nil
-        end
-    end
-end
-
 --- Whether the history holds a prompt the user sent.
 --- @return boolean
 function ChatHistory:has_prompt()
@@ -420,9 +391,8 @@ function ChatHistory:messages_for_agent(agent_key)
 end
 
 --- Append text to the same agent's last message (same `agent_key`)
---- when it has the same type, or add a new message. A merge keeps the
---- last message's `response_id` when `msg` has none.
---- @param msg { type: "agent"|"thought", text: string, provider_name: string, agent_key?: string, response_id?: string }
+--- when it has the same type, or add a new message.
+--- @param msg { type: "agent"|"thought", text: string, provider_name: string, agent_key?: string }
 --- @param starts_response boolean|nil `msg.text` starts a new model response, so a merge into the last message puts a blank line before it
 function ChatHistory:append_agent_text(msg, starts_response)
     local list = self:_list_for(msg)
@@ -441,7 +411,6 @@ function ChatHistory:append_agent_text(msg, starts_response)
             text = TextWrap.paragraph_break(text, trailing_newlines)
         end
         last.text = last.text .. text
-        last.response_id = msg.response_id or last.response_id
     else
         table.insert(list, msg)
     end

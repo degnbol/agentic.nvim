@@ -495,12 +495,11 @@ prompt generator — the bytes never leave the bridge, so:
 - The viable workaround avoids the stalled generator: a new ACP session
   when the limit is reported (Path B `renew_session`).
 
-### Error classification keys on `err.data.errorKind`
+### Error classification reads the message text
 
-`ErrorReport.format` classifies JSON-RPC errors from the
-bridge's structured `err.data.errorKind` (claude-agent-acp), authoritative
-over the message-text heuristics (embedded JSON, usage-limit regex) which
-remain as the display source and the fallback class for bridges lacking it.
+`ErrorReport.format` classifies an error from its message text: embedded
+Anthropic error JSON, then the usage-limit reset clause. pi's errors carry
+no `data`.
 
 ### Edit diffs come from `content[]`, not `rawInput`
 

@@ -17,20 +17,17 @@ local Logger = require("agentic.utils.logger")
 --- @field _set_mode_callback agentic.acp.AgentConfigOptions.OnChange
 --- @field _set_model_callback agentic.acp.AgentConfigOptions.OnChange
 --- @field _set_thought_level_callback agentic.acp.AgentConfigOptions.OnChange
---- @field _is_agent_ready? fun(): boolean Returns true if an agent is attached and ready
 local AgentConfigOptions = {}
 AgentConfigOptions.__index = AgentConfigOptions
 
 --- @param set_mode_callback agentic.acp.AgentConfigOptions.OnChange
 --- @param set_model_callback agentic.acp.AgentConfigOptions.OnChange
 --- @param set_thought_level_callback agentic.acp.AgentConfigOptions.OnChange
---- @param is_agent_ready fun(): boolean Returns true if an agent is attached and ready
 --- @return agentic.acp.AgentConfigOptions
 function AgentConfigOptions:new(
     set_mode_callback,
     set_model_callback,
-    set_thought_level_callback,
-    is_agent_ready
+    set_thought_level_callback
 )
     self = setmetatable({
         mode = nil,
@@ -41,7 +38,6 @@ function AgentConfigOptions:new(
         _set_mode_callback = set_mode_callback,
         _set_model_callback = set_model_callback,
         _set_thought_level_callback = set_thought_level_callback,
-        _is_agent_ready = is_agent_ready,
     }, self)
 
     return self
@@ -320,16 +316,6 @@ end
 --- @param handle_model_change agentic.acp.AgentConfigOptions.OnChange
 --- @return boolean shown
 function AgentConfigOptions:show_model_selector(handle_model_change)
-    if self._is_agent_ready and not self._is_agent_ready() then
-        self._pending_model_select = true
-        Logger.notify(
-            "Waiting for provider...",
-            vim.log.levels.INFO,
-            { title = "Agentic" }
-        )
-        return false
-    end
-
     local shown = self:_show_selector(
         self.model,
         "Select model to change:",
@@ -352,20 +338,10 @@ function AgentConfigOptions:show_model_selector(handle_model_change)
 end
 
 --- Pick a thought level interactively and pass it on flagged `as_notice`.
---- Notifies instead while no agent is ready, or when the session has no
---- thought level option.
+--- Notifies instead when the session has no thought level option.
 --- @param handle_change agentic.acp.AgentConfigOptions.OnChange
 --- @return boolean shown
 function AgentConfigOptions:show_thought_level_selector(handle_change)
-    if self._is_agent_ready and not self._is_agent_ready() then
-        Logger.notify(
-            "Waiting for provider...",
-            vim.log.levels.INFO,
-            { title = "Agentic" }
-        )
-        return false
-    end
-
     local level = self.thought_level
     local shown = level ~= nil
         and self:_show_selector(

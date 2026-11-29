@@ -102,5 +102,10 @@ the test answers it, and the test drives the session with pi's events.
   Multi-line code goes through `child.lua([[…]])`.
 - `vim.wait()` errors with E5560 inside `child.lua(...)`. Use `vim.uv.sleep`
   in the **parent** test instead — the child continues independently.
+- The child starts clean, without the zsh parser: a test that parses shell
+  commands appends the parser's directory to the child's rtp.
+  `ZshParse.parse_untrusted` waits on a subprocess, so it fails inside
+  `child.lua(...)`. Run it
+  from a `vim.schedule` callback in the child (`tests/integration/test_bash_cwd.lua`).
 - Functions and userdata can't cross the RPC boundary. Compute inside the
   child and return a serialisable result.

@@ -1,13 +1,12 @@
 --- The client of one provider: its processes, sessions and prompts. Methods
 --- without a default raise until a subclass overrides them.
 --- @class agentic.AgentClient
---- @field state agentic.AgentClient.ClientConnectionState
 --- @field subscribers table<string, agentic.AgentClient.ClientHandlers> Handlers per root session id
 --- @field provider_name agentic.UserConfig.ProviderName Config key of the provider this client runs
 --- @field provider_config agentic.UserConfig.Pi
 --- @field agent_info? agentic.acp.AgentInfo
 --- @field auth_status? agentic.acp.AuthStatus Identity the agent process authenticates with; nil while none is reported, which is distinct from a reported `kind = "none"`
---- @field usage_limit agentic.acp.UsageLimit The provider account's usage limit. A restart keeps it
+--- @field usage_limit agentic.acp.UsageLimit The provider account's usage limit
 local AgentClient = {}
 AgentClient.__index = AgentClient
 
@@ -23,7 +22,6 @@ AgentClient.__index = AgentClient
 --- @class agentic.AgentClient.Error
 --- @field code number
 --- @field message string
---- @field data? any
 
 --- A new subclass of `AgentClient`. It inherits every method it does not
 --- override, `new` included.
@@ -32,18 +30,6 @@ function AgentClient.extend()
     local Child = setmetatable({}, { __index = AgentClient })
     Child.__index = Child
     return Child
-end
-
---- Fail `callback` with `METHOD_NOT_FOUND` on a later event-loop iteration,
---- as a provider answer would arrive.
---- @param callback fun(result: nil, err: agentic.AgentClient.Error)
-local function not_supported(callback)
-    vim.schedule(function()
-        callback(nil, {
-            code = AgentClient.ERROR_CODES.METHOD_NOT_FOUND,
-            message = "Not supported by this provider",
-        })
-    end)
 end
 
 --- @param name string
@@ -59,16 +45,8 @@ function AgentClient:new(_config, _on_ready)
     return self
 end
 
---- Stop the provider processes and start again in this same client object.
---- No session survives the restart: every subscriber gets `on_disconnect`,
---- then is unsubscribed.
---- @param _on_ready fun(client: agentic.AgentClient)|nil Runs once the client is ready again
-function AgentClient:restart(_on_ready)
-    not_implemented("restart")
-end
-
---- Run `on_ready` once the client is ready: at once when it is, else at the
---- next start that reaches ready.
+--- Run `on_ready` on a later event-loop iteration. The client has no
+--- readiness state.
 --- @param _on_ready fun(client: agentic.AgentClient)
 function AgentClient:when_ready(_on_ready)
     not_implemented("when_ready")
@@ -102,32 +80,6 @@ function AgentClient:load_session(
     _callback
 )
     not_implemented("load_session")
-end
-
---- Whether the provider can fork a session cut after the response
---- `response_id`. The default cannot.
---- @param _response_id string
---- @return boolean
-function AgentClient:can_fork(_response_id)
-    return false
-end
-
---- Fork `session_id` cut after the response `response_id`, and subscribe
---- `handlers` to the new session. The default fails with
---- `METHOD_NOT_FOUND`.
---- @param _session_id string
---- @param _cwd string Working directory of the new session
---- @param _response_id string
---- @param _handlers agentic.AgentClient.ClientHandlers
---- @param callback fun(result: agentic.acp.ForkSessionResponse|nil, err: agentic.AgentClient.Error|nil)
-function AgentClient:fork_session(
-    _session_id,
-    _cwd,
-    _response_id,
-    _handlers,
-    callback
-)
-    not_supported(callback)
 end
 
 --- Send `prompt` to the session `session_id`. The subscriber's
@@ -196,14 +148,6 @@ end
 function AgentClient:session_roots(_session_id)
     return {}
 end
-
---- @alias agentic.AgentClient.ClientConnectionState
---- | "disconnected"
---- | "connecting"
---- | "connected"
---- | "initializing"
---- | "ready"
---- | "error"
 
 --- @alias agentic.AgentClient.ClientHandlers.on_session_update fun(update: agentic.acp.SessionUpdateMessage, source_session_id: string|nil): nil
 --- @alias agentic.AgentClient.ClientHandlers.on_request_permission fun(request: agentic.acp.RequestPermission, callback: fun(option_id: string | nil)): nil

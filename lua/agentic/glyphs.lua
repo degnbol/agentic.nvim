@@ -150,7 +150,6 @@ Glyphs.AUTHOR = {
     skeptic = "󰗑", -- nf-md-scale_balance
 }
 
-Glyphs.PROVIDER = "󰚥"
 Glyphs.RESUME = "󰁯"
 --- nf-md-directions_fork: the link row between a chat and its fork.
 Glyphs.FORK = "󰙁"

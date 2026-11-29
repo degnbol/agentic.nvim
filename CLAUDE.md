@@ -62,7 +62,7 @@ scroll, or cursor math must be fold-aware (`:help nvim_win_text_height()` counts
 Three closely related areas — all covered by the `session-lifecycle` project skill.
 Load that skill before editing `session_manager.lua`, `chat_history.lua`, or
 `window_decoration.lua`. It documents: the session load race conditions
-and their `_pending_load`/`_loading`/`_session_epoch`/`destroyed` guards; the MessageWriter
+and their `_loading`/`_session_epoch`/`destroyed` guards; the MessageWriter
 cross-turn flag hazards (which flags exist, where each resets); and the header
 state pipeline (`WindowDecoration.set_header()` → `vim.b[buf].agentic_header`
 → `AgenticHeadersChanged` autocmd → external plugins).

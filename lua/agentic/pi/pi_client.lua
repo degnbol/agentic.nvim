@@ -57,7 +57,6 @@ local PiClient = AgentClient.extend()
 --- @return agentic.pi.PiClient
 function PiClient:new(config, on_ready)
     local client = setmetatable({
-        state = "ready",
         subscribers = {},
         provider_config = config,
         agent_info = { name = "pi", version = "" },
@@ -92,19 +91,6 @@ function PiClient:when_ready(on_ready)
     vim.schedule(function()
         on_ready(self)
     end)
-end
-
---- @param on_ready fun(client: agentic.AgentClient)|nil
-function PiClient:restart(on_ready)
-    for session_id, subscriber in pairs(self.subscribers) do
-        self:unsubscribe(session_id)
-        if subscriber.on_disconnect then
-            subscriber.on_disconnect()
-        end
-    end
-    if on_ready then
-        self:when_ready(on_ready)
-    end
 end
 
 function PiClient:stop()
@@ -665,7 +651,7 @@ function PiClient:_on_ui_request(session_id, process, request)
     end
 
     if call.toolName == "edit" then
-        local diff = PiToolCalls.edit_diff(call.input, session.cwd)
+        local diff = PiToolCalls.edit_diff(call.input, call.cwd or session.cwd)
         if diff then
             subscriber.on_tool_call_update({
                 tool_call_id = call.toolCallId,

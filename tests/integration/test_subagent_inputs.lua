@@ -14,7 +14,6 @@ vim.cmd("Agentic")
 _G.s = require("agentic.session_registry").current()
 _G.s.session_id = "root"
 _G.s.chat_history.session_id = "root"
-_G.s.agent.state = "ready"
 _G.config_dir = vim.fn.tempname()
 _G.s.agent.provider_config.env = { CLAUDE_CONFIG_DIR = _G.config_dir }
 

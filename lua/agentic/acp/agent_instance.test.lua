@@ -98,66 +98,19 @@ describe("agentic.acp.AgentInstance", function()
             end)
         end)
 
-        describe("cached client", function()
-            --- @param subscribers table
-            --- @param state string|nil Default disconnected
-            --- @return table client
-            local function cached_client(subscribers, state)
-                local client = {
-                    state = state or "disconnected",
-                    subscribers = subscribers,
-                    restart = spy.new(function() end),
-                    when_ready = spy.new(function() end),
-                }
-                new_stub:invokes(function()
-                    return client
-                end)
-                AgentInstance.get_instance()
+        it("hands a cached client the callback to wait", function()
+            local client = { when_ready = spy.new(function() end) }
+            new_stub:invokes(function()
                 return client
-            end
-
-            it("restarts a dead one without subscribers", function()
-                local client = cached_client({})
-                local on_ready = spy.new(function() end)
-
-                local returned = AgentInstance.get_instance(on_ready)
-
-                assert.equal(client, returned)
-                assert.spy(client.restart).was.called(1)
-                assert.is_nil(client.restart.calls[1][2])
-                assert.equal(on_ready, client.when_ready.calls[1][2])
-                assert.spy(on_ready).was.called(0)
             end)
+            AgentInstance.get_instance()
+            local on_ready = spy.new(function() end)
 
-            it("restarts one in error", function()
-                local client = cached_client({}, "error")
+            local returned = AgentInstance.get_instance(on_ready)
 
-                AgentInstance.get_instance()
-
-                assert.spy(client.restart).was.called(1)
-            end)
-
-            for label, case in pairs({
-                ["a dead one with subscribers"] = {
-                    subscribers = { ["s-1"] = {} },
-                },
-                ["a live one in initializing"] = {
-                    subscribers = {},
-                    state = "initializing",
-                },
-            }) do
-                it("hands " .. label .. " the callback to wait", function()
-                    local client = cached_client(case.subscribers, case.state)
-                    local on_ready = spy.new(function() end)
-
-                    AgentInstance.get_instance(on_ready)
-
-                    assert.spy(client.restart).was.called(0)
-                    assert.spy(on_ready).was.called(0)
-                    assert.spy(client.when_ready).was.called(1)
-                    assert.equal(on_ready, client.when_ready.calls[1][2])
-                end)
-            end
+            assert.equal(client, returned)
+            assert.spy(on_ready).was.called(0)
+            assert.equal(on_ready, client.when_ready.calls[1][2])
         end)
     end)
 

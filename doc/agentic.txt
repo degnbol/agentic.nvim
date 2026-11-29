@@ -313,10 +313,7 @@ All options with defaults are in `lua/agentic/config_default.lua`.
       `on_prompt_submit`       Fires after submitting a prompt. Once per
                                dispatched block, so a submit that splits at a
                                command line fires it more than once.
-      `on_response_complete`   Fires when response finishes. Once per
-                               submitted prompt, so turns resent by
-                               |agentic-config-auto_retry_on_transient_error|
-                               report only the final outcome.
+      `on_response_complete`   Fires when a response finishes.
       `on_permission_request`  Fires on tool permission prompt.
 
     Each receives a data table with `session_id` and event-specific
@@ -338,16 +335,6 @@ All options with defaults are in `lua/agentic/config_default.lua`.
 
 ------------------------------------------------------------------------------
 4.9 MISCELLANEOUS                                        *agentic-config-misc*
-
-                               *agentic-config-auto_retry_on_transient_error*
-`auto_retry_on_transient_error` boolean (default: true)
-    When a turn ends in a transient server error (connection closed
-    mid-response, API unreachable, overloaded), send "continue"
-    immediately as a new turn, up to 3 times. The retried turns write
-    nothing to the chat: no prompt heading, no error block, no bell or
-    idle glyph 󰂞 in the header. Once the budget runs out the error is written as
-    usual, followed by the number of attempts made. Tools already run in a
-    retried turn may run again.
 
                                                       *agentic-config-winbar*
 `winbar` boolean (default: true)
@@ -615,8 +602,8 @@ prompt, the new chat has no draft and holds only the conversation the chat
 was forked with, if any. With `<C-w>` before the key it opens in a split,
 with `<C-w>g` in a tab, as |CTRL-W_f| and |CTRL-W_gf| open a file.
 
-The new chat continues on the model of the changed prompt. A provider
-without a native fork gets the conversation as text with the first prompt.
+The new chat continues on the model of the changed prompt. It sends the
+conversation as text with the first prompt.
 
 Each chat gets a link row to the other, holding the other chat's buffer
 name (|agentic-buffer-names|): the original above the changed prompt, the
@@ -1107,18 +1094,13 @@ has not dispatched.
 
 The queue dispatches one block in buffer order at each turn that ends
 normally, one when a session becomes ready, and one when a provider's usage
-limit lifts. A turn stopped with `<C-c>`,
-or ended early by the agent, leaves the rest tagged; a refused turn leaves
-them as draft. Editing a region (any change to it, or entering insert mode
+limit lifts. A turn stopped with `<C-c>`, or ended early by the agent, leaves
+the rest tagged. Editing a region (any change to it, or entering insert mode
 with the cursor inside it) drops it back to ordinary draft.
 
 A prompt sent while the agent works shows dimmed below the chat until the
 agent takes it in. One the agent drops before taking it in, as `<C-c>` does,
 goes back to the top of the input.
-
-When the agent refuses a prompt, the prompt goes back to the top of the input
-it was sent from, and its context goes back in the context panels. The refused
-message stays in the agent's conversation.
 
 A submit always goes to the provider, also during a usage limit. When the
 limit turns it away before the agent writes anything, it goes back into the

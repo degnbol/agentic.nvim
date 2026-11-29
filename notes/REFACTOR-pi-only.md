@@ -8,7 +8,6 @@ Depends:
 - `lua/agentic/agent_client.lua`, `lua/agentic/pi/`, `pi/agentic.ts`
 - `lua/agentic/session_manager.lua` — `_on_session_update`, `fork_at_cursor`
 - `lua/agentic/subagents.lua`, `ui/subagent_transcript.lua`, `ui/subagent_input.lua`
-- `lua/agentic/permission_hook.lua`, `hooks/permission_hook.sh`
 - `lua/agentic/utils/acp_kind.lua`, `lua/agentic/acp/canonical_tool_call.lua`
 - Skills: `provider-system`, `session-lifecycle`, `subagents`, `permissions`
 - `pi-claude-bridge` (`https://github.com/elidickinson/pi-claude-bridge`): README § Session history, § Provider options, § Hooks written for Claude Code; `src/index.ts` (the provider query options), `src/cc-child.ts` (`CLAUDE_MD_EXCLUDES`, `CC_CHILD_ENV`), `src/rate-limit.ts`
@@ -19,8 +18,8 @@ pi is the only provider: the ACP client and its adapters are gone. Claude
 runs on pi through `pi-claude-bridge`: it uses the Agent SDK with Claude
 Code's own login and system prompt, keeps a Claude Code session file in step
 with pi's history, and pi runs the tools, billed to the plan (dotfiles
-`config/pi/install.sh`). What remains of the ACP layer (the permission
-hook, the ACP-named shapes) has no user, or serves pi under ACP names.
+`config/pi/install.sh`). What remains of the ACP layer serves pi under ACP
+names (step 8), or has no pi user yet (step 7).
 
 The bridge uses Claude Code as the model client only. It starts Claude Code
 with `tools: []`, `permissionMode: "bypassPermissions"`, user settings only,
@@ -30,15 +29,15 @@ supplies today is therefore absent, or comes from somewhere else (step 9).
 
 ## Changes
 
-### Tests
-7. `tests/mocks/pi_process_mock.lua` runs the integration tests and
-   `pi_client.test.lua` on the real `PiClient`. Left:
-   `lua/agentic/session_manager.test.lua` still uses
-   `tests/mocks/agent_client_mock.lua` (an ACP-shaped client): about 40
-   unit tests take a prompt's answer as the end of its turn (ACP v1), and
-   some test turns pi cannot give (the `refusal` stop reason, turn errors
-   with an ACP error code). Open question 2. Before step 8, which changes
-   how `PiClient` calls the session manager.
+### Code with no pi user
+7. Each item waits for its step-9 row: the subagent
+   updates and `AgentClient` subagent methods (Subagents), side records
+   (Claude Code hooks), `plan` updates (Todo list), `plan_file` (Plan
+   mode), `budget_windows`, `auto_continue_on_usage_limit` and the
+   usage-limit error path with `renew_session` (Plan usage limits),
+   `session_roots` (Project skills). With no row: `exec_shell` and `name`,
+   which `PiClient` could answer, and `ErrorReport`'s text heuristics,
+   written for claude-agent-acp's error text.
 
 ### Rename
 8. ACP-named shapes that stay as the plugin's own vocabulary get neutral
@@ -46,8 +45,11 @@ supplies today is therefore absent, or comes from somewhere else (step 9).
    the rest of `lua/agentic/acp/` out of `acp/` (the transport to
    `lua/agentic/pi/`). `PiClient` calls one handler
    per event (`on_message_chunk`, `on_usage`, …) in place of
-   `on_session_update` with a `sessionUpdate` string. The skills
-   `provider-system` and `subagents` are rewritten around pi, against the
+   `on_session_update` with a `sessionUpdate` string. Types in
+   `acp_types.lua` that no pi path builds (ACP wire messages such as
+   `ToolCallMessage`, `UserMessage`, `StateUpdate`, `CurrentModeUpdate`)
+   are removed, not renamed. The skills `provider-system`, `subagents` and
+   `permissions` (§ Two-step system) are rewritten around pi, against the
    new names: they still describe the ACP client, its adapters and
    claude-agent-acp as live.
 
@@ -120,11 +122,3 @@ supplies today is therefore absent, or comes from somewhere else (step 9).
 
 ## Open questions
 1. The choice in each row of step 9 that is still open.
-2. How `session_manager.test.lua` leaves `agent_client_mock.lua`:
-   (A) keep it until a step removes the ACP-only turn handling from
-   `SessionManager` and converts these tests with it; (B) convert them now
-   and delete the tests of turns pi cannot give; (C) move the ACP v1 logic
-   into the test file. With A or B, the same step removes the code that
-   `PiClient.state`, always `"ready"`, makes unreachable: `_pending_load`,
-   the `agent.state == "ready"` checks in `session_manager.lua` and
-   `session_recovery.lua`, and the restart in `AgentInstance.get_instance`.

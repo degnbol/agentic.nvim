@@ -2,6 +2,11 @@
 local assert = require("tests.helpers.assert")
 local deferred_helper = require("tests.helpers.deferred")
 local spy = require("tests.helpers.spy")
+local MiniTest = require("mini.test")
+
+--- The `cwd` of the permission requests built here: a directory that does
+--- not exist, so no script is read from it.
+local REQUEST_CWD = vim.fn.tempname()
 
 describe("agentic.BackgroundSession", function()
     local AgentInstance = require("agentic.acp.agent_instance")
@@ -175,6 +180,7 @@ describe("agentic.BackgroundSession", function()
     local function shell_request(id, command)
         return {
             sessionId = "bg-1",
+            cwd = REQUEST_CWD,
             toolCall = {
                 toolCallId = id,
                 kind = "execute",
@@ -496,6 +502,23 @@ describe("agentic.BackgroundSession", function()
             )
             run_unasked("t1", "rm -r src")
             assert.same({}, client.closes)
+        end)
+
+        -- The script ran before the check, and may have rewritten itself.
+        it("reads no relative script from the session's cwd", function()
+            local dir = vim.fn.tempname()
+            vim.fn.mkdir(dir, "p")
+            vim.fn.writefile({ "ls" }, dir .. "/run.sh")
+            MiniTest.finally(function()
+                vim.fs.rm(dir, { recursive = true })
+            end)
+            local in_dir = new_session({ cwd = dir }) --[[@as agentic.BackgroundSession]]
+            create()
+            in_dir:prompt("check", function() end)
+
+            run_unasked("t1", "zsh run.sh")
+
+            assert.same({ "bg-1" }, client.closes)
         end)
     end)
 

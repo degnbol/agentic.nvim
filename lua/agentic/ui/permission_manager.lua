@@ -79,7 +79,6 @@ local CAUSE_TEXT = vim.tbl_extend("error", PermissionRules.REASON_TEXT, {
 --- @field companion_bufs? fun(anchor: integer): integer[] Buffers besides the session's own that also get the option keys of a request whose tool call is in `anchor`
 --- @field on_decided? fun(tool_call_id: string, causes: agentic.PermissionCause[]) Called on a later event loop tick after causes are recorded for a tool call
 --- @field _causes table<string, agentic.PermissionCause[]> Recorded causes not yet taken, keyed by tool call id
---- @field _bash_cwds table<string, string> Directory each Bash call starts in, keyed by tool call id
 --- @field _always_cache table<string, "allow"|"reject"> Client-side cache for allow_always/reject_always decisions
 --- @field _execute_leaf_allow table<string, boolean> Session-remembered execute leaves vouched for via allow_always
 --- @field _grant_scopes agentic.utils.GrantSafety.Scope[] Active grant scopes (set by /grant)
@@ -118,7 +117,6 @@ function PermissionManager:new(
         _edit_records = {},
         _pending_edits = {},
         _causes = {},
-        _bash_cwds = {},
     }, self)
 
     return instance
@@ -364,7 +362,7 @@ function PermissionManager:_rules()
     )
 end
 
---- A request's kind, tool call, edit diff and Bash cwd, with what the request
+--- A request's kind, tool call, edit diff and start directory, with what the request
 --- leaves out filled in from its tool call tracker:
 --- - kind: the tracker's kind when it is an approved kind.
 --- - tool_call: a copy with the tracker's command as `rawInput.command` when
@@ -374,7 +372,7 @@ end
 --- @return string|nil kind
 --- @return agentic.acp.ToolCall|nil tool_call
 --- @return table|nil diff The tracker's edit diff
---- @return string|nil cwd Directory the Bash call starts in, nil when unknown
+--- @return string|nil cwd The request's `cwd`
 function PermissionManager:resolve_request(request)
     local tool_call = request.toolCall
     if not tool_call then
@@ -399,10 +397,7 @@ function PermissionManager:resolve_request(request)
         ) --[[@as agentic.acp.RawInput]]
     end
 
-    return kind,
-        tool_call,
-        tracker and tracker.diff,
-        self:bash_cwd(tool_call.toolCallId)
+    return kind, tool_call, tracker and tracker.diff, request.cwd
 end
 
 --- Whether an ask or deny gate holds back a part of the call: any cause has
@@ -500,25 +495,6 @@ end
 --- Forget the causes held for every tool call.
 function PermissionManager:drop_causes()
     self._causes = {}
-end
-
---- Hold the directory a Bash call starts in, replacing any already held.
---- @param tool_call_id string
---- @param cwd string absolute
-function PermissionManager:record_bash_cwd(tool_call_id, cwd)
-    self._bash_cwds[tool_call_id] = cwd
-end
-
---- @param tool_call_id string
---- @return string|nil cwd The directory held for a Bash call
-function PermissionManager:bash_cwd(tool_call_id)
-    return self._bash_cwds[tool_call_id]
-end
-
---- Forget the directory held for a Bash call.
---- @param tool_call_id string
-function PermissionManager:drop_bash_cwd(tool_call_id)
-    self._bash_cwds[tool_call_id] = nil
 end
 
 --- Read the file path from a tool call's rawInput, under any of the common
@@ -1200,7 +1176,7 @@ function PermissionManager:_apply_unapproved_highlight(request)
             tracker,
             self._get_config_dir(),
             self:_remembered_leaf_patterns(),
-            self:bash_cwd(tool_call.toolCallId)
+            request.cwd
         )
     end
 end
@@ -1348,7 +1324,6 @@ function PermissionManager:clear()
     self._edit_records = {}
     self._pending_edits = {}
     self:drop_causes()
-    self._bash_cwds = {}
     self:clear_grant_scopes()
 end
 

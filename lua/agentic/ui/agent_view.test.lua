@@ -32,9 +32,7 @@ describe("agentic.ui.AgentView", function()
     --- @return agentic.acp.AgentConfigOptions
     local function offering(models, current)
         local noop = function() end
-        local options = AgentConfigOptions:new(noop, noop, noop, function()
-            return true
-        end)
+        local options = AgentConfigOptions:new(noop, noop, noop)
         options:set_options({
             {
                 id = "model",

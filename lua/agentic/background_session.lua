@@ -109,8 +109,7 @@ function BackgroundSession:new(opts)
 
     local instance = AgentInstance.get_instance(function(client)
         vim.schedule(function()
-            -- A reconnect runs this again.
-            if self._destroyed or self._client then
+            if self._destroyed then
                 return
             end
             self._client = client
@@ -126,8 +125,7 @@ function BackgroundSession:new(opts)
     if not instance then
         return nil
     end
-    -- A provider that fails to start never reaches ready, so `on_ready`
-    -- never runs.
+    -- A pi process that never answers its setup never creates the session.
     self._start_timer = vim.defer_fn(function()
         if not self._ready and not self._destroyed then
             self:_fail_start("timeout")
@@ -453,8 +451,13 @@ end
 
 --- Stop the session when a guarded call ran (`CanonicalToolCall.ran`)
 --- without a permission request and the policy would not have approved it:
---- the provider's own configuration let it through. The command is judged
---- with no start directory, as the call reports none.
+--- the provider's own configuration let it through.
+---
+--- The command is judged with no start directory. The call already ran, so a
+--- script it runs may have rewritten itself: reading a relative script from
+--- the session's working directory now could approve a call whose script
+--- was unsafe when it ran. An absolute script path is still read from disk,
+--- so it has the same gap. `decide` has no option to read no file.
 --- @param tool_call_id string
 function BackgroundSession:_check_tripwire(tool_call_id)
     local tracker = self._transcript.view.writer.tool_call_blocks[tool_call_id]

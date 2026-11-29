@@ -1729,14 +1729,12 @@ describe("ChatHistory", function()
         end
 
         --- @param text string
-        --- @param response_id string|nil
         --- @return agentic.ui.ChatHistory.AgentMessage
-        local function agent(text, response_id)
+        local function agent(text)
             return {
                 type = "agent",
                 text = text,
                 provider_name = "p",
-                response_id = response_id,
             }
         end
 
@@ -1753,51 +1751,12 @@ describe("ChatHistory", function()
             }
         end
 
-        describe("append_agent_text response ids", function()
-            it("keeps the last id across a merge", function()
-                local history = ChatHistory:new()
-                history:append_agent_text(agent("a", "r1"))
-                history:append_agent_text(agent("b", "r2"), true)
-
-                assert.equal(1, #history.messages)
-                assert.equal("r2", history.messages[1].response_id)
-            end)
-
-            it("keeps the earlier id when the chunk has none", function()
-                local history = ChatHistory:new()
-                history:append_agent_text(agent("a", "r1"))
-                history:append_agent_text(agent("b"))
-
-                assert.equal("r1", history.messages[1].response_id)
-            end)
-        end)
-
-        it("clear_response_ids removes every id, leaving dirty", function()
-            local history = history_of({
-                user("q"),
-                agent("a", "r1"),
-                {
-                    type = "thought",
-                    text = "t",
-                    provider_name = "p",
-                    response_id = "r2",
-                },
-            })
-            history.dirty = false
-
-            history:clear_response_ids()
-
-            assert.is_nil(history.messages[2].response_id)
-            assert.is_nil(history.messages[3].response_id)
-            assert.is_false(history.dirty)
-        end)
-
         describe("copy_prefix", function()
             it("copies the first messages without links", function()
                 local source = history_of({
                     user("q1"),
                     link("to", "sid-other"),
-                    agent("a1", "r1"),
+                    agent("a1"),
                     user("q2"),
                 })
                 source:add_message({
@@ -1817,7 +1776,7 @@ describe("ChatHistory", function()
 
                 local copy = source:copy_prefix(3)
 
-                assert.same({ user("q1"), agent("a1", "r1") }, copy.messages)
+                assert.same({ user("q1"), agent("a1") }, copy.messages)
                 assert.is_false(rawequal(source.messages[1], copy.messages[1]))
                 assert.same({}, copy.subagent_messages)
                 assert.same({}, copy.subagents)
@@ -1839,66 +1798,6 @@ describe("ChatHistory", function()
                     {},
                     history_of({ user("q") }):copy_prefix(0).messages
                 )
-            end)
-        end)
-
-        describe("fork_point", function()
-            it("is the id of a trailing agent message", function()
-                assert.equal(
-                    "r1",
-                    history_of({ user("q"), agent("a", "r1") }):fork_point()
-                )
-            end)
-
-            it("skips trailing side records and links", function()
-                local history = history_of({
-                    user("q"),
-                    agent("a", "r1"),
-                    { type = "side_records", records = {} },
-                    link("from", "sid-src"),
-                })
-
-                assert.equal("r1", history:fork_point())
-            end)
-
-            it("is nil when a tool call comes after the response", function()
-                local history = history_of({
-                    user("q"),
-                    agent("a", "r1"),
-                    {
-                        type = "tool_call",
-                        tool_call_id = "tc",
-                        status = "failed",
-                    },
-                })
-
-                assert.is_nil(history:fork_point())
-            end)
-
-            it("is nil when a received message comes after it", function()
-                local history = history_of({
-                    user("q"),
-                    agent("a", "r1"),
-                    {
-                        type = "session_message",
-                        message_id = "m",
-                        view = "received",
-                        kind = "result",
-                        text = "r",
-                    },
-                })
-
-                assert.is_nil(history:fork_point())
-            end)
-
-            it("is nil when the last response has no id", function()
-                assert.is_nil(
-                    history_of({ user("q"), agent("a") }):fork_point()
-                )
-            end)
-
-            it("is nil for an empty history", function()
-                assert.is_nil(ChatHistory:new():fork_point())
             end)
         end)
 

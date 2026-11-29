@@ -104,8 +104,7 @@ local STOP_REASON_WORDS = {
 }
 
 --- The word for how a run ended with an ACP stop reason: `completed`,
---- `interrupted`, `failed`, else the reason itself (`max_tokens`, `refusal`,
---- …).
+--- `interrupted`, `failed`, else the reason itself (`max_tokens`, …).
 --- @param reason string
 --- @return string
 function M.stop_reason_word(reason)

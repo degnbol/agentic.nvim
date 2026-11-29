@@ -28,18 +28,7 @@ below reduces prompt fatigue inside that escalation surface; the one
 exception that *grants* new authorisation is `/grant`, which compensates
 with git-recoverability gates.
 
-No hook runs now: nothing exports `AGENTIC_SOCK`, so `permission_hook.sh`
-exits at once. What follows describes it until it is removed. For the claude
-provider, a PreToolUse hook (`permission_hook.lua`, matcher
-`Bash|Write|Edit`) also runs `decide` before the SDK's check, which in auto
-mode is an LLM classifier in place of the `canUseTool` prompt. Its `deny`
-always holds; its `allow` can still fall through to the SDK (in auto mode, or when a settings deny/ask rule
-or `requireCanUseTool` applies). In auto
-mode it answers `ask` for an undecided call with an `ask` cause (§ Causes),
-which sends the call to the plugin's prompt instead of the classifier. It also reports the directory
-each Bash call starts in (§ Executed code in `references/parsing.md`).
-
-Without the hook, our `deny` is a backstop on the escalation surface only: a
+Our `deny` is a backstop on the escalation surface only: a
 command the SDK auto-approves never reaches us. An unconditional block needs
 a settings.json `deny` rule. ACP has no method to read or write persistent SDK rules, so the
 user edits `~/.claude/settings.json` for those.
@@ -173,7 +162,8 @@ A per-session **set** of path scopes (`PermissionManager._grant_scopes`):
 `Config.permissions.default_grant` (`/tmp`, `$TMPDIR`, `.`, `root`; `{}` for none) is added silently at
 session start (`GrantCommand:apply_defaults`). Every scope is a path
 or glob compiled by `GrantSafety.compile_scope`; the keywords `.` and `root`
-resolve against the session's ACP cwd in `GrantCommand.resolve_input`.
+resolve against the session's working directory (`SessionManager._cwd`) in
+`GrantCommand.resolve_input`.
 
 Two mutation producers feed one policy: ACP file tool calls (`_check_grant`)
 and Bash effects — redirect writes, values of the options a `writes` gate

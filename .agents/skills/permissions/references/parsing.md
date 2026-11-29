@@ -288,10 +288,12 @@ A `runs` item withholds a structured allow while a config file may load code
 allow on the leaf skips both.
 
 - **Which file.** `ShellParse.command_cwds` gives every node the set of
-  directories it may run in, from the start directory the claude provider's
-  PreToolUse hook reports (`PermissionManager:bash_cwd`; unknown for other
-  providers). A reader runs once per member, or once with no directory
-  under an unknown set. A quoted `~` is a directory `~`.
+  directories it may run in, from the start directory `decide` is given:
+  the request's `cwd`, the directory pi's tools run the call in
+  (`ctx.cwd`, which `pi/agentic.ts` sends with each permission request;
+  the session's working directory when it sends none). Without one the set
+  is unknown. The background tripwire passes none: the call already ran. A reader runs once per member,
+  or once with no directory under an unknown set. A quoted `~` is a directory `~`.
 - **Which bytes.** A heredoc write earlier in the command (`cat > f <<'EOF'`)
   wins over the disk; `just`, which parses the disk itself, then declines. Once something that may change files has run
   (`ctx.taint`: a write, or a leaf not classed `read_only`), no file is

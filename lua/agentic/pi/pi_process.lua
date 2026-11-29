@@ -62,7 +62,6 @@ function PiProcess:_start(opts)
                 self:_on_record(message, opts)
             end)
         end,
-        on_reconnect = function() end,
         on_stdout_line = function(line)
             Logger.debug("pi stdout: " .. line)
         end,

@@ -2297,7 +2297,7 @@ end
 --- Opens a response group directly under the region, outside its rail, and
 --- closes any earlier error's group.
 --- @param err agentic.AgentClient.Error
---- @return string|nil error_type Error class for caller to dispatch on (errorKind-first)
+--- @return string|nil error_type Error class for caller to dispatch on
 --- @return number|nil reset_epoch Epoch seconds when usage resets (for usage_limit errors)
 function MessageWriter:write_error_message(err)
     self:flush_thought_run()

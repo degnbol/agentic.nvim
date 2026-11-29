@@ -1,7 +1,7 @@
 --- Lines below the end of a buffer, in a `virt_lines` extmark on the last
 --- line: prompts sent and not yet taken in, then the plugin's own step in
---- progress (starting, loading or forking a session). Writes that append lines
---- leave them behind until `reposition`.
+--- progress (starting or loading a session). Writes that append lines leave
+--- them behind until `reposition`.
 
 local Theme = require("agentic.theme")
 

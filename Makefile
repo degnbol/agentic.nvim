@@ -24,7 +24,7 @@ LOGDIR  ?= .luals-log
 # back and printed in file order once all have finished. An interrupt lists
 # the files that started but did not finish, to name a hung one.
 # `-i NONE` keeps concurrent runs from writing the user's shada.
-TEST_FILES := $(shell find lua tests hooks scripts -name "*.test.lua") $(shell find tests -name "*_test.lua" -o -name "test_*.lua" 2>/dev/null)
+TEST_FILES := $(shell find lua tests scripts -name "*.test.lua") $(shell find tests -name "*_test.lua" -o -name "test_*.lua" 2>/dev/null)
 JOBS ?= $(shell echo $$(( ($$(getconf _NPROCESSORS_ONLN || echo 2) + 1) / 2 )))
 
 test:

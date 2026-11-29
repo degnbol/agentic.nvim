@@ -1,5 +1,5 @@
 ---
-paths: "lua/**/*.lua,hooks/**"
+paths: "lua/**/*.lua"
 ---
 
 # Provider-specific code

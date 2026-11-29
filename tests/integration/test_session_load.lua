@@ -77,30 +77,6 @@ _G.Pi.last():answer_setup("acp-2")
         )
     end)
 
-    it("sends a load deferred until the agent is ready", function()
-        child.lua([[
-local agent = _G.s.agent
-local saved = require("agentic.ui.chat_history"):new()
-saved.chat_id = "chat-1"
-saved.session_id = "acp-2"
-saved:add_message({ type = "user", text = "q", timestamp = 0, provider_name = "p" })
-assert(saved:save(vim.uv.fs_realpath("/tmp")) == nil)
-agent.state = "initializing"
-vim.cmd("tabnew")
-require("agentic").load_acp_session("chat-1")
-_G.l = require("agentic.session_registry").session_for_key("chat-1")
-_G.deferred = _G.l._pending_load ~= nil
-_G.sent_early = #_G.loads() > 0
-agent.state = "ready"
-]])
-        child.flush()
-
-        assert.is_true(child.lua_get("_G.deferred"))
-        assert.is_false(child.lua_get("_G.sent_early"))
-        assert.same({ "acp-2" }, child.lua_get("_G.loads()"))
-        assert.is_true(child.lua_get("_G.l._pending_load == nil"))
-    end)
-
     it("records an edit range for a live edit after a load", function()
         child.lua([[
 _G.path = vim.fn.tempname()
@@ -258,7 +234,7 @@ _G.s:new_session({ history = require("agentic.ui.chat_history"):new() })
         child.flush()
         child.lua([[
 _G.Pi.resuming("sid-x"):answer_setup("sid-x")
-_G.s:_send_synthetic_prompt("go on")
+_G.s:_handle_input_submit("go on")
 _G.Pi.of("sid-x"):answer("prompt", {})
 _G.Pi.of("sid-x"):emit(_G.Pi.run_events({ text = "live reply" }))
 ]])

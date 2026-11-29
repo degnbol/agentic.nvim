@@ -19,12 +19,24 @@ describe("agentic.pi.PiPermission", function()
                 toolCallId = "c1",
                 toolName = "bash",
                 input = { command = "ls" },
+                cwd = "/w",
             }))
             assert.same({
                 toolCallId = "c1",
                 toolName = "bash",
                 input = { command = "ls" },
+                cwd = "/w",
             }, call)
+        end)
+
+        it("drops a cwd that is not a string", function()
+            local call = PiPermission.parse(select_request({
+                toolCallId = "c1",
+                toolName = "bash",
+                input = { command = "ls" },
+                cwd = 1,
+            }))
+            assert.is_nil(call and call.cwd)
         end)
 
         it("is nil for another extension's dialogs", function()
@@ -60,6 +72,18 @@ describe("agentic.pi.PiPermission", function()
                 end, request.options)
             )
             assert.is_nil(request.safeguard)
+            assert.equal("/w", request.cwd)
+        end)
+
+        it("takes the call's cwd over the session's", function()
+            local request = PiPermission.to_request("s1", {
+                toolCallId = "c1",
+                toolName = "edit",
+                input = { path = "a.lua", edits = {} },
+                cwd = "/call",
+            }, "/w")
+            assert.equal("/call", request.cwd)
+            assert.equal("/call/a.lua", request.toolCall.rawInput.path)
         end)
 
         it("carries the call's auto mode verdict", function()

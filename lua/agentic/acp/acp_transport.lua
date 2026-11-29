@@ -6,10 +6,11 @@ local Logger = require("agentic.utils.logger")
 --- @class agentic.acp.ACPTransportModule
 local M = {}
 
+--- @alias agentic.acp.TransportState "connecting"|"connected"|"disconnected"|"error"
+
 --- @class agentic.acp.TransportCallbacks
---- @field on_state_change fun(state: agentic.AgentClient.ClientConnectionState): nil The transport state like "connecting", "connected", "disconnected", "error"
+--- @field on_state_change fun(state: agentic.acp.TransportState): nil
 --- @field on_message fun(message: agentic.acp.ResponseRaw): nil
---- @field on_reconnect fun(): nil
 --- @field on_stdout_line fun(line: string): nil A non-blank stdout line that is not JSON, untrimmed. Called in the luv read callback.
 --- @field on_stderr_line fun(line: string): nil A non-blank stderr line, untrimmed. Called in the luv read callback.
 
@@ -18,16 +19,12 @@ local M = {}
 --- @field args? string[] Arguments for agent command
 --- @field env? table<string, string|nil> Environment variables
 --- @field cwd? string Working directory of the process. Nil: nvim's working directory
---- @field enable_reconnect? boolean Enable auto-reconnect
---- @field max_reconnect_attempts? number Maximum reconnection attempts
 
 --- Create stdio transport for ACP communication
 --- @param config agentic.acp.StdioTransportConfig
 --- @param callbacks agentic.acp.TransportCallbacks
 --- @return agentic.acp.ACPTransportInstance
 function M.create_stdio_transport(config, callbacks)
-    local reconnect_count = 0
-
     --- @class agentic.acp.ACPTransportInstance
     local transport = {
         --- @type uv.uv_pipe_t|nil
@@ -146,19 +143,6 @@ function M.create_stdio_transport(config, callbacks)
             if self.process then
                 self.process:close()
                 self.process = nil
-            end
-
-            -- Handle reconnection if enabled
-            if config.enable_reconnect then
-                local max_attempts = config.max_reconnect_attempts or 3
-
-                if reconnect_count < max_attempts then
-                    reconnect_count = reconnect_count + 1
-
-                    vim.defer_fn(function()
-                        callbacks.on_reconnect()
-                    end, 2000)
-                end
             end
         end)
 

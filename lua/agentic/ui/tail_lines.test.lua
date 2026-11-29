@@ -54,7 +54,7 @@ describe("agentic.ui.TailLines", function()
 
     it("moves to the new last line on reposition", function()
         local tail_lines = TailLines:new(bufnr)
-        tail_lines:show_step("forking")
+        tail_lines:show_step("loading session")
         vim.api.nvim_buf_set_lines(bufnr, -1, -1, false, { "c" })
 
         tail_lines:reposition()
@@ -64,7 +64,7 @@ describe("agentic.ui.TailLines", function()
 
     it("shows nothing after clear, and reposition keeps it so", function()
         local tail_lines = TailLines:new(bufnr)
-        tail_lines:show_step("forking")
+        tail_lines:show_step("loading session")
 
         tail_lines:clear_step()
         tail_lines:reposition()
@@ -76,7 +76,7 @@ describe("agentic.ui.TailLines", function()
         "shows each prompt dimmed from the sign column, oldest first, above the step",
         function()
             local tail_lines = TailLines:new(bufnr)
-            tail_lines:show_step("forking")
+            tail_lines:show_step("loading session")
 
             tail_lines:show_prompts({
                 { sign = "> ", text = "first\nsecond" },
@@ -95,7 +95,7 @@ describe("agentic.ui.TailLines", function()
                 { { "> first", "AgenticUntakenPrompt" } },
                 { { "  second", "AgenticUntakenPrompt" } },
                 { { "/ third", "AgenticUntakenPrompt" } },
-                { { "   forking", "NonText" } },
+                { { "   loading session", "NonText" } },
             }, details.virt_lines)
         end
     )

@@ -2,7 +2,7 @@
 local assert = require("tests.helpers.assert")
 local spy = require("tests.helpers.spy")
 
-local AgentClientMock = require("tests.mocks.agent_client_mock")
+local AgentClient = require("agentic.agent_client")
 local AgentConfigOptions = require("agentic.acp.agent_config_options")
 local AgentView = require("agentic.ui.agent_view")
 local ChatHistory = require("agentic.ui.chat_history")
@@ -98,23 +98,12 @@ local function with_turn_state(session)
     return session
 end
 
---- Make a fake session's agent speak ACP v1 through `AgentClientMock.send_prompt`,
---- which derives the turn states from each answer. The agent's own
---- `send_prompt` becomes `prompt_answer`, which gives the answer. The session
---- gets the turn methods of `SessionManager`, and its handlers subscribe to
---- its session id.
+--- Give a fake session the turn methods of `SessionManager`, idle with no
+--- prompt sent unless it already has a turn state. A test reports the
+--- turns, as the client does, with `start_turn` and `end_turn`.
 --- @param session agentic.SessionManager
 --- @return agentic.SessionManager session
-local function speak_v1(session)
-    local agent = session.agent --[[@as table]]
-    agent.prompt_answer = agent.prompt_answer or rawget(agent, "send_prompt")
-    agent.send_prompt = nil
-    agent.protocol_version = 1
-    agent._unanswered = {}
-    agent._send_request = function(this, _method, params, cb)
-        this.prompt_answer(this, params.sessionId, params.prompt, cb)
-    end
-    setmetatable(agent, { __index = AgentClientMock })
+local function with_turns(session)
     for _, name in ipairs({
         "_dispatch_turn",
         "_drop_untaken",
@@ -126,11 +115,49 @@ local function speak_v1(session)
     }) do
         session[name] = session[name] or SessionManager[name]
     end
-    with_turn_state(session)
-    agent.subscribers = {
-        [session.session_id] = SessionManager._build_handlers(session),
+    return with_turn_state(session)
+end
+
+--- Start a turn that takes in the oldest prompt not yet taken in, in the
+--- order `PiTurns` reports it.
+--- @param session agentic.SessionManager
+local function start_turn(session)
+    session:_on_turn_state({ state = "running" })
+    session:_on_prompt_taken()
+end
+
+--- End the running turn.
+--- @param session agentic.SessionManager
+--- @param fields table|nil `agentic.AgentClient.TurnState` fields over `{ state = "idle", stop_reason = "end_turn" }`
+local function end_turn(session, fields)
+    session:_on_turn_state(
+        vim.tbl_extend(
+            "force",
+            { state = "idle", stop_reason = "end_turn" },
+            fields or {}
+        )
+    )
+end
+
+--- Run a whole turn over the oldest prompt not yet taken in.
+--- @param session agentic.SessionManager
+--- @param fields table|nil As `end_turn`'s
+local function run_turn(session, fields)
+    start_turn(session)
+    end_turn(session, fields)
+end
+
+--- The `idle` fields of a turn that pi reports failed.
+--- @param message string pi's `errorMessage`
+--- @return table fields
+local function failed_turn(message)
+    return {
+        stop_reason = "error",
+        error = {
+            code = AgentClient.ERROR_CODES.INTERNAL_ERROR,
+            message = message,
+        },
     }
-    return session
 end
 
 --- Give a fake session the event methods of `SessionManager` and no listener.
@@ -271,92 +298,7 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("_on_session_update: session_info_update", function()
-        --- @param title string
-        --- @return agentic.acp.SessionInfoUpdateMessage
-        local function info_update(title)
-            return { sessionUpdate = "session_info_update", title = title }
-        end
-
-        --- @param current_title string Title already on the session
-        --- @param user_renamed boolean Whether the user issued /rename
-        local function make_session(current_title, user_renamed)
-            local set_title_spy = spy.new(function() end)
-            local save_spy = spy.new(function() end)
-            local chat_history = ChatHistory:new()
-            chat_history.session_id = "s-1"
-            chat_history.title = current_title
-            chat_history:add_message({
-                type = "user",
-                text = "do the thing",
-                timestamp = 0,
-                provider_name = "p",
-            })
-            chat_history.save = save_spy
-            local session = {
-                _title_user_set = user_renamed,
-                _foreground = "idle",
-                _untaken = {},
-                _taken = {},
-                chat_history = chat_history,
-                widget = {
-                    buf_nrs = {},
-                    set_chat_title = set_title_spy,
-                    rename_buffers = function() end,
-                },
-                _sync_history_context = function() end,
-                _persist_history = SessionManager._persist_history,
-                _turn_open = SessionManager._turn_open,
-                _history_changed = SessionManager._history_changed,
-                _sync_modified = SessionManager._sync_modified,
-                _in_flight = SessionManager._in_flight,
-                _untaken_changed = SessionManager._untaken_changed,
-                _reset_turn_state = SessionManager._reset_turn_state,
-                _on_session_update = SessionManager._on_session_update,
-                render_info = function() end,
-            } --[[@as agentic.SessionManager]]
-            with_subagents(session)
-            return session, set_title_spy, save_spy
-        end
-
-        it(
-            "adopts the auto-summary, overriding a first-prompt title",
-            function()
-                local session, set_title_spy, save_spy =
-                    make_session("do the thing", false)
-
-                session:_on_session_update(info_update("Fix the parser bug"))
-
-                assert.equal("Fix the parser bug", session.chat_history.title)
-                assert.spy(set_title_spy).was.called(1)
-                assert.equal("Fix the parser bug", set_title_spy.calls[1][2])
-                assert.spy(save_spy).was.called(1)
-            end
-        )
-
-        it("keeps a /rename'd title (never clobbers a user title)", function()
-            local session, set_title_spy, save_spy =
-                make_session("My renamed session", true)
-
-            session:_on_session_update(info_update("Auto generated summary"))
-
-            assert.equal("My renamed session", session.chat_history.title)
-            assert.spy(set_title_spy).was.called(0)
-            assert.spy(save_spy).was.called(0)
-        end)
-
-        it("ignores an empty pushed title", function()
-            local session, set_title_spy, save_spy = make_session("", false)
-
-            session:_on_session_update(info_update(""))
-
-            assert.equal("", session.chat_history.title)
-            assert.spy(set_title_spy).was.called(0)
-            assert.spy(save_spy).was.called(0)
-        end)
-    end)
-
-    describe("_on_session_update: notices and compaction", function()
+    describe("_on_session_update: compaction", function()
         --- @type agentic.ui.MessageWriter.Notice[]
         local notices
         --- @type TestStub
@@ -368,14 +310,12 @@ describe("agentic.SessionManager", function()
                 _foreground = "idle",
                 _untaken = {},
                 _taken = {},
-                agent = { provider_config = { name = "claude-agent-acp" } },
                 message_writer = {
                     write_notice = function(_self, notice)
                         table.insert(notices, notice)
                     end,
                 },
                 _turn_open = SessionManager._turn_open,
-                _on_notice = SessionManager._on_notice,
                 _on_compaction_update = SessionManager._on_compaction_update,
                 _on_session_update = SessionManager._on_session_update,
             } --[[@as agentic.SessionManager]]
@@ -388,24 +328,6 @@ describe("agentic.SessionManager", function()
 
         after_each(function()
             notify_stub:revert()
-        end)
-
-        it("names the provider in a notice's title", function()
-            make_session():_on_session_update({
-                sessionUpdate = "notice",
-                severity = "warning",
-                title = "Rate limited",
-                description = "Retrying\nsoon",
-            })
-
-            assert.same({
-                {
-                    glyph = Glyphs.PROVIDER,
-                    title = "claude-agent-acp: Rate limited",
-                    fold_body = { "Retrying", "soon" },
-                    mid_turn = false,
-                },
-            }, notices)
         end)
 
         it(
@@ -448,49 +370,6 @@ describe("agentic.SessionManager", function()
             assert.equal("Compaction failed", notices[1].title)
             assert.equal("Prompt too long", notices[1].detail)
             assert.is_nil(notices[1].fold_body)
-        end)
-
-        it("clears _title_user_set on session reset (/new, /clear)", function()
-            local SlashCommands = require("agentic.acp.slash_commands")
-            local stubs = {
-                spy.stub(SlashCommands, "setCommands"),
-            }
-
-            local session = {
-                session_id = nil, -- skip the cancel/clear-content block
-                _title_user_set = true, -- as if the user had /rename'd
-                permission_manager = {
-                    clear = function() end,
-                },
-                widget = {
-                    buf_nrs = { input = 0 },
-                    set_chat_title = function() end,
-                    rename_buffers = function() end,
-                    set_running = function() end,
-                    set_idle = function() end,
-                },
-                _cancel_session = SessionManager._cancel_session,
-                _reset_conversation = SessionManager._reset_conversation,
-                _set_available_commands = SessionManager._set_available_commands,
-                render_info = function() end,
-                _set_generating = SessionManager._set_generating,
-                _update_chat_header = function() end,
-                chat_history = ChatHistory:new(),
-                _sync_modified = SessionManager._sync_modified,
-                _turn_open = SessionManager._turn_open,
-                _in_flight = SessionManager._in_flight,
-                _untaken_changed = SessionManager._untaken_changed,
-                _reset_turn_state = SessionManager._reset_turn_state,
-            } --[[@as agentic.SessionManager]]
-            with_names(with_subagents(session))
-
-            session:_cancel_session()
-
-            assert.is_false(session._title_user_set)
-
-            for _, s in ipairs(stubs) do
-                s:revert()
-            end
         end)
 
         it("resets is_generating on reset mid-turn", function()
@@ -607,15 +486,6 @@ describe("agentic.SessionManager", function()
             } --[[@as agentic.SessionManager]]))
         end
 
-        it("lets the next conversation take the provider title", function()
-            local session = make_session()
-            session._title_user_set = true
-
-            session:_reset_conversation()
-
-            assert.is_false(session._title_user_set)
-        end)
-
         it("drops the token count before the header update", function()
             --- @type table|nil
             local seen
@@ -623,17 +493,15 @@ describe("agentic.SessionManager", function()
                 seen = {
                     usage = this._usage,
                     session_id = this.session_id,
-                    title_user_set = this._title_user_set,
                     history_to_send = this._history_to_send,
                 }
             end)
             session._usage = { used = 1000, size = 200000 }
-            session._title_user_set = true
             session._history_to_send = {}
 
             session:_reset_conversation()
 
-            assert.same({ title_user_set = false }, seen)
+            assert.same({}, seen)
         end)
 
         it("ends a running turn", function()
@@ -801,7 +669,7 @@ describe("agentic.SessionManager", function()
 
             local session = {
                 session_id = nil, -- skip the cancel/clear-content block
-                agent = { state = "ready", usage_limit = limit },
+                agent = { usage_limit = limit },
                 _loading = true,
                 _session_epoch = 0,
                 permission_manager = {
@@ -868,7 +736,6 @@ describe("agentic.SessionManager", function()
                 _session_epoch = 0,
                 _is_first_message = true,
                 agent = {
-                    state = "ready",
                     subscribers = {},
                     load_session = function(
                         _self,
@@ -981,30 +848,13 @@ describe("agentic.SessionManager", function()
             Config.sessions.storage_path = original_storage_path
         end)
 
-        it("defers a load until the agent is ready", function()
-            local session = make_load_session()
-            session.agent.state = "initializing"
-            session.load_acp_session = SessionManager.load_acp_session
-
-            session:load_acp_session("test-session-id", "/tmp", "m")
-
-            assert.same({
-                chat_id = "test-session-id",
-                cwd = "/tmp",
-                model = "m",
-            }, session._pending_load)
-            assert.is_falsy(session._loading)
-            assert.is_nil(captured_load_cb)
-        end)
-
-        it("loads at once on a ready agent", function()
+        it("loads at once", function()
             local session = make_load_session()
             session.load_acp_session = SessionManager.load_acp_session
 
             session:load_acp_session("test-session-id", "/tmp", "m")
 
             assert.is_not_nil(captured_load_cb)
-            assert.is_nil(session._pending_load)
         end)
 
         it("enters a load state while the load is in flight", function()
@@ -1054,7 +904,6 @@ describe("agentic.SessionManager", function()
                 find_stub:revert()
                 read_stub:revert()
 
-                assert.is_true(session._title_user_set)
                 assert.equal("Saved title", session.chat_history.title)
             end)
         end)
@@ -1172,10 +1021,9 @@ describe("agentic.SessionManager", function()
         end)
 
         -- session_id is assigned before the load starts pi, so without this
-        -- flag the readiness check reads clear while pi opens the session.
+        -- flag the session check reads clear while pi opens the session.
         it("defers submits for the length of the load", function()
             local session = with_turn_state(make_load_session())
-            session.agent.state = "ready"
             session.agent.usage_limit = UsageLimit:new(function() end)
             session._submit_defer_reason = SessionManager._submit_defer_reason
             session._busy_reason = SessionManager._busy_reason
@@ -1230,11 +1078,16 @@ describe("agentic.SessionManager", function()
             "re-creates from the rendered history when the agent cannot load",
             function()
                 local session = make_load_session()
-                session.agent.load_error = { code = -32603, message = "gone" }
-                session.agent.load_session = AgentClientMock.load_session
-                session.agent.ERROR_CODES = AgentClientMock.ERROR_CODES
-                local send = spy.new(function() end)
-                session.agent._send_request = send
+                session.agent.load_session = function(
+                    _self,
+                    _sid,
+                    _cwd,
+                    _mcp,
+                    _handlers,
+                    cb
+                )
+                    cb(nil, { code = -32603, message = "gone" })
+                end
                 local read_stub = spy.stub(ChatHistory, "read_saved")
                 read_stub:returns({
                     session_id = "test-session-id",
@@ -1252,7 +1105,6 @@ describe("agentic.SessionManager", function()
                 read_stub:revert()
                 notify_stub:revert()
 
-                assert.spy(send).was.called(0)
                 assert.spy(notify_stub).was.called(1)
                 assert.equal("test-session-id", fallback.calls[1][2])
                 assert.equal("hi", fallback.calls[1][3].messages[1].text)
@@ -1502,23 +1354,6 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("_send_synthetic_prompt", function()
-        it("sends the prompt with a synthetic user row", function()
-            local dispatch = spy.new(function() end)
-            local session = {
-                agent = { provider_config = { name = "Test" } },
-                _dispatch_turn = dispatch,
-            } --[[@as agentic.SessionManager]]
-
-            SessionManager._send_synthetic_prompt(session, "continue")
-
-            assert.spy(dispatch).was.called(1)
-            local sent = dispatch.calls[1][3]
-            assert.equal("continue", sent.user_msg.text)
-            assert.is_true(sent.user_msg.synthetic)
-        end)
-    end)
-
     describe("_generate_welcome_header", function()
         it("returns header with timestamp and short session id", function()
             local header = SessionManager._generate_welcome_header(
@@ -1690,10 +1525,7 @@ describe("agentic.SessionManager", function()
                 function(model_id, opts)
                     session:_handle_model_change(model_id, opts)
                 end,
-                noop,
-                function()
-                    return true
-                end
+                noop
             )
             if offers_models then
                 config_options:set_options({ model_option("a") })
@@ -2080,14 +1912,7 @@ describe("agentic.SessionManager", function()
         --- @param err table|nil Error the provider answers the option change with
         local function make_session(err)
             local noop = function() end
-            local config_options = AgentConfigOptions:new(
-                noop,
-                noop,
-                noop,
-                function()
-                    return true
-                end
-            )
+            local config_options = AgentConfigOptions:new(noop, noop, noop)
             config_options:set_options({ mode_option("plan") })
             local notice_spy = spy.new(function() end)
             local session = {
@@ -2221,10 +2046,7 @@ describe("agentic.SessionManager", function()
             local config_options = AgentConfigOptions:new(
                 function() end,
                 function() end,
-                function() end,
-                function()
-                    return true
-                end
+                function() end
             )
             --- @param level string
             --- @return agentic.acp.ConfigOption[]
@@ -2435,7 +2257,6 @@ describe("agentic.SessionManager", function()
                     remove_request_by_tool_call_id = function() end,
                     finalize_edit_range = function() end,
                     drop_pending_edit = function() end,
-                    drop_bash_cwd = spy.new(function() end),
                     has_edit_range = function()
                         return true
                     end,
@@ -2483,24 +2304,6 @@ describe("agentic.SessionManager", function()
         after_each(function()
             checktime_stub:revert()
             schedule_stub:revert()
-        end)
-
-        it("drops a call's bash cwd once the call ends", function()
-            for _, case in ipairs({
-                { status = "in_progress", calls = 0 },
-                { status = "completed", calls = 1 },
-                { status = "failed", calls = 1 },
-            }) do
-                local session = make_session({
-                    ["tc-1"] = { kind = "execute", status = "in_progress" },
-                })
-                SessionManager._on_tool_call_update(
-                    session,
-                    { tool_call_id = "tc-1", status = case.status }
-                )
-                local drop = session.permission_manager.drop_bash_cwd --[[@as TestSpy]]
-                assert.spy(drop).was.called(case.calls)
-            end
         end)
 
         it("calls checktime for each file-mutating kind", function()
@@ -3093,10 +2896,9 @@ describe("agentic.SessionManager", function()
 
     describe("_record_file_op", function()
         --- @param tracker table|nil MessageWriter tracker for "tc-1"
-        --- @param bash_cwd string|nil start directory the hook reported for "tc-1"
         --- @return agentic.SessionManager
         --- @return table[] recorded
-        local function make_session(tracker, bash_cwd)
+        local function make_session(tracker)
             --- @type table[]
             local recorded = {}
             --- @type agentic.SessionManager
@@ -3108,11 +2910,6 @@ describe("agentic.SessionManager", function()
                     record = function(_self, op)
                         table.insert(recorded, op)
                         return true
-                    end,
-                },
-                permission_manager = {
-                    bash_cwd = function(_self, id)
-                        return id == "tc-1" and bash_cwd or nil
                     end,
                 },
                 _view_for = SessionManager._view_for,
@@ -3261,23 +3058,7 @@ describe("agentic.SessionManager", function()
                 }, recorded)
             end)
 
-            it(
-                "resolves a relative path against the hook's directory",
-                function()
-                    local session, recorded = make_session({
-                        kind = "execute",
-                        status = "completed",
-                        argument = "rm x",
-                    }, "/p")
-
-                    session:_record_file_op("tc-1")
-
-                    assert.equal(1, #recorded)
-                    assert.equal("/p/x", recorded[1].path)
-                end
-            )
-
-            it("drops a relative path with no known directory", function()
+            it("drops a relative path", function()
                 local session, recorded = make_session({
                     kind = "execute",
                     status = "completed",
@@ -3470,27 +3251,22 @@ describe("agentic.SessionManager", function()
             schedule_stub:revert()
         end)
 
-        --- Build a minimal session whose agent:send_prompt immediately calls back
-        --- @param send_err? table
+        --- Build a minimal session whose turns the test reports.
         --- @return agentic.SessionManager
-        local function make_session(send_err)
+        local function make_session()
             local noop = function() end
             local empty = function()
                 return true
             end
-            return speak_v1(with_events(with_subagents({
+            return with_turns(with_events(with_subagents({
                 session_id = "s-1",
                 id = 1,
                 is_generating = false,
                 _is_first_message = false,
                 destroyed = false,
-                _transient_attempt = 0,
                 agent = {
-                    state = "ready",
                     provider_config = { name = "Test" },
-                    send_prompt = function(_self, _sid, _prompt, cb)
-                        cb(nil, send_err)
-                    end,
+                    send_prompt = noop,
                     drain_side_records = function()
                         return {}
                     end,
@@ -3583,12 +3359,14 @@ describe("agentic.SessionManager", function()
         it("calls _ring_bell on response complete", function()
             local session = make_session()
             session:_handle_input_submit("hello")
+            run_turn(session)
             assert.spy(bell_stub).was.called(1)
         end)
 
         it("calls _ring_bell on response error too", function()
-            local session = make_session({ message = "some error" })
+            local session = make_session()
             session:_handle_input_submit("hello")
+            run_turn(session, failed_turn("some error"))
             assert.spy(bell_stub).was.called(1)
         end)
     end)
@@ -3602,11 +3380,8 @@ describe("agentic.SessionManager", function()
         local auto_continue_stub
         --- @type TestStub
         local schedule_stub
-        --- @type TestStub
-        local restore_stub
 
         before_each(function()
-            restore_stub = spy.stub(Recovery, "restore_refused_prompt")
             renew_stub = spy.stub(Recovery, "renew_session")
             auto_continue_stub = spy.stub(Recovery, "offer_auto_continue")
             schedule_stub = spy.stub(vim, "schedule")
@@ -3616,23 +3391,19 @@ describe("agentic.SessionManager", function()
         end)
 
         after_each(function()
-            restore_stub:revert()
             renew_stub:revert()
             auto_continue_stub:revert()
             schedule_stub:revert()
         end)
 
-        --- Minimal session whose prompts fail and whose write_error_message
-        --- reports the given class. `send_err` overrides the error object the
-        --- provider answers with; `sink` collects the writes and prompts the
-        --- turn tail produces. Its agent speaks ACP v1 through
-        --- `AgentClientMock.send_prompt`, which derives the turn states from the
-        --- answer `agent.prompt_answer` gives.
+        --- Minimal session whose write_error_message reports the given
+        --- class, and whose turns the test reports. `sink` collects the
+        --- writes and prompts the turn tail produces, and the callbacks of
+        --- the prompts sent (`answers`).
         --- @param error_type string|nil
-        --- @param send_err table|nil
         --- @param sink table|nil
         --- @return agentic.SessionManager
-        local function make_session(error_type, send_err, sink)
+        local function make_session(error_type, sink)
             local noop = function() end
             local empty = function()
                 return true
@@ -3642,7 +3413,7 @@ describe("agentic.SessionManager", function()
             sink.errors = sink.errors or {}
             sink.actions = sink.actions or {}
             sink.prompts = sink.prompts or {}
-            sink.synthetic = sink.synthetic or {}
+            sink.answers = sink.answers or {}
             sink.headings = sink.headings or {}
             sink.history = sink.history or {}
             sink.history_updates = sink.history_updates or {}
@@ -3667,16 +3438,14 @@ describe("agentic.SessionManager", function()
                 is_generating = false,
                 _is_first_message = false,
                 destroyed = false,
-                _transient_attempt = 0,
                 _session_epoch = 0,
                 agent = {
-                    state = "ready",
                     provider_config = { name = "Test" },
-                    prompt_answer = function(_self, _sid, prompt, cb)
+                    send_prompt = function(_self, _sid, prompt, cb)
                         sink.saves_at_send = sink.saves_at_send
                             or (sink.saves or 0)
                         table.insert(sink.prompts, prompt)
-                        cb(nil, send_err or { message = "boom" })
+                        table.insert(sink.answers, cb)
                     end,
                     drain_side_records = function()
                         return {}
@@ -3763,10 +3532,6 @@ describe("agentic.SessionManager", function()
                 send_from = SessionManager.send_from,
                 _dispatch_turn = SessionManager._dispatch_turn,
                 _set_generating = SessionManager._set_generating,
-                _send_synthetic_prompt = function(this, text)
-                    table.insert(sink.synthetic, text)
-                    SessionManager._send_synthetic_prompt(this, text)
-                end,
                 _notify_attention = SessionManager._notify_attention,
                 file_activity = { serialize = noop },
                 config_options = { current_model_id = noop },
@@ -3786,7 +3551,8 @@ describe("agentic.SessionManager", function()
                 _untaken = {},
                 _taken = {},
             } --[[@as agentic.SessionManager]])
-            speak_v1(with_events(session))
+            with_turns(with_events(session))
+            setmetatable(session.agent, { __index = AgentClient })
             session.agent.usage_limit = UsageLimit:new(function() end)
             -- A running subagent.
             session._subagents._agents.c1 = {
@@ -3809,41 +3575,20 @@ describe("agentic.SessionManager", function()
 
         describe("in-flight gate accounting", function()
             it("releases the gate when the turn ends", function()
-                local session = make_session(nil, nil, {})
-                session.agent.prompt_answer = function(_self, _sid, _p, cb)
-                    assert.equal("in_flight", session:_busy_reason())
-                    cb({ stopReason = "end_turn" }, nil)
-                end
+                local session = make_session(nil, {})
 
                 session:_handle_input_submit("hello")
+                start_turn(session)
+                assert.equal("in_flight", session:_busy_reason())
+                end_turn(session)
 
                 assert.is_nil(session:_busy_reason())
-            end)
-
-            -- A cancelled prompt's answer outlives /new or a resume. Ending a
-            -- turn then would report the session idle while the turn that
-            -- replaced it is still running.
-            it("ignores an answer for an unsubscribed session", function()
-                local session = make_session(nil, nil, {})
-                local resolve
-                session.agent.prompt_answer = function(_self, _sid, _p, cb)
-                    resolve = cb
-                end
-
-                session:_handle_input_submit("hello")
-                -- /new or a resume between send and answer.
-                session.agent.subscribers["s-1"] = nil
-                session._foreground = "running" -- the replacement turn
-                resolve({ stopReason = "cancelled" }, nil)
-
-                assert.equal("running", session._foreground)
             end)
 
             -- A subagent's tool calls resolve their writer through this table
             -- for as long as it runs, so a turn dispatched over it leaves it.
             it("leaves the running subagents' tool state alone", function()
-                local session = make_session(nil, nil, {})
-                session.agent.prompt_answer = function() end
+                local session = make_session(nil, {})
 
                 session:_handle_input_submit("first")
                 session._subagents._tool_call_owner["tc-1"] = "c1"
@@ -3857,16 +3602,15 @@ describe("agentic.SessionManager", function()
                 "keeps a turn outstanding when a submit lands mid-turn",
                 function()
                     local sink = {}
-                    local session = make_session(nil, nil, sink)
-                    session.agent.prompt_answer = function(_self, _sid, prompt)
-                        table.insert(sink.prompts, prompt)
-                    end
+                    local session = make_session(nil, sink)
 
                     assert.is_true(session:_handle_input_submit("first"))
+                    start_turn(session)
                     assert.is_true(session:_handle_input_submit("second"))
 
                     assert.equal(2, #sink.prompts)
-                    assert.equal(2, #session._taken)
+                    assert.equal(1, #session._taken)
+                    assert.equal(1, #session._untaken)
                     assert.equal("in_flight", session:_busy_reason())
                 end
             )
@@ -3876,12 +3620,7 @@ describe("agentic.SessionManager", function()
             -- the per-turn writer flags, which corrupt the next turn if they
             -- carry — but none of the signals that say the session went idle.
             it("ends its own turn without ending the session's", function()
-                local sink = {}
-                local session = make_session(nil, nil, sink)
-                local resolves = {}
-                session.agent.prompt_answer = function(_self, _sid, _p, cb)
-                    table.insert(resolves, cb)
-                end
+                local session = make_session(nil, {})
                 local finalized = 0
                 session.message_writer.finalize_turn = function()
                     finalized = finalized + 1
@@ -3895,8 +3634,9 @@ describe("agentic.SessionManager", function()
                 end
 
                 session:_handle_input_submit("hello")
+                start_turn(session)
                 session:_handle_input_submit("mid-turn")
-                resolves[1]({ stopReason = "end_turn" }, nil)
+                end_turn(session, { more = true })
 
                 assert.equal(1, finalized)
                 assert.is_true(session.is_generating)
@@ -3907,14 +3647,14 @@ describe("agentic.SessionManager", function()
         end)
 
         describe("unfinished turn's tool call sweep", function()
-            --- Run one turn that resolves with `response`, over a session
-            --- holding one non-final and one completed call in the chat and in
-            --- a running subagent's transcript.
-            --- @param response table
+            --- Run one turn that ends with `fields`, over a session holding
+            --- one non-final and one completed call in the chat and in a
+            --- running subagent's transcript.
+            --- @param fields table As `end_turn`'s
             --- @return table sink
-            local function turn_over_pending_calls(response)
+            local function turn_over_pending_calls(fields)
                 local sink = {}
-                local session = make_session(nil, nil, sink)
+                local session = make_session(nil, sink)
                 session.message_writer.tool_call_blocks = {
                     ["main-pending"] = { status = "pending" },
                     ["main-done"] = { status = "completed" },
@@ -3924,10 +3664,8 @@ describe("agentic.SessionManager", function()
                         ["sub-running"] = { status = "in_progress" },
                         ["sub-done"] = { status = "completed" },
                     }
-                session.agent.prompt_answer = function(_self, _sid, _p, cb)
-                    cb(response, nil)
-                end
                 session:_handle_input_submit("hello")
+                run_turn(session, fields)
                 return sink
             end
 
@@ -3936,14 +3674,13 @@ describe("agentic.SessionManager", function()
             for reason, word in pairs({
                 cancelled = "interrupted",
                 max_tokens = "max_tokens",
-                refusal = "refusal",
             }) do
                 it(
                     "stamps the chat's non-final calls, not a subagent's, at "
                         .. reason,
                     function()
                         local sink =
-                            turn_over_pending_calls({ stopReason = reason })
+                            turn_over_pending_calls({ stop_reason = reason })
 
                         assert.same({
                             {
@@ -3959,12 +3696,12 @@ describe("agentic.SessionManager", function()
 
             it("ends the chat's non-final calls failed at an error", function()
                 local sink = {}
-                local session =
-                    make_session(nil, { code = -32603, message = "boom" }, sink)
+                local session = make_session(nil, sink)
                 session.message_writer.tool_call_blocks = {
                     ["main-pending"] = { status = "pending" },
                 }
                 session:_handle_input_submit("hello")
+                run_turn(session, failed_turn("boom"))
 
                 assert.same({
                     {
@@ -3977,7 +3714,7 @@ describe("agentic.SessionManager", function()
 
             it("persists the chat's stamps", function()
                 local sink =
-                    turn_over_pending_calls({ stopReason = "cancelled" })
+                    turn_over_pending_calls({ stop_reason = "cancelled" })
 
                 assert.same({
                     {
@@ -3997,7 +3734,7 @@ describe("agentic.SessionManager", function()
 
             it("leaves a normally-ended turn's calls alone", function()
                 local sink =
-                    turn_over_pending_calls({ stopReason = "end_turn" })
+                    turn_over_pending_calls({ stop_reason = "end_turn" })
 
                 assert.same({}, sink.stamped.main)
                 assert.same({}, sink.stamped.subagent)
@@ -4006,230 +3743,49 @@ describe("agentic.SessionManager", function()
         end)
 
         describe("drain trigger", function()
-            --- Run one turn that resolves with `response`, no error.
-            --- @param response table|nil
+            --- Run one turn that ends with `fields`.
+            --- @param fields table|nil As `end_turn`'s
             --- @return integer drains
-            local function drains_after(response)
+            local function drains_after(fields)
                 local sink = {}
-                local session = make_session(nil, nil, sink)
-                session.agent.prompt_answer = function(_self, _sid, prompt, cb)
-                    table.insert(sink.prompts, prompt)
-                    cb(response, nil)
-                end
+                local session = make_session(nil, sink)
                 session:_handle_input_submit("hello")
+                run_turn(session, fields)
                 return sink.drains
             end
 
             it("drains on a normal end_turn", function()
-                assert.equal(1, drains_after({ stopReason = "end_turn" }))
-                assert.equal(1, drains_after({}))
+                assert.equal(1, drains_after())
             end)
 
             -- <C-c>. The user stopping a turn that went sideways is asking a
             -- question, not releasing the next task.
             it("does not drain a cancelled turn", function()
-                assert.equal(0, drains_after({ stopReason = "cancelled" }))
+                assert.equal(0, drains_after({ stop_reason = "cancelled" }))
             end)
 
             it("does not drain a turn that ended early", function()
-                assert.equal(0, drains_after({ stopReason = "refusal" }))
-                assert.equal(0, drains_after({ stopReason = "max_tokens" }))
-                assert.equal(
-                    0,
-                    drains_after({ stopReason = "max_turn_requests" })
-                )
+                assert.equal(0, drains_after({ stop_reason = "max_tokens" }))
+                assert.equal(0, drains_after(failed_turn("boom")))
             end)
         end)
 
-        describe("refusal", function()
-            --- A session whose turns end with `response` and `err`.
-            --- @param response table|nil
-            --- @param err table|nil
-            --- @return agentic.SessionManager session
-            local function refusing_session(response, err)
-                local session = make_session(nil, nil, {})
-                session.agent.prompt_answer = function(_self, _sid, _p, cb)
-                    cb(response, err)
-                end
-                session._relay = SessionManager._relay
-                return session
-            end
+        describe("_relay", function()
+            it("returns the cause of a held relay", function()
+                local session = make_session(nil, {})
+                session._loading = true
 
-            --- A context panel that holds `items`.
-            --- @param items table[]
-            --- @return table
-            local function panel(items)
-                return {
-                    is_empty = function()
-                        return false
-                    end,
-                    take = function()
-                        return items
-                    end,
-                }
-            end
-
-            --- A session whose prompt ends refused with every context panel
-            --- holding one item.
-            --- @return agentic.SessionManager session
-            --- @return table context The items, by `PanelContext` field
-            local function session_with_context()
-                local session = refusing_session({ stopReason = "refusal" })
-                local context = {
-                    selections = {
-                        {
-                            lines = { "x" },
-                            start_line = 1,
-                            end_line = 1,
-                            file_path = "/a.lua",
-                            file_type = "lua",
-                        },
-                    },
-                    files = { "/b.lua" },
-                    diagnostics = { { message = "d" } },
-                }
-                session.code_selection = panel(context.selections)
-                session.file_list = panel(context.files)
-                session.diagnostics_list = panel(context.diagnostics)
-                session.widget.home_win = function() end
-                return session, context
-            end
-
-            local DiagnosticsContext = require("agentic.ui.diagnostics_context")
-            --- @type TestStub
-            local format_stub
-
-            before_each(function()
-                format_stub = spy.stub(DiagnosticsContext, "format_diagnostics")
-                format_stub:returns({ prompt_entries = {}, summary_lines = {} })
-            end)
-
-            after_each(function()
-                format_stub:revert()
-            end)
-
-            it("returns the prompt with the context it took", function()
-                local session, context = session_with_context()
-
-                session:_handle_input_submit("hello")
-
-                assert.spy(restore_stub).was.called(1)
-                local call = restore_stub.calls[1]
-                assert.equal(session, call[1])
-                assert.equal("hello", call[2])
-                assert.same(context, call[3])
-                assert.is_nil(call[4])
-            end)
-
-            it("returns a command with no context", function()
-                local session = session_with_context()
-
-                session:_handle_input_submit("/review")
-
-                assert.equal("/review", restore_stub.calls[1][2])
-                assert.same(
-                    { selections = {}, files = {}, diagnostics = {} },
-                    restore_stub.calls[1][3]
+                assert.equal(
+                    "the session is still loading",
+                    session:_relay("hi", nil)
                 )
             end)
 
-            it("returns the prompt with a later turn outstanding", function()
-                local session = refusing_session()
-                --- @type function[]
-                local resolves = {}
-                session.agent.prompt_answer = function(_self, _sid, _p, cb)
-                    table.insert(resolves, cb)
-                end
+            it("sends past a usage limit", function()
+                local session = make_session(nil, {})
+                session.agent.usage_limit.resets_at = os.time() + 600
 
-                session:_handle_input_submit("hello")
-                session:_handle_input_submit("later")
-                resolves[1]({ stopReason = "refusal" }, nil)
-
-                assert.spy(restore_stub).was.called(1)
-                assert.equal("hello", restore_stub.calls[1][2])
-            end)
-
-            it("returns nothing to a destroyed or replaced session", function()
-                for _, supersede in ipairs({
-                    function(session)
-                        session.destroyed = true
-                    end,
-                    function(session)
-                        session.agent.subscribers["s-1"] = nil
-                    end,
-                }) do
-                    local session = refusing_session()
-                    --- @type function
-                    local resolve
-                    session.agent.prompt_answer = function(_self, _sid, _p, cb)
-                        resolve = cb
-                    end
-
-                    session:_handle_input_submit("hello")
-                    supersede(session)
-                    resolve({ stopReason = "refusal" }, nil)
-                end
-
-                assert.spy(restore_stub).was.called(0)
-            end)
-
-            it("leaves other turn endings alone", function()
-                refusing_session({ stopReason = "end_turn" }):_handle_input_submit(
-                    "a"
-                )
-                refusing_session({ stopReason = "max_tokens" }):_handle_input_submit(
-                    "b"
-                )
-                refusing_session(nil, { message = "boom" }):_handle_input_submit(
-                    "c"
-                )
-
-                assert.spy(restore_stub).was.called(0)
-            end)
-
-            it("returns nothing for a synthetic prompt", function()
-                refusing_session({ stopReason = "refusal" }):_send_synthetic_prompt(
-                    "continue"
-                )
-
-                assert.spy(restore_stub).was.called(0)
-            end)
-
-            describe("of a relay", function()
-                it("restores nothing without on_returned", function()
-                    local session = refusing_session({ stopReason = "refusal" })
-
-                    assert.is_nil(session:_relay("hi", nil))
-
-                    assert.spy(restore_stub).was.called(0)
-                end)
-
-                it("runs on_returned with the refusal", function()
-                    local session = refusing_session({ stopReason = "refusal" })
-                    local on_returned = spy.new(function() end)
-
-                    session:_relay("hi", on_returned)
-
-                    assert.is_true(on_returned:called_with("refusal"))
-                end)
-
-                it("returns the cause of a held relay", function()
-                    local session = refusing_session({ stopReason = "refusal" })
-                    session._loading = true
-
-                    assert.equal(
-                        "the session is still loading",
-                        session:_relay("hi", nil)
-                    )
-                end)
-
-                it("sends past a usage limit", function()
-                    local session =
-                        refusing_session({ stopReason = "end_turn" })
-                    session.agent.usage_limit.resets_at = os.time() + 600
-
-                    assert.is_nil(session:_relay("hi", nil))
-                end)
+                assert.is_nil(session:_relay("hi", nil))
             end)
         end)
 
@@ -4246,7 +3802,7 @@ describe("agentic.SessionManager", function()
 
             it("records and signs the prompt with its author", function()
                 local sink = {}
-                local session = make_session(nil, nil, sink)
+                local session = make_session(nil, sink)
                 local signs = {}
                 session.message_writer.write_user_prompt = function(
                     _self,
@@ -4258,6 +3814,7 @@ describe("agentic.SessionManager", function()
                 end
 
                 assert.is_nil(session:send_from("skeptic", "check"))
+                start_turn(session)
 
                 assert.same({ { "check", "skeptic" } }, signs)
                 assert.equal("skeptic", sink.history[1].author)
@@ -4271,7 +3828,7 @@ describe("agentic.SessionManager", function()
                         table.insert(submits, data.prompt)
                     end,
                 }
-                local session = make_session(nil, nil, {})
+                local session = make_session(nil, {})
 
                 session:send_from("skeptic", "check")
                 session:_relay("relayed", nil)
@@ -4280,7 +3837,7 @@ describe("agentic.SessionManager", function()
             end)
 
             it("returns the cause of a held prompt", function()
-                local session = make_session(nil, nil, {})
+                local session = make_session(nil, {})
                 session._loading = true
 
                 assert.equal(
@@ -4291,7 +3848,7 @@ describe("agentic.SessionManager", function()
 
             it("holds a prompt during a usage limit", function()
                 local sink = {}
-                local session = make_session(nil, nil, sink)
+                local session = make_session(nil, sink)
                 session.agent.usage_limit.resets_at = os.time() + 600
 
                 assert.equal(
@@ -4317,74 +3874,41 @@ describe("agentic.SessionManager", function()
 
             it("carries the prompt row and the stop reason", function()
                 local sink = {}
-                local session = make_session(nil, nil, sink)
-                session.agent.prompt_answer = function(_self, _sid, _p, cb)
-                    cb({ stopReason = "max_tokens" }, nil)
-                end
+                local session = make_session(nil, sink)
                 local events = turn_ends(session)
 
                 session:_handle_input_submit("hello")
+                run_turn(session, { stop_reason = "max_tokens" })
 
                 assert.equal(1, #events)
                 assert.equal(sink.history[1], events[1].user_msg)
                 assert.equal("max_tokens", events[1].stop_reason)
             end)
 
-            it("reads a response without a stop reason as end_turn", function()
-                local session = make_session(nil, nil, {})
-                session.agent.prompt_answer = function(_self, _sid, _p, cb)
-                    cb({}, nil)
-                end
+            it("reads an idle without a stop reason as end_turn", function()
+                local session = make_session(nil, {})
                 local events = turn_ends(session)
 
                 session:_handle_input_submit("hello")
+                start_turn(session)
+                session:_on_turn_state({ state = "idle" })
 
                 assert.equal("end_turn", events[1].stop_reason)
             end)
 
             it("has no stop reason after an error", function()
-                local session = make_session(nil, { message = "boom" }, {})
+                local session = make_session(nil, {})
                 local events = turn_ends(session)
 
                 session:_handle_input_submit("hello")
+                run_turn(session, failed_turn("boom"))
 
                 assert.equal(1, #events)
                 assert.is_nil(events[1].stop_reason)
             end)
 
-            it(
-                "fires once for a turn retried after a transient error",
-                function()
-                    local original = Config.auto_retry_on_transient_error
-                    Config.auto_retry_on_transient_error = true
-                    MiniTest.finally(function()
-                        Config.auto_retry_on_transient_error = original
-                    end)
-                    local transient = {
-                        message = "boom",
-                        data = { errorKind = "server_error" },
-                    }
-                    local session = make_session(nil, nil, {})
-                    local sent = 0
-                    session.agent.prompt_answer = function(_self, _sid, _p, cb)
-                        sent = sent + 1
-                        cb(
-                            { stopReason = "end_turn" },
-                            sent == 1 and transient or nil
-                        )
-                    end
-                    local events = turn_ends(session)
-
-                    session:_handle_input_submit("hello")
-
-                    assert.equal(2, sent)
-                    assert.equal(1, #events)
-                    assert.equal("end_turn", events[1].stop_reason)
-                end
-            )
-
             it("does not fire for a local command", function()
-                local session = make_session(nil, nil, {})
+                local session = make_session(nil, {})
                 session._run_local_command = function() end
                 local events = turn_ends(session)
 
@@ -4394,14 +3918,12 @@ describe("agentic.SessionManager", function()
             end)
 
             it("stops after unsubscribe", function()
-                local session = make_session(nil, nil, {})
-                session.agent.prompt_answer = function(_self, _sid, _p, cb)
-                    cb({ stopReason = "end_turn" }, nil)
-                end
+                local session = make_session(nil, {})
                 local listener = spy.new(function() end)
                 session:on("turn_end", listener --[[@as function]])()
 
                 session:_handle_input_submit("hello")
+                run_turn(session)
 
                 assert.equal(0, listener.call_count)
             end)
@@ -4410,6 +3932,7 @@ describe("agentic.SessionManager", function()
         it("billing_error offers no renewal or auto-continue", function()
             local session = make_session("billing_error")
             session:_handle_input_submit("hello")
+            run_turn(session, failed_turn("boom"))
             assert.spy(renew_stub).was.called(0)
             assert.spy(auto_continue_stub).was.called(0)
         end)
@@ -4438,12 +3961,14 @@ describe("agentic.SessionManager", function()
                 return { type = "agent", text = text, provider_name = "Test" }
             end
 
-            --- A session whose turn adds `replies` to its history, then fails
-            --- on the usage limit, with `reset_epoch` parsed from it.
+            --- A session, and a submit whose turn adds `replies` to the
+            --- session's history, then fails on the usage limit, with
+            --- `reset_epoch` parsed from it.
             --- @param replies agentic.ui.ChatHistory.Message[]
             --- @param reset_epoch number|nil
             --- @return agentic.SessionManager session
             --- @return agentic.ui.ChatHistory history
+            --- @return fun() submit
             local function limited_session(replies, reset_epoch)
                 local session = make_session("usage_limit")
                 local history = ChatHistory:new()
@@ -4451,26 +3976,28 @@ describe("agentic.SessionManager", function()
                 session.message_writer.write_error_message = function()
                     return "usage_limit", reset_epoch
                 end
-                session.agent.prompt_answer = function(_self, _sid, _p, cb)
+                local function submit()
+                    session:_handle_input_submit("hello")
+                    start_turn(session)
                     for _, reply in ipairs(replies) do
                         history:add_message(reply)
                     end
-                    cb(nil, { message = "Internal error: " .. NOTICE })
+                    end_turn(session, failed_turn(NOTICE))
                 end
-                return session, history
+                return session, history, submit
             end
 
             it(
                 "holds the limit before the renewal and offers to continue",
                 function()
-                    local session =
+                    local session, _, submit =
                         limited_session({ agent_msg("work") }, RESET)
                     local held_at_renewal
                     renew_stub:invokes(function(sm)
                         held_at_renewal = sm.agent.usage_limit:is_held()
                     end)
 
-                    session:_handle_input_submit("hello")
+                    submit()
 
                     assert.is_true(held_at_renewal)
                     assert.equal(RESET, session.agent.usage_limit.resets_at)
@@ -4487,14 +4014,14 @@ describe("agentic.SessionManager", function()
             it(
                 "requeues a prompt that got only the notice, before the renewal",
                 function()
-                    local session, history =
+                    local session, history, submit =
                         limited_session({ agent_msg(NOTICE) }, RESET)
                     local requeued_at_renewal
                     renew_stub:invokes(function()
                         requeued_at_renewal = requeue_stub.call_count
                     end)
 
-                    session:_handle_input_submit("hello")
+                    submit()
 
                     assert.equal(1, requeued_at_renewal)
                     assert.equal("hello", requeue_stub.calls[1][2])
@@ -4529,9 +4056,10 @@ describe("agentic.SessionManager", function()
                 ["no agent row"] = {},
             }) do
                 it("turns away a prompt followed by " .. name, function()
-                    local session, history = limited_session(replies, RESET)
+                    local session, history, submit =
+                        limited_session(replies, RESET)
 
-                    session:_handle_input_submit("hello")
+                    submit()
 
                     assert.equal(1, requeue_stub.call_count)
                     assert.same({}, history.messages)
@@ -4565,25 +4093,24 @@ describe("agentic.SessionManager", function()
                 },
             }) do
                 it("keeps a prompt followed by " .. name, function()
-                    local session, history = limited_session(replies, RESET)
+                    local session, history, submit =
+                        limited_session(replies, RESET)
 
-                    session:_handle_input_submit("hello")
+                    submit()
 
                     assert.spy(requeue_stub).was.called(0)
-                    assert.spy(restore_stub).was.called(0)
                     assert.equal(1 + #replies, #history.messages)
                     session.agent.usage_limit:stop()
                 end)
             end
 
             it("returns the prompt as a draft with no reset time", function()
-                local session, history =
+                local session, history, submit =
                     limited_session({ agent_msg(NOTICE) }, nil)
 
-                session:_handle_input_submit("hello")
+                submit()
 
                 assert.spy(requeue_stub).was.called(0)
-                assert.spy(restore_stub).was.called(0)
                 assert.spy(draft_stub).was.called(1)
                 assert.same({}, history.messages)
                 assert.is_false(session.agent.usage_limit:holds_drain())
@@ -4591,17 +4118,17 @@ describe("agentic.SessionManager", function()
 
             -- Minute precision and clock skew: a lift still comes.
             it("requeues when the reported reset is already past", function()
-                local session =
+                local session, _, submit =
                     limited_session({ agent_msg(NOTICE) }, os.time() - 60)
 
-                session:_handle_input_submit("hello")
+                submit()
 
                 assert.equal(1, requeue_stub.call_count)
                 session.agent.usage_limit:stop()
             end)
 
             it("drains the turn's side records before the cut", function()
-                local session, history =
+                local session, history, submit =
                     limited_session({ agent_msg(NOTICE) }, RESET)
                 local pending = { type = "side_records", records = {} }
                 session._drain_side_records = function(this)
@@ -4611,7 +4138,7 @@ describe("agentic.SessionManager", function()
                     end
                 end
 
-                session:_handle_input_submit("hello")
+                submit()
 
                 assert.equal(1, requeue_stub.call_count)
                 assert.same({}, history.messages)
@@ -4619,288 +4146,60 @@ describe("agentic.SessionManager", function()
             end)
 
             it("clears attempts after a success while not held", function()
-                local session = make_session(nil, nil, {})
+                local session = make_session(nil, {})
                 session.agent.usage_limit.attempt = 2
-                session.agent.prompt_answer = function(_self, _sid, _p, cb)
-                    cb({ stopReason = "end_turn" }, nil)
-                end
 
                 session:_handle_input_submit("hello")
+                run_turn(session)
 
                 assert.equal(0, session.agent.usage_limit.attempt)
             end)
 
             it("keeps attempts after a success while held", function()
-                local session = make_session(nil, nil, {})
+                local session = make_session(nil, {})
                 session.agent.usage_limit.attempt = 2
                 session.agent.usage_limit.resets_at = os.time() + 600
-                session.agent.prompt_answer = function(_self, _sid, _p, cb)
-                    cb({ stopReason = "end_turn" }, nil)
-                end
 
                 session:_handle_input_submit("hello")
+                run_turn(session)
 
                 assert.equal(2, session.agent.usage_limit.attempt)
             end)
 
             it("keeps attempts after another error", function()
-                local session = make_session(nil, {
-                    code = AgentClientMock.ERROR_CODES.TRANSPORT_ERROR,
-                    message = "disconnected",
-                })
+                local session = make_session(nil, {})
                 session.agent.usage_limit.attempt = 2
 
                 session:_handle_input_submit("hello")
+                run_turn(session, {
+                    stop_reason = "error",
+                    error = {
+                        code = AgentClient.ERROR_CODES.TRANSPORT_ERROR,
+                        message = "pi exited",
+                    },
+                })
 
                 assert.equal(2, session.agent.usage_limit.attempt)
             end)
         end)
 
         describe("persisting the conversation", function()
-            local TRANSIENT =
-                { message = "boom", data = { errorKind = "server_error" } }
-            local original_enabled
-
-            before_each(function()
-                original_enabled = Config.auto_retry_on_transient_error
-                Config.auto_retry_on_transient_error = true
-            end)
-
-            after_each(function()
-                Config.auto_retry_on_transient_error = original_enabled
-            end)
-
             -- The user prompt is in chat_history from submit, so a first turn
             -- that fails would otherwise leave no file to recover it from.
             it("saves the history a failed turn holds", function()
                 local sink = {}
-                local session = make_session(nil, { message = "boom" }, sink)
+                local session = make_session(nil, sink)
 
                 session:_handle_input_submit("hello")
+                run_turn(session, failed_turn("boom"))
 
                 -- Saves made by the turn itself, not by the submit's
                 -- idle-session save of the user prompt.
                 assert.equal(1, sink.saves - sink.saves_at_send)
             end)
-
-            it("saves once when the failed turn is resent", function()
-                local sink = {}
-                local session = make_session(nil, TRANSIENT, sink)
-                local sent = 0
-                session.agent.prompt_answer = function(_self, _sid, prompt, cb)
-                    sink.saves_at_send = sink.saves_at_send or (sink.saves or 0)
-                    sent = sent + 1
-                    table.insert(sink.prompts, prompt)
-                    cb(
-                        { stopReason = "end_turn" },
-                        sent == 1 and TRANSIENT or nil
-                    )
-                end
-
-                session:_handle_input_submit("hello")
-
-                assert.equal(2, #sink.prompts)
-                -- The resend's synthetic row, then the turn end.
-                assert.equal(2, sink.saves - sink.saves_at_send)
-            end)
         end)
 
-        describe("transient auto-retry", function()
-            local TRANSIENT =
-                { message = "boom", data = { errorKind = "server_error" } }
-            --- @type TestStub
-            local bell_stub
-            local original_enabled
-            local original_hooks
-            local completions
-
-            before_each(function()
-                original_enabled = Config.auto_retry_on_transient_error
-                original_hooks = Config.hooks
-                Config.auto_retry_on_transient_error = true
-                completions = {}
-                Config.hooks = {
-                    on_response_complete = function(data)
-                        table.insert(completions, data)
-                    end,
-                }
-                bell_stub = spy.stub(SessionManager, "_ring_bell")
-            end)
-
-            after_each(function()
-                Config.auto_retry_on_transient_error = original_enabled
-                Config.hooks = original_hooks
-                bell_stub:revert()
-            end)
-
-            --- Session that fails `n_failures` turns with a transient error
-            --- and succeeds after that.
-            --- @param n_failures number
-            --- @return agentic.SessionManager session
-            --- @return table sink
-            local function make_transient_session(n_failures)
-                local sink = {}
-                local session = make_session(nil, TRANSIENT, sink)
-                local sent = 0
-                session.agent.prompt_answer = function(_self, _sid, prompt, cb)
-                    sent = sent + 1
-                    table.insert(sink.prompts, prompt)
-                    cb(
-                        { stopReason = "end_turn" },
-                        sent <= n_failures and TRANSIENT or nil
-                    )
-                end
-                return session, sink
-            end
-
-            it("retries silently and leaves no trace on recovery", function()
-                local session, sink = make_transient_session(2)
-                session:_handle_input_submit("hello")
-
-                assert.equal(0, #sink.errors)
-                assert.equal(0, #sink.actions)
-                assert.same({ "continue", "continue" }, sink.synthetic)
-                -- Only the user's own prompt is attributed to them: one
-                -- heading, one typed history entry, one bell, one drain, one
-                -- hook.
-                assert.same({ "hello" }, sink.headings)
-                assert.same(
-                    { false, true, true },
-                    vim.tbl_map(function(msg)
-                        return msg.synthetic == true
-                    end, sink.history)
-                )
-                assert.spy(bell_stub).was.called(1)
-                assert.equal(1, sink.drains)
-                assert.equal(1, #completions)
-                assert.is_true(completions[1].success)
-            end)
-
-            it("gives up after 3 attempts and reports the count", function()
-                local session, sink = make_transient_session(math.huge)
-                session:_handle_input_submit("hello")
-
-                assert.equal(4, #sink.prompts)
-                assert.equal(3, #sink.synthetic)
-                assert.equal(1, #sink.errors)
-                assert.same(
-                    { "Auto-retry gave up (3 attempts)." },
-                    sink.actions
-                )
-                assert.equal(0, session._transient_attempt)
-                assert.same({ "hello" }, sink.headings)
-                assert.spy(bell_stub).was.called(1)
-                -- An abnormal Stop parks the queue: launching a follow-up onto
-                -- a turn that never finished its work is wrong, and the text
-                -- stays visible in the input buffer meanwhile.
-                assert.equal(0, sink.drains)
-                assert.equal(1, #completions)
-                assert.is_false(completions[1].success)
-            end)
-
-            it("does not retry into a session replaced mid-flight", function()
-                local sink = {}
-                local session = make_session(nil, TRANSIENT, sink)
-                session.agent.prompt_answer = function(_self, _sid, prompt, cb)
-                    table.insert(sink.prompts, prompt)
-                    -- /new, a resume or a provider switch between send and
-                    -- answer: the answer outlives cancel_session, which
-                    -- unsubscribes the session.
-                    session.agent.subscribers["s-1"] = nil
-                    session.session_id = "s-2"
-                    cb(nil, TRANSIENT)
-                end
-                session:_handle_input_submit("hello")
-
-                assert.equal(0, #sink.synthetic)
-                assert.equal(0, sink.drains)
-            end)
-
-            it("does not retry when the agent is not ready", function()
-                local sink = {}
-                local session = make_session(nil, TRANSIENT, sink)
-                session.agent.prompt_answer = function(_self, _sid, prompt, cb)
-                    table.insert(sink.prompts, prompt)
-                    session.agent.state = "connecting"
-                    cb(nil, TRANSIENT)
-                end
-                session:_handle_input_submit("hello")
-
-                assert.equal(0, #sink.synthetic)
-                assert.equal(1, #sink.errors)
-            end)
-
-            -- The user submitted mid-turn and has taken over. A silent resend
-            -- would land behind their prompt and read as a follow-up to it.
-            it("does not retry under a turn the user submitted", function()
-                local sink = {}
-                local session = make_session(nil, TRANSIENT, sink)
-                local resolves = {}
-                session.agent.prompt_answer = function(_self, _sid, prompt, cb)
-                    table.insert(sink.prompts, prompt)
-                    table.insert(resolves, cb)
-                end
-                session:_handle_input_submit("hello")
-                session:_handle_input_submit("mid-turn")
-                resolves[1](nil, TRANSIENT)
-
-                assert.equal(0, #sink.synthetic)
-                assert.equal(1, #sink.errors)
-            end)
-
-            it("does not retry an error without server_error kind", function()
-                local sink = {}
-                local session = make_session(nil, { message = "boom" }, sink)
-                session:_handle_input_submit("hello")
-
-                assert.equal(0, #sink.synthetic)
-                assert.equal(1, #sink.errors)
-                assert.equal(0, #sink.actions)
-            end)
-
-            it("does not retry when disabled", function()
-                Config.auto_retry_on_transient_error = false
-                local sink = {}
-                local session = make_session(nil, TRANSIENT, sink)
-                session:_handle_input_submit("hello")
-
-                assert.equal(0, #sink.synthetic)
-                assert.equal(1, #sink.errors)
-            end)
-
-            it(
-                "reports retries when the chain ends in another class",
-                function()
-                    local sink = {}
-                    local session = make_session(nil, TRANSIENT, sink)
-                    local sent = 0
-                    session.agent.prompt_answer = function(
-                        _self,
-                        _sid,
-                        prompt,
-                        cb
-                    )
-                        sent = sent + 1
-                        table.insert(sink.prompts, prompt)
-                        cb(
-                            nil,
-                            sent <= 2 and TRANSIENT or { message = "different" }
-                        )
-                    end
-                    session:_handle_input_submit("hello")
-
-                    assert.equal(2, #sink.synthetic)
-                    assert.equal(1, #sink.errors)
-                    assert.same(
-                        { "Auto-retry gave up (2 attempts)." },
-                        sink.actions
-                    )
-                    assert.equal(0, session._transient_attempt)
-                end
-            )
-        end)
-
-        describe("turn state from the agent (ACP v2)", function()
+        describe("turn state from the client", function()
             local ResponseBoundary = require("agentic.acp.response_boundary")
             --- @type TestStub
             local bell_stub
@@ -4917,22 +4216,18 @@ describe("agentic.SessionManager", function()
                 draft_stub:revert()
             end)
 
-            --- A session whose agent speaks ACP v2: its turn states come
-            --- only from `_on_prompt_taken` and `_on_turn_state`, and each
-            --- prompt's answer waits in `answers`. `log` records turn ends,
-            --- prompt writes and idle marks in order.
+            --- A session whose turn states come only from `_on_prompt_taken`
+            --- and `_on_turn_state`, and whose prompt answers wait in
+            --- `answers`. `log` records turn ends, prompt writes and idle
+            --- marks in order.
             --- @return agentic.SessionManager session
             --- @return table sink
             --- @return fun(result: table|nil, err: table|nil)[] answers
             --- @return string[] log
-            local function v2_session()
+            local function client_session()
                 local sink = {}
-                local session = make_session(nil, nil, sink)
-                local answers, log = {}, {}
-                session.agent.protocol_version = 2
-                session.agent.prompt_answer = function(_self, _sid, _p, cb)
-                    table.insert(answers, cb)
-                end
+                local session = make_session(nil, sink)
+                local answers, log = sink.answers, {}
                 session.message_writer.any_following = function()
                     return false
                 end
@@ -4963,7 +4258,7 @@ describe("agentic.SessionManager", function()
             it(
                 "writes the prompt at take-in and ends the turn at idle",
                 function()
-                    local session, sink, answers = v2_session()
+                    local session, sink, answers = client_session()
                     local shown = spy.new(function() end)
                     session.tail_lines.show_prompts = shown
                     local ends = turn_ends(session)
@@ -4999,7 +4294,7 @@ describe("agentic.SessionManager", function()
             )
 
             it("writes a prompt sent mid-turn after the turn's end", function()
-                local session, _, _, log = v2_session()
+                local session, _, _, log = client_session()
                 session:_handle_input_submit("first")
                 session:_on_prompt_taken()
                 session:_on_turn_state({ state = "running" })
@@ -5016,7 +4311,7 @@ describe("agentic.SessionManager", function()
             end)
 
             it("ends work no prompt started like a prompt's turn", function()
-                local session, sink, _, log = v2_session()
+                local session, sink, _, log = client_session()
                 local ends = turn_ends(session)
                 local chunk_live = spy.new(function() end)
                 session.message_writer.write_message_chunk = chunk_live
@@ -5048,7 +4343,7 @@ describe("agentic.SessionManager", function()
             it(
                 "returns a prompt cancelled before take-in, writing nothing",
                 function()
-                    local session, sink, answers = v2_session()
+                    local session, sink, answers = client_session()
 
                     session:_handle_input_submit("hello")
                     answers[1](nil, { code = -32800, message = "cancelled" })
@@ -5062,7 +4357,7 @@ describe("agentic.SessionManager", function()
             )
 
             it("ends nothing at an idle while idle", function()
-                local session, sink, _, log = v2_session()
+                local session, sink, _, log = client_session()
                 local ends = turn_ends(session)
 
                 session:_on_turn_state({ state = "idle" })
@@ -5078,7 +4373,7 @@ describe("agentic.SessionManager", function()
             end)
 
             it("holds the idle signals for a prompt not taken in", function()
-                local session, sink, _, log = v2_session()
+                local session, sink, _, log = client_session()
                 session:_on_turn_state({ state = "running" })
                 session:_handle_input_submit("next")
 
@@ -5098,7 +4393,7 @@ describe("agentic.SessionManager", function()
             it(
                 "ends idle when a cancel fails the last prompt not taken in",
                 function()
-                    local session, _, answers, log = v2_session()
+                    local session, _, answers, log = client_session()
                     session:_on_turn_state({ state = "running" })
                     session:_handle_input_submit("next")
 
@@ -5112,24 +4407,6 @@ describe("agentic.SessionManager", function()
                     assert.spy(bell_stub).was.called(1)
                     assert.is_false(session.is_generating)
                     assert.equal(nil, session:_busy_reason())
-                end
-            )
-
-            it(
-                "takes in a synthetic and a user prompt as themselves",
-                function()
-                    local session, sink = v2_session()
-                    session:_send_synthetic_prompt("continue")
-                    session:_handle_input_submit("hello")
-
-                    session:_on_prompt_taken()
-                    assert.same({}, sink.headings)
-                    assert.is_true(sink.history[1].synthetic)
-
-                    session:_on_prompt_taken()
-                    assert.same({ "hello" }, sink.headings)
-                    assert.equal("hello", sink.history[2].text)
-                    assert.is_nil(sink.history[2].synthetic)
                 end
             )
         end)
@@ -5379,7 +4656,6 @@ describe("agentic.SessionManager", function()
                 _untaken = {},
                 _taken = {},
                 agent = {
-                    state = "ready",
                     provider_config = { name = "Test" },
                     usage_limit = UsageLimit:new(function() end),
                 },
@@ -5621,7 +4897,6 @@ describe("agentic.SessionManager", function()
             return {
                 session_id = "s-1",
                 agent = {
-                    state = "ready",
                     usage_limit = UsageLimit:new(function() end),
                 },
                 _foreground = "idle",
@@ -5711,7 +4986,6 @@ describe("agentic.SessionManager", function()
                 _session_epoch = 3,
                 _foreground = "running",
                 agent = {
-                    state = "ready",
                     usage_limit = UsageLimit:new(function() end),
                 },
                 session_id = "s-1",
@@ -5759,7 +5033,7 @@ describe("agentic.SessionManager", function()
         end)
 
         -- The refused load callback is what would have ended it, and the
-        -- reconnect's on-ready starts no session while it is set.
+        -- constructor's on-ready starts no session while it is set.
         it("ends the outgoing load", function()
             local session = {
                 _session_epoch = 0,
@@ -6982,7 +6256,6 @@ describe("agentic.SessionManager", function()
             local session = {
                 session_id = "s-1",
                 agent = {
-                    state = "ready",
                     usage_limit = UsageLimit:new(function() end),
                 },
                 _foreground = "idle",
@@ -7194,7 +6467,6 @@ describe("agentic.SessionManager", function()
                 _untaken = {},
                 _taken = {},
                 agent = {
-                    state = "ready",
                     provider_config = { name = "Test" },
                     usage_limit = UsageLimit:new(function() end),
                 },

@@ -148,27 +148,10 @@ describe("agentic.session_recovery", function()
     describe("prompts put back in the input", function()
         local ChatWidget = require("agentic.ui.chat_widget")
         local UsageLimit = require("agentic.acp.usage_limit")
-        local Config = require("agentic.config")
         local MiniTest = require("mini.test")
-        local original_key
-        local original_fork_key
         local last_owner_id = 9000
         --- @type agentic.SessionManager.PanelContext
         local NO_CONTEXT = { selections = {}, files = {}, diagnostics = {} }
-        local FORK_ACTION =
-            "The refused prompt stays in this session. Fork before it with [<F>] on its turn."
-
-        before_each(function()
-            original_key = Config.keymaps.widget.switch_model
-            original_fork_key = Config.keymaps.agent.fork
-            Config.keymaps.widget.switch_model = "<M>"
-            Config.keymaps.agent.fork = { { "<F>", mode = "n" }, "<G>" }
-        end)
-
-        after_each(function()
-            Config.keymaps.widget.switch_model = original_key
-            Config.keymaps.agent.fork = original_fork_key
-        end)
 
         --- A session over a real widget whose input holds `lines`, each
         --- `{ sr, er }` of `queued` tagged as a queued region, recording what
@@ -438,106 +421,6 @@ describe("agentic.session_recovery", function()
 
                 assert.equal(win, vim.api.nvim_get_current_win())
                 assert.equal(mode, vim.api.nvim_get_mode().mode)
-            end)
-        end)
-
-        describe("restore_refused_prompt", function()
-            it("returns the text with its context", function()
-                local session, sink = make_session({}, {})
-
-                Recovery.restore_refused_prompt(session, "refused", {
-                    selections = { { lines = { "x" } } },
-                    files = { "/a.lua" },
-                    diagnostics = { { message = "d" } },
-                })
-
-                assert.same({ "refused" }, input_lines(session))
-                assert.is_true(vim.bo[session.widget.buf_nrs.input].modified)
-                assert.same({ { lines = { "x" } } }, sink.selections)
-                assert.same({ "/a.lua" }, sink.files)
-                assert.same({ { message = "d" } }, sink.diagnostics)
-            end)
-
-            it("leaves the queue as draft below the text", function()
-                local session, sink = make_session(
-                    { "one", "", "two", "draft" },
-                    { { 0, 0 }, { 2, 2 } }
-                )
-                session._continue_mark = 1
-
-                Recovery.restore_refused_prompt(session, "refused", NO_CONTEXT)
-
-                assert.same(
-                    { "refused", "", "one", "", "two", "draft" },
-                    input_lines(session)
-                )
-                assert.equal(
-                    0,
-                    session.widget.input_dispatch:queued_block_count()
-                )
-                assert.is_nil(session._continue_mark)
-                assert.same({
-                    "Prompt returned to the input. Switch model with [<M>] to send it again.",
-                    FORK_ACTION,
-                    "2 queued prompt(s) left as draft.",
-                }, sink.actions)
-            end)
-
-            it("counts a held bufferless prompt as queued", function()
-                local session, sink = make_session({}, {})
-                session:_queue_input("held")
-
-                Recovery.restore_refused_prompt(session, "refused", NO_CONTEXT)
-
-                assert.same({ "refused", "", "held" }, input_lines(session))
-                assert.equal(
-                    "1 queued prompt(s) left as draft.",
-                    sink.actions[3]
-                )
-            end)
-
-            it("puts the text in the input it is given", function()
-                local session = make_session({}, {})
-                local other = vim.api.nvim_create_buf(false, true)
-                MiniTest.finally(function()
-                    vim.api.nvim_buf_delete(other, { force = true })
-                end)
-
-                Recovery.restore_refused_prompt(
-                    session,
-                    "refused",
-                    NO_CONTEXT,
-                    other
-                )
-
-                assert.same(
-                    { "refused" },
-                    vim.api.nvim_buf_get_lines(other, 0, -1, false)
-                )
-                assert.same({ "" }, input_lines(session))
-            end)
-
-            it("names no key when switching models has none", function()
-                Config.keymaps.widget.switch_model = ""
-                local session, sink = make_session({}, {})
-
-                Recovery.restore_refused_prompt(session, "refused", NO_CONTEXT)
-
-                assert.same(
-                    { "Prompt returned to the input.", FORK_ACTION },
-                    sink.actions
-                )
-            end)
-
-            it("names no fork key when forking has none", function()
-                Config.keymaps.agent.fork = ""
-                local session, sink = make_session({}, {})
-
-                Recovery.restore_refused_prompt(session, "refused", NO_CONTEXT)
-
-                assert.same({
-                    "Prompt returned to the input. Switch model with [<M>] to send it again.",
-                }, sink.actions)
             end)
         end)
     end)

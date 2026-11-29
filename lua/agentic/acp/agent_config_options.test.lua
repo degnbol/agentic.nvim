@@ -74,10 +74,7 @@ describe("agentic.acp.AgentConfigOptions", function()
         config_options = AgentConfigOptions:new(
             function() end,
             function() end,
-            function() end,
-            function()
-                return true
-            end
+            function() end
         )
     end)
 
@@ -261,10 +258,7 @@ describe("agentic.acp.AgentConfigOptions", function()
             local options = AgentConfigOptions:new(
                 function() end,
                 function() end,
-                function() end,
-                function()
-                    return true
-                end
+                function() end
             )
             options:set_options({
                 vim.tbl_extend("force", model_option, { options = models }) --[[@as agentic.acp.ConfigOption]],
@@ -427,27 +421,6 @@ describe("agentic.acp.AgentConfigOptions", function()
             assert.stub(notify_stub).was.called(1)
             assert.equal(vim.log.levels.WARN, notify_stub.calls[1][2])
         end)
-
-        it("waits for the provider before reading the options", function()
-            local Logger = require("agentic.utils.logger")
-            local notify_stub = spy.stub(Logger, "notify")
-            MiniTest.finally(function()
-                notify_stub:revert()
-            end)
-            local fresh = AgentConfigOptions:new(
-                function() end,
-                function() end,
-                function() end,
-                function()
-                    return false
-                end
-            )
-            fresh:set_options({ effort_option })
-
-            assert.is_false(fresh:show_thought_level_selector(function() end))
-            assert.stub(select_stub).was.called(0)
-            assert.equal(vim.log.levels.INFO, notify_stub.calls[1][2])
-        end)
     end)
 
     describe("set_initial_mode", function()
@@ -526,10 +499,7 @@ describe("agentic.acp.AgentConfigOptions", function()
             local fresh = AgentConfigOptions:new(
                 function() end,
                 function() end,
-                function() end,
-                function()
-                    return true
-                end
+                function() end
             )
             local handler = spy.new(function() end)
 
@@ -616,10 +586,7 @@ describe("agentic.acp.AgentConfigOptions", function()
             local fresh = AgentConfigOptions:new(
                 function() end,
                 function() end,
-                function() end,
-                function()
-                    return true
-                end
+                function() end
             )
             local handler = function() end
 
@@ -699,44 +666,13 @@ describe("agentic.acp.AgentConfigOptions", function()
                 local fresh = AgentConfigOptions:new(
                     function() end,
                     function() end,
-                    function() end,
-                    function()
-                        return true
-                    end
+                    function() end
                 )
 
                 assert.is_false(fresh:show_model_selector(function() end))
                 assert.stub(select_stub).was.called(0)
                 assert.stub(notify_stub).was.called(1)
                 assert.truthy(string.find(notify_stub.calls[1][1], "Waiting"))
-                assert.equal(vim.log.levels.INFO, notify_stub.calls[1][2])
-
-                notify_stub:revert()
-            end
-        )
-
-        it(
-            "queues pending select and notifies 'Waiting for provider' when agent not ready",
-            function()
-                local Logger = require("agentic.utils.logger")
-                local notify_stub = spy.stub(Logger, "notify")
-
-                local fresh = AgentConfigOptions:new(
-                    function() end,
-                    function() end,
-                    function() end,
-                    function()
-                        return false
-                    end
-                )
-                fresh:set_options({ model_option })
-
-                assert.is_false(fresh:show_model_selector(function() end))
-                assert.stub(select_stub).was.called(0)
-                assert.stub(notify_stub).was.called(1)
-                assert.truthy(
-                    string.find(notify_stub.calls[1][1], "Waiting for provider")
-                )
                 assert.equal(vim.log.levels.INFO, notify_stub.calls[1][2])
 
                 notify_stub:revert()
@@ -772,10 +708,7 @@ describe("agentic.acp.AgentConfigOptions", function()
             local fresh = AgentConfigOptions:new(
                 function() end,
                 function() end,
-                function() end,
-                function()
-                    return true
-                end
+                function() end
             )
 
             -- Trigger pending before models arrive

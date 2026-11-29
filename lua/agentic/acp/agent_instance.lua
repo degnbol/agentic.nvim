@@ -9,9 +9,8 @@ local AgentInstance = {}
 --- @type table<"attended"|"unattended", agentic.AgentClient|nil>
 AgentInstance._instances = {}
 
---- The pi client, created on first use. A cached client whose process died
---- or failed to initialize, and that no session uses, is restarted.
---- @param on_ready fun(client: agentic.AgentClient)|nil Called when the client is ready, at once for a ready cached client
+--- The pi client, created on first use.
+--- @param on_ready fun(client: agentic.AgentClient)|nil Called when the client is ready
 --- @param unattended boolean|nil Use the separate client that leaves every tool call's permission to the plugin
 --- @return agentic.AgentClient|nil client Nil with a notify when that client cannot be configured
 function AgentInstance.get_instance(on_ready, unattended)
@@ -19,12 +18,6 @@ function AgentInstance.get_instance(on_ready, unattended)
     local client = AgentInstance._instances[key]
 
     if client then
-        if
-            (client.state == "disconnected" or client.state == "error")
-            and not next(client.subscribers)
-        then
-            client:restart()
-        end
         if on_ready then
             client:when_ready(on_ready)
         end

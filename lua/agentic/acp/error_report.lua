@@ -1,13 +1,12 @@
---- Classify an ACP error and build its display lines. The classification is
---- claude-agent-acp bridge heuristics (`errorKind`, embedded Anthropic error
---- JSON, the usage-limit reset clause); any other error falls back to its
---- message without the bridge wrapper.
+--- Classify an error and build its display lines. The classification reads
+--- the message text (embedded Anthropic error JSON, the usage-limit reset
+--- clause); any other error falls back to its message without the bridge
+--- wrapper.
 --- @class agentic.acp.ErrorReport
 local M = {}
 
---- Hints for known error classes. Keyed by both the Anthropic `error.type`
---- strings the embedded-JSON path produces and the internal classes the
---- errorKind map resolves to. authentication_error has no hint.
+--- Hints for known error classes, keyed by the Anthropic `error.type`
+--- strings the embedded-JSON path produces. authentication_error has no hint.
 --- @type table<string, string>
 local error_hints = {
     overloaded_error = "The API is overloaded. Try again in a moment.",
@@ -17,35 +16,12 @@ local error_hints = {
         .. "an increase.",
 }
 
---- ACP bridge structured error kind → internal error class. The bridge attaches
---- `errorKind` to the JSON-RPC error `data` so clients classify without parsing
---- human-readable message text. Only kinds with confident recovery semantics are
---- mapped; unmapped kinds fall through to the text heuristics below.
---- @type table<string, string>
-local error_kind_class = {
-    authentication_failed = "authentication_error",
-    oauth_org_not_allowed = "authentication_error",
-    billing_error = "billing_error",
-}
-
 --- Strip the bridge's `Internal error: ` wrapper. It names the transport the
 --- failure came back over, never the failure.
 --- @param msg string
 --- @return string stripped
 local function strip_bridge_wrapper(msg)
     return (msg:gsub("^Internal error:%s*", ""))
-end
-
---- Strip the bridge's wrapper and the `API Error: NNN` status behind it.
----
---- Only for a message whose class is already known, where a hint below says
---- what the status would have. On an unclassified message the status is the
---- one machine-readable fact in the line, and dropping it can leave nothing at
---- all: `API Error: 401` is entirely prefix.
---- @param msg string
---- @return string stripped
-local function strip_error_prefix(msg)
-    return (strip_bridge_wrapper(msg):gsub("^API Error:%s*%d+%s*", ""))
 end
 
 --- Parse a reset time like "5pm (Europe/London)" or "17:30 (Europe/London)"
@@ -70,10 +46,8 @@ function M.parse_reset_time(time_str, tz)
     return epoch
 end
 
---- Format an ACP error into human-readable lines.
---- Classification prefers the bridge's structured `err.data.errorKind`; text
---- heuristics (embedded JSON, then usage-limit regex) supply the display lines
---- and the fallback class for errors/bridges that lack errorKind.
+--- Format an error into human-readable lines. The embedded JSON, then the
+--- usage-limit regex, supply the display lines and the class.
 ---
 --- Example input message:
 ---   "Internal error: Failed to authenticate. API Error: 401\n
@@ -82,21 +56,11 @@ end
 --- Output: {"401 Invalid authentication credentials"}
 --- @param err agentic.AgentClient.Error
 --- @return string[] lines
---- @return string|nil error_type Error class (from errorKind if present, else text)
+--- @return string|nil error_type Error class
 --- @return number|nil reset_epoch Epoch seconds when usage resets (for usage_limit errors)
 function M.format(err)
     local lines = {}
     local msg = err.message or "Unknown error"
-
-    -- The bridge attaches a structured errorKind to err.data; it is
-    -- authoritative for classification because message wording is a display
-    -- artefact that can change upstream and silently break text matching. The
-    -- text paths below still build the display lines (richer when structured
-    -- JSON or a reset clause is present) and supply the fallback class.
-    local kind_class
-    if type(err.data) == "table" then
-        kind_class = error_kind_class[err.data.errorKind]
-    end
 
     -- Try to extract embedded JSON from messages like:
     -- 'Internal error: API Error: 529\n{"type":"error","error":{"type":"overloaded_error","message":"Overloaded."}}'
@@ -122,34 +86,15 @@ function M.format(err)
                 table.insert(lines, readable)
             end
 
-            -- Hint follows the resolved class (errorKind first) so a mapped
-            -- kind that also carries embedded JSON keeps its class hint.
-            local hint = error_hints[kind_class or error_type]
+            local hint = error_hints[error_type]
             if hint then
                 table.insert(lines, "")
                 table.insert(lines, hint)
             end
 
             local resolved_type = error_type ~= "" and error_type or nil
-            return lines, kind_class or resolved_type
+            return lines, resolved_type
         end
-    end
-
-    -- errorKind classified with no richer structured JSON body (e.g. the
-    -- billing spend cap): show the message with the wrapper prefix stripped,
-    -- plus the class hint. Runs before the usage-limit scrape so a mapped kind
-    -- is never reclassified as usage_limit or given a spurious reset epoch.
-    if kind_class then
-        vim.list_extend(
-            lines,
-            vim.split(strip_error_prefix(msg), "\n", { plain = true })
-        )
-        local hint = error_hints[kind_class]
-        if hint then
-            table.insert(lines, "")
-            table.insert(lines, hint)
-        end
-        return lines, kind_class, nil
     end
 
     -- Unclassified from here down, so the message is all the reader gets: the

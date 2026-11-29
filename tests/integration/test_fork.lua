@@ -59,9 +59,9 @@ h:set_title("Src")
 _G.q1 = _G.msg("user", "first question", { model = "m-old" })
 _G.q2 = _G.msg("user", "second question", { model = "m-new" })
 h:add_message(_G.q1)
-h:add_message(_G.msg("agent", "first answer", { response_id = "r1" }))
+h:add_message(_G.msg("agent", "first answer"))
 h:add_message(_G.q2)
-h:add_message(_G.msg("agent", "second answer", { response_id = "r2" }))
+h:add_message(_G.msg("agent", "second answer"))
 _G.s.message_writer:write_notice({ glyph = "x", title = "top" })
 _G.s:_render_history()
 
@@ -150,7 +150,6 @@ end
         assert.same({ "new" }, child.lua_get("_G.started()"))
         assert_forked()
         assert.equal(3, child.lua_get("#_G.f._history_to_send.messages"))
-        absent("_G.f.chat_history.messages[2].response_id")
     end)
 
     it("keeps the source's mode", function()
@@ -230,9 +229,9 @@ _G.pi:emit({ _G.chunk(" late part") })
         assert.is_true(prompt < answer)
     end)
 
-    it("refuses while the agent is not ready", function()
+    it("refuses while the session is not ready", function()
         child.lua([[
-_G.agent.state = "disconnected"
+_G.s.session_id = nil
 _G.fork_at("second answer")
 ]])
         child.flush()

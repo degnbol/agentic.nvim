@@ -7,7 +7,6 @@ Depends:
 - Lua today (reference for behaviour, not a source to translate):
   `lua/agentic/ui/permission_manager.lua`, `lua/agentic/utils/{permission_rules,permission_structured,shell_parse,zsh_parse,zsh_parse_oracle,zsh_arithmetic,zsh_special_params,option_parse,executed_code,make_recipe,just_recipe,config_keys,grant_safety,git_files}.lua`,
   `lua/agentic/permissions.json`, `lua/agentic/grant_command.lua`,
-  `lua/agentic/permission_hook.lua`, `hooks/permission_hook.sh`,
   `lua/agentic/background_session.lua`, `lua/agentic/pi/pi_permission.lua`,
   `lua/agentic/pi/pi_client.lua` (`_on_ui_request`, the `--extension`
   argument), and their `*.test.lua`
@@ -266,8 +265,7 @@ and carry the calling agent's `agentId`.
 10. The user's `Bash(...)` `deny`/`ask` rules in `~/.claude/settings.json`
     that are still wanted become rules in the user config. Then delete
     the Lua modules and tests in Relevant files that only the decision
-    uses, `permission_hook.lua`, `hooks/permission_hook.sh`, the decision
-    options in `config_default.lua` (`highlight_unapproved` stays),
+    uses, the decision options in `config_default.lua` (`highlight_unapproved` stays),
     `CAUSE_TEXT`/`REJECTION_LINES`, and the `GitFiles` parts that
     `file_activity` does not use. `side_records.lua`'s `leading_path` goes
     if its hook readers are gone, else it reads the record.

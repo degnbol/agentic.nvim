@@ -74,8 +74,6 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @alias agentic.acp.StopReason
 --- | "end_turn"
 --- | "max_tokens"
---- | "max_turn_requests"
---- | "refusal"
 --- | "cancelled"
 
 --- A tool kind on the wire (`AcpKind.PROTOCOL_KINDS`) or one an adapter minted
@@ -201,11 +199,6 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @field models? agentic.acp.ModelsInfo
 --- @field configOptions? agentic.acp.ConfigOption[]
 
---- @class agentic.acp.ForkSessionResponse
---- @field sessionId string
---- @field modes? agentic.acp.ModesInfo
---- @field configOptions? agentic.acp.ConfigOption[]
-
 --- @class agentic.acp.ResponseRaw
 --- @field id? number
 --- @field jsonrpc string
@@ -258,18 +251,13 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @field sessionUpdate "config_option_update"
 --- @field configOptions agentic.acp.ConfigOption[]
 
---- @class agentic.acp.SessionInfoUpdateMessage
---- @field sessionUpdate "session_info_update"
---- @field title string SDK-maintained title (`/rename`'d or auto-generated)
---- @field updatedAt? string ISO 8601 timestamp of the session file
-
 --- The work state of a subagent: `running` or `requires_action` while it
 --- works, `idle` once its work ended (no `stopReason` when the reason is not
 --- known), `unknown` when it can no longer be observed. A `_`-prefixed state
 --- is a custom one.
 --- @class agentic.acp.SubagentWorkState
 --- @field state "running"|"requires_action"|"idle"|"unknown"|string
---- @field stopReason? "end_turn"|"cancelled"|"error"|"max_tokens"|"max_turn_requests"|"refusal"|vim.NIL
+--- @field stopReason? "end_turn"|"cancelled"|"error"|"max_tokens"|vim.NIL
 --- @field error? { code: integer, message: string }|vim.NIL
 
 --- A child session of the session it arrives on, announced or changed.
@@ -293,13 +281,6 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @field recipientMessageId? string
 --- @field senderMessageId? string
 
---- An advisory the agent shows the user, outside the conversation.
---- @class agentic.acp.Notice
---- @field sessionUpdate "notice"
---- @field severity "info"|"warning"|"error"|string
---- @field title string
---- @field description? string
-
 --- A compaction of the conversation started or ended.
 --- @class agentic.acp.CompactionUpdate
 --- @field sessionUpdate "compaction_update"
@@ -319,7 +300,6 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @field content? agentic.acp.Content[]|vim.NIL
 
 --- @alias agentic.acp.SessionUpdateMessage
---- | agentic.acp.Notice
 --- | agentic.acp.CompactionUpdate
 --- | agentic.acp.StateUpdate
 --- | agentic.acp.UserMessage
@@ -335,7 +315,6 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- | agentic.acp.CurrentModeUpdate
 --- | agentic.acp.UsageUpdate
 --- | agentic.acp.ConfigOptionsUpdate
---- | agentic.acp.SessionInfoUpdateMessage
 
 --- @class agentic.acp.PermissionOption
 --- @field optionId string
@@ -351,6 +330,7 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @field options agentic.acp.PermissionOption[]
 --- @field sessionId string
 --- @field toolCall agentic.acp.ToolCall
+--- @field cwd string Absolute directory the tool call starts in: where pi's tools run it
 --- @field safeguard? agentic.acp.Safeguard
 --- @field public _meta? table
 

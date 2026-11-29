@@ -1,6 +1,6 @@
 ---
 name: session-lifecycle
-description: Session lifecycle races, epoch guard, cross-turn MessageWriter state, and header state pipeline. Use when editing SessionManager, ChatHistory, session creation, load (Path A) or re-create-from-history (Path B) paths, the _pending_load/_loading/_session_epoch/destroyed guards, turn state (_foreground, _untaken, _in_flight, _turn_open), MessageWriter cross-turn flags (reset at turn boundary), ChatWidget header rendering, WindowDecoration, or vim.b[buf].agentic_header. Covers "session resume", "epoch guard", "MessageWriter cross-turn state", and "header state pipeline".
+description: Session lifecycle races, epoch guard, cross-turn MessageWriter state, and header state pipeline. Use when editing SessionManager, ChatHistory, session creation, load (Path A) or re-create-from-history (Path B) paths, the _loading/_session_epoch/destroyed guards, turn state (_foreground, _untaken, _in_flight, _turn_open), MessageWriter cross-turn flags (reset at turn boundary), ChatWidget header rendering, WindowDecoration, or vim.b[buf].agentic_header. Covers "session resume", "epoch guard", "MessageWriter cross-turn state", and "header state pipeline".
 ---
 
 # Session lifecycle
@@ -19,9 +19,8 @@ For Path A and Path B and what each sends on the wire, see the
 
 Two races leave a callback acting on a session that has moved on:
 
-1. **Constructor on-ready race:** `AgentInstance.get_instance()` calls `on_ready`
-   synchronously for a ready cached client. The constructor wraps the
-   inner logic in `vim.schedule`. When `load_acp_session()` is called immediately
+1. **Constructor on-ready race:** `PiClient:when_ready` runs `on_ready` on a
+   later event-loop iteration. When `load_acp_session()` is called immediately
    after construction (from `SessionResume.resume`), the deferred callback fires
    after `_do_load_acp_session` — without the `_loading` guard it would call
    `new_session()`, replacing the loaded session.
@@ -35,22 +34,21 @@ Two races leave a callback acting on a session that has moved on:
 
 **Guards:**
 
-- `_pending_load` / `_loading` — on-ready starts no new session while
-  either is set (race 1). A session transition (`_advance_session_epoch`)
-  clears `_loading`. Checked after `_pending_load`, `_pending_fork` makes
-  on-ready start a fork (`_do_start_fork`) instead; `fork_at_cursor` sets it
-  on the new manager before the deferred on-ready runs.
+- `_loading` — on-ready starts no new session while it is set (race 1). A
+  session transition (`_advance_session_epoch`) clears it. Checked before
+  it, `_pending_fork` makes on-ready start a fork (`_do_start_fork`)
+  instead; `fork_at_cursor` sets it on the new manager before the deferred
+  on-ready runs.
 - `_session_epoch` counter — monotonically incremented by `new_session()`,
-  `_do_load_acp_session`, `_do_start_fork` (before `session/fork`) and
-  `_delete_session` (which ends a conversation with no `new_session` behind
-  it). The `create_session`, `load_session` and `session/fork` callbacks
-  capture the epoch at call time and reject a response that a later
+  `_do_load_acp_session` and `_delete_session` (which ends a conversation
+  with no `new_session` behind it). The `create_session` and `load_session`
+  callbacks capture the epoch at call time and reject a response that a later
   transition superseded (e.g. `/new` during a load). Long-running side flows
   capture it too: `renew_session` holds the epoch across the close of the
   old session so it creates no session for a replaced conversation.
 - `destroyed` flag — set in `SessionManager:destroy`; `SessionRegistry.destroy`
-  is a no-op once it is set. Checked at the top of the `create_session`,
-  `load_session` and `session/fork` callbacks for race 2 (`destroy` advances neither the epoch
+  is a no-op once it is set. Checked at the top of the `create_session` and
+  `load_session` callbacks for race 2 (`destroy` advances neither the epoch
   nor `_loading`).
 
 **Rules:**

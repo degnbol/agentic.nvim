@@ -35,7 +35,7 @@ local WidgetLayout = require("agentic.ui.widget_layout")
 --- @field write fun() Write the session file (`:w`)
 --- @field end_side_records fun(child_id: string) Apply the tool call fields a subagent's side records give, and drop those held for calls it never reported
 --- @field relay fun(instruction: string, on_returned: agentic.OnReturned|nil): string|nil Send a prompt on the user's behalf; when held, returns the cause, as a phrase
---- @field return_prompt fun(text: string, bufnr: integer|nil, reason: agentic.ReturnReason) Give a returned message back, at the top of `bufnr` or of the session's input
+--- @field return_prompt fun(text: string, bufnr: integer|nil) Give a returned message back, at the top of `bufnr` or of the session's input
 --- @field agents_changed fun() What `entries` gives may have changed
 --- @field run_clocks? agentic.ui.RunClocks The session's run clocks, which the transcripts show
 
@@ -1029,10 +1029,7 @@ function Subagents:set_config_options(child_id, options)
         or AgentConfigOptions:new(
             function() end,
             function() end,
-            function() end,
-            function()
-                return false
-            end
+            function() end
         )
     agent.config_options = config_options
     config_options:set_options(options)
@@ -1226,9 +1223,9 @@ end
 --- Ask the main agent to pass `text` to a subagent, through the provider's
 --- message instruction. A finished agent resumes. Notifies for an agent that
 --- blocks its spawner, a provider that gives no instruction, or a message the
---- session holds. A message refused or turned away by the usage limit goes
---- back to the top of the agent's input, or of the session's input once the
---- agent's is gone.
+--- session holds. A message the agent never took in or the usage limit
+--- turned away goes back to the top of the agent's input, or of the
+--- session's input once the agent's is gone.
 --- @param child_id string
 --- @param text string
 --- @return boolean sent
@@ -1248,9 +1245,9 @@ function Subagents:_relay_to_agent(child_id, text)
         )
         return false
     end
-    local held = self._host.relay(instruction, function(reason)
+    local held = self._host.relay(instruction, function()
         local input = self._inputs[child_id]
-        self._host.return_prompt(text, input and input.bufnr, reason)
+        self._host.return_prompt(text, input and input.bufnr)
     end)
     if held then
         Logger.notify(

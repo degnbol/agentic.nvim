@@ -3,6 +3,11 @@ local assert = require("tests.helpers.assert")
 local spy = require("tests.helpers.spy")
 local BufHelpers = require("agentic.utils.buf_helpers")
 local MiniTest = require("mini.test")
+local PermissionHighlight = require("agentic.ui.permission_highlight")
+
+--- The `cwd` of the permission requests built here: a directory that does
+--- not exist, so no script is read from it.
+local REQUEST_CWD = vim.fn.tempname()
 
 describe("agentic.ui.PermissionManager", function()
     --- @type agentic.ui.MessageWriter
@@ -82,6 +87,7 @@ describe("agentic.ui.PermissionManager", function()
         local function make_request_with_kind(kind)
             return {
                 sessionId = "test-session",
+                cwd = REQUEST_CWD,
                 toolCall = {
                     toolCallId = "tc-readonly-" .. kind,
                     kind = kind,
@@ -165,6 +171,7 @@ describe("agentic.ui.PermissionManager", function()
         local function make_request(kind)
             return {
                 sessionId = "test-session",
+                cwd = REQUEST_CWD,
                 toolCall = { toolCallId = "tc-ret-" .. kind, kind = kind },
                 options = {
                     {
@@ -229,6 +236,7 @@ describe("agentic.ui.PermissionManager", function()
         local function make_request(tool_call, outcome)
             return {
                 sessionId = "test-session",
+                cwd = REQUEST_CWD,
                 toolCall = tool_call,
                 options = {
                     {
@@ -677,6 +685,7 @@ describe("agentic.ui.PermissionManager", function()
             }
             return {
                 sessionId = "test-session",
+                cwd = REQUEST_CWD,
                 toolCall = {
                     toolCallId = "tc-skill",
                     kind = "other",
@@ -742,6 +751,7 @@ describe("agentic.ui.PermissionManager", function()
         local function make_edit_request(kind, file_path)
             return {
                 sessionId = "test-session",
+                cwd = REQUEST_CWD,
                 toolCall = {
                     toolCallId = "tc-cache-"
                         .. kind
@@ -938,6 +948,7 @@ describe("agentic.ui.PermissionManager", function()
         local function make_execute_request(command, tool_call_id)
             return {
                 sessionId = "test-session",
+                cwd = REQUEST_CWD,
                 toolCall = {
                     toolCallId = tool_call_id,
                     kind = "execute",
@@ -1200,6 +1211,7 @@ describe("agentic.ui.PermissionManager", function()
         local function make_kind_request(kind, raw_input, tool_call_id)
             return {
                 sessionId = "test-session",
+                cwd = REQUEST_CWD,
                 toolCall = {
                     toolCallId = tool_call_id,
                     kind = kind --[[@as agentic.acp.ToolKind]],
@@ -1399,6 +1411,7 @@ describe("agentic.ui.PermissionManager", function()
         local function make_grant_request(tool_call_id, kind, file_path)
             return {
                 sessionId = "test-session",
+                cwd = REQUEST_CWD,
                 toolCall = {
                     toolCallId = tool_call_id,
                     kind = kind,
@@ -2250,6 +2263,7 @@ describe("agentic.ui.PermissionManager", function()
         local function make_execute_request(command, tool_call_id)
             return {
                 sessionId = "test-session",
+                cwd = REQUEST_CWD,
                 toolCall = {
                     toolCallId = tool_call_id,
                     kind = "execute",
@@ -2349,7 +2363,7 @@ describe("agentic.ui.PermissionManager", function()
             )
         end
 
-        describe("bash cwds", function()
+        describe("cwd", function()
             --- @type string
             local dir
 
@@ -2360,26 +2374,6 @@ describe("agentic.ui.PermissionManager", function()
             end)
             after_each(function()
                 vim.fs.rm(dir, { recursive = true })
-            end)
-
-            it("reads a script from the cwd recorded for its call", function()
-                local prompted = pm:add_request(
-                    make_execute_request("zsh run.sh", "tc-no-cwd"),
-                    function() end
-                )
-                assert.is_true(prompted)
-                pm:_complete_request("reject-once")
-
-                pm:record_bash_cwd("tc-cwd", dir)
-                prompted = pm:add_request(
-                    make_execute_request("zsh run.sh", "tc-cwd"),
-                    function() end
-                )
-                assert.is_false(prompted)
-                assert.same(
-                    { { code = "read-only" } },
-                    pm:take_causes("tc-cwd")
-                )
             end)
 
             it("decide reads a script from the given cwd", function()
@@ -2393,33 +2387,76 @@ describe("agentic.ui.PermissionManager", function()
                 assert.is_true(pm:decide("execute", tool_call, nil, dir).allow)
             end)
 
-            it("keeps a cwd until dropped or cleared", function()
-                pm:record_bash_cwd("a", "/x")
-                pm:record_bash_cwd("b", "/y")
-                assert.equal("/x", pm:bash_cwd("a"))
-                pm:drop_bash_cwd("a")
-                assert.is_nil(pm:bash_cwd("a"))
-                pm:clear()
-                assert.is_nil(pm:bash_cwd("b"))
-            end)
-
-            it("remembers allow-always leaves from the recorded cwd", function()
-                local tally = spy.on(PermissionRules, "tally_unapproved")
-                MiniTest.finally(function()
-                    tally:revert()
-                end)
-                local request = make_execute_request("zsh run.sh", "tc-always")
+            --- The request for `command`, which writes, starting in `dir`.
+            --- @param command string
+            --- @param tool_call_id string
+            --- @return agentic.acp.RequestPermission
+            local function writing_request(command, tool_call_id)
+                vim.fn.writefile({ "rm x" }, dir .. "/w.sh")
+                local request = make_execute_request(command, tool_call_id)
+                request.cwd = dir
                 table.insert(request.options, {
                     optionId = "allow-always",
                     name = "Allow always",
                     kind = "allow_always",
                 })
-                pm:add_request(request, function() end)
-                pm:record_bash_cwd("tc-always", dir)
+                return request
+            end
+
+            it("remembers allow-always leaves from request.cwd", function()
+                local tally = spy.on(PermissionRules, "tally_unapproved")
+                MiniTest.finally(function()
+                    tally:revert()
+                end)
+                local request = writing_request("zsh w.sh", "tc-always")
+
+                assert.is_true(pm:add_request(request, function() end))
                 pm:_complete_request("allow-always")
+
                 local call = tally.calls[#tally.calls]
-                assert.equal("zsh run.sh", call[1])
+                assert.equal("zsh w.sh", call[1])
                 assert.equal(dir, call[3])
+            end)
+
+            it("highlights from request.cwd", function()
+                local saved = Config.permissions.highlight_unapproved
+                Config.permissions.highlight_unapproved = true
+                local apply = spy.stub(PermissionHighlight, "apply")
+                MiniTest.finally(function()
+                    Config.permissions.highlight_unapproved = saved
+                    apply:revert()
+                end)
+                writer.tool_call_blocks["tc-hl"] = {
+                    tool_call_id = "tc-hl",
+                    kind = "execute",
+                    argument = "zsh w.sh",
+                }
+
+                pm:add_request(
+                    writing_request("zsh w.sh", "tc-hl"),
+                    function() end
+                )
+
+                assert.equal(dir, apply.calls[1][6])
+            end)
+
+            -- `decide`'s start directory stays optional.
+            it("prompts for a relative script with no cwd", function()
+                local request = make_execute_request("zsh run.sh", "tc-none")
+                request.cwd = nil --[[@as string]]
+
+                assert.is_true(pm:add_request(request, function() end))
+            end)
+
+            it("reads a script from the request's cwd", function()
+                local request = make_execute_request("zsh run.sh", "tc-cwd")
+                request.cwd = dir
+
+                assert.is_false(pm:add_request(request, function() end))
+                assert.same(
+                    { { code = "read-only" } },
+                    pm:take_causes("tc-cwd")
+                )
             end)
         end)
     end)
@@ -2628,11 +2665,11 @@ describe("agentic.ui.PermissionManager", function()
                 argument = "ls",
                 diff = { new = { "x" } },
             }
-            pm:record_bash_cwd("tc-oc", "/work")
             local kind, tool_call, diff, cwd = pm:resolve_request({
                 sessionId = "s",
                 toolCall = { toolCallId = "tc-oc", kind = "execute" },
                 options = {},
+                cwd = "/work",
             })
             assert.equal("execute", kind)
             assert.same({ command = "ls" }, tool_call and tool_call.rawInput)
@@ -2763,6 +2800,7 @@ describe("agentic.ui.PermissionManager", function()
             end
             return {
                 sessionId = "test-session",
+                cwd = REQUEST_CWD,
                 toolCall = {
                     toolCallId = tool_call_id,
                     kind = kind,

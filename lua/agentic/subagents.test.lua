@@ -450,15 +450,13 @@ describe("agentic.Subagents", function()
         end
 
         it("returns it to the subagent's input, as a draft", function()
-            for _, reason in ipairs({ "refusal", "usage_limit" }) do
+            for _, reason in ipairs({ "untaken", "usage_limit" }) do
                 local subagents, spies, relayed = make_relaying()
 
                 assert.is_true(subagents:_relay_to_agent("c1", "hi"))
                 relayed.on_returned(reason)
 
-                assert.is_true(
-                    spies.return_prompt:called_with("hi", 42, reason)
-                )
+                assert.is_true(spies.return_prompt:called_with("hi", 42))
             end
         end)
 
@@ -467,7 +465,7 @@ describe("agentic.Subagents", function()
 
             subagents:_relay_to_agent("c1", "hi")
             subagents._inputs.c1 = nil
-            relayed.on_returned("refusal")
+            relayed.on_returned("untaken")
 
             assert.equal(1, spies.return_prompt.call_count)
             assert.equal("hi", spies.return_prompt.calls[1][1])
