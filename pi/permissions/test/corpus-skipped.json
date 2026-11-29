@@ -1,0 +1,3 @@
+[
+{"name":"agentic.BackgroundSession | tripwire | stops on an unasked edit outside the temp dirs","reason":"case did not pass: Fail","source":"lua/agentic/background_session.test.lua:482"}
+]
