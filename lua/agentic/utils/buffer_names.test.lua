@@ -9,12 +9,6 @@ describe("agentic.utils.BufferNames", function()
             { key = "3" },
             { key = "8e1f-uuid", kind = "subagent", sub_id = "toolu_01ab" },
             { key = "8e1f-uuid", part = "files" },
-            {
-                key = "ses_abc",
-                kind = "subagent",
-                sub_id = "ses_def",
-                part = "input",
-            },
             { key = "8e1f-uuid", kind = "skeptic", sub_id = "ses_def" },
         }
         for _, parts in ipairs(cases) do
@@ -63,7 +57,7 @@ describe("agentic.utils.BufferNames", function()
             "agentic://k/s/input",
             "agentic://k/subagent",
             "agentic://k/subagent/s/files",
-            "agentic://k/subagent/s/input/x",
+            "agentic://k/subagent/s/input",
             "agentic://k/skeptic/s/input",
             "agentic://k/other/s",
             "agentic://k/files/input",

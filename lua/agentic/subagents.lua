@@ -7,8 +7,6 @@ local Config = require("agentic.config")
 local Json = require("agentic.utils.json")
 local Logger = require("agentic.utils.logger")
 local SessionResume = require("agentic.session_resume")
-local SubagentInput = require("agentic.ui.subagent_input")
-local WidgetLayout = require("agentic.ui.widget_layout")
 
 --- A subagent, one child session of the conversation. Its label, prompt, type
 --- and mode are on its block in its parent's view.
@@ -34,8 +32,6 @@ local WidgetLayout = require("agentic.ui.widget_layout")
 --- @field write_chat_row fun(row: agentic.ui.ChatHistory.SessionMessage) Write a row to the main chat and add it to the history
 --- @field write fun() Write the session file (`:w`)
 --- @field end_side_records fun(child_id: string) Apply the tool call fields a subagent's side records give, and drop those held for calls it never reported
---- @field relay fun(instruction: string, on_returned: agentic.OnReturned|nil): string|nil Send a prompt on the user's behalf; when held, returns the cause, as a phrase
---- @field return_prompt fun(text: string, bufnr: integer|nil) Give a returned message back, at the top of `bufnr` or of the session's input
 --- @field agents_changed fun() What `entries` gives may have changed
 --- @field run_clocks? agentic.ui.RunClocks The session's run clocks, which the transcripts show
 
@@ -47,14 +43,13 @@ local WidgetLayout = require("agentic.ui.widget_layout")
 --- @field name string Its transcript's buffer name
 
 --- The subagents of one session: their blocks in the chat, transcripts,
---- message inputs, session messages, and which subagent owns each tool call.
+--- session messages, and which subagent owns each tool call.
 --- @class agentic.Subagents
 --- @field _widget agentic.ui.ChatWidget
 --- @field _main_view agentic.ui.AgentView
 --- @field _host agentic.Subagents.Host
 --- @field _agents table<string, agentic.Subagents.Agent> By child session id
 --- @field _order string[] Child session ids of `_agents`, in start order
---- @field _inputs table<string, agentic.ui.SubagentInput> Message inputs of background subagents by child session id
 --- @field _agent_by_task table<string, string> Task id -> child session id of the subagent it gave work
 --- @field _tool_call_owner table<string, string> toolCallId -> child session id of the subagent whose transcript holds the call
 --- @field _seen_messages table<string, true> `<session id>:<messageId>` of each session message view and received message handled
@@ -74,7 +69,6 @@ function Subagents:new(widget, main_view, host)
         _host = host,
         _agents = {},
         _order = {},
-        _inputs = {},
         _agent_by_task = {},
         _tool_call_owner = {},
         _seen_messages = {},
@@ -402,13 +396,6 @@ function Subagents:child_of_buf(bufnr)
     return nil
 end
 
---- A subagent's message input.
---- @param child_id string
---- @return agentic.ui.SubagentInput|nil
-function Subagents:input_of(child_id)
-    return self._inputs[child_id]
-end
-
 --- The subagent an update belongs to: the one whose child session sent it,
 --- else the one its task id names. Nil for the main agent's.
 --- @param source_session_id string|nil
@@ -510,16 +497,6 @@ function Subagents:read_record(child_id)
     if agent.transcript then
         agent.transcript:set_header(subagent)
     end
-
-    if record.background then
-        self:_open_input(child_id)
-        return
-    end
-    -- The agent blocks its spawner, so the main agent cannot reach it apart
-    -- from its own turn.
-    if self._inputs[child_id] then
-        self:_destroy_input(child_id)
-    end
 end
 
 --- `read_record` for every subagent.
@@ -613,8 +590,7 @@ end
 
 --- Start a closed subagent's work, first or again: its transcript listed, so
 --- a resumed agent's comes back after `:bd`, its model when known
---- (`_announce_model`), a header without the last run's end, and a
---- background one's message input. With
+--- (`_announce_model`) and a header without the last run's end. With
 --- `Config.windows.agents.auto_open`, the agents panel opens.
 --- @param child_id string
 function Subagents:_start_agent(child_id)
@@ -627,7 +603,6 @@ function Subagents:_start_agent(child_id)
     end
     self:_announce_model(agent)
     transcript:set_context(nil)
-    self:_open_input(child_id)
 end
 
 --- The word for how a subagent's work ended. An `idle` without a stop reason
@@ -756,34 +731,20 @@ function Subagents:child_for_key(key)
     return nil
 end
 
---- A subagent's transcript, or with `part` `input` its message input, while
---- the buffer is valid. Makes nothing.
+--- A subagent's transcript while the buffer is valid. Makes nothing.
 --- @param child_id string
---- @param part "input"|nil
 --- @return integer|nil bufnr
-function Subagents:buf_of(child_id, part)
-    local owner
-    if part == "input" then
-        owner = self._inputs[child_id]
-    else
-        owner = vim.tbl_get(self._agents, child_id, "transcript")
-    end
-    local bufnr = owner and owner.bufnr
+function Subagents:buf_of(child_id)
+    local bufnr = vim.tbl_get(self._agents, child_id, "transcript", "bufnr")
     return bufnr and vim.api.nvim_buf_is_valid(bufnr) and bufnr or nil
 end
 
---- A subagent's transcript, loaded and rendered (`transcript`), or with
---- `part` `input` its message input, made when the subagent can have one.
+--- A subagent's transcript, loaded and rendered (`transcript`).
 --- @param child_id string
---- @param part "input"|nil
---- @return integer|nil bufnr Nil for an unknown subagent, or a message input it cannot have
-function Subagents:open_buf(child_id, part)
+--- @return integer|nil bufnr Nil for an unknown subagent
+function Subagents:open_buf(child_id)
     if not self._agents[child_id] then
         return nil
-    end
-    if part == "input" then
-        self:_open_input(child_id)
-        return self:buf_of(child_id, part)
     end
     return self:transcript(child_id).bufnr
 end
@@ -1036,18 +997,15 @@ function Subagents:set_config_options(child_id, options)
     self:_announce_model(agent)
 end
 
---- Mark every subagent ended and wipe the message inputs. Blocks and
---- transcripts stay.
+--- Mark every subagent ended. Blocks and transcripts stay.
 function Subagents:forget()
     for _, agent in pairs(self._agents) do
         self:_set_open(agent, false)
     end
-    self:_destroy_inputs()
 end
 
---- Forget every subagent and wipe the transcripts and inputs.
+--- Forget every subagent and wipe the transcripts.
 function Subagents:reset()
-    self:_destroy_inputs()
     for _, agent in pairs(self._agents) do
         if agent.transcript then
             agent.transcript:destroy()
@@ -1064,104 +1022,14 @@ function Subagents:reset()
     self._host.agents_changed()
 end
 
---- Wipe an agent's message input. Unsent text in it is given back in a
---- notification.
---- @param child_id string
-function Subagents:_destroy_input(child_id)
-    local input = self._inputs[child_id]
-    self._inputs[child_id] = nil
-    local text = input:text()
-    input:destroy()
-    if text:find("%S") then
-        Logger.notify(
-            string.format(
-                "Unsent message to subagent %s, discarded:\n%s",
-                self:agent_label(child_id),
-                text
-            ),
-            vim.log.levels.WARN
-        )
-    end
-end
-
---- Wipe every message input.
-function Subagents:_destroy_inputs()
-    for child_id in pairs(self._inputs) do
-        self:_destroy_input(child_id)
-    end
-end
-
---- Give a running subagent known to run in the background a message input,
---- shown in no window. No-op when it has one, for an agent that has ended or
---- was read from a session file, and for a provider whose main agent cannot message one.
---- @param child_id string
-function Subagents:_open_input(child_id)
-    local agent = self._agents[child_id]
-    local block = self:_agent_block(child_id)
-    local subagent = block and block.subagent
-    if
-        self._inputs[child_id]
-        or not (agent and agent.open)
-        or not (subagent and subagent.mode == "background")
-        or not self._host
-            .agent()
-            :subagent_message_instruction(child_id, subagent.label, "")
-    then
-        return
-    end
-
-    --- @type agentic.ui.SubagentInput
-    local input
-    input = SubagentInput:new(
-        self._widget:buffer_name(child_id, "input"),
-        subagent.label,
-        self._widget,
-        {
-            on_submit = function(text)
-                return self:_relay_to_agent(child_id, text)
-            end,
-            setup_buf = function(bufnr)
-                self._host.setup_buf(bufnr, nil)
-                BufHelpers.multi_keymap_set(
-                    Config.keymaps.widget.stop_generation,
-                    bufnr,
-                    function()
-                        self:stop(child_id)
-                    end,
-                    { desc = "Agentic: Stop subagent" }
-                )
-            end,
-            on_wipeout = function()
-                if self._inputs[child_id] == input then
-                    self._inputs[child_id] = nil
-                end
-            end,
-        }
-    )
-    self._inputs[child_id] = input
-end
-
---- The window to type into for a subagent: the window in the current
---- tabpage showing its message input, else one opened below the current
---- window. For an agent without a message input, the session's input.
---- @param child_id string
---- @return integer|nil winid Nil when the session's input panel fails to open
-function Subagents:_agent_input_win(child_id)
-    local input = self._inputs[child_id]
-    if input then
-        return WidgetLayout.input_win(input.bufnr)
-    end
-    return self._widget:input_win()
-end
-
 --- Bind the keys of a subagent's transcript that act on the agent.
---- `keymaps.agent.to_input` runs in the agent's message input, resolved when
---- pressed, and `keymaps.widget.stop_generation` cancels the agent's session.
+--- `keymaps.agent.to_input` runs in the session's input, and
+--- `keymaps.widget.stop_generation` cancels the agent's session.
 --- @param child_id string
 --- @param bufnr integer The transcript
 function Subagents:_bind_agent_keymaps(child_id, bufnr)
     BufHelpers.bind_to_input(Config.keymaps.agent.to_input, bufnr, function()
-        return self:_agent_input_win(child_id)
+        return self._widget:input_win()
     end)
     BufHelpers.multi_keymap_set(
         Config.keymaps.widget.stop_generation,
@@ -1207,55 +1075,6 @@ end
 function Subagents:agent_label(child_id)
     local block = self:_agent_block(child_id)
     return block and block.subagent and block.subagent.label or child_id
-end
-
---- Whether the provider's record says a subagent blocks its spawner.
---- @param child_id string
---- @return boolean
-function Subagents:_confirmed_blocking(child_id)
-    local block = self:_agent_block(child_id)
-    local subagent = block and block.subagent
-    return subagent ~= nil
-        and subagent.confirmed
-        and subagent.mode == "blocking"
-end
-
---- Ask the main agent to pass `text` to a subagent, through the provider's
---- message instruction. A finished agent resumes. Notifies for an agent that
---- blocks its spawner, a provider that gives no instruction, or a message the
---- session holds. A message the agent never took in or the usage limit
---- turned away goes back to the top of the agent's input, or of the
---- session's input once the agent's is gone.
---- @param child_id string
---- @param text string
---- @return boolean sent
-function Subagents:_relay_to_agent(child_id, text)
-    if not text:find("%S") then
-        return false
-    end
-    local label = self:agent_label(child_id)
-    local instruction = not self:_confirmed_blocking(child_id)
-        and self._host
-            .agent()
-            :subagent_message_instruction(child_id, label, text)
-    if not instruction then
-        Logger.notify(
-            string.format("Subagent %s cannot be messaged", label),
-            vim.log.levels.WARN
-        )
-        return false
-    end
-    local held = self._host.relay(instruction, function()
-        local input = self._inputs[child_id]
-        self._host.return_prompt(text, input and input.bufnr)
-    end)
-    if held then
-        Logger.notify(
-            string.format("Subagent %s not messaged — %s.", label, held),
-            vim.log.levels.WARN
-        )
-    end
-    return not held
 end
 
 return Subagents

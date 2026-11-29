@@ -1,7 +1,7 @@
 # Plan: one file activity tally per agent
 Status: draft
 Priority: P3
-Depends: REFACTOR-subagent-shared-keys.md
+Depends:
 
 ## Relevant files
 - `lua/agentic/ui/file_activity.lua` — `FileActivity:new(get_bufnr,
@@ -14,8 +14,8 @@ Depends: REFACTOR-subagent-shared-keys.md
 - `lua/agentic/subagents.lua` — `Subagents.Agent`, `transcript`,
   `owner_of`, `_open_agent` and `add_history_transcripts` (the two places an
   `Agent` record is made), `_new_transcript`'s `on_wipeout`, `reset`,
-  `_bind_agent_keymaps`, `_open_input`, `_agent_input_win`
-- `lua/agentic/ui/subagent_transcript.lua`, `ui/subagent_input.lua`
+  `_bind_agent_keymaps`
+- `lua/agentic/ui/subagent_transcript.lua`
 - `lua/agentic/ui/chat_widget.lua` — `toggle_panel`, `_home_in_tab`,
   `home_win`, `_adopt_home`, `_track_home`, the QuitPre close,
   `PANEL_RELOADS`, `_watch_panel_buf`, `panel_buf`, `on_panel_buf`,
@@ -31,7 +31,7 @@ Depends: REFACTOR-subagent-shared-keys.md
   child sessions)
 
 ## Background
-Each subagent has its own transcript buffer, header and message input. Its
+Each subagent has its own transcript buffer and header. Its
 file activity does not: `_record_file_op` finds the call's tracker through
 `_view_for` (the subagent's `AgentView` when a subagent owns the call), but
 records into the session's one `self.file_activity`. The help says so:
@@ -68,15 +68,14 @@ own tables and home.
   name tail, headed with the agent's name, re-rendered on `:e` and remade
   after a wipe as the main one is (`PANEL_RELOADS`, `on_panel_buf`), with
   the session maps (`host.setup_buf`), the agent's toggle, and `to_input`
-  going to `_agent_input_win(child_id)`.
+  going to the session's input (`ChatWidget:input_win`).
 - New `activity_of(tool_call_id)`: the owning agent's `activity`, else nil.
 - New `toggle_activity(child_id)`: the home's `toggle_panel("activity", …)`.
   Home: a window in the current tabpage showing the transcript, current
-  window first, else the message input's window.
+  window first.
 - `_bind_agent_keymaps` binds `keymaps.widget.toggle_activity` to
-  `toggle_activity(child_id)`; after `notes/REFACTOR-subagent-shared-keys.md`
-  it runs on both the transcript and the input. The buffer-local map overrides the session's
-  map, as `stop_generation` there does.
+  `toggle_activity(child_id)`. The buffer-local map overrides the
+  session's map, as `stop_generation` there does.
 - `reset` closes each agent's panel and wipes its buffer.
 - New `serialize_activity()`: `child_id` → `FileActivity.Data`, for the
   history sync. `add_history_transcripts` loads `record.file_activity`.
@@ -100,7 +99,7 @@ own tables and home.
 ### `doc/agentic.txt`
 - § `agentic-file-activity`: replace "Subagent (Task) edits appear alongside
   the main agent's, unmarked" with: each agent has its own panel, toggled
-  from its transcript or input.
+  from its transcript.
 - § `agentic-subagents`: one line naming the panel.
 
 ### Tests
@@ -109,18 +108,18 @@ own tables and home.
 - `subagents.test.lua`:
   - an op recorded for a subagent lands in its tally, not the main one;
   - after the transcript is wiped, a new op keeps the old ops;
-  - the toggle in the transcript and in the input opens the subagent's
-    panel below the transcript, with main panels open;
+  - the toggle in the transcript opens the subagent's panel below the
+    transcript, with main panels open;
   - the panel closes when the transcript's window closes or shows another
     buffer; `reset` closes it;
-  - `to_input` in the panel goes to the subagent's input.
+  - `to_input` in the panel goes to the session's input.
 - `chat_history.test.lua`: a subagent's `file_activity` round-trips;
   `set_subagent_task` after a sync keeps it.
 - Two sessions, each with a subagent: tallies independent; closing one
   leaves the other's buffers intact.
 
 ## Expected outcome
-- `<localLeader>f` in a subagent's transcript or message input shows the
+- `<localLeader>f` in a subagent's transcript shows the
   files that subagent changed, in a split below its transcript; in the main
   chat or input, the files the main agent changed.
 - Both survive a resume.

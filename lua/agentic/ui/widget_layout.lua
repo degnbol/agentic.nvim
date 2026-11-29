@@ -328,18 +328,6 @@ function WidgetLayout.open_input_below(input_buf)
     return winid
 end
 
---- The window in the current tabpage showing an input buffer, opening one
---- below the current window when there is none.
---- @param input_buf integer
---- @return integer winid
-function WidgetLayout.input_win(input_buf)
-    local winid = vim.fn.bufwinid(input_buf)
-    if winid == -1 then
-        winid = WidgetLayout.open_input_below(input_buf)
-    end
-    return winid
-end
-
 --- @alias agentic.ui.OpenHow "edit"|"split"|"vsplit"|"tab"
 
 --- Open a buffer as the commands of the same name would, and focus its

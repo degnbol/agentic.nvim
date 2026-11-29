@@ -8,10 +8,9 @@ buffer-local keymaps. Buffer-local autocmds stay. `bufload` and `BufReadCmd`
 do not restore the state. `:bunload` and `:e!` keep it. This was checked with
 a spike.
 
-Panels that set up their buffer again on `BufReadCmd`, and recover:
+The panel that sets up its buffer again on `BufReadCmd`, and recovers:
 - subagent transcript: `widget:setup_panel_buf` and `handlers.setup_buf`
   (`subagent_transcript.lua:97-106`)
-- subagent message input: `setup()` (`subagent_input.lua:29-44`, `:56`)
 
 The chat needs no fix: `:bd` on it ends the session
 (`SessionManager:_setup_buffer_lifecycle`, `session_manager.lua:634`).

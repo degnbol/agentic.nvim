@@ -90,24 +90,19 @@ function M.requeue_limited_prompt(sm, text, consumed)
     reattach_context(sm, consumed)
 end
 
---- Put a returned prompt back as a draft on top of the input in `bufnr`, and
+--- Put a returned prompt back as a draft on top of the session's input, and
 --- attach the context panels it consumed again. Leaves the queue alone. No-op
 --- once the widget is destroyed.
 --- @param sm agentic.SessionManager
 --- @param text string The prompt as the user wrote it
 --- @param consumed agentic.SessionManager.PanelContext What the prompt took from the context panels
---- @param bufnr integer|nil Input to put the text in, default the session's input
-function M.return_as_draft(sm, text, consumed, bufnr)
+function M.return_as_draft(sm, text, consumed)
     if sm.destroyed then
         return
     end
-    if bufnr then
-        BufHelpers.prepend_draft(bufnr, text)
-    else
-        -- Making the input makes its dispatch.
-        sm.widget:panel_buf("input")
-        sm.widget.input_dispatch:prepend_draft(text)
-    end
+    -- Making the input makes its dispatch.
+    sm.widget:panel_buf("input")
+    sm.widget.input_dispatch:prepend_draft(text)
     reattach_context(sm, consumed)
 end
 

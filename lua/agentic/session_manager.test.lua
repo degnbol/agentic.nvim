@@ -3528,7 +3528,6 @@ describe("agentic.SessionManager", function()
                 _handle_input_submit = SessionManager._handle_input_submit,
                 _handle_input_submit_inner = SessionManager._handle_input_submit_inner,
                 _send_user_prompt = SessionManager._send_user_prompt,
-                _relay = SessionManager._relay,
                 send_from = SessionManager.send_from,
                 _dispatch_turn = SessionManager._dispatch_turn,
                 _set_generating = SessionManager._set_generating,
@@ -3770,25 +3769,6 @@ describe("agentic.SessionManager", function()
             end)
         end)
 
-        describe("_relay", function()
-            it("returns the cause of a held relay", function()
-                local session = make_session(nil, {})
-                session._loading = true
-
-                assert.equal(
-                    "the session is still loading",
-                    session:_relay("hi", "steer", nil)
-                )
-            end)
-
-            it("sends past a usage limit", function()
-                local session = make_session(nil, {})
-                session.agent.usage_limit.resets_at = os.time() + 600
-
-                assert.is_nil(session:_relay("hi", "steer", nil))
-            end)
-        end)
-
         describe("send_from", function()
             local original_hooks
 
@@ -3831,9 +3811,8 @@ describe("agentic.SessionManager", function()
                 local session = make_session(nil, {})
 
                 session:send_from("skeptic", "check")
-                session:_relay("relayed", "steer", nil)
 
-                assert.same({ "relayed" }, submits)
+                assert.same({}, submits)
             end)
 
             it("returns the cause of a held prompt", function()

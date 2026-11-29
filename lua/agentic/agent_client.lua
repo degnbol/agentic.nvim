@@ -362,14 +362,4 @@ function AgentClient:subagent_predicted_mode()
     return "blocking"
 end
 
---- A prompt for the main agent to pass a message to a background subagent.
---- Adapters for providers whose main agent can message one override this.
---- @param _agent_id string Id addressing the subagent
---- @param _label string Display name of the subagent
---- @param _message string Text for the subagent to receive
---- @return string|nil instruction Nil when the main agent cannot message it
-function AgentClient:subagent_message_instruction(_agent_id, _label, _message)
-    return nil
-end
-
 return AgentClient

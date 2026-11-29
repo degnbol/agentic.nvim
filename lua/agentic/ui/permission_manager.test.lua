@@ -564,18 +564,6 @@ describe("agentic.ui.PermissionManager", function()
             assert.is_true(key_mapped())
         end)
 
-        it("bind on the anchor's companion buffers", function()
-            local companion = vim.api.nvim_create_buf(false, true)
-            pm.companion_bufs = function()
-                return { companion }
-            end
-            pm:refresh_float()
-            pm.companion_bufs = nil
-
-            assert.is_true(vim.api.nvim_buf_call(companion, key_mapped))
-            vim.api.nvim_buf_delete(companion, { force = true })
-        end)
-
         it("unbind and stop following on resolve", function()
             pm:_complete_request("allow-once")
             assert.is_false(key_mapped())

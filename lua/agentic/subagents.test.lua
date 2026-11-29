@@ -12,7 +12,6 @@ local Subagents = require("agentic.subagents")
 --- @class tests.SubagentsHostSpies
 --- @field sync_modified TestSpy
 --- @field write_chat_row TestSpy
---- @field return_prompt TestSpy
 --- @field agents_changed TestSpy
 
 --- A host of stubs over `history`, with `overrides` replacing any of them.
@@ -26,7 +25,6 @@ local function make_host(history, overrides)
     local spies = {
         sync_modified = spy.new(noop),
         write_chat_row = spy.new(noop),
-        return_prompt = spy.new(noop),
         agents_changed = spy.new(noop),
     }
     local host = vim.tbl_extend("force", {
@@ -47,7 +45,6 @@ local function make_host(history, overrides)
         setup_buf = noop,
         write = noop,
         end_side_records = noop,
-        relay = noop,
     }, spies, overrides or {}) --[[@as agentic.Subagents.Host]]
     return host, spies
 end
@@ -408,68 +405,6 @@ describe("agentic.Subagents", function()
 
                 assert.spy(open_panel).was.called(0)
             end)
-        end)
-    end)
-
-    describe("return of a subagent message", function()
-        --- Subagents with a background subagent `c1` whose message input is
-        --- buffer 42, and the `on_returned` the relay was given.
-        --- @return agentic.Subagents subagents
-        --- @return tests.SubagentsHostSpies spies
-        --- @return { on_returned: fun(reason: agentic.ReturnReason)|nil } relayed
-        local function make_relaying()
-            local history = ChatHistory:new()
-            history:add_message({
-                type = "tool_call",
-                tool_call_id = "c1",
-                kind = "SubAgent",
-                status = "completed",
-                subagent = {
-                    label = "x",
-                    mode = "background",
-                    confirmed = false,
-                },
-            })
-            local relayed = {}
-            local host, spies = make_host(history, {
-                agent = function()
-                    return {
-                        subagent_message_instruction = function(_, _, _, text)
-                            return "relay: " .. text
-                        end,
-                    }
-                end,
-                relay = function(_instruction, on_returned)
-                    relayed.on_returned = on_returned
-                    return nil
-                end,
-            })
-            local subagents = make_subagents(host)
-            subagents._inputs = { c1 = { bufnr = 42 } }
-            return subagents, spies, relayed
-        end
-
-        it("returns it to the subagent's input, as a draft", function()
-            for _, reason in ipairs({ "untaken", "usage_limit" }) do
-                local subagents, spies, relayed = make_relaying()
-
-                assert.is_true(subagents:_relay_to_agent("c1", "hi"))
-                relayed.on_returned(reason)
-
-                assert.is_true(spies.return_prompt:called_with("hi", 42))
-            end
-        end)
-
-        it("returns it to the main input once that is gone", function()
-            local subagents, spies, relayed = make_relaying()
-
-            subagents:_relay_to_agent("c1", "hi")
-            subagents._inputs.c1 = nil
-            relayed.on_returned("untaken")
-
-            assert.equal(1, spies.return_prompt.call_count)
-            assert.equal("hi", spies.return_prompt.calls[1][1])
-            assert.is_nil(spies.return_prompt.calls[1][2])
         end)
     end)
 

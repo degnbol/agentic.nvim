@@ -256,9 +256,10 @@ function SessionResume.open_name(args)
     if session then
         local bufnr = session:open_buf(parts.sub_id, parts.part)
         if not bufnr then
-            local what = parts.part == "input" and "No message input: "
-                or "No such subagent: "
-            Logger.notify(what .. args.match, vim.log.levels.ERROR)
+            Logger.notify(
+                "No such subagent: " .. args.match,
+                vim.log.levels.ERROR
+            )
             return
         end
         -- Made under the name, the buffer took its window already.

@@ -21,7 +21,7 @@ Depends: REFACTOR-prose-run-rows.md
   diff closed and a reason section"); `diff_jump.test.lua`
   (`describe("find_block_at_row")`); `session_manager.test.lua`
   (`chat_reads_stopped` uses `_block_rows`' second return);
-  `tests/integration/test_subagent_inputs.lua` (calls `writer:_block_rows`
+  `tests/integration/test_subagent_keys.lua` (calls `writer:_block_rows`
   for the start row)
 - `.claude/skills/rendering/SKILL.md` § Update-path invariants
 - Skills: `rendering`, `provider-system` (diffs immutable after first render)
@@ -128,7 +128,7 @@ Write first:
 Update:
 - `session_manager.test.lua` `chat_reads_stopped`:
   `local _, footer_row = Renderer.block_rows(bufnr, writer.tool_call_blocks["tc-bg"].extmark_id)`.
-- `tests/integration/test_subagent_inputs.lua`: `writer:tool_call_row("t9")`.
+- `tests/integration/test_subagent_keys.lua`: `writer:tool_call_row("t9")`.
 Existing tests that must pass: `diff_jump.test.lua` `find_block_at_row` and
 the message_writer diff tests listed above.
 

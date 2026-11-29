@@ -7,7 +7,7 @@ Depends:
 - `lua/agentic/acp/` — what remains after the ACP client and adapters went
 - `lua/agentic/agent_client.lua`, `lua/agentic/pi/`, `pi/agentic.ts`
 - `lua/agentic/session_manager.lua` — `_on_session_update`, `fork_at_cursor`
-- `lua/agentic/subagents.lua`, `ui/subagent_transcript.lua`, `ui/subagent_input.lua`
+- `lua/agentic/subagents.lua`, `ui/subagent_transcript.lua`
 - `lua/agentic/utils/acp_kind.lua`, `lua/agentic/acp/canonical_tool_call.lua`
 - Skills: `provider-system`, `session-lifecycle`, `subagents`, `permissions`
 - `pi-claude-bridge` (`https://github.com/elidickinson/pi-claude-bridge`): README § Session history, § Provider options, § Hooks written for Claude Code; `src/index.ts` (the provider query options), `src/cc-child.ts` (`CLAUDE_MD_EXCLUDES`, `CC_CHILD_ENV`), `src/rate-limit.ts`

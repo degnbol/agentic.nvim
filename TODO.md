@@ -62,10 +62,6 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 2. P3 [REFACTOR-redirect-effect.md](notes/REFACTOR-redirect-effect.md): one classifier for what a file redirect does — spec
 3. P3 [REFACTOR-one-shell-walk.md](notes/REFACTOR-one-shell-walk.md): one approve walk; the tally is that walk with no effects pinned — spec (after 1, 2)
 
-**one file activity tally per agent**
-1. P3 [REFACTOR-subagent-shared-keys.md](notes/REFACTOR-subagent-shared-keys.md): one binding of a subagent's keys on its transcript and its input — spec
-2. P3 [FEAT-per-agent-file-activity.md](notes/FEAT-per-agent-file-activity.md): one file activity tally per agent — draft (after 1)
-
 **one-row fold rule and collapsed-region layout**
 1. P3 [REFACTOR-prose-run-rows.md](notes/REFACTOR-prose-run-rows.md): one shift rule for prose-run rows, one end-of-run reflow — spec
 2. P3 [REFACTOR-tool-block-rows.md](notes/REFACTOR-tool-block-rows.md): one reader of a tool call block's rows; the diff freeze recorded on the block — reviewed spec (after 1)
@@ -117,6 +113,7 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 - P3 [FEAT-ask-tool.md](notes/FEAT-ask-tool.md): questions to the user as a tool with a panel — draft
 - P3 [FEAT-context-usage.md](notes/FEAT-context-usage.md): tell the agent its context usage past a threshold — spec
 - P3 [FEAT-gutter-identity.md](notes/FEAT-gutter-identity.md): gutter identity glyphs — reviewed (open questions)
+- P3 [FEAT-per-agent-file-activity.md](notes/FEAT-per-agent-file-activity.md): one file activity tally per agent — draft
 - P3 [FEAT-permission-always-allow-wording.md](notes/FEAT-permission-always-allow-wording.md): name the file in the "always" options of a file change — spec
 - P3 [FEAT-permission-resolve-known-vars.md](notes/FEAT-permission-resolve-known-vars.md): resolve known-literal vars before the safety check
 - P3 [FEAT-sed-in-place-grant.md](notes/FEAT-sed-in-place-grant.md): `sed -i` operands as grant-scoped write effects — reviewed spec
@@ -137,7 +134,6 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 - P3 [REFACTOR-preview-message-sections.md](notes/REFACTOR-preview-message-sections.md): one layout for prompt and reply in the session preview — spec
 - P3 [REFACTOR-read-range-on-load.md](notes/REFACTOR-read-range-on-load.md): split old read ranges once, where a session file is read — reviewed spec
 - P3 [REFACTOR-redirect-expansions.md](notes/REFACTOR-redirect-expansions.md): the expanded part of each redirect in `RedirectedParts` — spec
-- P3 [REFACTOR-return-prompt.md](notes/REFACTOR-return-prompt.md): one draft return for a returned prompt — reviewed spec
 - P3 [REFACTOR-session-list-order.md](notes/REFACTOR-session-list-order.md): one order for session lists — spec
 - P3 [REFACTOR-show-session-opts.md](notes/REFACTOR-show-session-opts.md): one reading of `OpenOpts` in `init.lua` — spec
 - P3 [REFACTOR-slash-command-items.md](notes/REFACTOR-slash-command-items.md): one builder of slash command completion items — spec
@@ -156,6 +152,7 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 - [IDEA-archive-pre-compaction-sessions.md](notes/IDEA-archive-pre-compaction-sessions.md): archive sessions from before a compaction
 - [IDEA-auto-allow-non-zsh.md](notes/IDEA-auto-allow-non-zsh.md): auto-allow beyond zsh
 - [IDEA-background-processes-window.md](notes/IDEA-background-processes-window.md): background processes window
+- [IDEA-blame.md](notes/IDEA-blame.md): Git blame, but for agents
 - [IDEA-budget-sessions-left.md](notes/IDEA-budget-sessions-left.md): estimate how many sessions the budget has left
 - [IDEA-demo.md](notes/IDEA-demo.md): README demos
 - [IDEA-lsp-rename-tooling.md](notes/IDEA-lsp-rename-tooling.md): LSP rename and lookup tools for the agent

@@ -10,7 +10,7 @@ local TextWrap = require("agentic.utils.text_wrap")
 local WindowDecoration = require("agentic.ui.window_decoration")
 local WidgetLayout = require("agentic.ui.widget_layout")
 
---- @alias agentic.ui.ChatWidget.PanelNames "agent"|"agents"|"todos"|"code"|"files"|"input"|"diagnostics"|"activity"|"info"|"subagent"|"message"
+--- @alias agentic.ui.ChatWidget.PanelNames "agent"|"agents"|"todos"|"code"|"files"|"input"|"diagnostics"|"activity"|"info"|"subagent"
 
 --- Runtime header parts with dynamic context
 --- @class agentic.ui.ChatWidget.HeaderParts
@@ -644,9 +644,7 @@ function ChatWidget:_bind_buf_keymaps(panel, bufnr)
         self:_setup_prompt_navigation(bufnr)
     end
 
-    if panel ~= "message" then
-        self:_bind_canned_prompt_keymaps(bufnr)
-    end
+    self:_bind_canned_prompt_keymaps(bufnr)
 
     BufHelpers.multi_keymap_set(Config.keymaps.widget.refresh, bufnr, function()
         if self.on_refresh then
@@ -678,7 +676,7 @@ function ChatWidget:_bind_buf_keymaps(panel, bufnr)
     )
 
     -- A transcript's keys depend on its agent; its session binds them.
-    if panel ~= "input" and panel ~= "message" and panel ~= "subagent" then
+    if panel ~= "input" and panel ~= "subagent" then
         BufHelpers.bind_to_input(
             Config.keymaps.agent.to_input,
             bufnr,
@@ -791,8 +789,6 @@ local function panel_buf_opts(panel)
             modifiable = true,
         },
     }
-    -- A subagent's message input.
-    panel_opts.message = panel_opts.input
     return vim.tbl_extend("force", {
         swapfile = false,
         buftype = "nofile",
@@ -824,7 +820,7 @@ function ChatWidget:_create_new_buf(panel, listed)
 end
 
 --- The name of one of the session's buffers.
---- @param sub_id string|nil The session id of a `kind` session, for its transcript or a subagent's message input
+--- @param sub_id string|nil The session id of a `kind` session, for its transcript
 --- @param part string|nil See `agentic.BufferNames.Parts`
 --- @param kind agentic.BufferNames.Kind|nil Of the `sub_id` session, default `subagent`
 --- @return string

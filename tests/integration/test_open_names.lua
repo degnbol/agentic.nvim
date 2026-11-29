@@ -230,26 +230,6 @@ vim.cmd("edit " .. _G.c1)
         assert.same({}, child.lua_get("_G.notes"))
     end)
 
-    it(
-        "notifies an error for a message input a subagent cannot have",
-        function()
-            child.lua([[
-_G.announce("c1", "finder")
-vim.cmd("edit " .. _G.c1 .. "/input")
-]])
-
-            assert.is_true(
-                child.lua_get(
-                    [[vim.api.nvim_get_current_buf() ~= _G.s._subagents:buf_of("c1")]]
-                )
-            )
-            assert.equal(
-                child.lua_get("vim.log.levels.ERROR"),
-                child.lua_get("_G.notes[1].level")
-            )
-        end
-    )
-
     it("notifies an error for an unknown subagent of a live session", function()
         child.lua(
             [[vim.cmd("edit " .. _G.live .. "/subagent/" .. _G.key("c9"))]]

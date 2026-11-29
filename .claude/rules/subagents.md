@@ -1,5 +1,5 @@
 ---
-paths: "lua/agentic/subagents.lua,lua/agentic/ui/subagent_transcript.lua,lua/agentic/ui/subagent_input.lua,lua/agentic/background_session.lua"
+paths: "lua/agentic/subagents.lua,lua/agentic/ui/subagent_transcript.lua,lua/agentic/background_session.lua"
 ---
 
 # Subagents

@@ -32,13 +32,11 @@ local function highlight(bufnr, row, col, end_col, hl_group)
 end
 
 --- Register the decoration provider. It acts on AgenticChat and AgenticInput
---- buffers of a session, except a subagent message input, where `@path`
---- stays text. Registering again replaces it.
+--- buffers of a session. Registering again replaces it.
 function MentionHighlight.register()
     vim.api.nvim_set_decoration_provider(NS, {
         on_win = function(_, _, bufnr)
             return FILETYPES[vim.bo[bufnr].filetype] == true
-                and vim.b[bufnr].agentic_window ~= "message"
                 and SessionRegistry.owner_of_buf(bufnr) ~= nil
         end,
         on_range = function(_, _, bufnr, begin_row, _, end_row, end_col)

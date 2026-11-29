@@ -1,4 +1,5 @@
---- Names of session buffers: `agentic://<key>[/<kind>/<sub_id>][/<part>]`.
+--- Names of session buffers: `agentic://<key>[/<part>]` and
+--- `agentic://<key>/<kind>/<sub_id>`.
 --- @class agentic.BufferNames
 local BufferNames = {}
 
@@ -27,7 +28,7 @@ local KINDS = { "subagent", "skeptic" }
 --- @field key string The chat id (`ChatHistory.chat_id`)
 --- @field kind? agentic.BufferNames.Kind Required with `sub_id`
 --- @field sub_id? string The `short_key` of a `kind` session's id
---- @field part? string A `PANELS` value, only `input` with a `subagent` `sub_id`
+--- @field part? string A `PANELS` value, never with `sub_id`
 
 --- A short key that stands for `id`: the first 8 hex digits of its SHA-256.
 --- @param id string
@@ -61,7 +62,7 @@ function BufferNames.parse(name)
     if vim.list_contains(segments, "") then
         return nil
     end
-    local key, second, third, fourth = unpack(segments)
+    local key, second, third = unpack(segments)
     if #segments == 1 then
         return { key = key }
     elseif #segments == 2 and vim.list_contains(BufferNames.PANELS, second) then
@@ -69,8 +70,6 @@ function BufferNames.parse(name)
     elseif #segments == 3 and vim.list_contains(KINDS, second) then
         local kind = second --[[@as agentic.BufferNames.Kind]]
         return { key = key, kind = kind, sub_id = third }
-    elseif #segments == 4 and second == "subagent" and fourth == "input" then
-        return { key = key, kind = second, sub_id = third, part = fourth }
     end
     return nil
 end

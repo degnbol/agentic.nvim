@@ -2,11 +2,10 @@ local assert = require("tests.helpers.assert")
 local Child = require("tests.helpers.child")
 
 --- Lua run in each child: a bound, ready session `_G.s` with a session id, a
---- throwaway Claude config dir, background subagents, and
---- helpers that feed it what the bridge sends. Turns are recorded in
---- `_G.sent` instead of going to the provider, the session ids of
---- `session/cancel` in `_G.cancels`, notifications in `_G.notices`, bells in
---- `_G.bells`.
+--- throwaway Claude config dir, and helpers that feed it what the bridge
+--- sends. Turns are recorded in `_G.sent` instead of going to the provider,
+--- the session ids of `session/cancel` in `_G.cancels`, notifications in
+--- `_G.notices`, bells in `_G.bells`.
 local SETUP = [[
 local Config = require("agentic.config")
 Config.keymaps.prompt.submit = "<F5>"
@@ -81,9 +80,6 @@ end
 _G.transcript = function(child_id)
     return _G.s._subagents._agents[child_id].transcript
 end
-_G.input = function(child_id)
-    return _G.s._subagents._inputs[child_id]
-end
 _G.text = function(bufnr)
     return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
 end
@@ -133,35 +129,6 @@ describe("subagents", function()
     after_each(function()
         child.stop()
     end)
-
-    it("no input with an adapter that gives no instruction", function()
-        child.lua([[
-_G.s.agent.subagent_message_instruction = function() return nil end
-_G.spawn("c1")
-]])
-
-        assert.is_true(child.lua_get([[_G.input("c1") == nil]]))
-    end)
-
-    it(
-        "a resumed agent keeps its input and its transcript's windows",
-        function()
-            child.lua([[
-_G.spawn("c1")
-_G.old = _G.transcript("c1").bufnr
-_G.show(_G.old)
-_G.first_input = _G.input("c1")
-_G.state("c1", _G.COMPLETED)
-_G.state("c1", { state = "running" })
-]])
-
-            assert.is_true(child.lua_get([[_G.input("c1") == _G.first_input]]))
-            assert.equal(1, child.lua_get("_G.wins_of(_G.old)"))
-            assert.is_true(
-                child.lua_get([[_G.transcript("c1").bufnr == _G.old]])
-            )
-        end
-    )
 
     it("<C-c> stops the agent in a wiped and remade transcript", function()
         child.lua([[

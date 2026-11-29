@@ -405,11 +405,6 @@ function SessionManager:new()
     self.permission_manager.proxy_tool_call = function(anchor)
         return self._subagents:child_of_buf(anchor)
     end
-    self.permission_manager.companion_bufs = function(anchor)
-        local child_id = self._subagents:child_of_buf(anchor)
-        local input = child_id and self._subagents:input_of(child_id)
-        return input and { input.bufnr } or {}
-    end
     self.permission_manager.on_decided = function(tool_call_id, causes)
         self:_on_permission_decided(tool_call_id, causes)
     end
@@ -1046,9 +1041,6 @@ function SessionManager:_subagents_host()
             self:_drain_subagent_side_records(child_id)
             drop_held(self._held_tool_call_updates, child_id)
         end,
-        relay = function(instruction, on_returned)
-            return self:_relay(instruction, "steer", on_returned)
-        end,
         agents_changed = function()
             -- A transcript reports a listing change on the next tick.
             if not self.destroyed then
@@ -1056,14 +1048,6 @@ function SessionManager:_subagents_host()
             end
         end,
         run_clocks = self._run_clocks,
-        return_prompt = function(text, bufnr)
-            Recovery.return_as_draft(
-                self,
-                text,
-                { selections = {}, files = {}, diagnostics = {} },
-                bufnr
-            )
-        end,
     }
     return host
 end
@@ -2699,33 +2683,11 @@ function SessionManager:_queue_input(text, opts)
     return self.widget.input_dispatch:queue_paragraph(text, opts)
 end
 
---- Send a prompt to the main agent on the user's behalf, or as `author`,
---- apart from the user's own turns. It passes the submit gate, but carries none of the pending
---- context, title, history prefix or system info of a user submit, and
---- clears no idle state, todo panel or user control. A held relay is not kept.
---- @param instruction string
---- @param delivery agentic.AgentClient.Delivery
---- @param on_returned agentic.OnReturned|nil Called when the turn returns the prompt
---- @param author string|nil Who wrote the prompt, a key of `Glyphs.AUTHOR`; nil for the user
---- @return string|nil held_cause Why the prompt was held, as a phrase; nil when sent
-function SessionManager:_relay(instruction, delivery, on_returned, author)
-    local held_cause = self:_submit_hold(instruction)
-    if not held_cause then
-        self:_send_user_prompt(
-            instruction,
-            delivery,
-            {},
-            {},
-            on_returned,
-            author
-        )
-    end
-    return held_cause
-end
-
 --- Send `text` as a prompt written by `author`, not the user. The prompt sign
 --- and the history row carry `author`, and the `on_prompt_submit` hook does
---- not run. A prompt the submit gate or the usage limit holds is dropped, not
+--- not run. It carries none of the pending context, title, history prefix or
+--- system info of a user submit, and clears no idle state, todo panel or user
+--- control. A prompt the submit gate or the usage limit holds is dropped, not
 --- queued.
 --- @param author string A key of `Glyphs.AUTHOR`
 --- @param text string
@@ -2734,7 +2696,11 @@ function SessionManager:send_from(author, text)
     if self:_submit_defer_reason(text) == "usage_limited" then
         return "the usage limit holds"
     end
-    return self:_relay(text, "followUp", nil, author)
+    local held_cause = self:_submit_hold(text)
+    if not held_cause then
+        self:_send_user_prompt(text, "followUp", {}, {}, nil, author)
+    end
+    return held_cause
 end
 
 --- @alias agentic.SessionEvent "turn_end"|"session_changed"|"destroy"
@@ -3640,30 +3606,28 @@ function SessionManager:_name_buffers()
 end
 
 --- The live buffer of this session for the parts of its name: the chat, a
---- panel, or a subagent's transcript or message input. Makes nothing.
+--- panel, or a subagent's transcript. Makes nothing.
 --- @param sub_id string|nil A subagent's short key (`agentic.BufferNames.Parts`)
 --- @param part string|nil
 --- @return integer|nil bufnr Nil while that buffer does not exist
 function SessionManager:buf_of(sub_id, part)
     if sub_id then
         local child_id = self._subagents:child_for_key(sub_id)
-        return child_id
-            and self._subagents:buf_of(child_id, part --[[@as "input"|nil]])
+        return child_id and self._subagents:buf_of(child_id)
     end
     local bufnr = self.widget.buf_nrs[part or "agent"]
     return bufnr and vim.api.nvim_buf_is_valid(bufnr) and bufnr or nil
 end
 
 --- Like `buf_of`, but makes the buffer when it does not exist: a wiped panel
---- or transcript, or a message input.
+--- or transcript.
 --- @param sub_id string|nil A subagent's short key (`agentic.BufferNames.Parts`)
 --- @param part string|nil
---- @return integer|nil bufnr Nil for a subagent the session does not have, or a message input it cannot have
+--- @return integer|nil bufnr Nil for a subagent the session does not have
 function SessionManager:open_buf(sub_id, part)
     if sub_id then
         local child_id = self._subagents:child_for_key(sub_id)
-        return child_id
-            and self._subagents:open_buf(child_id, part --[[@as "input"|nil]])
+        return child_id and self._subagents:open_buf(child_id)
     end
     if part then
         return self.widget:panel_buf(

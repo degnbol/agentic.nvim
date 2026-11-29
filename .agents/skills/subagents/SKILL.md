@@ -1,11 +1,10 @@
 ---
 name: subagents
 description:
-  Subagents in agentic.nvim — child sessions, their launch blocks, transcripts
-  and message inputs, the blocking/background mode (predicted vs confirmed),
-  and how they differ from background sessions. Use when editing
-  `subagents.lua`, `ui/subagent_transcript.lua`, `ui/subagent_input.lua`,
-  `background_session.lua`, `SubagentInfo`/`SubagentMode` in
+  Subagents in agentic.nvim — child sessions, their launch blocks and
+  transcripts, the blocking/background mode (predicted vs confirmed), and how
+  they differ from background sessions. Use when editing `subagents.lua`,
+  `ui/subagent_transcript.lua`, `background_session.lua`, `SubagentInfo`/`SubagentMode` in
   `message_writer.lua`, the adapters' subagent overrides (`subagent_*`,
   `launch_reply_task`), or when designing or discussing any subagent UI
   ("running subagents", "background subagent", "blocking subagent",
@@ -28,7 +27,6 @@ vocabulary and the cross-file map.
 | task id | The id of the tool call that gave a subagent its work (spawn or resume). The spawning one keys its history rows (`agent_key`) | `ACPClient:subagent_task_id`, `Subagents:agent_key` |
 | launch block | The `SubAgent` tool call block in the parent's view (the chat, or the spawning subagent's transcript) | `Subagents:_open_agent` |
 | transcript | A subagent's own chat-style buffer | `agentic.ui.SubagentTranscript` |
-| message input | A background subagent's input buffer; text goes to the main agent as a relay instruction (claude: SendMessage) | `agentic.ui.SubagentInput`, `ACPClient:subagent_message_instruction` |
 | mode | `blocking` or `background`, the only two values | `agentic.ui.MessageWriter.SubagentMode` |
 | predicted / confirmed | `SubagentInfo.confirmed`: false while the mode is the adapter's guess (`subagent_predicted_mode`, set by provider config `subagents.force_background`), true once `Subagents:read_record` reads the SDK's record | `agentic.ui.MessageWriter.SubagentInfo` |
 | open (running) | The subagent is working. A turn's end does not close it | `Subagents:update`, `close_all`, `forget` |
@@ -38,7 +36,7 @@ vocabulary and the cross-file map.
 `blocking`, except `Subagents:mark_foreground_stopped`. A test on
 `mode ~= "background"` covers blocking, predicted or confirmed.
 
-User-facing behaviour of modes, transcripts and inputs: `:h agentic-subagents`
+User-facing behaviour of modes and transcripts: `:h agentic-subagents`
 in `doc/agentic.txt`.
 
 ## Background sessions are not subagents

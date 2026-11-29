@@ -231,5 +231,5 @@ over a provider's own `rejection`.
 prompt. Always in the current tabpage, on the first of three hosts that has
 a window there: the tool call's buffer (the anchor), the chat, the tabpage's
 first window. Focusable, so the keys live on the float's buffer too, besides
-the session's buffers, the anchor and its `companion_bufs`. `PermissionManager:refresh_float` re-places it on
+the session's buffers and the anchor. `PermissionManager:refresh_float` re-places it on
 layout events.

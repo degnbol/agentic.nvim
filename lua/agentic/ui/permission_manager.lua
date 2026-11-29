@@ -76,7 +76,6 @@ local CAUSE_TEXT = vim.tbl_extend("error", PermissionRules.REASON_TEXT, {
 --- @field open_anchor? fun(bufnr: integer, how: agentic.ui.OpenHow): integer|nil Opens `bufnr` and returns its window, or nil when nothing opened. Called by the open keys, which are bound while a request's float is on a fallback host
 --- @field title_for? fun(anchor_bufnr: integer): string|nil The float's title while it is on a fallback host; nil for none
 --- @field proxy_tool_call? fun(anchor_bufnr: integer): string|nil The id of the tool call in the chat that stands for the owner of `anchor_bufnr`, or nil when there is none
---- @field companion_bufs? fun(anchor: integer): integer[] Buffers besides the session's own that also get the option keys of a request whose tool call is in `anchor`
 --- @field on_decided? fun(tool_call_id: string, causes: agentic.PermissionCause[]) Called on a later event loop tick after causes are recorded for a tool call
 --- @field _causes table<string, agentic.PermissionCause[]> Recorded causes not yet taken, keyed by tool call id
 --- @field _always_cache table<string, "allow"|"reject"> Client-side cache for allow_always/reject_always decisions
@@ -1390,8 +1389,8 @@ function PermissionManager:remove_request_by_tool_call_id(toolCallId)
 end
 
 --- Bind the current request's option keys on the session's buffers, the
---- float's buffer, the buffer owning the request's tool call and its
---- `companion_bufs` while its float shows, and unbind them otherwise.
+--- float's buffer and the buffer owning the request's tool call while its
+--- float shows, and unbind them otherwise.
 --- While the float is on a fallback host, the open keys
 --- (`PermissionFloat.open_keys`) are bound there too. A key shadows any
 --- buffer-local map of the same lhs until unbound.
@@ -1407,11 +1406,7 @@ function PermissionManager:_sync_keymaps()
 
     local bufnrs = vim.tbl_values(self._buf_nrs)
     local anchor = self.current_request.writer.bufnr
-    local extra = { anchor, self.permission_float:get_bufnr() }
-    if self.companion_bufs then
-        vim.list_extend(extra, self.companion_bufs(anchor))
-    end
-    for _, bufnr in ipairs(extra) do
+    for _, bufnr in ipairs({ anchor, self.permission_float:get_bufnr() }) do
         if not vim.list_contains(bufnrs, bufnr) then
             table.insert(bufnrs, bufnr)
         end
