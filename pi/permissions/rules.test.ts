@@ -92,3 +92,16 @@ test("the bundled deny gates reject only when every parse matches", () => {
   ];
   for (const [src, expected] of cases) assert.equal(outcome(src), expected, src);
 });
+
+test("the bundled awk rules ask on code from options, pipes to commands and system", () => {
+  const cases: [string, string][] = [
+    ["awk '{print | \"sh\"}' f", "prompt"],
+    ["awk -e'BEGIN{system(\"x\")}'", "prompt"],
+    ["awk --source='BEGIN{system(\"x\")}'", "prompt"],
+    ["awk -f prog.awk f", "prompt"],
+    ["awk -i lib.awk '{print}' f", "prompt"],
+    ["awk -F, '{print $1}' f.csv", "read_only"],
+    ["awk '$1 > 3' f", "read_only"],
+  ];
+  for (const [src, expected] of cases) assert.equal(outcome(src), expected, src);
+});

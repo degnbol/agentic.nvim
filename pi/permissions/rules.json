@@ -1458,6 +1458,26 @@
           "*system*"
         ]
       }
+    ],
+    "ask": [
+      {
+        "any_positionals": [
+          "*|*",
+          "*system*"
+        ]
+      },
+      {
+        "options": [
+          "e",
+          "source",
+          "f",
+          "file",
+          "i",
+          "include",
+          "l",
+          "load"
+        ]
+      }
     ]
   },
   "bc": {
