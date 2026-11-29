@@ -7,19 +7,12 @@ describe("a chat moved to a new ACP session", function()
     before_each(function()
         child.setup()
         child.lua([[
-require("agentic.config").sessions.storage_path = vim.fn.tempname()
 vim.cmd("Agentic")
 _G.Registry = require("agentic.session_registry")
 _G.ChatHistory = require("agentic.ui.chat_history")
 _G.s = _G.Registry.current()
 _G.first_cid = _G.s.chat_history.chat_id
-_G.agent = _G.s.agent
-_G.agent.state = "ready"
-_G.cbs = {}
-_G.agent._send_request = function(_, method, _, cb)
-    _G.cbs[method] = cb
-end
-_G.agent.close_session = function(_, _, on_closed) on_closed() end
+_G.Pi = require("tests.mocks.pi_process_mock")
 _G.name = function(bufnr)
     return vim.api.nvim_buf_get_name(bufnr)
 end
@@ -29,7 +22,7 @@ end
 _G.s:new_session()
 _G.cid = _G.s.chat_history.chat_id
 _G.name_before_new = _G.name(_G.s.widget.buf_nrs.agent)
-_G.cbs["session/new"]({ sessionId = "sid-first" }, nil)
+_G.Pi.last():answer_setup("sid-first")
 ]])
         child.flush()
         child.lua([[
@@ -93,20 +86,18 @@ vim.cmd("tabnew")
     )
 
     it("keeps the chat across a renewal", function()
-        child.lua([[
-require("agentic.session_recovery").renew_session(_G.s)
-_G.cbs["session/new"]({ sessionId = "sid-next" }, nil)
-]])
+        child.lua([[require("agentic.session_recovery").renew_session(_G.s)]])
+        child.flush()
+        child.lua([[_G.Pi.last():answer_setup("sid-next")]])
         child.flush()
 
         assert_same_chat()
     end)
 
     it("is found by its chat id", function()
-        child.lua([[
-require("agentic.session_recovery").renew_session(_G.s)
-_G.cbs["session/new"]({ sessionId = "sid-next" }, nil)
-]])
+        child.lua([[require("agentic.session_recovery").renew_session(_G.s)]])
+        child.flush()
+        child.lua([[_G.Pi.last():answer_setup("sid-next")]])
         child.flush()
 
         assert.is_true(
@@ -119,10 +110,9 @@ _G.cbs["session/new"]({ sessionId = "sid-next" }, nil)
     end)
 
     it("gf on a name written before the move opens the live buffer", function()
-        child.lua([[
-require("agentic.session_recovery").renew_session(_G.s)
-_G.cbs["session/new"]({ sessionId = "sid-next" }, nil)
-]])
+        child.lua([[require("agentic.session_recovery").renew_session(_G.s)]])
+        child.flush()
+        child.lua([[_G.Pi.last():answer_setup("sid-next")]])
         child.flush()
         child.lua([[
 vim.api.nvim_set_current_win(_G.s.widget:home_win())

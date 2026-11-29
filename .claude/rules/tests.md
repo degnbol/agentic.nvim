@@ -87,11 +87,14 @@ comes from `require("agentic").new_session()`. Any test that touches
 session/widget/registry state must verify isolation across sessions —
 create two, assert independence, close one, assert no leaks.
 
-## Integration tests: mock transport
+## The pi process mock
 
-Anything that exercises an ACP code path must stub `agentic.acp.transport`
-before the code under test starts a session, otherwise a real provider
-subprocess spawns and API tokens may end up in test output.
+A test never starts pi: a real pi process can bill model calls and write
+credentials to test output. `tests/mocks/pi_process_mock.lua` takes the
+place of each pi process, and the real `PiClient` runs. It holds every command until
+the test answers it, and the test drives the session with pi's events.
+`tests/helpers/child.lua` installs it in each child; a test that makes a
+`PiClient` in the test process calls `install()` and `revert()` itself.
 
 ## Child process gotchas
 

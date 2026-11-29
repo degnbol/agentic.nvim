@@ -7,16 +7,11 @@ describe("opening agentic:// names", function()
     before_each(function()
         child.setup()
         child.lua([[
-require("agentic.config").sessions.storage_path = vim.fn.tempname()
 vim.cmd("Agentic")
 _G.Registry = require("agentic.session_registry")
 _G.s = _G.Registry.current()
 _G.agent = _G.s.agent
-_G.agent.state = "ready"
-_G.cbs = {}
-_G.agent._send_request = function(_, method, _, cb)
-    _G.cbs[method] = cb
-end
+_G.Pi = require("tests.mocks.pi_process_mock")
 _G.notes = {}
 require("agentic.utils.logger").notify = function(message, level)
     table.insert(_G.notes, { message = message, level = level })
@@ -53,7 +48,7 @@ end
         child.flush()
         child.lua([[
 _G.s:new_session()
-_G.cbs["session/new"]({ sessionId = "sid-live" }, nil)
+_G.Pi.last():answer_setup("sid-live")
 _G.live = "agentic://" .. _G.s.chat_history.chat_id
 _G.c1 = _G.live .. "/subagent/" .. _G.key("c1")
 ]])
@@ -96,7 +91,7 @@ _G.tabs = #vim.api.nvim_list_tabpages()
 ]])
             child.cmd(cmd .. " agentic://sid-saved")
             child.lua([[_G.shown = vim.api.nvim_get_current_win()]])
-            child.lua([[_G.cbs["session/load"]({}, nil)]])
+            child.lua([[_G.Pi.last():answer_setup("sid-saved")]])
             child.flush()
 
             assert.is_true(child.lua_get("_G.loaded() ~= _G.s"))

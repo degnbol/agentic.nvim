@@ -30,17 +30,15 @@ supplies today is therefore absent, or comes from somewhere else (step 9).
 
 ## Changes
 
-### Remove
-6. Dotfiles: `config/opencode/`, after its guards are ported to pi
-   extensions.
-
 ### Tests
-7. A test stand-in for the pi process replaces
-   `tests/mocks/agent_client_mock.lua` (an ACP-shaped client that
-   `tests/helpers/child.lua` puts in place of `PiClient`) and
-   `tests/mocks/acp_transport_mock.lua`. It answers pi's RPC commands with
-   pi's events, so the integration tests run the real `PiClient`. Before
-   step 8, which changes how `PiClient` calls the session manager.
+7. `tests/mocks/pi_process_mock.lua` runs the integration tests and
+   `pi_client.test.lua` on the real `PiClient`. Left:
+   `lua/agentic/session_manager.test.lua` still uses
+   `tests/mocks/agent_client_mock.lua` (an ACP-shaped client): about 40
+   unit tests take a prompt's answer as the end of its turn (ACP v1), and
+   some test turns pi cannot give (the `refusal` stop reason, turn errors
+   with an ACP error code). Open question 2. Before step 8, which changes
+   how `PiClient` calls the session manager.
 
 ### Rename
 8. ACP-named shapes that stay as the plugin's own vocabulary get neutral
@@ -122,3 +120,11 @@ supplies today is therefore absent, or comes from somewhere else (step 9).
 
 ## Open questions
 1. The choice in each row of step 9 that is still open.
+2. How `session_manager.test.lua` leaves `agent_client_mock.lua`:
+   (A) keep it until a step removes the ACP-only turn handling from
+   `SessionManager` and converts these tests with it; (B) convert them now
+   and delete the tests of turns pi cannot give; (C) move the ACP v1 logic
+   into the test file. With A or B, the same step removes the code that
+   `PiClient.state`, always `"ready"`, makes unreachable: `_pending_load`,
+   the `agent.state == "ready"` checks in `session_manager.lua` and
+   `session_recovery.lua`, and the restart in `AgentInstance.get_instance`.

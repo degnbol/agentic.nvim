@@ -1,13 +1,10 @@
 local assert = require("tests.helpers.assert")
 local Child = require("tests.helpers.child")
 
---- Lua run in each child: two sessions `_G.s1` and `_G.s2` on one provider.
---- A session with no prompt is replaced by the next one shown in its place,
---- so `_G.s1` gets one.
+--- Lua run in each child once session `one` is open: a second session `_G.s2`
+--- on the same provider. A session with no prompt is replaced by the next
+--- one shown in its place, so `_G.s1` gets one.
 local SESSIONS = [[
-local Config = require("agentic.config")
-Config.sessions.storage_path = vim.fn.tempname()
-vim.cmd("Agentic")
 _G.s1 = require("agentic.session_registry").current()
 _G.s1.chat_history:add_message({
     type = "user",
@@ -19,16 +16,14 @@ require("agentic").new_session({ auto_add_to_context = false })
 _G.s2 = require("agentic.session_registry").current()
 ]]
 
---- Lua run in each child once the sessions' deferred startup has run: both
---- are bound, ready and subscribed to their client. Turns are recorded in
---- `_G.sent` as `{ session = <session id>, provider = <provider>, text = … }`
---- instead of going to the provider.
+--- Lua run in each child once the second session's pi process has started:
+--- answers its setup as `two`. Turns are recorded in `_G.sent` as
+--- `{ session = <session id>, provider = <provider>, text = … }` instead of
+--- going to the provider.
 local READY = [[
+require("tests.mocks.pi_process_mock").last():answer_setup("two")
 _G.sent = {}
-_G.ready = function(s, session_id)
-    s.session_id = session_id
-    s.agent.state = "ready"
-    s.agent:_subscribe(session_id, s:_build_handlers())
+_G.ready = function(s)
     s._dispatch_turn = function(this, prompt)
         table.insert(_G.sent, {
             session = this.session_id,
@@ -37,8 +32,8 @@ _G.ready = function(s, session_id)
         })
     end
 end
-_G.ready(_G.s1, "one")
-_G.ready(_G.s2, "two")
+_G.ready(_G.s1)
+_G.ready(_G.s2)
 _G.limit = _G.s1.agent.usage_limit
 ]]
 
@@ -47,6 +42,7 @@ describe("usage limit", function()
 
     before_each(function()
         child.setup()
+        child.open_session("one")
         child.lua(SESSIONS)
         child.flush()
         child.lua(READY)

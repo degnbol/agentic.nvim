@@ -7,14 +7,19 @@ describe("load", function()
     before_each(function()
         child.setup()
         child.lua([[
-require("agentic.config").sessions.storage_path = vim.fn.tempname()
 vim.cmd("Agentic")
 _G.s = require("agentic.session_registry").current()
 _G.persists = 0
 _G.s._persist_history = function() _G.persists = _G.persists + 1 end
-_G.s.agent.state = "ready"
-_G.s.agent._send_request = function(_, method, _, cb)
-    if method == "session/load" then _G.load_cb = cb end
+_G.Pi = require("tests.mocks.pi_process_mock")
+--- The sessions the pi processes resume, oldest process first. A process
+--- started without `--session` adds nothing.
+_G.loads = function()
+    local ids = {}
+    for _, p in ipairs(_G.Pi.processes) do
+        table.insert(ids, p:resumed_session())
+    end
+    return ids
 end
 ]])
         child.flush()
@@ -43,17 +48,12 @@ end
                 child.lua_get("_G.s.widget.buf_nrs.agent"),
                 child.api.nvim_get_current_buf()
             )
-            assert.is_true(child.lua_get("_G.load_cb == nil"))
+            assert.same({}, child.lua_get("_G.loads()"))
         end
     )
 
     it("loads a file under its name and sends its ACP id", function()
         child.lua([[
-_G.s.agent._send_request = function(_, method, params, cb)
-    if method == "session/load" then
-        _G.load_params, _G.load_cb = params, cb
-    end
-end
 local saved = require("agentic.ui.chat_history"):new()
 saved.chat_id = "chat-1"
 saved.session_id = "acp-2"
@@ -61,11 +61,11 @@ saved.timestamp = 1000
 saved:add_message({ type = "user", text = "q", timestamp = 0, provider_name = "p" })
 assert(saved:save(vim.uv.fs_realpath("/tmp")) == nil)
 _G.s:load_acp_session("chat-1")
-_G.load_cb({}, nil)
+_G.Pi.last():answer_setup("acp-2")
 ]])
         child.flush()
 
-        assert.equal("acp-2", child.lua_get("_G.load_params.sessionId"))
+        assert.same({ "acp-2" }, child.lua_get("_G.loads()"))
         assert.equal("acp-2", child.lua_get("_G.s.session_id"))
         assert.equal("chat-1", child.lua_get("_G.s:chat_id()"))
         assert.equal(1000, child.lua_get("_G.s.chat_history.timestamp"))
@@ -80,9 +80,6 @@ _G.load_cb({}, nil)
     it("sends a load deferred until the agent is ready", function()
         child.lua([[
 local agent = _G.s.agent
-agent._send_request = function(_, method, params)
-    if method == "session/load" then _G.load_params = params end
-end
 local saved = require("agentic.ui.chat_history"):new()
 saved.chat_id = "chat-1"
 saved.session_id = "acp-2"
@@ -93,14 +90,14 @@ vim.cmd("tabnew")
 require("agentic").load_acp_session("chat-1")
 _G.l = require("agentic.session_registry").session_for_key("chat-1")
 _G.deferred = _G.l._pending_load ~= nil
-_G.sent_early = _G.load_params ~= nil
-agent:_ready()
+_G.sent_early = #_G.loads() > 0
+agent.state = "ready"
 ]])
         child.flush()
 
         assert.is_true(child.lua_get("_G.deferred"))
         assert.is_false(child.lua_get("_G.sent_early"))
-        assert.equal("acp-2", child.lua_get("_G.load_params.sessionId"))
+        assert.same({ "acp-2" }, child.lua_get("_G.loads()"))
         assert.is_true(child.lua_get("_G.l._pending_load == nil"))
     end)
 
@@ -109,15 +106,17 @@ agent:_ready()
 _G.path = vim.fn.tempname()
 vim.fn.writefile({ "a", "z" }, _G.path)
 _G.s:_do_load_acp_session("sid-x", "/tmp")
-_G.load_cb({}, nil)
+_G.Pi.resuming("sid-x"):answer_setup("sid-x")
 ]])
         child.flush()
 
         child.lua([[
-_G.s.agent.subscribers["sid-x"].on_tool_call({
-    tool_call_id = "live", kind = "edit", status = "pending", argument = _G.path,
-    diff = { old = { "z" }, new = { "z", "w" } },
-})
+local input = { path = _G.path, edits = { { oldText = "z", newText = "z\nw" } } }
+local pi = _G.Pi.of("sid-x")
+pi:emit({ {
+    type = "tool_execution_start", toolCallId = "live", toolName = "edit", args = input,
+} })
+pi:ask_permission("u1", { agentId = "sid-x", toolCallId = "live", toolName = "edit", input = input })
 ]])
 
         assert.is_true(
@@ -148,13 +147,9 @@ describe("load from the session file", function()
     before_each(function()
         child.setup()
         child.lua([[
-require("agentic.config").sessions.storage_path = vim.fn.tempname()
 vim.cmd("Agentic")
 _G.s = require("agentic.session_registry").current()
-_G.s.agent._send_request = function(_, method, _, cb)
-    if method == "session/load" then _G.load_cb = cb end
-    if method == "session/new" then _G.new_cb = cb end
-end
+_G.Pi = require("tests.mocks.pi_process_mock")
 local ChatHistory = require("agentic.ui.chat_history")
 _G.saves = 0
 local save = ChatHistory.save
@@ -177,10 +172,6 @@ saved.messages = {
 assert(saved:save(vim.uv.fs_realpath("/tmp")) == nil)
 _G.saves = 0
 
-_G.agent = function(text)
-    _G.s.agent.subscribers["sid-x"].on_session_update({ sessionUpdate = "agent_message_chunk",
-        content = { type = "text", text = text } }, "sid-x")
-end
 _G.chat = function()
     return table.concat(vim.api.nvim_buf_get_lines(_G.s.widget.buf_nrs.agent, 0, -1, false), "\n")
 end
@@ -212,7 +203,7 @@ end
     it("writes nothing and ends the loading state at the answer", function()
         child.lua([[_G.s:_do_load_acp_session("sid-x", "/tmp")]])
         child.flush()
-        child.lua([[_G.load_cb({}, nil)]])
+        child.lua([[_G.Pi.resuming("sid-x"):answer_setup("sid-x")]])
         child.flush()
 
         assert.equal(0, child.lua_get("_G.saves"))
@@ -227,9 +218,9 @@ require("agentic.utils.logger").notify = function() end
 _G.s:_do_load_acp_session("sid-x", "/tmp")
 ]])
         child.flush()
-        child.lua([[_G.load_cb(nil, { message = "gone" })]])
+        child.lua([[_G.Pi.resuming("sid-x"):fail("get_state", "gone")]])
         child.flush()
-        child.lua([[_G.new_cb({ sessionId = "sid-new" }, nil)]])
+        child.lua([[_G.Pi.last():answer_setup("sid-new")]])
         child.flush()
 
         assert.equal(1, count(child.lua_get("_G.chat()"), "first prompt"))
@@ -239,10 +230,10 @@ _G.s:_do_load_acp_session("sid-x", "/tmp")
         child.lua([[
 _G.s:_do_load_acp_session("sid-x", "/tmp")
 _G.s:new_session({ quiet_welcome = true })
-_G.new_cb({ sessionId = "sid-new" }, nil)
+_G.Pi.last():answer_setup("sid-new")
 ]])
         child.flush()
-        child.lua([[_G.load_cb({}, nil)]])
+        child.lua([[_G.Pi.resuming("sid-x"):answer_setup("sid-x")]])
         child.flush()
 
         assert.equal("sid-new", child.lua_get("_G.s.session_id"))
@@ -266,11 +257,10 @@ _G.s:new_session({ history = require("agentic.ui.chat_history"):new() })
         child.lua([[_G.s:_do_load_acp_session("sid-x", "/tmp")]])
         child.flush()
         child.lua([[
-_G.load_cb({}, nil)
+_G.Pi.resuming("sid-x"):answer_setup("sid-x")
 _G.s:_send_synthetic_prompt("go on")
-_G.s:_on_prompt_taken()
-_G.s:_on_turn_state({ state = "running" })
-_G.agent("live reply")
+_G.Pi.of("sid-x"):answer("prompt", {})
+_G.Pi.of("sid-x"):emit(_G.Pi.run_events({ text = "live reply" }))
 ]])
         child.flush()
 

@@ -1,10 +1,9 @@
 local assert = require("tests.helpers.assert")
 local Child = require("tests.helpers.child")
 
---- Lua run in each child: a throwaway session store, three project dirs and
---- `_G.dir_of`, the editor cwd after a `:cd` into one of them.
+--- Lua run in each child: three project dirs and `_G.dir_of`, the editor cwd
+--- after a `:cd` into one of them.
 local SETUP = [[
-require("agentic.config").sessions.storage_path = vim.fn.tempname()
 _G.ChatHistory = require("agentic.ui.chat_history")
 _G.dirs = {}
 _G.dir_of = {}
@@ -15,15 +14,13 @@ for _, name in ipairs({ "A", "B", "C" }) do
     _G.dir_of[name] = vim.fn.getcwd()
 end
 
---- Give session `s` the id `id`, and store its session/load callback in
---- `_G.load_cb`.
+_G.Pi = require("tests.mocks.pi_process_mock")
+
+--- Give session `s` the id `id`.
 _G.bind = function(s, id)
     s.session_id = id
     s.chat_history.chat_id = id
     s.chat_history.session_id = id
-    s.agent._send_request = function(_, method, _, cb)
-        if method == "session/load" then _G.load_cb = cb end
-    end
     return s
 end
 
@@ -116,7 +113,7 @@ _G.s:_do_load_acp_session("sid-x", %s)
                     child.lua_get("_G.s._cwd")
                 )
 
-                child.lua([[_G.load_cb({}, nil)]])
+                child.lua([[_G.Pi.resuming("sid-x"):answer_setup("sid-x")]])
                 child.flush()
                 child.lua([[_G.say(_G.s, "after load")]])
 

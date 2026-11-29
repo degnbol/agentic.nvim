@@ -3,10 +3,11 @@
 local MiniTest = require("mini.test")
 
 --- @class tests.helpers.Child : MiniTest.child
---- @field launch fun() Restart child, put the plugin on the runtimepath with the transport and the client mocked (`tests.mocks.agent_client_mock`) and the pi command set to `true`, and source its `plugin/` file as startup does
+--- @field launch fun() Restart child, put the plugin on the runtimepath with each pi process a stand-in (`tests.mocks.pi_process_mock`) the pi command set to `true` and a throwaway session store, and source its `plugin/` file as startup does
 --- @field setup fun() `launch`, then run agentic.setup()
 --- @field flush fun() Flush pending scheduled callbacks in child neovim and wait a bit to ensure they are processed
 --- @field new_session fun() Start another session with nothing added to its context, show its chat, then `flush`
+--- @field open_session fun(session_id: string) Open the chat with `:Agentic`, answer the setup of its new pi process with `session_id`, then `flush`
 
 --- @class tests.helpers.ChildModule
 local M = {}
@@ -21,16 +22,14 @@ function M.new()
         child.restart({ "-u", "NONE" })
         child.lua("vim.opt.rtp:prepend(...)", { root_dir })
 
-        child.lua([[
-            local ACPTransportMock = require("tests.mocks.acp_transport_mock")
-            package.loaded["agentic.acp.acp_transport"] = ACPTransportMock
-            package.loaded["agentic.pi.pi_client"] =
-                require("tests.mocks.agent_client_mock")
-        ]])
+        child.lua([[require("tests.mocks.pi_process_mock").install()]])
 
-        -- The plugin checks that the pi command is executable.
+        -- The plugin checks that the pi command is executable. Chats save
+        -- to a throwaway folder.
         child.lua([[
-            require("agentic.config").pi.command = "true"
+            local Config = require("agentic.config")
+            Config.pi.command = "true"
+            Config.sessions.storage_path = vim.fn.tempname()
         ]])
 
         -- `-u NONE` skips loading plugins.
@@ -55,6 +54,16 @@ function M.new()
     function child.new_session()
         child.lua(
             [[require("agentic").new_session({ auto_add_to_context = false })]]
+        )
+        child.flush()
+    end
+
+    function child.open_session(session_id)
+        child.cmd("Agentic")
+        child.flush()
+        child.lua(
+            [[require("tests.mocks.pi_process_mock").last():answer_setup(...)]],
+            { session_id }
         )
         child.flush()
     end

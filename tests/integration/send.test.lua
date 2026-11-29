@@ -272,11 +272,9 @@ describe("Context panels across a /command head", function()
 
     before_each(function()
         child.setup()
+        child.open_session("sid")
         child.lua([[
-            vim.cmd("Agentic")
             local session = require("agentic.session_registry").current()
-            session.session_id = "sid"
-            session.agent.state = "ready"
             session._persist_history = function() end
             _G._dispatched = {}
             session._dispatch_turn = function(_, prompt)

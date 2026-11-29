@@ -2,14 +2,13 @@ local assert = require("tests.helpers.assert")
 local Child = require("tests.helpers.child")
 
 --- Lua run in each child: a bound, ready session `_G.s` with a session id, a
---- throwaway session store and Claude config dir, background subagents, and
+--- throwaway Claude config dir, background subagents, and
 --- helpers that feed it what the bridge sends. Turns are recorded in
 --- `_G.sent` instead of going to the provider, the session ids of
 --- `session/cancel` in `_G.cancels`, notifications in `_G.notices`, bells in
 --- `_G.bells`.
 local SETUP = [[
 local Config = require("agentic.config")
-Config.sessions.storage_path = vim.fn.tempname()
 Config.keymaps.prompt.submit = "<F5>"
 vim.cmd("Agentic")
 _G.s = require("agentic.session_registry").current()

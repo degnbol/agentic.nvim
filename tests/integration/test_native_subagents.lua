@@ -1,14 +1,12 @@
 local assert = require("tests.helpers.assert")
 local Child = require("tests.helpers.child")
 
---- Lua run in each child: a bound session `_G.s` with a session id and a
---- prompt from the user in its history, a throwaway session store and Claude
---- config dir, and helpers that feed it what the bridge sends.
+--- Lua run in each child once session `root` is open: the session as `_G.s`
+--- with a prompt from the user in its history, a throwaway Claude config dir,
+--- and helpers that feed it session updates.
 local SETUP = [[
-require("agentic.config").sessions.storage_path = vim.fn.tempname()
-vim.cmd("Agentic")
+_G.Pi = require("tests.mocks.pi_process_mock")
 _G.s = require("agentic.session_registry").current()
-_G.s.session_id = "root"
 _G.s.chat_history.session_id = "root"
 _G.s.chat_history:add_message({
     type = "user", text = "go", timestamp = 0, provider_name = "p",
@@ -202,6 +200,14 @@ _G.types = function()
 end
 ]]
 
+--- Start `child` with session `root` open, then run `SETUP`.
+--- @param child tests.helpers.Child
+local function start(child)
+    child.setup()
+    child.open_session("root")
+    child.lua(SETUP)
+end
+
 --- Number of times `needle` occurs in `haystack`.
 --- @param haystack string
 --- @param needle string
@@ -221,8 +227,7 @@ describe("native subagent sessions", function()
     local child = Child.new()
 
     before_each(function()
-        child.setup()
-        child.lua(SETUP)
+        start(child)
         child.flush()
     end)
 
@@ -1323,12 +1328,8 @@ describe("subagents on load and re-create from history", function()
     local child = Child.new()
 
     before_each(function()
-        child.setup()
-        child.lua(SETUP)
+        start(child)
         child.lua([[
-_G.s.agent._send_request = function(_, method, _, cb)
-    if method == "session/load" then _G.load_cb = cb end
-end
 local ChatHistory = require("agentic.ui.chat_history")
 _G.saved = ChatHistory:new("sid-x")
 _G.saved.session_id = "sid-x"
@@ -1374,7 +1375,7 @@ assert(_G.saved:save(vim.uv.fs_realpath("/tmp")) == nil)
         if before_complete then
             child.lua(before_complete)
         end
-        child.lua([[_G.load_cb({}, nil)]])
+        child.lua([[_G.Pi.resuming("sid-x"):answer_setup("sid-x")]])
         child.flush()
     end
 
@@ -1472,12 +1473,10 @@ assert(_G.saved:save(vim.uv.fs_realpath("/tmp")) == nil)
             "a re-create from history points its block at the new transcript",
             function()
                 child.lua([[
-_G.s.agent._send_request = function(_, method, _, cb)
-    if method == "session/new" then _G.new_cb = cb end
-end
 _G.s:replace_with_history(vim.deepcopy(_G.saved))
-_G.new_cb({ sessionId = "sid-live" }, nil)
 ]])
+                child.flush()
+                child.lua([[_G.Pi.last():answer_setup("sid-live")]])
                 child.flush()
 
                 assert.equal(
@@ -1511,12 +1510,10 @@ _G.s2 = require("agentic.session_registry").current()
             -- The new session's own `new_session`, deferred, runs first.
             child.flush()
             child.lua([[
-_G.s2.agent._send_request = function(_, method, _, cb)
-    if method == "session/new" then _G.new_cb = cb end
-end
 _G.s2:replace_with_history(vim.deepcopy(_G.saved))
-_G.new_cb({ sessionId = "sid-live" }, nil)
 ]])
+            child.flush()
+            child.lua([[_G.Pi.last():answer_setup("sid-live")]])
             child.flush()
 
             local name = child.lua_get(
@@ -1565,8 +1562,7 @@ describe("subagent edge cases", function()
     local child = Child.new()
 
     before_each(function()
-        child.setup()
-        child.lua(SETUP)
+        start(child)
         child.flush()
     end)
 
@@ -1636,8 +1632,7 @@ describe("transcript windows", function()
     local child = Child.new()
 
     before_each(function()
-        child.setup()
-        child.lua(SETUP)
+        start(child)
         child.flush()
     end)
 
@@ -1701,8 +1696,7 @@ describe("received messages", function()
     local child = Child.new()
 
     before_each(function()
-        child.setup()
-        child.lua(SETUP)
+        start(child)
         child.lua([[
 -- Side records the next drain returns.
 _G.sides = {}

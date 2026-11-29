@@ -6,9 +6,9 @@ describe("gf in a transcript", function()
 
     before_each(function()
         child.setup()
+        child.open_session("root")
         child.lua([[
-vim.cmd("Agentic")
-_G.s =require("agentic.session_registry").current()
+_G.s = require("agentic.session_registry").current()
 table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
 --- Write `lines` to a new file. Returns its resolved path, the name `:edit`
 --- gives its buffer.

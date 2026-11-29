@@ -6,27 +6,13 @@ local spy = require("tests.helpers.spy")
 describe("agentic.pi.PiClient", function()
     local AgentClient = require("agentic.agent_client")
     local PiClient = require("agentic.pi.pi_client")
-    local PiPermission = require("agentic.pi.pi_permission")
-    local PiProcess = require("agentic.pi.pi_process")
     local Logger = require("agentic.utils.logger")
+    local PiProcessMock = require("tests.mocks.pi_process_mock")
 
-    --- A pi process that records each command and answers only when told.
-    --- @class tests.FakePiProcess
-    --- @field opts agentic.pi.PiProcess.Opts
-    --- @field requests { command: table, callback: fun(data: table|nil, err: table|nil) }[]
-    --- @field ui_responses { id: string, response: table }[]
-    --- @field stopped boolean
-    --- @field exit_waiters fun()[]
-    --- @field request fun(self: tests.FakePiProcess, command: table, callback: function)
-    --- @field respond_ui fun(self: tests.FakePiProcess, id: string, response: table)
-    --- @field stop fun(self: tests.FakePiProcess, on_exit: fun()|nil)
-
-    --- @type tests.FakePiProcess[]
+    --- @type tests.mocks.PiProcessMock[]
     local processes
     --- @type tests.helpers.Deferred
     local deferred
-    --- @type TestStub
-    local new_stub
     --- @type TestStub
     local notify_stub
     --- @type TestStub
@@ -40,37 +26,9 @@ describe("agentic.pi.PiClient", function()
 
     before_each(function()
         deferred = deferred_helper.capture()
-        processes = {}
         timers = {}
-        new_stub = spy.stub(PiProcess, "new")
-        new_stub:invokes(function(_self, opts)
-            --- @type tests.FakePiProcess
-            local process = {
-                opts = opts,
-                requests = {},
-                ui_responses = {},
-                stopped = false,
-                exit_waiters = {},
-            }
-            function process:request(command, callback)
-                table.insert(
-                    self.requests,
-                    { command = command, callback = callback }
-                )
-            end
-            function process:respond_ui(id, response)
-                table.insert(
-                    self.ui_responses,
-                    { id = id, response = response }
-                )
-            end
-            function process:stop(on_exit)
-                self.stopped = true
-                table.insert(self.exit_waiters, on_exit)
-            end
-            table.insert(processes, process)
-            return process
-        end)
+        PiProcessMock.install()
+        processes = PiProcessMock.processes
         notify_stub = spy.stub(Logger, "notify")
         system_stub = spy.stub(vim, "system")
         defer_stub = spy.stub(vim, "defer_fn")
@@ -88,43 +46,24 @@ describe("agentic.pi.PiClient", function()
         defer_stub:revert()
         system_stub:revert()
         notify_stub:revert()
-        new_stub:revert()
+        PiProcessMock.revert()
         deferred.revert()
     end)
 
-    --- The oldest unanswered request of `process` of type `type`.
-    --- @param process tests.FakePiProcess
-    --- @param type string
-    --- @return { command: table, callback: function }
-    local function take(process, type)
-        for i, request in ipairs(process.requests) do
-            if request.command.type == type then
-                table.remove(process.requests, i)
-                return request
-            end
-        end
-        error("no " .. type .. " request")
-    end
-
     --- Answer the setup requests of `process`.
-    --- @param process tests.FakePiProcess
+    --- @param process tests.mocks.PiProcessMock
     --- @param session_id string
     local function answer_setup(process, session_id)
-        take(process, "get_state").callback({
-            sessionId = session_id,
-            model = { provider = "litellm", id = "glm-5.3" },
-            thinkingLevel = "medium",
-        })
-        take(process, "get_available_models").callback({
+        process:answer_setup(session_id, {
+            state = {
+                model = { provider = "litellm", id = "glm-5.3" },
+                thinkingLevel = "medium",
+            },
             models = {
                 { provider = "litellm", id = "glm-5.3", name = "GLM" },
                 { provider = "litellm", id = "kimi-k3", name = "Kimi" },
             },
-        })
-        take(process, "get_available_thinking_levels").callback({
             levels = { "off", "medium", "high" },
-        })
-        take(process, "get_commands").callback({
             commands = { { name = "skill:review", description = "Review" } },
         })
     end
@@ -172,7 +111,7 @@ describe("agentic.pi.PiClient", function()
     end
 
     --- A created session "s1".
-    --- @return tests.FakePiProcess process
+    --- @return tests.mocks.PiProcessMock process
     --- @return table[] log
     local function created()
         local handlers, log = recording()
@@ -180,14 +119,6 @@ describe("agentic.pi.PiClient", function()
         local process = processes[#processes]
         answer_setup(process, "s1")
         return process, log
-    end
-
-    --- @param process tests.FakePiProcess
-    --- @param events table[]
-    local function emit(process, events)
-        for _, event in ipairs(events) do
-            process.opts.on_event(event)
-        end
     end
 
     local USER = { type = "message_start", message = { role = "user" } }
@@ -233,11 +164,11 @@ describe("agentic.pi.PiClient", function()
                 answered = { r, e }
             end
         )
-        local prompt = take(process, "prompt")
+        local prompt = process:take("prompt")
         assert.equal("hi", prompt.command.message)
         assert.equal("followUp", prompt.command.streamingBehavior)
         prompt.callback({ disposition = "started" })
-        emit(process, {
+        process:emit({
             { type = "agent_start" },
             USER,
             ASSISTANT,
@@ -293,7 +224,7 @@ describe("agentic.pi.PiClient", function()
         assert.equal("s1:1", chunk.messageId)
         assert.equal("end_turn", named(log, "turn")[2][2].stop_reason)
 
-        take(process, "get_session_stats").callback({
+        process:answer("get_session_stats", {
             cost = 0.5,
             contextUsage = { tokens = 100, contextWindow = 1000 },
         })
@@ -313,13 +244,13 @@ describe("agentic.pi.PiClient", function()
             { { type = "text", text = "hi" } },
             function() end
         )
-        emit(process, {
+        process:emit({
             { type = "agent_start" },
             USER,
             { type = "agent_settled", aborted = false },
         })
         local count = #log
-        take(process, "get_session_stats").callback({
+        process:answer("get_session_stats", {
             contextUsage = { tokens = vim.NIL, contextWindow = 1000 },
         })
         assert.equal(count, #log)
@@ -332,13 +263,13 @@ describe("agentic.pi.PiClient", function()
             { { type = "text", text = "a" } },
             function() end
         )
-        emit(process, { { type = "agent_start" }, USER })
+        process:emit({ { type = "agent_start" }, USER })
         client:send_prompt(
             "s1",
             { { type = "text", text = "b" } },
             function() end
         )
-        emit(process, {
+        process:emit({
             {
                 type = "message_end",
                 message = { role = "assistant", stopReason = "stop" },
@@ -366,23 +297,16 @@ describe("agentic.pi.PiClient", function()
             local process = processes[1]
             answer_setup(process, "s1")
 
-            process.opts.on_ui_request({
-                type = "extension_ui_request",
-                id = "u1",
-                method = "select",
-                title = PiPermission.TITLE_PREFIX
-                    .. vim.json.encode({
-                        toolCallId = "c1",
-                        toolName = "edit",
-                        input = {
-                            path = "f.txt",
-                            edits = {
-                                { oldText = "one", newText = "1" },
-                                { oldText = "three", newText = "3" },
-                            },
-                        },
-                    }),
-                options = PiPermission.OPTION_IDS,
+            process:ask_permission("u1", {
+                toolCallId = "c1",
+                toolName = "edit",
+                input = {
+                    path = "f.txt",
+                    edits = {
+                        { oldText = "one", newText = "1" },
+                        { oldText = "three", newText = "3" },
+                    },
+                },
             })
             vim.fs.rm(dir, { recursive = true })
 
@@ -408,7 +332,7 @@ describe("agentic.pi.PiClient", function()
         client:send_prompt("s1", { { type = "text", text = "/x" } }, function(r)
             answered = r
         end)
-        take(process, "prompt").callback({ disposition = "handled" })
+        process:answer("prompt", { disposition = "handled" })
         assert.same({ disposition = "handled" }, answered)
         assert.equal(1, #named(log, "taken"))
         local turns = named(log, "turn")
@@ -426,10 +350,7 @@ describe("agentic.pi.PiClient", function()
                 err = e
             end
         )
-        take(process, "prompt").callback(nil, {
-            code = AgentClient.ERROR_CODES.INTERNAL_ERROR,
-            message = "No API key",
-        })
+        process:fail("prompt", "No API key")
         assert.equal("No API key", err.message)
         assert.same({}, named(log, "taken"))
     end)
@@ -440,14 +361,14 @@ describe("agentic.pi.PiClient", function()
         client:compact("s1", "Focus on tests", function(r, e)
             result, err = r, e
         end)
-        local request = take(process, "compact")
+        local request = process:take("compact")
         assert.equal("Focus on tests", request.command.customInstructions)
         request.callback({ summary = "S" })
         assert.equal("S", result.summary)
         assert.is_nil(err)
 
         client:compact("s1", nil, function() end)
-        assert.is_nil(take(process, "compact").command.customInstructions)
+        assert.is_nil(process:take("compact").command.customInstructions)
 
         client:compact("gone", nil, function(_, e)
             err = e
@@ -459,7 +380,7 @@ describe("agentic.pi.PiClient", function()
     it("reports a compaction's start and each kind of end", function()
         local process, log = created()
         local first = #named(log, "update")
-        emit(process, {
+        process:emit({
             { type = "compaction_start", reason = "threshold" },
             {
                 type = "compaction_end",
@@ -537,10 +458,10 @@ describe("agentic.pi.PiClient", function()
                     table.insert(errs, e or false)
                 end
             )
-            take(process, "prompt").callback({ disposition = prompt[2] })
+            process:answer("prompt", { disposition = prompt[2] })
         end
         -- "c" is still in pi's preflight: pi may take it in after the abort.
-        emit(process, { { type = "agent_start" }, USER })
+        process:emit({ { type = "agent_start" }, USER })
         client:stop_generation("s1")
         assert.same(
             { "clear_queue" },
@@ -548,12 +469,12 @@ describe("agentic.pi.PiClient", function()
                 return r.command.type
             end, process.requests)
         )
-        take(process, "clear_queue").callback({ followUp = { "b" } })
+        process:answer("clear_queue", { followUp = { "b" } })
         assert.equal(2, #errs)
         assert.is_false(errs[1])
         assert.equal(AgentClient.ERROR_CODES.REQUEST_CANCELLED, errs[2].code)
-        take(process, "abort")
-        emit(process, { USER })
+        process:take("abort")
+        process:emit({ USER })
         assert.equal(3, #errs)
         assert.is_false(errs[3])
     end)
@@ -588,7 +509,7 @@ describe("agentic.pi.PiClient", function()
         assert.equal(AgentClient.ERROR_CODES.TRANSPORT_ERROR, err.code)
         assert.is_true(process.stopped)
         assert.is_nil(client.subscribers.s9)
-        process.opts.on_exit(nil)
+        process:exit()
         assert.same({}, named(log, "disconnect"))
     end)
 
@@ -610,7 +531,8 @@ describe("agentic.pi.PiClient", function()
         client:unsubscribe("s1")
         client:load_session("s1", "/w", nil, recording(), function() end)
         assert.equal(1, #processes)
-        process.exit_waiters[#process.exit_waiters]()
+        deferred.drain()
+        assert.is_true(process.exited)
         assert.equal(2, #processes)
     end)
 
@@ -621,9 +543,9 @@ describe("agentic.pi.PiClient", function()
             { { type = "text", text = "a" } },
             function() end
         )
-        take(process, "prompt").callback({ disposition = "started" })
-        emit(process, { { type = "agent_start" }, USER })
-        process.opts.on_exit(nil)
+        process:answer("prompt", { disposition = "started" })
+        process:emit({ { type = "agent_start" }, USER })
+        process:exit()
         local idle = log[#log - 1]
         assert.equal("turn", idle[1])
         assert.equal("error", idle[2].stop_reason)
@@ -637,7 +559,7 @@ describe("agentic.pi.PiClient", function()
 
     it("rejects a call with invalid arguments before it runs", function()
         local process, log = created()
-        emit(process, {
+        process:emit({
             {
                 type = "tool_execution_start",
                 toolCallId = "c1",
@@ -663,14 +585,14 @@ describe("agentic.pi.PiClient", function()
         client:set_config_option("s1", "model", "litellm/kimi-k3", function(r)
             result = r
         end)
-        local set = take(process, "set_model")
+        local set = process:take("set_model")
         assert.equal("litellm", set.command.provider)
         assert.equal("kimi-k3", set.command.modelId)
         set.callback({ provider = "litellm", id = "kimi-k3" })
-        take(process, "get_available_thinking_levels").callback({
+        process:answer("get_available_thinking_levels", {
             levels = { "off" },
         })
-        take(process, "get_state").callback({ thinkingLevel = "off" })
+        process:answer("get_state", { thinkingLevel = "off" })
         assert.equal("litellm/kimi-k3", result.configOptions[1].currentValue)
         assert.equal("off", result.configOptions[2].currentValue)
         assert.equal(1, #result.configOptions[2].options)

@@ -61,10 +61,16 @@ function PiClient:new(config, on_ready)
         subscribers = {},
         provider_config = config,
         agent_info = { name = "pi", version = "" },
-        usage_limit = UsageLimit:new(function() end),
         _sessions = {},
         _stopping = {},
     }, self) --[[@as agentic.pi.PiClient]]
+    client.usage_limit = UsageLimit:new(function()
+        for _, subscriber in pairs(client.subscribers) do
+            if subscriber.on_usage_lifted then
+                vim.schedule(subscriber.on_usage_lifted)
+            end
+        end
+    end)
 
     -- An optional probe: a missing pi fails visibly at the first spawn.
     pcall(

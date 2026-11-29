@@ -29,7 +29,6 @@ describe("Buffer lifecycle", function()
         child.flush()
         child.lua(
             [[
-require("agentic.config").sessions.storage_path = vim.fn.tempname()
 _G.s = require("agentic.session_registry").owner_of_buf(
     vim.api.nvim_get_current_buf()
 )
@@ -141,13 +140,13 @@ _G.s:_sync_modified(_G.s.chat_history)
 ]])
             assert.is_true(chat_modified())
             child.lua([[
-_G.s.agent._send_request = function(_, method, _, cb)
-    if method == "session/new" then _G.new_cb = cb end
-end
 local history = require("agentic.ui.chat_history"):new()
 history.messages = { _G.user_msg("restored") }
 _G.s:replace_with_history(history)
-_G.new_cb({ sessionId = "sid-2" }, nil)
+]])
+            child.flush()
+            child.lua([[
+require("tests.mocks.pi_process_mock").last():answer_setup("sid-2")
 ]])
             child.flush()
             assert.equal("sid-2", child.lua_get("_G.s.session_id"))
