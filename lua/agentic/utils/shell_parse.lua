@@ -14,7 +14,7 @@
 --- `nvim -u NONE` with just the plugin on the runtimepath.
 ---
 --- Node-type names are pinned to the installed tree-sitter-zsh grammar (verified
---- 2026-06-18). They can drift across grammar versions — re-verify with a
+--- 2026-11-29, v0.64.3). They can drift across grammar versions — re-verify with a
 --- parse-tree dump after upgrading the parser.
 
 local ZshArithmetic = require("agentic.utils.zsh_arithmetic")
@@ -679,23 +679,14 @@ end
 
 -- ── Redirects ────────────────────────────────────────────────────────────────
 
---- Operators that zsh gives a clobber form by a `!` right after them (`>!`).
-local CLOBBERABLE_OPS =
-    { [">"] = true, [">>"] = true, ["&>"] = true, ["&>>"] = true }
-
 --- @class agentic.utils.ShellParse.RedirectOperands
---- @field op string the operator as zsh reads it, with `!` appended for a clobber form (`>!`, `>>!`, `&>!`, `&>>!`)
---- @field dests TSNode[] the destinations (a herestring's word), a separate clobber `!` word dropped
---- @field attached boolean the clobber `!` is the first byte of `dests[1]` (`>!f`)
+--- @field op string the operator, e.g. `>`, `>!`, `<<<`
+--- @field dests TSNode[] the destinations (a herestring's word)
 
---- The operator and destinations of a redirect as zsh reads them. The
---- grammar does not know zsh's clobber forms: it parses the `!` of `>!` as
---- the first destination, or the first byte of it (`>!f`). A `!` after a
---- space or quoted (`> !`, `>\!`) is a file name.
+--- The operator and destinations of a redirect.
 --- @param redirect TSNode a `file_redirect` or `herestring_redirect`
---- @param src string
 --- @return agentic.utils.ShellParse.RedirectOperands
-local function redirect_operands(redirect, src)
+local function redirect_operands(redirect)
     --- @type TSNode the grammar requires an operator
     local op_node
     --- @type TSNode[]
@@ -707,23 +698,7 @@ local function redirect_operands(redirect, src)
             table.insert(dests, child)
         end
     end
-    local op = op_node:type()
-    local first = dests[1]
-    if not (first and CLOBBERABLE_OPS[op]) then
-        return { op = op, dests = dests, attached = false }
-    end
-    local _, _, op_end = op_node:end_()
-    local _, _, first_start = first:start()
-    local first_text = vim.treesitter.get_node_text(first, src)
-    if first_start ~= op_end or not vim.startswith(first_text, "!") then
-        return { op = op, dests = dests, attached = false }
-    end
-    local attached = first_text ~= "!"
-    return {
-        op = op .. "!",
-        dests = attached and dests or vim.list_slice(dests, 2),
-        attached = attached,
-    }
+    return { op = op_node:type(), dests = dests }
 end
 
 --- The operator and destination of a `file_redirect`. tree-sitter-zsh parses
@@ -732,11 +707,10 @@ end
 --- clobber form (`>!`) has none either: zsh reads it as `>|`, bash as a write
 --- to a file named `!`, and the shell is not known.
 --- @param fr TSNode
---- @param src string
 --- @return string op
 --- @return TSNode|nil dest nil when the redirect has no destination, more than one, or a clobber operator
-local function redirect_target(fr, src)
-    local operands = redirect_operands(fr, src)
+local function redirect_target(fr)
+    local operands = redirect_operands(fr)
     local op, dests = operands.op, operands.dests
     if #dests ~= 1 or vim.endswith(op, "!") then
         return op, nil
@@ -745,8 +719,7 @@ local function redirect_target(fr, src)
 end
 
 --- Whether a `file_redirect` is a safe form: an input redirect (`<file` —
---- a pure read, never writes/truncates; the read-write `<>` form parses to an
---- ERROR node and is rejected fail-closed upstream), a write to /dev/null, or a
+--- a pure read, never writes/truncates), a write to /dev/null, or a
 --- file descriptor duplication (`2>&1`, `>&2`, `N>&M`). Every other target is a
 --- file write (or an unmodelled redirect) and bails. A substitution in the
 --- target (`cat > $(echo out)`, `wc <$(f)`) bails first, as do words after the
@@ -755,7 +728,7 @@ end
 --- @param src string
 --- @return boolean
 local function redirect_is_safe(fr, src)
-    local op, dest = redirect_target(fr, src)
+    local op, dest = redirect_target(fr)
     if not dest or subtree_has_substitution(dest) then
         return false
     end
@@ -783,7 +756,7 @@ end
 --- @param src string
 --- @return TSNode|nil
 local function redirect_write_dest(fr, src)
-    local op, dest = redirect_target(fr, src)
+    local op, dest = redirect_target(fr)
     if not dest or subtree_has_substitution(dest) then
         return nil
     end
@@ -819,11 +792,11 @@ local function redirect_is_truncate(fr)
 end
 
 --- @class agentic.utils.ShellParse.Redirect
---- @field op string the operator as zsh reads it: `>`, `>>`, `>|`, `&>`, `&>>`, `>!`, `>>!`, `&>!`, `&>>!`, `<`, `>&`, `<&`, `<<<` (`>&-` is `>&` with target `-`)
+--- @field op string the operator: `>`, `>>`, `>|`, `>>|`, `&>`, `&>|`, `&>>`, `&>>|`, `>!`, `>>!`, `&>!`, `&>>!`, `<`, `<>`, `>&`, `<&`, `<<<` (`>&-` is `>&` with target `-`)
 --- @field fd? integer the descriptor before the operator (`2>`), nil when none is written
---- @field target string the destination, literal text where resolvable, the herestring text for `<<<`, empty when none is written (`>!`)
+--- @field target string the destination, literal text where resolvable, the herestring text for `<<<`
 --- @field target_fd boolean the destination is a descriptor (`>&2`, `2>&1`, `2>&-`), not a file (`>& file`)
---- @field dynamic boolean the destination is not a static literal, or none is written
+--- @field dynamic boolean the destination is not a static literal
 
 --- A `file_redirect` or `herestring_redirect` as a record. Only the first
 --- destination is the target, later ones are ignored.
@@ -831,7 +804,7 @@ end
 --- @param src string
 --- @return agentic.utils.ShellParse.Redirect redirect
 local function redirect_record(node, src)
-    local operands = redirect_operands(node, src)
+    local operands = redirect_operands(node)
     local op, dest = operands.op, operands.dests[1]
     local fd_node = node:field("descriptor")[1]
     --- @type agentic.utils.ShellParse.Redirect
@@ -846,14 +819,7 @@ local function redirect_record(node, src)
         redirect.op = op:sub(1, 2)
         return redirect
     end
-    if not dest then
-        redirect.target, redirect.target_fd, redirect.dynamic = "", false, true
-        return redirect
-    end
     redirect.target, redirect.dynamic = word_value(dest, src)
-    if operands.attached then
-        redirect.target = redirect.target:sub(2)
-    end
     redirect.target_fd = (op == ">&" or op == "<&")
         and (dest:type() == "file_descriptor" or dest:type() == "number")
     return redirect
@@ -963,12 +929,11 @@ local LOOSER_THAN_PIPE = { list = true, negated_command = true }
 --- nested to the right. zsh groups that line from the left, as if the
 --- heredoc were not there.
 --- @param node TSNode `redirected_statement`
---- @param src string
 --- @return agentic.utils.ShellParse.RedirectedParts|nil parts nil when the
 ---         tree may group the line differently from zsh: mixed operators, `|&`,
 ---         a pipeline after a `list` or `!` body, a chain reaching past the
 ---         heredoc's line, or an unknown child
-local function redirected_parts(node, src)
+local function redirected_parts(node)
     --- @type agentic.utils.ShellParse.RedirectedParts
     local parts = {
         body = node:field("body")[1],
@@ -981,7 +946,7 @@ local function redirected_parts(node, src)
         table.insert(parts.redirects, fr)
         vim.list_extend(
             parts.words,
-            vim.list_slice(redirect_operands(fr, src).dests, 2)
+            vim.list_slice(redirect_operands(fr).dests, 2)
         )
     end
     --- Read the rest of a heredoc's line into `parts`.
@@ -2129,7 +2094,7 @@ local function node_io(root, src)
     local io_of = {}
     local function visit(node)
         local parts = node:type() == "redirected_statement"
-            and redirected_parts(node, src)
+            and redirected_parts(node)
         local target = parts and redirects_target(parts.body)
         if parts and target then
             --- @type agentic.utils.ShellParse.NodeIO
@@ -2527,12 +2492,9 @@ local function collect_command(node, src, out, depth, shell, io_of, enclosing)
                 table.insert(prefix_flatten, child)
             end
             table.insert(redirects, redirect_record(child, src))
-            local operands = redirect_operands(child, src)
-            if vim.endswith(operands.op, "!") and #operands.dests == 0 then
-                -- `>! f cmd`: the grammar took the target for the command name.
-                return false
-            end
-            for _, word in ipairs(vim.list_slice(operands.dests, 2)) do
+            for _, word in
+                ipairs(vim.list_slice(redirect_operands(child).dests, 2))
+            do
                 if not add_arg(word) then
                     return false
                 end
@@ -2806,7 +2768,7 @@ local function collect_redirected(
     io_of,
     enclosing
 )
-    local parts = redirected_parts(node, src)
+    local parts = redirected_parts(node)
     if not parts then
         return false
     end
@@ -2913,7 +2875,7 @@ function collect(node, src, out, depth, shell, io_of, enclosing)
     end
     if t == "file_redirect" then
         -- The later destinations are words of the command (see `node_io`).
-        children = { redirect_operands(node, src).dests[1] }
+        children = { redirect_operands(node).dests[1] }
     end
     for _, child in ipairs(children) do
         local child_shell = M.is_background(child) and child_of(shell) or shell
@@ -2965,10 +2927,7 @@ local function shell_command(node, src, io_of)
     for child, field in node:iter_children() do
         local t = child:type()
         if field == "redirect" then
-            if
-                t == "file_redirect"
-                and #redirect_operands(child, src).dests > 1
-            then
+            if t == "file_redirect" and #redirect_operands(child).dests > 1 then
                 table.insert(args, "")
                 table.insert(args_dynamic, true)
             end
@@ -3267,7 +3226,7 @@ function M.command_cwds(root, src, start, source_cwds)
     --- @return agentic.utils.ShellParse.Cwds success
     --- @return agentic.utils.ShellParse.Cwds failure
     local function flow_redirected(node, before)
-        local parts = redirected_parts(node, src)
+        local parts = redirected_parts(node)
         if not parts then
             return unknown_cwds(), unknown_cwds()
         end
@@ -3451,8 +3410,12 @@ local WRITE_REDIRECT_OPS = {
     [">"] = true,
     [">>"] = true,
     [">|"] = true,
+    [">>|"] = true,
     ["&>"] = true,
+    ["&>|"] = true,
     ["&>>"] = true,
+    ["&>>|"] = true,
+    ["<>"] = true,
     [">!"] = true,
     [">>!"] = true,
     ["&>!"] = true,

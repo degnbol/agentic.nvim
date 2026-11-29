@@ -750,6 +750,30 @@ describe("PermissionRules", function()
             assert.equal("/tmp/log", effects[1].path)
         end)
 
+        it(
+            "evaluate: emits a write effect for zsh's write operators",
+            function()
+                for _, op in ipairs({ "<>", ">>|", "&>|", "&>>|" }) do
+                    local cmd = "cat " .. op .. " /tmp/x"
+                    local ok, effects = PermissionRules.evaluate(
+                        cmd,
+                        PermissionRules.rules(config_dir)
+                    )
+                    assert.is_true(ok, cmd)
+                    assert.same(
+                        { { kind = "write", path = "/tmp/x" } },
+                        effects
+                    )
+                    assert.is_false(
+                        PermissionRules.should_auto_approve(
+                            cmd,
+                            PermissionRules.rules(config_dir)
+                        )
+                    )
+                end
+            end
+        )
+
         it("evaluate: a nested redirect inside $() emits an effect", function()
             local ok, effects = PermissionRules.evaluate(
                 "cat $(ls > /tmp/o)",

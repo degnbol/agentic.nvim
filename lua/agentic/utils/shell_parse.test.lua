@@ -200,6 +200,14 @@ describe("ShellParse.extract_commands", function()
         it("sees rm laundered through a substitution", function()
             assert.same({ "git", "rm" }, names('git commit -m "$(rm -rf /)"'))
         end)
+
+        it("sees a backtick substitution inside a word or string", function()
+            assert.same({ "echo", "id" }, names("echo a`id`b"))
+            assert.same({ "echo", "id" }, names('echo "a`id`"'))
+            assert.same({ "id" }, names('x="a`id`"'))
+            assert.same({ "id", ":" }, names('for f in "a`id`"; do :; done'))
+            assert.same({ "id", ":" }, names('case "a`id`" in *) :;; esac'))
+        end)
     end)
 
     describe("transparent prefixes", function()
@@ -685,7 +693,19 @@ describe("ShellParse.extract_commands", function()
         end
 
         it("records each operator, with and without an fd", function()
-            for _, op in ipairs({ ">", ">>", ">|", "&>", "&>>", "<", ">&" }) do
+            for _, op in ipairs({
+                ">",
+                ">>",
+                ">|",
+                ">>|",
+                "&>",
+                "&>|",
+                "&>>",
+                "&>>|",
+                "<",
+                "<>",
+                ">&",
+            }) do
                 assert.same(
                     { file(op, nil, "f") },
                     record("a " .. op .. " f", "a").redirects
@@ -970,7 +990,7 @@ describe("ShellParse.extract_commands", function()
         end)
 
         describe("zsh clobber forms", function()
-            it("reads `!` right after the operator as part of it", function()
+            it("reads the clobber operators", function()
                 local rec = record("echo a >! /x/a", "echo")
                 assert.same({ "a" }, rec.argv)
                 assert.same({ file(">!", nil, "/x/a") }, rec.redirects)
@@ -986,7 +1006,7 @@ describe("ShellParse.extract_commands", function()
                 )
             end)
 
-            it("reads a target attached to the `!`", function()
+            it("reads a target attached to the operator", function()
                 assert.same(
                     { file(">!", nil, "/x/a") },
                     record("echo a >!/x/a", "echo").redirects
@@ -1048,21 +1068,14 @@ describe("ShellParse.extract_commands", function()
             end)
 
             it("reads a clobber redirect before the command name", function()
-                local rec = record(">!f cmd", "cmd")
-                assert.same({ file(">!", nil, "f") }, rec.redirects)
-                -- The grammar takes the spaced target for the command name.
-                assert.equal(nil, ShellParse.extract_commands(">! f cmd"))
+                for _, src in ipairs({ ">!f cmd", ">! f cmd" }) do
+                    local rec = record(src, "cmd")
+                    assert.same({ file(">!", nil, "f") }, rec.redirects)
+                end
             end)
 
-            it("records a clobber redirect without a target", function()
-                assert.same({
-                    {
-                        op = ">!",
-                        target = "",
-                        target_fd = false,
-                        dynamic = true,
-                    },
-                }, record("echo a >!", "echo").redirects)
+            it("returns nil on a clobber redirect without a target", function()
+                assert.equal(nil, ShellParse.extract_commands("echo a >!"))
             end)
         end)
     end)
@@ -1201,11 +1214,6 @@ describe("ShellParse.extract_commands", function()
         it("returns nil on a backtick substitution the tree hides", function()
             local parsed = {}
             for _, src in ipairs({
-                "echo a`id`b",
-                'echo "a`id`"',
-                'x="a`id`"',
-                'for f in "a`id`"; do :; done',
-                'case "a`id`" in *) :;; esac',
                 "cat <<EOF\nx `id` y\nEOF",
                 "cat <<-EOF\n\t`id`\nEOF",
                 "echo `echo \\`id\\``",
@@ -2047,6 +2055,24 @@ describe("ShellParse.file_effects", function()
         )
     end)
 
+    it("reads the targets of zsh's read-write and clobber redirects", function()
+        for _, op in ipairs({
+            "<>",
+            ">!",
+            ">>|",
+            ">>!",
+            "&>|",
+            "&>!",
+            "&>>|",
+            "&>>!",
+        }) do
+            assert.same(
+                { effect("write", "/x/a") },
+                ShellParse.file_effects("cat " .. op .. " /x/a", nil)
+            )
+        end
+    end)
+
     it("skips descriptor, /dev and dynamic targets", function()
         assert.same(
             {},
@@ -2156,7 +2182,7 @@ describe("ShellParse.redirected_parts", function()
     local function parts_of(src)
         local root = ZshParse.parse(src) --[[@as TSNode]]
         local stmt = root:named_child(0) --[[@as TSNode]]
-        local parts = ShellParse.redirected_parts(stmt, src)
+        local parts = ShellParse.redirected_parts(stmt)
         if not parts then
             return nil
         end

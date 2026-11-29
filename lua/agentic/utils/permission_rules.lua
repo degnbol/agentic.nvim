@@ -586,7 +586,7 @@ local function collect_bindings(node, src, targets)
         end
         return true
     elseif t == "redirected_statement" then
-        local parts = redirected_parts(node, src)
+        local parts = redirected_parts(node)
         if not parts then
             return false
         end
@@ -1670,7 +1670,7 @@ end
 --- @param known table<string, string>|nil constant environment of the enclosing sequence
 --- @return boolean
 function walk_redirected(node, src, ctx, known)
-    local parts = redirected_parts(node, src)
+    local parts = redirected_parts(node)
     if not parts or #parts.words > 0 then
         return false
     end
@@ -2569,7 +2569,7 @@ end
 --- @param ranges agentic.utils.PermissionRules.Range[]
 --- @param known table<string, string>|nil constant environment of the enclosing sequence
 local function tally_redirected(node, src, ctx, ranges, known)
-    local parts = redirected_parts(node, src)
+    local parts = redirected_parts(node)
     if not parts then
         record(ranges, node, "structure")
         ctx.taint.set = true
