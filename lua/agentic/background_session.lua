@@ -571,6 +571,7 @@ function BackgroundSession:_send(text)
     self._client:send_prompt(
         self._session_id --[[@as string]],
         { { type = "text", text = text } },
+        "followUp",
         function(_answer, err)
             if err and self._turn == turn then
                 self:_end_turn(nil, err)

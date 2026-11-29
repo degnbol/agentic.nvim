@@ -74,7 +74,8 @@ v1 shape comes from: the codec's docstrings.
 pi speaks its own JSONL RPC (`pi --mode rpc`). `PiClient` emits the
 ACP-shaped updates `SessionManager` consumes.
 
-- **Turns.** Every prompt goes with `streamingBehavior = "followUp"`.
+- **Turns.** A prompt goes with the caller's `streamingBehavior`: `steer`
+  for a user submit, `followUp` for a queue drain.
   `PiTurns` derives `on_prompt_taken` and `on_turn_state` from events: a
   user `message_start` takes the oldest untaken prompt, a second one ends
   the turn `idle` with `more`, `agent_settled` ends it. A prompt an

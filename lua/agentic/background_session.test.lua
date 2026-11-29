@@ -59,7 +59,7 @@ describe("agentic.BackgroundSession", function()
             self.handlers = handlers
             self.on_created = callback
         end
-        function client:send_prompt(_sid, prompt, callback)
+        function client:send_prompt(_sid, prompt, _delivery, callback)
             table.insert(
                 self.prompts,
                 { text = prompt[1].text, callback = callback }

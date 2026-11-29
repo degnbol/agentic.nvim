@@ -1047,7 +1047,7 @@ function SessionManager:_subagents_host()
             drop_held(self._held_tool_call_updates, child_id)
         end,
         relay = function(instruction, on_returned)
-            return self:_relay(instruction, on_returned)
+            return self:_relay(instruction, "steer", on_returned)
         end,
         agents_changed = function()
             -- A transcript reports a listing change on the next tick.
@@ -2661,11 +2661,11 @@ end
 
 --- Dispatch a submitted prompt, or report that the gate deferred it.
 ---
---- A running turn is not a reason to hold a submit. pi queues a mid-turn
---- prompt as a follow-up (`PiClient:send_prompt` sends it with
---- `streamingBehavior = "followUp"`) and runs it as a turn of its own after
---- the current one, so the text goes out now and the running turn is the
---- user's to interrupt with `<C-c>`.
+--- A running turn is not a reason to hold a submit. It goes out now as a
+--- `steer`: the agent takes it in after the current assistant turn's tool
+--- calls. Text that must wait for the next Stop goes in the input's queue,
+--- whose drain sends it as a `followUp`, so a run that started first (an
+--- agent report) ends before it.
 ---
 --- A local command with `takes_turn` waits for the running turn, because
 --- the provider does not queue it.
@@ -2684,7 +2684,7 @@ function SessionManager:_handle_input_submit(input_text, opts)
         end
         return false
     end
-    self:_handle_input_submit_inner(input_text)
+    self:_handle_input_submit_inner(input_text, "steer")
     return true
 end
 
@@ -2704,13 +2704,21 @@ end
 --- context, title, history prefix or system info of a user submit, and
 --- clears no idle state, todo panel or user control. A held relay is not kept.
 --- @param instruction string
+--- @param delivery agentic.AgentClient.Delivery
 --- @param on_returned agentic.OnReturned|nil Called when the turn returns the prompt
 --- @param author string|nil Who wrote the prompt, a key of `Glyphs.AUTHOR`; nil for the user
 --- @return string|nil held_cause Why the prompt was held, as a phrase; nil when sent
-function SessionManager:_relay(instruction, on_returned, author)
+function SessionManager:_relay(instruction, delivery, on_returned, author)
     local held_cause = self:_submit_hold(instruction)
     if not held_cause then
-        self:_send_user_prompt(instruction, {}, {}, on_returned, author)
+        self:_send_user_prompt(
+            instruction,
+            delivery,
+            {},
+            {},
+            on_returned,
+            author
+        )
     end
     return held_cause
 end
@@ -2726,7 +2734,7 @@ function SessionManager:send_from(author, text)
     if self:_submit_defer_reason(text) == "usage_limited" then
         return "the usage limit holds"
     end
-    return self:_relay(text, nil, author)
+    return self:_relay(text, "followUp", nil, author)
 end
 
 --- @alias agentic.SessionEvent "turn_end"|"session_changed"|"destroy"
@@ -2935,7 +2943,7 @@ function SessionManager:_drain_queue()
     if not block then
         return false
     end
-    self:_handle_input_submit_inner(block.text)
+    self:_handle_input_submit_inner(block.text, "followUp")
     return true
 end
 
@@ -2948,7 +2956,8 @@ end
 --- panels. A command is not a message about the work, and any text block ahead
 --- of one shadows it.
 --- @param input_text string
-function SessionManager:_handle_input_submit_inner(input_text)
+--- @param delivery agentic.AgentClient.Delivery
+function SessionManager:_handle_input_submit_inner(input_text, delivery)
     local word, arg = parse_local_command(input_text)
     if word then
         -- The gate cannot hold the next block behind a local command: local
@@ -3124,6 +3133,7 @@ function SessionManager:_handle_input_submit_inner(input_text)
 
     self:_send_user_prompt(
         input_text,
+        delivery,
         prompt,
         extra_lines,
         function(_reason, held)
@@ -3144,18 +3154,21 @@ end
 --- @field author? string Who wrote the prompt, a key of `Glyphs.AUTHOR`; nil for the user
 --- @field user_msg agentic.ui.ChatHistory.UserMessage Its history row
 --- @field on_returned? agentic.OnReturned Called when the turn returns the prompt
+--- @field delivery agentic.AgentClient.Delivery
 
 --- Send the user's prompt as a turn: `input_text` after the `prompt` blocks
 --- assembled so far. Once the agent takes it in, it shows in the chat with
 --- `extra_lines` below it and is recorded in the history as the user's
 --- message.
 --- @param input_text string
+--- @param delivery agentic.AgentClient.Delivery
 --- @param prompt agentic.acp.Content[] Blocks to send ahead of the text. The text block is appended to it
 --- @param extra_lines string[] Display-only lines below the prompt in the chat
 --- @param on_returned agentic.OnReturned|nil Called when the turn returns the prompt
 --- @param author string|nil Who wrote the prompt, a key of `Glyphs.AUTHOR`; nil for the user, the only author the `on_prompt_submit` hook runs for
 function SessionManager:_send_user_prompt(
     input_text,
+    delivery,
     prompt,
     extra_lines,
     on_returned,
@@ -3178,6 +3191,7 @@ function SessionManager:_send_user_prompt(
         extra_lines = extra_lines,
         author = author,
         on_returned = on_returned,
+        delivery = delivery,
         user_msg = {
             type = "user",
             text = input_text,
@@ -3230,28 +3244,33 @@ function SessionManager:_dispatch_turn(prompt, sent)
     table.insert(self._untaken, sent)
     self:_untaken_changed()
 
-    self.agent:send_prompt(self.session_id, prompt, function(_answer, err)
-        -- Once taken in, the prompt's turn reports its own outcome. A prompt
-        -- `_reset_turn_state` returned is no longer held.
-        if self.destroyed or not err or not self:_drop_untaken(sent) then
-            return
-        end
-        if err.code ~= AgentClient.ERROR_CODES.REQUEST_CANCELLED then
-            self.message_writer:write_error_message(err)
-            if not self:_turn_open() then
-                self.message_writer:finalize_turn()
+    self.agent:send_prompt(
+        self.session_id,
+        prompt,
+        sent.delivery,
+        function(_answer, err)
+            -- Once taken in, the prompt's turn reports its own outcome. A prompt
+            -- `_reset_turn_state` returned is no longer held.
+            if self.destroyed or not err or not self:_drop_untaken(sent) then
+                return
+            end
+            if err.code ~= AgentClient.ERROR_CODES.REQUEST_CANCELLED then
+                self.message_writer:write_error_message(err)
+                if not self:_turn_open() then
+                    self.message_writer:finalize_turn()
+                end
+            end
+            if sent.on_returned then
+                sent.on_returned("untaken")
+            end
+            -- The idle signals the turn's end held back for this prompt. A cancel
+            -- fails the prompts not taken in around the turn's `idle`.
+            if not self:_in_flight() then
+                self:_set_generating(false)
+                self:_notify_attention(true)
             end
         end
-        if sent.on_returned then
-            sent.on_returned("untaken")
-        end
-        -- The idle signals the turn's end held back for this prompt. A cancel
-        -- fails the prompts not taken in around the turn's `idle`.
-        if not self:_in_flight() then
-            self:_set_generating(false)
-            self:_notify_attention(true)
-        end
-    end)
+    )
 end
 
 --- Remove `sent` from the prompts not yet taken in.

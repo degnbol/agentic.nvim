@@ -159,7 +159,7 @@ function PiTurns:on_event(event)
             self._running = true
             table.insert(signals, { turn = { state = "running" } })
         elseif self._took_prompt then
-            -- A queued follow-up: the turn of the prompt before it ends here.
+            -- A queued prompt: the turn of the prompt before it ends here.
             table.insert(signals, { turn = self:_idle(false, true) })
             table.insert(signals, { turn = { state = "running" } })
             self._last_stop = nil

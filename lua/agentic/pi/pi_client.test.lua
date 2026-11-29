@@ -154,19 +154,32 @@ describe("agentic.pi.PiClient", function()
         assert.equal("skill:review", update.availableCommands[1].name)
     end)
 
+    it("sends a prompt with its delivery", function()
+        local process = created()
+        client:send_prompt(
+            "s1",
+            { { type = "text", text = "hi" } },
+            "followUp",
+            function() end
+        )
+        local prompt = process:take("prompt")
+        assert.equal("followUp", prompt.command.streamingBehavior)
+    end)
+
     it("runs a turn with text, thinking and a bash call", function()
         local process, log = created()
         local answered
         client:send_prompt(
             "s1",
             { { type = "text", text = "hi" } },
+            "steer",
             function(r, e)
                 answered = { r, e }
             end
         )
         local prompt = process:take("prompt")
         assert.equal("hi", prompt.command.message)
-        assert.equal("followUp", prompt.command.streamingBehavior)
+        assert.equal("steer", prompt.command.streamingBehavior)
         prompt.callback({ disposition = "started" })
         process:emit({
             { type = "agent_start" },
@@ -242,6 +255,7 @@ describe("agentic.pi.PiClient", function()
         client:send_prompt(
             "s1",
             { { type = "text", text = "hi" } },
+            "steer",
             function() end
         )
         process:emit({
@@ -261,12 +275,14 @@ describe("agentic.pi.PiClient", function()
         client:send_prompt(
             "s1",
             { { type = "text", text = "a" } },
+            "steer",
             function() end
         )
         process:emit({ { type = "agent_start" }, USER })
         client:send_prompt(
             "s1",
             { { type = "text", text = "b" } },
+            "steer",
             function() end
         )
         process:emit({
@@ -329,9 +345,14 @@ describe("agentic.pi.PiClient", function()
     it("takes a handled prompt in a turn of its own", function()
         local process, log = created()
         local answered
-        client:send_prompt("s1", { { type = "text", text = "/x" } }, function(r)
-            answered = r
-        end)
+        client:send_prompt(
+            "s1",
+            { { type = "text", text = "/x" } },
+            "steer",
+            function(r)
+                answered = r
+            end
+        )
         process:answer("prompt", { disposition = "handled" })
         assert.same({ disposition = "handled" }, answered)
         assert.equal(1, #named(log, "taken"))
@@ -346,6 +367,7 @@ describe("agentic.pi.PiClient", function()
         client:send_prompt(
             "s1",
             { { type = "text", text = "x" } },
+            "steer",
             function(_, e)
                 err = e
             end
@@ -432,6 +454,7 @@ describe("agentic.pi.PiClient", function()
         client:send_prompt(
             "s1",
             { { type = "audio", data = "", mimeType = "a" } },
+            "steer",
             function(_, e)
                 err = e
             end
@@ -454,6 +477,7 @@ describe("agentic.pi.PiClient", function()
             client:send_prompt(
                 "s1",
                 { { type = "text", text = prompt[1] } },
+                "steer",
                 function(_, e)
                     table.insert(errs, e or false)
                 end
@@ -541,6 +565,7 @@ describe("agentic.pi.PiClient", function()
         client:send_prompt(
             "s1",
             { { type = "text", text = "a" } },
+            "steer",
             function() end
         )
         process:answer("prompt", { disposition = "started" })

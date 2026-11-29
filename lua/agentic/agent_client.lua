@@ -82,12 +82,18 @@ function AgentClient:load_session(
     not_implemented("load_session")
 end
 
+--- When a prompt sent while the agent runs reaches it.
+--- - `steer`: after the current assistant turn's tool calls
+--- - `followUp`: after the run ends
+--- @alias agentic.AgentClient.Delivery "steer"|"followUp"
+
 --- Send `prompt` to the session `session_id`. The subscriber's
 --- `on_prompt_taken` and `on_turn_state` report what becomes of it.
 --- @param _session_id string A root session
 --- @param _prompt agentic.acp.Content[]
+--- @param _delivery agentic.AgentClient.Delivery Ignored while the agent is idle
 --- @param _callback fun(result: table|nil, err: agentic.AgentClient.Error|nil) Gets the answer, or an error when the prompt is never taken in (`REQUEST_CANCELLED` when a stop ended it before)
-function AgentClient:send_prompt(_session_id, _prompt, _callback)
+function AgentClient:send_prompt(_session_id, _prompt, _delivery, _callback)
     not_implemented("send_prompt")
 end
 

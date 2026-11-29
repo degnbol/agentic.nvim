@@ -381,9 +381,10 @@ end
 
 --- The text of a prompt and its images, in pi's `prompt` shape.
 --- @param prompt agentic.acp.Content[]
+--- @param delivery agentic.AgentClient.Delivery
 --- @return table|nil command
 --- @return string|nil err
-local function prompt_command(prompt)
+local function prompt_command(prompt, delivery)
     local texts = {}
     local images = {}
     for _, block in ipairs(prompt) do
@@ -404,8 +405,7 @@ local function prompt_command(prompt)
     local command = {
         type = "prompt",
         message = table.concat(texts, "\n\n"),
-        -- Queues the prompt while a run streams; pi ignores it when idle.
-        streamingBehavior = "followUp",
+        streamingBehavior = delivery,
     }
     if #images > 0 then
         command.images = images
@@ -429,10 +429,11 @@ end
 --- when pi rejects it or a stop cancels it first.
 --- @param session_id string
 --- @param prompt agentic.acp.Content[]
+--- @param delivery agentic.AgentClient.Delivery
 --- @param callback fun(result: table|nil, err: agentic.AgentClient.Error|nil)
-function PiClient:send_prompt(session_id, prompt, callback)
+function PiClient:send_prompt(session_id, prompt, delivery, callback)
     local session = self._sessions[session_id]
-    local command, reason = prompt_command(prompt)
+    local command, reason = prompt_command(prompt, delivery)
     if not session or not command then
         vim.schedule(function()
             callback(nil, {

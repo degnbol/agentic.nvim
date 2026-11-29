@@ -3441,7 +3441,7 @@ describe("agentic.SessionManager", function()
                 _session_epoch = 0,
                 agent = {
                     provider_config = { name = "Test" },
-                    send_prompt = function(_self, _sid, prompt, cb)
+                    send_prompt = function(_self, _sid, prompt, _delivery, cb)
                         sink.saves_at_send = sink.saves_at_send
                             or (sink.saves or 0)
                         table.insert(sink.prompts, prompt)
@@ -3777,7 +3777,7 @@ describe("agentic.SessionManager", function()
 
                 assert.equal(
                     "the session is still loading",
-                    session:_relay("hi", nil)
+                    session:_relay("hi", "steer", nil)
                 )
             end)
 
@@ -3785,7 +3785,7 @@ describe("agentic.SessionManager", function()
                 local session = make_session(nil, {})
                 session.agent.usage_limit.resets_at = os.time() + 600
 
-                assert.is_nil(session:_relay("hi", nil))
+                assert.is_nil(session:_relay("hi", "steer", nil))
             end)
         end)
 
@@ -3831,7 +3831,7 @@ describe("agentic.SessionManager", function()
                 local session = make_session(nil, {})
 
                 session:send_from("skeptic", "check")
-                session:_relay("relayed", nil)
+                session:_relay("relayed", "steer", nil)
 
                 assert.same({ "relayed" }, submits)
             end)
@@ -6433,7 +6433,7 @@ describe("agentic.SessionManager", function()
         --- @param texts string[] What the queue holds after it
         local function submit(head, texts)
             queued = texts
-            session:_handle_input_submit_inner(head)
+            session:_handle_input_submit_inner(head, "steer")
             -- A local command's continuation is scheduled, so the sequence
             -- advances a tick after the command answers.
             deferred.drain()
@@ -6537,6 +6537,15 @@ describe("agentic.SessionManager", function()
             deferred.revert()
         end)
 
+        it("steers a submit and follows up with a drained block", function()
+            session:_handle_input_submit("do X")
+            queued = { "then do Y" }
+            session:_drain_queue()
+
+            assert.equal("steer", dispatch_spy.calls[1][3].delivery)
+            assert.equal("followUp", dispatch_spy.calls[2][3].delivery)
+        end)
+
         -- A synchronously-answered command reaches no Stop, so the sequence
         -- would stall there if the drain waited for a turn to end.
         it("dispatches the next block after a synchronous command", function()
@@ -6553,7 +6562,7 @@ describe("agentic.SessionManager", function()
         it("does not drain inside the command's own dispatch", function()
             queued = { "then do X" }
 
-            session:_handle_input_submit_inner("/context")
+            session:_handle_input_submit_inner("/context", "steer")
 
             assert.equal(1, #queued)
             assert.spy(dispatch_spy).was.called(0)
