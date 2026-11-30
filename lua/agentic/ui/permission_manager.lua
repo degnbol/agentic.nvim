@@ -64,19 +64,24 @@ local CAUSE_TEXT = vim.tbl_extend("error", PermissionRules.REASON_TEXT, {
 --- @class agentic.ui.PermissionManager.Policy : agentic.utils.PermissionRules.Policy
 --- @field kinds string[] In place of Config.permissions.auto_approve_kinds
 
+--- The session a permission request comes from: the writers of its tool
+--- calls, the buffers its option keys bind in, and what to tell it.
+--- @class agentic.ui.PermissionManager.Owner
+--- @field buf_nrs agentic.ui.ChatWidget.BufNrs The owner's widget buffers
+--- @field writer_for fun(tool_call_id: string): agentic.ui.MessageWriter The writer of the buffer that shows one of the owner's tool calls
+--- @field open_anchor? fun(bufnr: integer, how: agentic.ui.OpenHow): integer|nil Opens `bufnr` and returns its window, or nil when nothing opened. Called by the open keys, which are bound while a request's float is on a fallback host
+--- @field title_for? fun(anchor_bufnr: integer): string|nil The float's title while it is on a fallback host; nil for none
+--- @field on_decided? fun(tool_call_id: string, causes: agentic.PermissionCause[]) Called on a later event loop tick after causes are recorded for a tool call
+
 --- @class agentic.ui.PermissionManager
---- @field message_writer agentic.ui.MessageWriter Main-chat writer; default when no per-tool-call resolver is set
---- @field _writer_for? fun(tool_call_id: string): agentic.ui.MessageWriter Resolves the writer owning a tool call (main vs subagent); falls back to message_writer
---- @field _buf_nrs agentic.ui.ChatWidget.BufNrs All widget buffer numbers for keymap application
---- @field queue table[] Queue of pending requests {toolCallId, request, callback}
+--- @field message_writer agentic.ui.MessageWriter The chat's writer: the float's fallback host and the holder of proxy tool calls
+--- @field owner agentic.ui.PermissionManager.Owner The owner of a request added without one: the session of `message_writer`
+--- @field queue { [1]: string, [2]: agentic.RequestPermission, [3]: fun(option_id: string|nil), [4]: agentic.ui.PermissionManager.Owner }[] Pending requests: tool call id, request, callback, owner
 --- @field current_request? agentic.ui.PermissionManager.PermissionRequest Currently displayed request
 --- @field _keymap_restores fun()[] One per option or open key bound on a buffer, in binding order. Each unbinds its key and puts back the map it shadowed
 --- @field _layout_autocmd? integer Autocmd re-placing the float and its keys on layout changes while a request is shown
 --- @field permission_float agentic.ui.PermissionFloat
---- @field open_anchor? fun(bufnr: integer, how: agentic.ui.OpenHow): integer|nil Opens `bufnr` and returns its window, or nil when nothing opened. Called by the open keys, which are bound while a request's float is on a fallback host
---- @field title_for? fun(anchor_bufnr: integer): string|nil The float's title while it is on a fallback host; nil for none
 --- @field proxy_tool_call? fun(anchor_bufnr: integer): string|nil The id of the tool call in the chat that stands for the owner of `anchor_bufnr`, or nil when there is none
---- @field on_decided? fun(tool_call_id: string, causes: agentic.PermissionCause[]) Called on a later event loop tick after causes are recorded for a tool call
 --- @field _causes table<string, agentic.PermissionCause[]> Recorded causes not yet taken, keyed by tool call id
 --- @field _always_cache table<string, "allow"|"reject"> Client-side cache for allow_always/reject_always decisions
 --- @field _execute_leaf_allow table<string, boolean> Session-remembered execute leaves vouched for via allow_always
@@ -90,22 +95,22 @@ local PermissionManager = {}
 PermissionManager.__index = PermissionManager
 
 --- @param message_writer agentic.ui.MessageWriter
---- @param buf_nrs agentic.ui.ChatWidget.BufNrs
---- @param writer_for? fun(tool_call_id: string): agentic.ui.MessageWriter Resolver for the writer owning a tool call (main vs subagent)
+--- @param owner agentic.ui.PermissionManager.Owner|nil Nil for an owner whose only buffer is that of `message_writer`, which writes all its tool calls
 --- @param get_config_dir fun(): string Returns Claude's config directory, called at each use
 --- @return agentic.ui.PermissionManager
-function PermissionManager:new(
-    message_writer,
-    buf_nrs,
-    writer_for,
-    get_config_dir
-)
+function PermissionManager:new(message_writer, owner, get_config_dir)
+    owner = owner
+        or {
+            buf_nrs = { agent = message_writer.bufnr },
+            writer_for = function()
+                return message_writer
+            end,
+        }
     local instance = setmetatable({
         message_writer = message_writer,
-        _writer_for = writer_for,
+        owner = owner,
         _get_config_dir = get_config_dir,
-        _buf_nrs = buf_nrs or { agent = message_writer.bufnr },
-        permission_float = PermissionFloat:new(message_writer, buf_nrs),
+        permission_float = PermissionFloat:new(message_writer, owner.buf_nrs),
         queue = {},
         current_request = nil,
         _keymap_restores = {},
@@ -121,15 +126,12 @@ function PermissionManager:new(
     return instance
 end
 
---- The MessageWriter owning a tool call: the chat's, or a subagent
---- transcript's.
+--- The MessageWriter of the buffer that shows a tool call of `owner`.
+--- @param owner agentic.ui.PermissionManager.Owner|nil Nil for `self.owner`
 --- @param tool_call_id string
 --- @return agentic.ui.MessageWriter
-function PermissionManager:_writer(tool_call_id)
-    if self._writer_for then
-        return self._writer_for(tool_call_id)
-    end
-    return self.message_writer
+function PermissionManager:_writer(owner, tool_call_id)
+    return (owner or self.owner).writer_for(tool_call_id)
 end
 
 --- File-scoped tool kinds where allow_always applies per file path.
@@ -284,14 +286,15 @@ end
 --- The shell command of a permission request: `rawInput.command`, else the
 --- `argument` of its tool call tracker when that tracker's kind is execute.
 --- @param request agentic.RequestPermission
+--- @param owner agentic.ui.PermissionManager.Owner|nil The request's; nil for `self.owner`
 --- @return string|nil command
-function PermissionManager:_request_command(request)
+function PermissionManager:_request_command(request, owner)
     local tool_call = request.toolCall
     local raw_input = tool_call and tool_call.rawInput
     local command = raw_input and raw_input.command
     if not command and tool_call then
         local tracker =
-            self:_writer(tool_call.toolCallId).tool_call_blocks[tool_call.toolCallId]
+            self:_writer(owner, tool_call.toolCallId).tool_call_blocks[tool_call.toolCallId]
         if tracker and ToolKind.normalise(tracker.kind) == "execute" then
             command = tracker.argument
         end
@@ -368,25 +371,26 @@ end
 ---   the request has none.
 --- All four are nil when the request has no tool call.
 --- @param request agentic.RequestPermission
+--- @param owner agentic.ui.PermissionManager.Owner|nil The request's; nil for `self.owner`
 --- @return string|nil kind
 --- @return agentic.ToolCall|nil tool_call
 --- @return table|nil diff The tracker's edit diff
 --- @return string|nil cwd The request's `cwd`
-function PermissionManager:resolve_request(request)
+function PermissionManager:resolve_request(request, owner)
     local tool_call = request.toolCall
     if not tool_call then
         return nil, nil, nil, nil
     end
 
     local tracker =
-        self:_writer(tool_call.toolCallId).tool_call_blocks[tool_call.toolCallId]
+        self:_writer(owner, tool_call.toolCallId).tool_call_blocks[tool_call.toolCallId]
     local kind = tool_call.kind
     local tracker_kind_lc = tracker and ToolKind.normalise(tracker.kind) or ""
     if self:_is_approved_kind(tracker_kind_lc) then
         kind = tracker.kind
     end
 
-    local command = self:_request_command(request)
+    local command = self:_request_command(request, owner)
     if command and not (tool_call.rawInput and tool_call.rawInput.command) then
         tool_call = vim.tbl_extend("force", {}, tool_call) --[[@as agentic.ToolCall]]
         tool_call.rawInput = vim.tbl_extend(
@@ -438,9 +442,10 @@ end
 --- request has no such option.
 --- @param request agentic.RequestPermission
 --- @param callback fun(option_id: string|nil)
+--- @param owner agentic.ui.PermissionManager.Owner
 --- @return boolean handled
-function PermissionManager:_try_auto_approve(request, callback)
-    local kind, tool_call, diff, cwd = self:resolve_request(request)
+function PermissionManager:_try_auto_approve(request, callback, owner)
+    local kind, tool_call, diff, cwd = self:resolve_request(request, owner)
     if not tool_call then
         return false
     end
@@ -456,7 +461,7 @@ function PermissionManager:_try_auto_approve(request, callback)
     end
     -- Unhandled (no matching option), the request goes to the prompt.
     if handled then
-        self:record_causes(tool_call.toolCallId, verdict.causes)
+        self:record_causes(tool_call.toolCallId, verdict.causes, owner)
     end
     return handled
 end
@@ -468,16 +473,18 @@ function PermissionManager:stash_causes(tool_call_id, causes)
     self._causes[tool_call_id] = causes
 end
 
---- Hold `causes` for a tool call, then call `on_decided` on a later event
---- loop tick. Does no other work, so it is safe in a context that must not
---- fail or block.
+--- Hold `causes` for a tool call, then call the `on_decided` of its owner on
+--- a later event loop tick. Does no other work, so it is safe in a context
+--- that must not fail or block.
 --- @param tool_call_id string
 --- @param causes agentic.PermissionCause[]
-function PermissionManager:record_causes(tool_call_id, causes)
+--- @param owner agentic.ui.PermissionManager.Owner|nil The tool call's; nil for `self.owner`
+function PermissionManager:record_causes(tool_call_id, causes, owner)
     self:stash_causes(tool_call_id, causes)
+    owner = owner or self.owner
     vim.schedule(function()
-        if self.on_decided then
-            self.on_decided(tool_call_id, causes)
+        if owner.on_decided then
+            owner.on_decided(tool_call_id, causes)
         end
     end)
 end
@@ -1013,9 +1020,10 @@ end
 --- Add a new permission request to the queue to be processed sequentially
 --- @param request agentic.RequestPermission
 --- @param callback fun(option_id: string|nil)
+--- @param owner agentic.ui.PermissionManager.Owner|nil The session the request comes from; nil for `self.owner`
 --- @return boolean prompted true only when an interactive prompt was queued
 --- (user must act); false when auto-resolved or the request was invalid
-function PermissionManager:add_request(request, callback)
+function PermissionManager:add_request(request, callback, owner)
     if not request.toolCall or not request.toolCall.toolCallId then
         Logger.debug(
             "PermissionManager: Invalid request - missing toolCall.toolCallId"
@@ -1023,12 +1031,13 @@ function PermissionManager:add_request(request, callback)
         return false
     end
 
-    if self:_try_auto_approve(request, callback) then
+    owner = owner or self.owner
+    if self:_try_auto_approve(request, callback, owner) then
         return false
     end
 
     local toolCallId = request.toolCall.toolCallId
-    table.insert(self.queue, { toolCallId, request, callback })
+    table.insert(self.queue, { toolCallId, request, callback, owner })
 
     if not self.current_request then
         self:_process_next()
@@ -1045,18 +1054,20 @@ function PermissionManager:_process_next()
     local toolCallId = item[1]
     local request = item[2]
     local callback = item[3]
+    local owner = item[4]
     local sorted_options = self._sort_permission_options(request.options)
-    local writer = self:_writer(toolCallId)
+    local writer = self:_writer(owner, toolCallId)
 
     local option_mapping = self.permission_float:open(
         sorted_options,
         writer.bufnr,
-        self:_anchor_title(writer.bufnr)
+        self:_anchor_title(owner, writer.bufnr)
     )
-    self:_apply_unapproved_highlight(request)
+    self:_apply_unapproved_highlight(request, owner)
 
     ---@class agentic.ui.PermissionManager.PermissionRequest
     ---@field writer agentic.ui.MessageWriter The writer of the tool call's buffer
+    ---@field owner agentic.ui.PermissionManager.Owner
     ---@field proxy_held boolean Whether the chat holds the tool call that stands for the owner of the tool call's buffer (see `proxy_tool_call`)
     self.current_request = {
         toolCallId = toolCallId,
@@ -1064,6 +1075,7 @@ function PermissionManager:_process_next()
         callback = callback,
         option_mapping = option_mapping,
         writer = writer,
+        owner = owner,
         proxy_held = false,
     }
 
@@ -1097,20 +1109,20 @@ function PermissionManager:_sync_proxy_hold()
     end
 end
 
---- Open the current request's anchor buffer with `open_anchor`, from the
---- previous window when the float is current, and follow in the window it
---- opens. Leaves the request pending.
+--- Open the current request's anchor buffer with its owner's `open_anchor`,
+--- from the previous window when the float is current, and follow in the
+--- window it opens. Leaves the request pending.
 --- @param how agentic.ui.OpenHow
 function PermissionManager:_open_anchor(how)
     local request = self.current_request
-    if not request or not self.open_anchor then
+    if not request or not request.owner.open_anchor then
         return
     end
     if vim.api.nvim_get_current_buf() == self.permission_float:get_bufnr() then
         vim.cmd.wincmd("p")
     end
     self:_sync_anchor()
-    local winid = self.open_anchor(request.writer.bufnr, how)
+    local winid = request.owner.open_anchor(request.writer.bufnr, how)
     if winid then
         request.writer:follow_in(winid)
     end
@@ -1122,7 +1134,7 @@ end
 --- the same.
 function PermissionManager:_sync_anchor()
     local request = self.current_request --[[@as agentic.ui.PermissionManager.PermissionRequest]]
-    local writer = self:_writer(request.toolCallId)
+    local writer = self:_writer(request.owner, request.toolCallId)
     if writer == request.writer then
         return
     end
@@ -1131,15 +1143,16 @@ function PermissionManager:_sync_anchor()
     writer:hold_tool_call(request.toolCallId, true)
     self.permission_float:set_anchor(
         writer.bufnr,
-        self:_anchor_title(writer.bufnr)
+        self:_anchor_title(request.owner, writer.bufnr)
     )
 end
 
---- `title_for` of an anchor buffer, nil without `title_for`.
+--- `owner.title_for` of an anchor buffer, nil without `title_for`.
+--- @param owner agentic.ui.PermissionManager.Owner
 --- @param bufnr integer
 --- @return string|nil
-function PermissionManager:_anchor_title(bufnr)
-    return self.title_for and self.title_for(bufnr)
+function PermissionManager:_anchor_title(owner, bufnr)
+    return owner.title_for and owner.title_for(bufnr)
 end
 
 --- Highlight the non-known-safe parts of an execute permission prompt while it
@@ -1147,7 +1160,8 @@ end
 --- for providers that re-kind a request under the underlying tool's
 --- toolCallId.
 --- @param request agentic.RequestPermission
-function PermissionManager:_apply_unapproved_highlight(request)
+--- @param owner agentic.ui.PermissionManager.Owner
+function PermissionManager:_apply_unapproved_highlight(request, owner)
     if not Config.permissions.highlight_unapproved then
         return
     end
@@ -1155,8 +1169,8 @@ function PermissionManager:_apply_unapproved_highlight(request)
     if not tool_call then
         return
     end
-    local tracker =
-        self:_writer(tool_call.toolCallId).tool_call_blocks[tool_call.toolCallId]
+    local writer = self:_writer(owner, tool_call.toolCallId)
+    local tracker = writer.tool_call_blocks[tool_call.toolCallId]
     local tracker_kind_lc = tracker and ToolKind.normalise(tracker.kind) or ""
     if
         ToolKind.normalise(tool_call.kind) ~= "execute"
@@ -1167,7 +1181,7 @@ function PermissionManager:_apply_unapproved_highlight(request)
     if not tracker then
         return
     end
-    local bufnr = self:_writer(tool_call.toolCallId).bufnr
+    local bufnr = writer.bufnr
     if bufnr then
         PermissionHighlight.apply(
             bufnr,
@@ -1183,8 +1197,8 @@ end
 --- Clear the unapproved-command highlight from the buffer owning the current
 --- request's tool call, or from the chat when there is no current request.
 function PermissionManager:_clear_unapproved_highlight()
-    local id = self.current_request and self.current_request.toolCallId
-    local writer = id and self:_writer(id) or self.message_writer
+    local writer = self.current_request and self.current_request.writer
+        or self.message_writer
     if writer.bufnr then
         PermissionHighlight.clear(writer.bufnr, NS_PERMISSION_HIGHLIGHT)
     end
@@ -1219,7 +1233,8 @@ function PermissionManager:_complete_request(option_id)
     local selected =
         PermissionOptions.option_kind(current.request.options, option_id)
     if selected == "allow_always" or selected == "reject_always" then
-        local _, resolved, _, cwd = self:resolve_request(current.request)
+        local _, resolved, _, cwd =
+            self:resolve_request(current.request, current.owner)
         local tool_call = resolved --[[@as agentic.ToolCall]]
         -- Allow-always on an execute prompt remembers the individual safe-but-
         -- unruled leaves, so a later block sharing them auto-approves. Only the
@@ -1260,9 +1275,17 @@ function PermissionManager:_complete_request(option_id)
     end
 
     if vim.startswith(selected, "allow_") then
-        self:record_causes(current.toolCallId, { { code = "prompt-allow" } })
+        self:record_causes(
+            current.toolCallId,
+            { { code = "prompt-allow" } },
+            current.owner
+        )
     elseif vim.startswith(selected, "reject_") then
-        self:record_causes(current.toolCallId, { { code = "prompt-reject" } })
+        self:record_causes(
+            current.toolCallId,
+            { { code = "prompt-reject" } },
+            current.owner
+        )
     end
 
     self.permission_float:close()
@@ -1275,49 +1298,66 @@ function PermissionManager:_complete_request(option_id)
     self:_process_next()
 end
 
---- Close the prompt and resolve the open and queued requests with nil,
---- recording `prompt-cancel` for each. Remembered decisions and edit records
---- stay.
-function PermissionManager:cancel_requests()
-    if self.current_request then
-        self:record_causes(
-            self.current_request.toolCallId,
-            { { code = "prompt-cancel" } }
+--- Resolve a request unanswered: record `prompt-cancel` for it and call its
+--- callback with nil.
+--- @param tool_call_id string
+--- @param callback fun(option_id: string|nil)
+--- @param owner agentic.ui.PermissionManager.Owner
+function PermissionManager:_cancel_one(tool_call_id, callback, owner)
+    self:record_causes(tool_call_id, { { code = "prompt-cancel" } }, owner)
+    local ok, err = pcall(callback, nil)
+    if not ok then
+        Logger.notify(
+            "Permission callback error during cancel: " .. tostring(err),
+            vim.log.levels.ERROR
         )
+    end
+end
+
+--- Resolve the queued requests of `owner` unanswered, and keep the others
+--- queued.
+--- @param owner agentic.ui.PermissionManager.Owner|nil Nil for every owner
+function PermissionManager:_cancel_queued(owner)
+    local kept = {}
+    for _, item in ipairs(self.queue) do
+        if owner == nil or item[4] == owner then
+            self:_cancel_one(item[1], item[3], item[4])
+        else
+            table.insert(kept, item)
+        end
+    end
+    self.queue = kept
+end
+
+--- Close the shown prompt when it is one of `owner`'s requests, and resolve
+--- the open and queued requests of `owner` with nil, recording
+--- `prompt-cancel` for each. The requests of other owners stay, and the next
+--- of them shows. Remembered decisions and edit records stay.
+--- @param owner agentic.ui.PermissionManager.Owner|nil Nil for every owner
+function PermissionManager:cancel_requests(owner)
+    local current = self.current_request
+    local cancels_current = current and (owner == nil or current.owner == owner)
+    if cancels_current then
         self.permission_float:close()
         self:_clear_unapproved_highlight()
         self:_release_request()
-
-        local ok, err = pcall(self.current_request.callback, nil)
-        if not ok then
-            Logger.notify(
-                "Permission callback error during cancel: " .. tostring(err),
-                vim.log.levels.ERROR
-            )
-        end
+    end
+    -- The queue first and the shown request last: a callback that adds a
+    -- request must find it queued, not shown and then cancelled.
+    self:_cancel_queued(owner)
+    if current and cancels_current then
+        self:_cancel_one(current.toolCallId, current.callback, current.owner)
         self.current_request = nil
+        self:_process_next()
     end
-
-    for _, item in ipairs(self.queue) do
-        self:record_causes(item[1], { { code = "prompt-cancel" } })
-        local callback = item[3]
-        local ok, err = pcall(callback, nil)
-        if not ok then
-            Logger.notify(
-                "Queued permission callback error during cancel: "
-                    .. tostring(err),
-                vim.log.levels.ERROR
-            )
-        end
-    end
-
-    self.queue = {}
 end
 
---- Resolve all requests with nil and forget allow/reject-always decisions,
---- remembered execute leaves, recorded edit ranges and grant scopes.
-function PermissionManager:clear()
-    self:cancel_requests()
+--- Resolve the requests of `owner` with nil; the requests of other owners
+--- stay. Forget, for every owner, allow/reject-always decisions, remembered
+--- execute leaves, recorded edit ranges and grant scopes.
+--- @param owner agentic.ui.PermissionManager.Owner|nil Nil for every owner
+function PermissionManager:clear(owner)
+    self:cancel_requests(owner)
     self._always_cache = {}
     self._execute_leaf_allow = {}
     self._edit_records = {}
@@ -1326,51 +1366,42 @@ function PermissionManager:clear()
     self:clear_grant_scopes()
 end
 
---- Reject the current request and cancel all remaining queued requests.
+--- Reject the current request and cancel the queued requests of its owner;
+--- then show the next request of another owner.
 --- Unlike `cancel_requests`, sends reject_once (not cancelled) for the current
 --- request so the provider sees an active rejection and can adapt its approach.
 --- Records `prompt-reject` for the current request, or `prompt-cancel` when it
---- has no reject_once option, and `prompt-cancel` for each queued one.
+--- has no reject_once option, and `prompt-cancel` for each queued request of
+--- the same owner.
 function PermissionManager:reject_and_cancel_remaining()
-    if not self.current_request then
+    local current = self.current_request
+    if not current then
         return
     end
 
     local reject_option_id
-    for _, option in ipairs(self.current_request.request.options) do
+    for _, option in ipairs(current.request.options) do
         if ToolKind.normalise(option.kind) == "reject_once" then
             reject_option_id = option.optionId
             break
         end
     end
 
-    self:record_causes(self.current_request.toolCallId, {
+    self:record_causes(current.toolCallId, {
         { code = reject_option_id and "prompt-reject" or "prompt-cancel" },
-    })
+    }, current.owner)
 
     self.permission_float:close()
     self:_clear_unapproved_highlight()
     self:_release_request()
+    self:_cancel_queued(current.owner)
 
-    local ok, err = pcall(self.current_request.callback, reject_option_id)
+    local ok, err = pcall(current.callback, reject_option_id)
     if not ok then
         Logger.debug("Permission callback error during reject:", err)
     end
     self.current_request = nil
-
-    for _, item in ipairs(self.queue) do
-        self:record_causes(item[1], { { code = "prompt-cancel" } })
-        local callback = item[3]
-        local ok2, err2 = pcall(callback, nil)
-        if not ok2 then
-            Logger.debug(
-                "Queued permission callback error during reject:",
-                err2
-            )
-        end
-    end
-
-    self.queue = {}
+    self:_process_next()
 end
 
 --- Remove permission request for a specific tool call ID (e.g., when tool call fails)
@@ -1388,9 +1419,10 @@ function PermissionManager:remove_request_by_tool_call_id(toolCallId)
     end
 end
 
---- Bind the current request's option keys on the session's buffers, the
---- float's buffer and the buffer owning the request's tool call while its
---- float shows, and unbind them otherwise.
+--- Bind the current request's option keys on the buffers of `self.owner` (the
+--- float's fallback chat) and of the request's owner, the float's buffer and
+--- the buffer owning the request's tool call while its float shows, and
+--- unbind them otherwise.
 --- While the float is on a fallback host, the open keys
 --- (`PermissionFloat.open_keys`) are bound there too. A key shadows any
 --- buffer-local map of the same lhs until unbound.
@@ -1404,9 +1436,16 @@ function PermissionManager:_sync_keymaps()
         return
     end
 
-    local bufnrs = vim.tbl_values(self._buf_nrs)
-    local anchor = self.current_request.writer.bufnr
-    for _, bufnr in ipairs({ anchor, self.permission_float:get_bufnr() }) do
+    local request = self.current_request --[[@as agentic.ui.PermissionManager.PermissionRequest]]
+    local candidates = vim.tbl_values(self.owner.buf_nrs)
+    vim.list_extend(candidates, vim.tbl_values(request.owner.buf_nrs))
+    vim.list_extend(
+        candidates,
+        { request.writer.bufnr, self.permission_float:get_bufnr() }
+    )
+    --- @type integer[]
+    local bufnrs = {}
+    for _, bufnr in ipairs(candidates) do
         if not vim.list_contains(bufnrs, bufnr) then
             table.insert(bufnrs, bufnr)
         end
@@ -1429,7 +1468,7 @@ function PermissionManager:_sync_keymaps()
         })
     end
 
-    if host ~= "anchor" and self.open_anchor then
+    if host ~= "anchor" and request.owner.open_anchor then
         for _, key in ipairs(PermissionFloat.open_keys()) do
             self:_shadow_keymap(bufnrs, key.lhs, function()
                 self:_open_anchor(key.how)

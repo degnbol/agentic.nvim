@@ -449,6 +449,12 @@ function PermissionFloat:get_host()
     return self:is_shown() and self._host or nil
 end
 
+--- The window the float is placed against, nil while it is not shown.
+--- @return integer|nil winid
+function PermissionFloat:host_win()
+    return self:is_shown() and self._anchor_winid or nil
+end
+
 --- The float's buffer, nil while no float is open.
 --- @return integer|nil
 function PermissionFloat:get_bufnr()

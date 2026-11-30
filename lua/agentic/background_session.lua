@@ -233,18 +233,19 @@ function BackgroundSession:_open_transcript()
     self._transcript = transcript
     self.bufnr = transcript.bufnr
 
-    local permissions = PermissionManager:new(
-        transcript.view.writer,
-        { agent = transcript.bufnr },
-        nil,
-        self._opts.get_config_dir
-    )
+    local writer = transcript.view.writer
+    local permissions = PermissionManager:new(writer, {
+        buf_nrs = { agent = transcript.bufnr },
+        writer_for = function()
+            return writer
+        end,
+        on_decided = function(tool_call_id, causes)
+            self:_show_causes(tool_call_id, causes)
+        end,
+    }, self._opts.get_config_dir)
     permissions:set_policy(POLICY)
     for _, root in ipairs(GrantSafety.tmp_roots()) do
         permissions:add_grant_scope(GrantSafety.compile_scope(root, root))
-    end
-    permissions.on_decided = function(tool_call_id, causes)
-        self:_show_causes(tool_call_id, causes)
     end
     self._permissions = permissions
     self:_mark_unmodified()

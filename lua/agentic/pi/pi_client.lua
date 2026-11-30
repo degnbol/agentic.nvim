@@ -1,6 +1,7 @@
 local AgentClient = require("agentic.agent_client")
 local Json = require("agentic.utils.json")
 local Logger = require("agentic.utils.logger")
+local PiAgents = require("agentic.pi.pi_agents")
 local PiDialogs = require("agentic.pi.pi_dialogs")
 local PiPermission = require("agentic.pi.pi_permission")
 local PiProcess = require("agentic.pi.pi_process")
@@ -22,6 +23,10 @@ local EXTENSIONS = {
 
 --- How long `load_session` waits for the resumed process to answer.
 local LOAD_TIMEOUT_MS = 10000
+
+--- The custom message types of notes between agents.
+--- @type table<string, true>
+local NOTE_TYPES = { ["agent-message"] = true, ["agent-report"] = true }
 
 --- A prompt sent and not yet taken in.
 --- @class agentic.pi.PiClient.Prompt
@@ -304,10 +309,13 @@ function PiClient:_finish_setup(session_id, setup, callback)
     --- @type agentic.AvailableCommand[]
     local commands = {}
     for _, command in ipairs(setup.commands) do
-        table.insert(commands, {
-            name = command.name,
-            description = command.description or "",
-        })
+        -- The host's own channel to the agent, not a command for the user.
+        if command.name ~= PiAgents.NOTE_COMMAND then
+            table.insert(commands, {
+                name = command.name,
+                description = command.description or "",
+            })
+        end
     end
     if subscriber.on_commands then
         subscriber.on_commands(commands)
@@ -317,8 +325,20 @@ end
 --- @param cwd string
 --- @param handlers agentic.AgentClient.ClientHandlers
 --- @param callback fun(result: agentic.SessionCreationResponse|nil, err: agentic.AgentClient.Error|nil)
-function PiClient:create_session(cwd, handlers, callback)
-    self:_open(cwd, {}, nil, function(session_id, setup, err)
+--- @param opts agentic.AgentClient.CreateOpts|nil
+function PiClient:create_session(cwd, handlers, callback, opts)
+    opts = opts or {}
+    local extra_args = {}
+    for _, pair in ipairs({
+        { "--model", opts.model },
+        { "--thinking", opts.thinking },
+        { "--agent-parent", opts.parent_session_id },
+    }) do
+        if pair[2] then
+            vim.list_extend(extra_args, pair)
+        end
+    end
+    self:_open(cwd, extra_args, nil, function(session_id, setup, err)
         if not session_id then
             Logger.notify(
                 "Failed to create session: " .. (err and err.message or ""),
@@ -465,6 +485,32 @@ function PiClient:send_prompt(session_id, prompt, delivery, callback)
     end)
 end
 
+--- Send `note` as a prompt that runs the note command. pi runs an extension
+--- command at once, also while the agent streams, so the prompt stays out
+--- of the session's turns; a run the note starts reaches them as
+--- `agent_start`.
+--- @param session_id string
+--- @param note agentic.pi.PiAgents.Note
+--- @param callback fun(err: agentic.AgentClient.Error|nil)
+function PiClient:send_note(session_id, note, callback)
+    local session = self._sessions[session_id]
+    if not session then
+        vim.schedule(function()
+            callback({
+                code = AgentClient.ERROR_CODES.TRANSPORT_ERROR,
+                message = "No pi process for this session",
+            })
+        end)
+        return
+    end
+    session.process:request({
+        type = "prompt",
+        message = PiAgents.note_command(note),
+    }, function(_, err)
+        callback(err)
+    end)
+end
+
 --- Compact the session's conversation: a summary takes the place of its
 --- older part. The subscriber's `on_compaction` gets the start and the
 --- end. pi stops a running turn first.
@@ -597,6 +643,19 @@ function PiClient:_on_event(session_id, process, event)
         )
     elseif event.type == "tool_execution_end" then
         subscriber.on_tool_call_update(PiToolCalls.from_end(event), session_id)
+    elseif
+        event.type == "message_end"
+        and event.message.role == "custom"
+        and NOTE_TYPES[event.message.customType]
+    then
+        if subscriber.on_agent_note then
+            local details = event.message.details or {}
+            subscriber.on_agent_note({
+                customType = event.message.customType,
+                from = details.from,
+                text = details.text,
+            })
+        end
     elseif event.type == "thinking_level_changed" then
         session.options.level = event.level
         if subscriber.on_config_options then
@@ -636,9 +695,10 @@ function PiClient:_on_event(session_id, process, event)
     end
 end
 
---- Answer an extension UI request. A permission request goes to the
---- subscriber, and is rejected when the session has none. Other dialogs go
---- to the user.
+--- Answer an extension UI request. A permission request or an agent
+--- operation goes to the subscriber, and is refused when the session has no
+--- subscriber, its process is not `process`, or the subscriber takes no
+--- agent operations. Other dialogs go to the user.
 --- @param session_id string|nil Nil while the session is being set up
 --- @param process agentic.pi.PiProcess
 --- @param request table An `extension_ui_request`
@@ -646,6 +706,27 @@ end
 function PiClient:_on_ui_request(session_id, process, request, shown_notices)
     local session = session_id and self._sessions[session_id]
     local subscriber = session_id and self.subscribers[session_id]
+    local op = PiAgents.parse(request)
+    if op then
+        if
+            not (
+                session
+                and subscriber
+                and session.process == process
+                and subscriber.on_agent_request
+            )
+        then
+            process:respond_ui(
+                request.id,
+                PiAgents.to_response(nil, "This session runs no agents")
+            )
+            return
+        end
+        subscriber.on_agent_request(op, function(reply, err)
+            process:respond_ui(request.id, PiAgents.to_response(reply, err))
+        end)
+        return
+    end
     local call = PiPermission.parse(request)
     if not call then
         PiDialogs.show(request, function(response)

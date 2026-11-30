@@ -41,9 +41,7 @@ describe("agentic.session_recovery", function()
                     timestamp = 1,
                     messages = { { type = "user", text = "hi" } },
                 },
-                permission_manager = {
-                    cancel_requests = spy.new(function() end),
-                },
+                cancel_permission_requests = spy.new(function() end),
                 todo_list = { clear = function() end },
                 config_options = {
                     current_model_id = function()
@@ -88,9 +86,7 @@ describe("agentic.session_recovery", function()
 
                 assert.equal(client, session.agent)
                 assert.is_nil(session.session_id)
-                assert
-                    .spy(session.permission_manager.cancel_requests).was
-                    .called(1)
+                assert.spy(session.cancel_permission_requests).was.called(1)
                 assert.equal("old", client.close_session.calls[1][2])
                 assert.spy(session.new_session).was.called(0)
 

@@ -93,7 +93,9 @@ describe("agentic.GrantCommand", function()
                 clear_grant_scopes = PermissionManager.clear_grant_scopes,
                 get_grant_scopes = PermissionManager.get_grant_scopes,
             } --[[@as agentic.ui.PermissionManager]]
-            grants = GrantCommand:new(permission_manager, {
+            grants = GrantCommand:new(function()
+                return permission_manager
+            end, {
                 write_notice = spy.new(function(_, notice)
                     table.insert(notices, notice)
                 end),

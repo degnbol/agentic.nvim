@@ -6,78 +6,32 @@ local AgentsPanel = require("agentic.ui.agents_panel")
 local Logger = require("agentic.utils.logger")
 local SessionRegistry = require("agentic.session_registry")
 
---- @type agentic.ui.MessageWriter.SubagentInfo
-local info = { label = "map UI", mode = "blocking", confirmed = true }
-
---- @param child_id string
---- @param state string
---- @param subagent agentic.ui.MessageWriter.SubagentInfo|nil Default `info`
---- @return agentic.Subagents.Entry
-local function entry(child_id, state, subagent)
-    --- @type agentic.Subagents.Entry
+--- @param session_id integer
+--- @param state "working"|"idle"
+--- @param title string|nil Default `agent <session_id>`
+--- @return agentic.ui.AgentsPanel.Entry
+local function entry(session_id, state, title)
+    --- @type agentic.ui.AgentsPanel.Entry
     local e = {
-        child_id = child_id,
+        session_id = session_id,
         state = state,
-        subagent = subagent or info,
-        name = "agentic://c1/subagent/" .. child_id,
+        name = "agentic://c" .. session_id,
+        title = title or ("agent " .. session_id),
     }
     return e
 end
 
 describe("agentic.ui.AgentsPanel", function()
     describe("lines", function()
-        it("aligns state, mode, type, name and label", function()
+        it("aligns state, name and title", function()
             assert.same(
                 {
-                    "working    Blocking?   Explore        agentic://c1/subagent/a  Map UI",
-                    "completed  Background  code-reviewer  agentic://c1/subagent/b  Review",
+                    "working  agentic://c1   agent 1",
+                    "idle     agentic://c12  Review",
                 },
                 AgentsPanel.lines({
-                    entry("a", "working", {
-                        mode = "blocking",
-                        confirmed = false,
-                        agent_type = "Explore",
-                        label = "Map UI",
-                    }),
-                    entry("b", "completed", {
-                        mode = "background",
-                        confirmed = true,
-                        agent_type = "code-reviewer",
-                        label = "Review",
-                    }),
-                })
-            )
-        end)
-
-        it("labels an entry without a block `Agent`", function()
-            local e = entry("a", "ended")
-            e.subagent = nil
-            assert.same(
-                {
-                    "ended                       agentic://c1/subagent/a  Agent",
-                    "working  Blocking  Explore  agentic://c1/subagent/b  map UI",
-                },
-                AgentsPanel.lines({
-                    e,
-                    entry("b", "working", {
-                        mode = "blocking",
-                        confirmed = true,
-                        agent_type = "Explore",
-                        label = "map UI",
-                    }),
-                })
-            )
-        end)
-
-        it("drops the type column while no entry has a type", function()
-            assert.same(
-                {
-                    "working    Blocking  agentic://c1/subagent/a  map UI",
-                    "completed  Blocking  agentic://c1/subagent/b  map UI",
-                },
-                AgentsPanel.lines({
-                    entry("a", "working"),
-                    entry("b", "completed"),
+                    entry(1, "working"),
+                    entry(12, "idle", "Review"),
                 })
             )
         end)
@@ -93,33 +47,33 @@ describe("agentic.ui.AgentsPanel", function()
         local open
         --- @type TestStub
         local notify_stub
-        --- Listed transcripts by child id.
-        --- @type table<string, integer>
-        local transcripts
+        --- Listed chats by session id.
+        --- @type table<integer, integer>
+        local chats
 
         before_each(function()
             owner_id = owner_id + 1
             bufnr = vim.api.nvim_create_buf(false, true)
             vim.b[bufnr].agentic_session_id = owner_id
-            transcripts = {}
-            for _, id in ipairs({ "a", "b", "c" }) do
-                transcripts[id] = vim.api.nvim_create_buf(true, true)
+            chats = {}
+            for _, id in ipairs({ 1, 2, 3 }) do
+                chats[id] = vim.api.nvim_create_buf(true, true)
             end
             open = spy.new(function() end)
             panel = AgentsPanel:new(function()
                 return bufnr
             end, {
-                buf_of = function(child_id)
-                    return transcripts[child_id]
+                buf_of = function(session_id)
+                    return chats[session_id]
                 end,
-                open = open --[[@as fun(child_id: string)]],
+                open = open --[[@as fun(session_id: integer, tab: boolean)]],
             })
             SessionRegistry.by_id[owner_id] = { agents_panel = panel } --[[@as agentic.SessionManager]]
             panel:bind_keymaps(bufnr)
             panel:render({
-                entry("a", "completed"),
-                entry("b", "working"),
-                entry("c", "failed"),
+                entry(1, "idle"),
+                entry(2, "working"),
+                entry(3, "idle"),
             })
             vim.cmd("tabnew")
             vim.api.nvim_win_set_buf(0, bufnr)
@@ -131,50 +85,41 @@ describe("agentic.ui.AgentsPanel", function()
             SessionRegistry.by_id[owner_id] = nil
             vim.cmd("tabonly")
             vim.api.nvim_buf_delete(bufnr, { force = true })
-            for _, transcript in pairs(transcripts) do
-                vim.api.nvim_buf_delete(transcript, { force = true })
+            for _, chat in pairs(chats) do
+                vim.api.nvim_buf_delete(chat, { force = true })
             end
         end)
 
-        --- The child ids whose transcript is no longer listed, sorted.
-        --- @return string[]
+        --- The session ids whose chat is no longer listed, sorted.
+        --- @return integer[]
         local function deleted()
             local ids = vim.tbl_filter(function(id)
-                return not vim.bo[transcripts[id]].buflisted
-            end, vim.tbl_keys(transcripts))
+                return not vim.bo[chats[id]].buflisted
+            end, vim.tbl_keys(chats))
             table.sort(ids)
             return ids
         end
 
         it("deletes the row under the cursor with dd", function()
             vim.cmd("normal dd")
-            assert.same({ "a" }, deleted())
-            assert.is_false(vim.api.nvim_buf_is_loaded(transcripts.a))
+            assert.same({ 1 }, deleted())
+            assert.is_false(vim.api.nvim_buf_is_loaded(chats[1]))
         end)
 
         it("deletes the rows of a motion", function()
             vim.api.nvim_win_set_cursor(0, { 2, 0 })
             vim.cmd("normal dj")
-            assert.same({ "c" }, deleted())
-            assert.equal(1, notify_stub.call_count)
-            assert.truthy(notify_stub.calls[1][1]:find("map UI", 1, true))
+            assert.same({ 2, 3 }, deleted())
         end)
 
         it("deletes a visual selection", function()
             vim.cmd("normal Vjjd")
-            assert.same({ "a", "c" }, deleted())
+            assert.same({ 1, 2, 3 }, deleted())
         end)
 
-        it("keeps a working row and names it", function()
-            vim.api.nvim_win_set_cursor(0, { 2, 0 })
-            vim.cmd("normal dd")
-            assert.same({}, deleted())
-            assert.equal(1, notify_stub.call_count)
-        end)
-
-        it("notifies a transcript that refuses the delete", function()
-            vim.bo[transcripts.a].buftype = "acwrite"
-            vim.bo[transcripts.a].modified = true
+        it("notifies a chat that refuses the delete", function()
+            vim.bo[chats[1]].buftype = "acwrite"
+            vim.bo[chats[1]].modified = true
 
             vim.cmd("normal dd")
 
@@ -183,14 +128,19 @@ describe("agentic.ui.AgentsPanel", function()
             assert.equal(vim.log.levels.ERROR, notify_stub.calls[1][2])
         end)
 
-        it("opens the row's transcript with gf and <CR>", function()
-            vim.api.nvim_win_set_cursor(0, { 3, 0 })
-            vim.cmd("normal gf")
-            vim.cmd('execute "normal \\<CR>"')
-            assert.equal(2, open.call_count)
-            assert.equal("c", open.calls[1][1])
-            assert.equal("c", open.calls[2][1])
-        end)
+        it(
+            "opens the row's chat with gf and <CR>, in a tab with <C-w>gf",
+            function()
+                vim.api.nvim_win_set_cursor(0, { 3, 0 })
+                vim.cmd("normal gf")
+                vim.cmd('execute "normal \\<CR>"')
+                vim.cmd('execute "normal \\<C-w>gf"')
+                assert.equal(3, open.call_count)
+                assert.same({ 3, false, n = 2 }, open.calls[1])
+                assert.same({ 3, false, n = 2 }, open.calls[2])
+                assert.same({ 3, true, n = 2 }, open.calls[3])
+            end
+        )
 
         it("does nothing in a buffer of no session", function()
             SessionRegistry.by_id[owner_id] = nil
@@ -211,15 +161,24 @@ describe("agentic.ui.AgentsPanel", function()
                 open = function() end,
             })
 
-            panel:render({ entry("a", "working") })
+            panel:render({ entry(1, "working") })
             assert.same(
-                AgentsPanel.lines({ entry("a", "working") }),
+                AgentsPanel.lines({ entry(1, "working") }),
+                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            )
+
+            panel:render({})
+            assert.same(
+                { "No agents spawned yet" },
                 vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
             )
 
             target = nil
-            panel:render({})
-            assert.equal(1, #vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
+            panel:render({ entry(1, "working") })
+            assert.same(
+                { "No agents spawned yet" },
+                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            )
             vim.api.nvim_buf_delete(bufnr, { force = true })
         end)
     end)

@@ -119,7 +119,7 @@ function M.renew_session(sm, on_created)
     local epoch = sm._session_epoch
     local model = sm.config_options:current_model_id()
     sm.session_id = nil
-    sm.permission_manager:cancel_requests()
+    sm:cancel_permission_requests()
     sm.todo_list:clear()
 
     local function create()

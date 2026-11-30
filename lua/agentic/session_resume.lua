@@ -115,6 +115,16 @@ function SessionResume.format_preview(messages)
             table.insert(lines, "## " .. title)
             vim.list_extend(lines, rest)
             table.insert(lines, "")
+        elseif msg.type == "agent_note" then
+            table.insert(
+                lines,
+                ("## %s from agent %s"):format(
+                    ChatHistory.note_kind(msg),
+                    msg.from
+                )
+            )
+            vim.list_extend(lines, vim.split(msg.text, "\n", { plain = true }))
+            table.insert(lines, "")
         elseif msg.type == "subagent_end" then
             table.insert(lines, "## " .. msg.state)
             if msg.error then
@@ -537,6 +547,8 @@ function SessionResume.replay_messages(writer, messages, peer_detail)
             SideRecords.write(writer, msg.records)
         elseif msg.type == "fork_link" then
             writer:write_fork_link(msg)
+        elseif msg.type == "agent_note" then
+            writer:write_agent_note(msg, true)
         end
     end
     -- Neither caller finalizes the turn, so a history ending on a thought would

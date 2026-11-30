@@ -57,11 +57,18 @@ function AgentClient:stop()
     not_implemented("stop")
 end
 
+--- How a new session starts. Unset fields take the provider's defaults.
+--- @class agentic.AgentClient.CreateOpts
+--- @field model? string The model, as the `model` config option's value
+--- @field thinking? string The thinking level, as the `thought_level` config option's value
+--- @field parent_session_id? string The session id of the agent that spawned this one
+
 --- Start a session in `cwd` and subscribe `handlers` to it.
 --- @param _cwd string Working directory of the session
 --- @param _handlers agentic.AgentClient.ClientHandlers
 --- @param _callback fun(result: agentic.SessionCreationResponse|nil, err: agentic.AgentClient.Error|nil)
-function AgentClient:create_session(_cwd, _handlers, _callback)
+--- @param _opts agentic.AgentClient.CreateOpts|nil
+function AgentClient:create_session(_cwd, _handlers, _callback, _opts)
     not_implemented("create_session")
 end
 
@@ -95,6 +102,15 @@ end
 --- @param _callback fun(result: table|nil, err: agentic.AgentClient.Error|nil) Gets the answer, or an error when the prompt is never taken in (`REQUEST_CANCELLED` when a stop ended it before)
 function AgentClient:send_prompt(_session_id, _prompt, _delivery, _callback)
     not_implemented("send_prompt")
+end
+
+--- Deliver a note from another agent to the session. The note starts a run
+--- when the agent is idle, and waits for the run to end when it is busy.
+--- @param _session_id string
+--- @param _note agentic.pi.PiAgents.Note
+--- @param _callback fun(err: agentic.AgentClient.Error|nil) Runs when the agent has taken the note, or with the error
+function AgentClient:send_note(_session_id, _note, _callback)
+    not_implemented("send_note")
 end
 
 --- Set a config option value of a session.
@@ -176,6 +192,8 @@ end
 --- @field on_usage_lifted? fun(): nil The provider account's usage limit lifted
 --- @field on_turn_state? fun(state: agentic.AgentClient.TurnState): nil The root session's foreground work changed state
 --- @field on_prompt_taken? fun(): nil The agent took in the oldest prompt sent to the root session and not yet taken
+--- @field on_agent_note? fun(note: agentic.pi.PiAgents.Note): nil The agent took in a note from another agent
+--- @field on_agent_request? fun(op: agentic.pi.PiAgents.Op, respond: fun(reply: table|nil, err: string|nil)): nil The agent asks to spawn, message or stop an agent; `respond` answers it once, with `{ id? }` or the error
 
 --- Error codes: JSON-RPC's, and the client's own
 AgentClient.ERROR_CODES = {

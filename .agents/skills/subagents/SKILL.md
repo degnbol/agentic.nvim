@@ -51,8 +51,9 @@ subagent context as a `BackgroundSession`.
 
 ## Providers
 
-`PiClient` announces no child sessions: `pi/agents.ts` runs agents inside
-the pi process, and no transcript shows them yet.
+`PiClient` announces no child sessions. An agent that `spawn_agent` starts
+is not a subagent: it is a chat session on its own pi process, linked to its
+spawner by `SessionManager.parent_id` (`:h agentic-spawned-agents`).
 
 ## Event flow
 

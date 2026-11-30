@@ -6,26 +6,21 @@ local Theme = require("agentic.theme")
 
 --- The /grant command: adds, lists and removes the session's grant scopes.
 --- @class agentic.GrantCommand
---- @field _permission_manager agentic.ui.PermissionManager
+--- @field _permissions fun(): agentic.ui.PermissionManager
 --- @field _message_writer agentic.ui.MessageWriter
 --- @field _get_cwd fun(): string
 --- @field _is_mid_turn fun(): boolean
 local GrantCommand = {}
 GrantCommand.__index = GrantCommand
 
---- @param permission_manager agentic.ui.PermissionManager Holds the grant scopes
+--- @param permissions fun(): agentic.ui.PermissionManager The manager that holds the grant scopes, called at each use
 --- @param message_writer agentic.ui.MessageWriter Chat the notices go to
 --- @param get_cwd fun(): string Session cwd; `.`, `root` and relative arguments resolve against it
 --- @param is_mid_turn fun(): boolean The `mid_turn` of a notice written now
 --- @return agentic.GrantCommand
-function GrantCommand:new(
-    permission_manager,
-    message_writer,
-    get_cwd,
-    is_mid_turn
-)
+function GrantCommand:new(permissions, message_writer, get_cwd, is_mid_turn)
     return setmetatable({
-        _permission_manager = permission_manager,
+        _permissions = permissions,
         _message_writer = message_writer,
         _get_cwd = get_cwd,
         _is_mid_turn = is_mid_turn,
@@ -87,7 +82,7 @@ function GrantCommand:_add(input, quiet)
     end
 
     local scope = GrantSafety.compile_scope(pattern, input)
-    local added = self._permission_manager:add_grant_scope(scope)
+    local added = self._permissions():add_grant_scope(scope)
 
     if not vim.uv.fs_stat(scope.root) then
         Logger.notify(
@@ -132,7 +127,7 @@ end
 
 --- Remove every grant scope.
 function GrantCommand:_clear()
-    self._permission_manager:clear_grant_scopes()
+    self._permissions():clear_grant_scopes()
     self:_notice("grant cleared", true)
 end
 
@@ -146,7 +141,7 @@ function GrantCommand:_show_picker(on_done)
 
     --- @type table<string, agentic.utils.GrantSafety.Scope>
     local active = {}
-    for _, scope in ipairs(self._permission_manager:get_grant_scopes()) do
+    for _, scope in ipairs(self._permissions():get_grant_scopes()) do
         active[scope.key] = scope
     end
 
@@ -175,7 +170,7 @@ function GrantCommand:_show_picker(on_done)
     end
     add_toggle(".", (GrantCommand.resolve_input(".", cwd)))
     add_toggle("root", (GrantCommand.resolve_input("root", cwd)))
-    for _, scope in ipairs(self._permission_manager:get_grant_scopes()) do
+    for _, scope in ipairs(self._permissions():get_grant_scopes()) do
         add_toggle(scope.display, scope.key)
     end
     table.insert(items, { kind = "path", label = "Path or glob…" })
@@ -201,7 +196,7 @@ function GrantCommand:_show_picker(on_done)
                 end
             end)
         elseif active[choice.key] then
-            self._permission_manager:remove_grant_scope(choice.key)
+            self._permissions():remove_grant_scope(choice.key)
             self:_notice("grant removed: " .. active[choice.key].display, true)
             on_done()
         else

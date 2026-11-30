@@ -122,7 +122,7 @@ local ConfigDefault = {
     --- @field win_opts? agentic.UserConfig.WinOpts
 
     --- @class agentic.UserConfig.Windows.Agents
-    --- @field auto_open boolean Open the panel when a subagent starts work
+    --- @field auto_open boolean Open the panel when an agent is spawned
     --- @field max_height number
     --- @field win_opts? agentic.UserConfig.WinOpts
 
@@ -166,6 +166,14 @@ local ConfigDefault = {
         todos = { display = true, max_height = 10, win_opts = {} },
         subagent = { win_opts = {} },
         agents = { auto_open = true, max_height = 10, win_opts = {} },
+    },
+
+    --- Agents that `spawn_agent` starts: each is a chat session of its own.
+    --- @class agentic.UserConfig.Agents
+    --- @field show_on_spawn boolean Show a spawned agent's chat in a new window next to its spawner's chat
+    --- @type agentic.UserConfig.Agents
+    agents = {
+        show_on_spawn = false,
     },
 
     --- @type agentic.UserConfig.Keymaps

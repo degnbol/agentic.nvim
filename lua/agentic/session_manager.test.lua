@@ -1771,22 +1771,50 @@ describe("agentic.SessionManager", function()
     end)
 
     describe("agents panel", function()
+        local SessionRegistry = require("agentic.session_registry")
+
         --- @type TestStub
         local notify_stub
+        --- @type TestStub
+        local children_stub
 
         before_each(function()
             notify_stub = spy.stub(Logger, "notify")
+            children_stub = spy.stub(SessionRegistry, "children")
         end)
 
         after_each(function()
             notify_stub:revert()
+            children_stub:revert()
         end)
 
-        --- A session whose subagents give `entries`, its agents panel open
-        --- when `open`.
-        --- @param entries agentic.Subagents.Entry[]
+        --- A spawned agent, working, with id 7, chat name `n` and title `t`.
+        local child = {
+            id = 7,
+            widget = {
+                buf_nrs = { agent = 1 },
+                buffer_name = function()
+                    return "n"
+                end,
+            },
+            _in_flight = function()
+                return true
+            end,
+            _buf_title = function()
+                return "t"
+            end,
+        }
+
+        --- @type agentic.ui.AgentsPanel.Entry
+        local entry =
+            { session_id = 7, state = "working", name = "n", title = "t" }
+
+        --- A session that spawned `children`, its agents panel open when
+        --- `open`.
+        --- @param children table[]
         --- @param open boolean
-        local function make_session(entries, open)
+        local function make_session(children, open)
+            children_stub:returns(children)
             local session = {
                 widget = {
                     close_panel = spy.new(function() end),
@@ -1797,22 +1825,14 @@ describe("agentic.SessionManager", function()
                     end,
                 },
                 agents_panel = { render = spy.new(function() end) },
-                _subagents = {
-                    entries = function()
-                        return entries
-                    end,
-                },
                 render_agents = SessionManager.render_agents,
                 toggle_agents = SessionManager.toggle_agents,
             }
             return session
         end
 
-        --- @type agentic.Subagents.Entry
-        local entry = { child_id = "c1", state = "working", name = "n" }
-
-        it("renders the entries and fits the panel", function()
-            local session = make_session({ entry }, true)
+        it("renders the spawned agents and fits the panel", function()
+            local session = make_session({ child }, true)
 
             session:render_agents()
 
@@ -1823,40 +1843,24 @@ describe("agentic.SessionManager", function()
             assert.spy(session.widget.close_panel).was.called(0)
         end)
 
-        it("closes the panel without an entry", function()
+        it("keeps the panel open without an agent", function()
             local session = make_session({}, true)
 
             session:render_agents()
 
             assert
-                .spy(session.widget.close_panel).was
-                .called_with(session.widget, "agents")
+                .spy(session.agents_panel.render).was
+                .called_with(session.agents_panel, {})
+            assert.spy(session.widget.close_panel).was.called(0)
         end)
 
-        it("toggles the panel with an entry", function()
-            local session = make_session({ entry }, false)
+        it("opens the empty panel without a notification", function()
+            local session = make_session({}, false)
 
             session:toggle_agents()
 
             assert.spy(session.widget.toggle_panel).was.called(1)
             assert.spy(notify_stub).was.called(0)
-        end)
-
-        it("notifies, and opens nothing, without an entry", function()
-            local session = make_session({}, false)
-
-            session:toggle_agents()
-
-            assert.spy(session.widget.toggle_panel).was.called(0)
-            assert.spy(notify_stub).was.called(1)
-        end)
-
-        it("closes an open panel without an entry", function()
-            local session = make_session({}, true)
-
-            session:toggle_agents()
-
-            assert.spy(session.widget.toggle_panel).was.called(1)
         end)
     end)
 
@@ -3354,6 +3358,95 @@ describe("agentic.SessionManager", function()
             session:_handle_input_submit("hello")
             run_turn(session, failed_turn("some error"))
             assert.spy(bell_stub).was.called(1)
+        end)
+
+        describe("of a spawned agent", function()
+            --- A spawned agent whose reply so far is `reply`, its reports
+            --- recorded by `_report_to_parent`.
+            --- @param reply string|nil
+            --- @return agentic.SessionManager
+            local function make_agent(reply)
+                local session = make_session()
+                session.parent_id = 99
+                session.chat_history.last_agent_text = function()
+                    return reply
+                end
+                session._report_to_parent = spy.new(function() end)
+                return session
+            end
+
+            it("rings no bell at its turn end and reports its reply", function()
+                local session = make_agent("done")
+                session:_handle_input_submit("hello")
+                run_turn(session)
+                assert.spy(bell_stub).was.called(0)
+                assert
+                    .spy(session._report_to_parent).was
+                    .called_with(session, "done")
+            end)
+
+            it("reports the error text of a failed run", function()
+                local session = make_agent("partial")
+                session:_handle_input_submit("hello")
+                run_turn(session, failed_turn("overloaded"))
+                assert
+                    .spy(session._report_to_parent).was
+                    .called_with(session, "overloaded")
+            end)
+
+            it("reports nothing for an interrupted run", function()
+                local session = make_agent("partial")
+                session:_handle_input_submit("hello")
+                run_turn(session, { stop_reason = "cancelled" })
+                assert.spy(session._report_to_parent).was.called(0)
+            end)
+
+            it("reports a task that failed before it was taken in", function()
+                local sink = {}
+                local session = make_agent(nil)
+                session.agent.send_prompt = function(_, _, _, _, cb)
+                    table.insert(sink, cb)
+                end
+                session.send_from = SessionManager.send_from
+                session:send_from("agent", "the task")
+                sink[1](nil, {
+                    code = AgentClient.ERROR_CODES.INTERNAL_ERROR,
+                    message = "no model",
+                })
+                assert
+                    .spy(session._report_to_parent).was
+                    .called_with(session, "no model")
+            end)
+
+            --- @param host_win integer|nil
+            --- @return agentic.SessionManager
+            local function with_float(host_win)
+                local session = make_agent(nil)
+                session._permission_owner = {}
+                session.permission_manager.current_request =
+                    { owner = session._permission_owner }
+                session.permission_manager.permission_float = {
+                    host_win = function()
+                        return host_win
+                    end,
+                }
+                return session
+            end
+
+            it("rings for a permission request", function()
+                with_float(nil):_notify_attention(false)
+                assert.spy(bell_stub).was.called(1)
+            end)
+
+            it(
+                "rings no bell for a permission request in the float's window",
+                function()
+                    with_float(vim.api.nvim_get_current_win()):_notify_attention(
+                        false
+                    )
+                    assert.spy(bell_stub).was.called(0)
+                end
+            )
         end)
     end)
 
@@ -5151,7 +5244,6 @@ describe("agentic.SessionManager", function()
             local config_dir = vim.fn.tempname()
             local pm = PermissionManager:new(
                 MessageWriter:new(bufnr),
-                { agent = bufnr },
                 nil,
                 function()
                     return config_dir
@@ -5230,14 +5322,9 @@ describe("agentic.SessionManager", function()
             bufnr = vim.api.nvim_create_buf(false, true)
             local writer = MessageWriter:new(bufnr)
             local config_dir = vim.fn.tempname()
-            local pm = PermissionManager:new(
-                writer,
-                { agent = bufnr },
-                nil,
-                function()
-                    return config_dir
-                end
-            )
+            local pm = PermissionManager:new(writer, nil, function()
+                return config_dir
+            end)
             local noop = function() end
             session = {
                 message_writer = writer,
@@ -5264,7 +5351,7 @@ describe("agentic.SessionManager", function()
                 _background_job_record = SessionManager._background_job_record,
             } --[[@as agentic.SessionManager]]
             with_subagents(session)
-            pm.on_decided = function(id, causes)
+            pm.owner.on_decided = function(id, causes)
                 session:_on_permission_decided(id, causes)
             end
         end)
@@ -7433,6 +7520,367 @@ describe("agentic.SessionManager", function()
             session:destroy()
 
             assert.same({ "listener", "cancel", "widget" }, order)
+        end)
+    end)
+
+    describe("spawned agents", function()
+        local SessionRegistry = require("agentic.session_registry")
+
+        --- @type TestStub
+        local create_stub
+        --- @type TestStub
+        local destroy_stub
+        --- @type agentic.SessionManager.Opts|nil
+        local spawn_opts
+        --- @type table
+        local child
+        --- @type { [1]: table|nil, [2]: string|nil }[]
+        local replies
+
+        --- @param reply table|nil
+        --- @param err string|nil
+        local function respond(reply, err)
+            table.insert(replies, { reply, err })
+        end
+
+        --- A session that runs agents: id 1, pi id `p-1`.
+        --- @return agentic.SessionManager
+        local function make_spawner()
+            local session = {
+                id = 1,
+                session_id = "p-1",
+                _cwd = "/work",
+                destroyed = false,
+                config_options = {
+                    current_model_id = function()
+                        return "anthropic/opus"
+                    end,
+                    current_thought_level = function()
+                        return "high"
+                    end,
+                },
+                widget = { open_panel = function() end },
+                on_child_changed = spy.new(function() end),
+                _on_agent_request = SessionManager._on_agent_request,
+                _spawn_agent = SessionManager._spawn_agent,
+            }
+            return session --[[@as agentic.SessionManager]]
+        end
+
+        before_each(function()
+            replies = {}
+            spawn_opts = nil
+            child = {
+                id = 2,
+                session_id = "p-2",
+                parent_id = 1,
+                send_from = spy.new(function() end),
+                stop_generation = spy.new(function() end),
+                receive_note = spy.new(function(_, _, on_sent)
+                    on_sent(nil)
+                end),
+            }
+            create_stub = spy.stub(SessionRegistry, "create")
+            create_stub:invokes(function(opts)
+                spawn_opts = opts
+                return child
+            end)
+            destroy_stub = spy.stub(SessionRegistry, "destroy")
+            SessionRegistry.by_id[2] = child --[[@as agentic.SessionManager]]
+        end)
+
+        after_each(function()
+            create_stub:revert()
+            destroy_stub:revert()
+            SessionRegistry.by_id[2] = nil
+        end)
+
+        it("spawns with the spawner's cwd, model and thinking level", function()
+            local spawner = make_spawner()
+            spawner:_on_agent_request(
+                { op = "spawn", prompt = "task" },
+                respond
+            )
+
+            local opts = spawn_opts --[[@as agentic.SessionManager.Opts]]
+            assert.equal("/work", opts.cwd)
+            assert.equal("anthropic/opus", opts.model)
+            assert.equal("high", opts.thinking)
+            assert.equal(1, opts.parent_id)
+            assert.equal("p-1", opts.parent_session_id)
+            assert.spy(spawner.on_child_changed).was.called(1)
+            assert.same({}, replies)
+
+            opts.on_ready(nil)
+
+            assert.spy(child.send_from).was.called_with(child, "agent", "task")
+            assert.same({ { { id = "p-2" } } }, replies)
+        end)
+
+        it(
+            "answers an error and destroys an agent that did not start",
+            function()
+                make_spawner():_on_agent_request(
+                    { op = "spawn", prompt = "t" },
+                    respond
+                )
+                spawn_opts.on_ready("no pi")
+
+                assert.is_nil(replies[1][1])
+                assert.truthy(replies[1][2]:find("no pi", 1, true))
+                assert.spy(destroy_stub).was.called_with(child)
+                assert.spy(child.send_from).was.called(0)
+            end
+        )
+
+        it("answers an error when the task is held", function()
+            child.send_from = spy.new(function()
+                return "the usage limit holds"
+            end)
+            make_spawner():_on_agent_request(
+                { op = "spawn", prompt = "t" },
+                respond
+            )
+            spawn_opts.on_ready(nil)
+
+            assert.truthy(replies[1][2]:find("usage limit", 1, true))
+            assert.spy(destroy_stub).was.called_with(child)
+        end)
+
+        it("stops an agent it spawned", function()
+            make_spawner():_on_agent_request(
+                { op = "stop", id = "p-2" },
+                respond
+            )
+            assert.spy(child.stop_generation).was.called(1)
+            assert.same({ { { id = "p-2" } } }, replies)
+        end)
+
+        it("refuses to stop an agent another session spawned", function()
+            child.parent_id = 5
+            make_spawner():_on_agent_request(
+                { op = "stop", id = "p-2" },
+                respond
+            )
+            assert.spy(child.stop_generation).was.called(0)
+            assert.is_nil(replies[1][1])
+            assert.is_not_nil(replies[1][2])
+        end)
+
+        it("sends a message as a note from the sender", function()
+            make_spawner():_on_agent_request(
+                { op = "send", to = "p-2", text = "hi" },
+                respond
+            )
+            assert.same({
+                customType = "agent-message",
+                text = "hi",
+                from = "p-1",
+            }, child.receive_note.calls[1][2])
+            assert.same({ { {} } }, replies)
+        end)
+
+        it("answers an error for a message to no agent", function()
+            make_spawner():_on_agent_request(
+                { op = "send", to = "p-9", text = "hi" },
+                respond
+            )
+            assert.is_nil(replies[1][1])
+            assert.truthy(replies[1][2]:find("p-9", 1, true))
+        end)
+
+        describe("receive_note", function()
+            --- @return agentic.SessionManager, TestSpy send_note
+            local function make_receiver()
+                local send_note = spy.new(function(_, _, _, cb)
+                    cb(nil)
+                end)
+                local session = {
+                    session_id = nil,
+                    _loading = false,
+                    agent = { send_note = send_note },
+                    receive_note = SessionManager.receive_note,
+                }
+                ---@diagnostic disable-next-line: return-type-mismatch -- a partial session
+                return session, send_note
+            end
+
+            --- @type agentic.pi.PiAgents.Note
+            local note =
+                { customType = "agent-report", text = "r", from = "p-2" }
+
+            it("holds a note until the session has a pi session", function()
+                local session, send_note = make_receiver()
+                session:receive_note(note)
+                assert.spy(send_note).was.called(0)
+                assert.same({ note }, session._held_notes)
+            end)
+
+            it("holds a note while the session loads", function()
+                local session, send_note = make_receiver()
+                session.session_id = "p-1"
+                session._loading = true
+                session:receive_note(note)
+                assert.spy(send_note).was.called(0)
+            end)
+
+            it("sends a note to a live session", function()
+                local session, send_note = make_receiver()
+                session.session_id = "p-1"
+                local sent = spy.new(function() end)
+                session:receive_note(note, sent --[[@as fun(err: string|nil)]])
+                assert.equal("p-1", send_note.calls[1][2])
+                assert.same(note, send_note.calls[1][3])
+                assert.spy(sent).was.called_with(nil)
+            end)
+        end)
+
+        describe("links", function()
+            --- @type integer[]
+            local bufs
+
+            --- A registered session with its own chat buffer.
+            --- @param id integer
+            --- @param parent_id integer|nil
+            --- @return table
+            local function make_linked(id, parent_id)
+                -- Not a scratch buffer: those ignore 'modified'.
+                local chat = vim.api.nvim_create_buf(false, false)
+                vim.bo[chat].buftype = "acwrite"
+                table.insert(bufs, chat)
+                local session = {
+                    id = id,
+                    parent_id = parent_id,
+                    destroyed = false,
+                    chat_history = {
+                        dirty = false,
+                        has_prompt = function()
+                            return false
+                        end,
+                    },
+                    widget = { buf_nrs = { agent = chat } },
+                    _subagents = {
+                        any_open = function()
+                            return false
+                        end,
+                        set_modified = function() end,
+                    },
+                    _foreground = "idle",
+                    _untaken = {},
+                    _in_flight = SessionManager._in_flight,
+                    _sync_modified = SessionManager._sync_modified,
+                    render_agents = spy.new(function() end),
+                    on_child_changed = SessionManager.on_child_changed,
+                    cancel_permission_requests = spy.new(function() end),
+                    new_session = spy.new(function() end),
+                    _drain_queue = function() end,
+                    _command_new = SessionManager._command_new,
+                }
+                SessionRegistry.by_id[id] = session --[[@as agentic.SessionManager]]
+                return session
+            end
+
+            before_each(function()
+                bufs = {}
+            end)
+
+            after_each(function()
+                for _, id in ipairs({ 11, 12, 13 }) do
+                    SessionRegistry.by_id[id] = nil
+                end
+                for _, buf in ipairs(bufs) do
+                    vim.api.nvim_buf_delete(buf, { force = true })
+                end
+            end)
+
+            it(
+                "keeps every ancestor's chat modified while an agent works",
+                function()
+                    local root = make_linked(11, nil)
+                    local middle = make_linked(12, 11)
+                    local grandchild = make_linked(13, 12)
+
+                    grandchild._foreground = "running"
+                    middle:on_child_changed()
+                    assert.is_true(vim.bo[root.widget.buf_nrs.agent].modified)
+                    assert.is_true(vim.bo[middle.widget.buf_nrs.agent].modified)
+
+                    grandchild._foreground = "idle"
+                    middle:on_child_changed()
+                    assert.is_false(vim.bo[root.widget.buf_nrs.agent].modified)
+                end
+            )
+
+            it("/new cuts the link to the spawner", function()
+                local parent = make_linked(11, nil)
+                local agent = make_linked(12, 11)
+
+                agent:_command_new("")
+
+                assert.is_nil(agent.parent_id)
+                assert.spy(agent.cancel_permission_requests).was.called(1)
+                assert.spy(parent.render_agents).was.called(1)
+                assert.spy(agent.new_session).was.called(1)
+            end)
+
+            it("/new ends the agents of the session", function()
+                local root = make_linked(11, nil)
+                make_linked(12, 11)
+                make_linked(13, 12)
+                local destroy = spy.stub(SessionRegistry, "destroy")
+
+                root:_command_new("")
+                destroy:revert()
+
+                assert.spy(destroy).was.called(1)
+                assert.equal(12, destroy.calls[1][1].id)
+                assert.spy(root.new_session).was.called(1)
+            end)
+
+            it("holds /new and /clear while an agent works", function()
+                local root = make_linked(11, nil)
+                local agent = make_linked(12, 11)
+                local hold = function(text)
+                    return SessionManager._submit_defer_reason(root, text)
+                end
+
+                assert.is_nil(hold("/new"))
+                agent._foreground = "running"
+                assert.equal("agents_working", hold("/new"))
+                assert.equal("agents_working", hold("/clear"))
+                assert.is_nil(hold("/rename x"))
+            end)
+
+            it("runs a held /new once the agent ends", function()
+                local root = make_linked(11, nil)
+                root._drain_queue = spy.new(function() end)
+
+                root:on_child_changed()
+
+                assert.spy(root._drain_queue).was.called(1)
+            end)
+        end)
+
+        describe("_report_to_parent", function()
+            it("sends the text to the spawner as a report", function()
+                local parent = { receive_note = spy.new(function() end) }
+                SessionRegistry.by_id[1] = parent --[[@as agentic.SessionManager]]
+                local session = {
+                    parent_id = 1,
+                    session_id = "p-2",
+                    _report_to_parent = SessionManager._report_to_parent,
+                }
+                session:_report_to_parent("done")
+                session:_report_to_parent(nil)
+                SessionRegistry.by_id[1] = nil
+
+                assert.equal(1, parent.receive_note.call_count)
+                assert.same({
+                    customType = "agent-report",
+                    text = "done",
+                    from = "p-2",
+                }, parent.receive_note.calls[1][2])
+            end)
         end)
     end)
 end)

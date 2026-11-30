@@ -784,6 +784,24 @@ describe("agentic.ui.MessageWriter", function()
             end
         )
 
+        it("writes an agent note headed by its kind and sender", function()
+            writer:write_agent_note({
+                type = "agent_note",
+                customType = "agent-report",
+                from = "01a22c55-041f-73f1-8e0e-c64213baee2d",
+                text = "All done.",
+            }, false)
+
+            assert.equal("## Report from agent 13baee2d", buffer_lines()[1])
+            assert.truthy(vim.iter(buffer_lines()):any(function(line)
+                return line:find("All done.", 1, true) ~= nil
+            end))
+            assert.same(
+                { { 0, Glyphs.HANDBACK .. " ", Theme.HL_GROUPS.GLYPH_AGENT } },
+                action_marks()
+            )
+        end)
+
         it("appends body lines verbatim and a trailing blank", function()
             writer:write_notice({
                 glyph = Glyphs.COMMAND.context,

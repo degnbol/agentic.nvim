@@ -468,6 +468,28 @@ describe("ChatHistory", function()
             assert.same({ { type = "text", text = "User: go" } }, prompt)
         end)
 
+        it("writes an agent note with its kind and sender", function()
+            local prompt = {}
+            history_of({
+                {
+                    type = "agent_note",
+                    customType = "agent-report",
+                    from = "p-2",
+                    text = "done",
+                },
+                {
+                    type = "agent_note",
+                    customType = "agent-message",
+                    from = "p-1",
+                    text = "hi",
+                },
+            }):prepend_history_messages(prompt)
+            assert.same({
+                { type = "text", text = "Report from agent p-2:\ndone" },
+                { type = "text", text = "Message from agent p-1:\nhi" },
+            }, prompt)
+        end)
+
         it("names an authored prompt by its author", function()
             local prompt = {}
             history_of({
@@ -852,6 +874,49 @@ describe("ChatHistory", function()
             })
 
             assert.is_true(history:has_prompt())
+        end)
+    end)
+
+    describe("last_agent_text", function()
+        --- @param text string
+        --- @return agentic.ui.ChatHistory.Message
+        local function agent(text)
+            return { type = "agent", text = text, provider_name = "p" }
+        end
+
+        --- @type agentic.ui.ChatHistory.Message
+        local prompt =
+            { type = "user", text = "go", timestamp = 0, provider_name = "p" }
+
+        it("is the last agent message after the last prompt", function()
+            assert.equal(
+                "second",
+                history_of({
+                    agent("old"),
+                    prompt,
+                    agent("first"),
+                    {
+                        type = "tool_call",
+                        tool_call_id = "t",
+                        kind = "read",
+                        status = "completed",
+                    },
+                    agent(" second\n"),
+                }):last_agent_text()
+            )
+        end)
+
+        it("is nil without an agent message after the last note", function()
+            assert.is_nil(history_of({
+                prompt,
+                agent("first"),
+                {
+                    type = "agent_note",
+                    customType = "agent-message",
+                    from = "p-1",
+                    text = "hi",
+                },
+            }):last_agent_text())
         end)
     end)
 

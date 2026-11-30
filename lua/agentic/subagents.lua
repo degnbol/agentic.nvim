@@ -590,17 +590,13 @@ end
 
 --- Start a closed subagent's work, first or again: its transcript listed, so
 --- a resumed agent's comes back after `:bd`, its model when known
---- (`_announce_model`) and a header without the last run's end. With
---- `Config.windows.agents.auto_open`, the agents panel opens.
+--- (`_announce_model`) and a header without the last run's end.
 --- @param child_id string
 function Subagents:_start_agent(child_id)
     local agent = self._agents[child_id]
     self:_set_open(agent, true)
     local transcript = self:transcript(child_id)
     vim.bo[transcript.bufnr].buflisted = true
-    if Config.windows.agents.auto_open then
-        self._widget:open_panel("agents")
-    end
     self:_announce_model(agent)
     transcript:set_context(nil)
 end

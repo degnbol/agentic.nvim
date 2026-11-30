@@ -121,6 +121,13 @@ function AgentConfigOptions:current_model_id()
     return self.model and self.model.currentValue
 end
 
+--- The thought level the session runs at: the `thought_level` config
+--- option's value.
+--- @return string|nil level
+function AgentConfigOptions:current_thought_level()
+    return self.thought_level and self.thought_level.currentValue
+end
+
 --- The mode the session runs: the `mode` config option's value.
 --- @return string|nil mode_id
 function AgentConfigOptions:current_mode_id()

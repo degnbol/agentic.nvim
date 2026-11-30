@@ -664,6 +664,29 @@ describe("SessionResume", function()
             assert.equal("skeptic", write_prompt_spy.calls[1][4])
         end)
 
+        it("writes an agent note mid-turn", function()
+            local write_note_spy = spy.new(function() end)
+            local writer = {
+                write_agent_note = write_note_spy,
+                flush_thought_run = function() end,
+            }
+            --- @type agentic.ui.ChatHistory.AgentNoteMessage
+            local note = {
+                type = "agent_note",
+                customType = "agent-report",
+                from = "p-2",
+                text = "done",
+            }
+
+            SessionResume.replay_messages(
+                writer --[[@as agentic.ui.MessageWriter]],
+                { note },
+                no_buffer
+            )
+
+            assert.same({ writer, note, true, n = 3 }, write_note_spy.calls[1])
+        end)
+
         it("writes links and gives each prompt its message", function()
             local write_prompt_spy = spy.new(function() end)
             local write_link_spy = spy.new(function() end)

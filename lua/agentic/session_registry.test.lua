@@ -105,6 +105,24 @@ describe("agentic.SessionRegistry", function()
             assert.equal(session.id, SessionRegistry.last_active_id)
         end)
 
+        it("passes its opts and does not activate a spawned agent", function()
+            local parent = SessionRegistry.create()
+            --- @type table|nil
+            local given
+            session_manager_mock.new = function(_, opts)
+                given = opts
+                local session = create_mock_session()
+                session.parent_id = opts.parent_id
+                return session
+            end
+
+            local child = SessionRegistry.create({ parent_id = parent.id })
+
+            assert.same({ parent_id = parent.id }, given)
+            assert.equal(child, SessionRegistry.by_id[child.id])
+            assert.equal(parent.id, SessionRegistry.last_active_id)
+        end)
+
         it("never destroys a live session", function()
             local first = SessionRegistry.create()
             local second = SessionRegistry.create()
@@ -284,6 +302,70 @@ describe("agentic.SessionRegistry", function()
             SessionRegistry.destroy(other)
 
             assert.equal(last.id, SessionRegistry.last_active_id)
+        end)
+
+        it("destroys the agents a session spawned, theirs first", function()
+            local order = {}
+            local root = install()
+            local child = install()
+            child.parent_id = root.id
+            local grandchild = install()
+            grandchild.parent_id = child.id
+            for _, session in ipairs({ root, child, grandchild }) do
+                session.on_child_changed = function() end
+                session.destroy = function(this)
+                    this.destroyed = true
+                    table.insert(order, this.id)
+                end
+            end
+
+            SessionRegistry.destroy(root)
+
+            assert.same({ grandchild.id, child.id, root.id }, order)
+            assert.same({}, SessionRegistry.by_id)
+        end)
+
+        it("tells the spawner of a destroyed agent", function()
+            local parent = install()
+            parent.on_child_changed = spy.new(function() end)
+            local child = install()
+            child.parent_id = parent.id
+
+            SessionRegistry.destroy(child)
+
+            assert.spy(parent.on_child_changed).was.called(1)
+        end)
+
+        it("never makes a spawned agent the last active", function()
+            local main = install()
+            local child = install()
+            child.parent_id = main.id
+            local last = install()
+            SessionRegistry.set_active(last)
+
+            SessionRegistry.destroy(last)
+
+            assert.equal(main.id, SessionRegistry.last_active_id)
+        end)
+    end)
+
+    describe("spawn tree", function()
+        it("lists children, descendants and the root", function()
+            local root = install()
+            local child = install()
+            child.parent_id = root.id
+            local other = install()
+            other.parent_id = root.id
+            local grandchild = install()
+            grandchild.parent_id = child.id
+
+            assert.same({ child, other }, SessionRegistry.children(root))
+            assert.same(
+                { child, grandchild, other },
+                SessionRegistry.descendants(root)
+            )
+            assert.equal(root, SessionRegistry.root(grandchild))
+            assert.equal(root, SessionRegistry.root(root))
         end)
     end)
 

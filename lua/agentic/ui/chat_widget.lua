@@ -151,13 +151,13 @@ function ChatWidget:target_win()
     if not is_panel and vim.bo[bufnr].filetype ~= "AgenticInput" then
         return current
     end
-    return self:_chat_win_in_tab()
+    return self:chat_win_in_tab()
 end
 
 --- The home window when it is in the current tabpage, else a window there
 --- that shows the chat. Nil when the current tabpage shows no chat.
 --- @return integer|nil winid
-function ChatWidget:_chat_win_in_tab()
+function ChatWidget:chat_win_in_tab()
     local tab = vim.api.nvim_get_current_tabpage()
     local home = self:home_win()
     if home and vim.api.nvim_win_get_tabpage(home) == tab then
@@ -203,7 +203,7 @@ end
 --- Nil `target_win`: show it in a new split above the current window.
 --- @param target_win integer|nil
 function ChatWidget:reveal(target_win)
-    local shown = self:_chat_win_in_tab()
+    local shown = self:chat_win_in_tab()
     if shown then
         vim.api.nvim_set_current_win(shown)
     elseif not target_win then

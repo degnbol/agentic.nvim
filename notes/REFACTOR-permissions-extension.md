@@ -209,22 +209,21 @@ row:
   `shell/redirect.ts` treats it as unmodelled.
 
 ### Interface to Neovim
-Records from any agent (`pi/agents.ts`) go to the root agent's session,
-the one Neovim reads, through `appendToRoot` (`pi/agents/registry.ts`),
-and carry the calling agent's `agentId`.
+Each agent is a pi process of its own (`:h agentic-spawned-agents`), so
+records go to the agent's own session, the one Neovim reads for that
+agent's chat.
 
 1. **Request record:** before a prompt,
-   `appendToRoot(agentId, "agentic-permission-request", { agentId,
-   toolCallId, causes, citedRule? })`.
+   `pi.appendEntry("agentic-permission-request", { toolCallId, causes,
+   citedRule? })`.
 2. **Prompt:** `ctx.ui.select` with a readable title (tool and target) and
    the labels "Allow once", "Allow always", "Reject once", "Reject
-   always", so the pi TUI shows the same prompt. Prompts from all agents
-   take one process-wide lock, so one is open at a time and Neovim pairs
-   it with the request record just before it (one FIFO). Neovim shows its
+   always", so the pi TUI shows the same prompt. Neovim pairs it with the
+   request record just before it in the same session. Neovim shows its
    float and unapproved-range highlight, and answers with a label.
 3. **Decision record:** one per call, with the final outcome, prompt
-   answers and cancels included: `appendToRoot(agentId, "agentic-permission",
-   { agentId, toolCallId, allow, causes, input, readOnly, leaves, effects })`;
+   answers and cancels included: `pi.appendEntry("agentic-permission",
+   { toolCallId, allow, causes, input, readOnly, leaves, effects })`;
    `leaves` are `{ name, argv, argvDynamic }`. Neovim reads it for the
    footer, the rejection line, the fold state, search highlighting and
    file activity, and keeps it in its chat JSON.
@@ -297,8 +296,6 @@ and carry the calling agent's `agentId`.
 ## Non-goals
 - A classifier for other models (`FEAT-auto-mode-classifier.md`).
 - Neovim's own zsh highlighting (it keeps its parser).
-- Multiple agents: the choice of package is separate; this design holds
-  if every agent loads the extension.
 - Session state beyond one pi session: grants, the cache, edit ranges and
   the flag counts reset on `session_start` (a stop, a renewal, a restart,
   a session switch); the default grants apply again.

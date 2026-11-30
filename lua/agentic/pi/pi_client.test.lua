@@ -5,6 +5,7 @@ local spy = require("tests.helpers.spy")
 
 describe("agentic.pi.PiClient", function()
     local AgentClient = require("agentic.agent_client")
+    local PiAgents = require("agentic.pi.pi_agents")
     local PiClient = require("agentic.pi.pi_client")
     local Logger = require("agentic.utils.logger")
     local PiProcessMock = require("tests.mocks.pi_process_mock")
@@ -64,7 +65,10 @@ describe("agentic.pi.PiClient", function()
                 { provider = "litellm", id = "kimi-k3", name = "Kimi" },
             },
             levels = { "off", "medium", "high" },
-            commands = { { name = "skill:review", description = "Review" } },
+            commands = {
+                { name = "agent-message", description = "Take a note" },
+                { name = "skill:review", description = "Review" },
+            },
         })
     end
 
@@ -110,6 +114,12 @@ describe("agentic.pi.PiClient", function()
             end,
             on_disconnect = function()
                 table.insert(log, { "disconnect" })
+            end,
+            on_agent_note = function(note)
+                table.insert(log, { "agent_note", note })
+            end,
+            on_agent_request = function(op, respond)
+                table.insert(log, { "agent_request", op, respond })
             end,
         }
         return handlers, log
@@ -165,7 +175,118 @@ describe("agentic.pi.PiClient", function()
     it("advertises pi's commands", function()
         local _, log = created()
         local commands = named(log, "commands")[1][2]
-        assert.equal("skill:review", commands[1].name)
+        assert.same(
+            { "skill:review" },
+            vim.tbl_map(function(command)
+                return command.name
+            end, commands)
+        )
+    end)
+
+    it("starts pi with the model, thinking level and parent given", function()
+        client:create_session("/w", recording(), function() end, {
+            model = "litellm/kimi-k3",
+            thinking = "high",
+            parent_session_id = "p1",
+        })
+        local args = processes[1].opts.args
+        assert.same({
+            "--model",
+            "litellm/kimi-k3",
+            "--thinking",
+            "high",
+            "--agent-parent",
+            "p1",
+        }, vim.list_slice(args, #args - 5))
+
+        client:create_session("/w", recording(), function() end, {
+            thinking = "off",
+        })
+        args = processes[2].opts.args
+        assert.same({ "--thinking", "off" }, vim.list_slice(args, #args - 1))
+    end)
+
+    describe("agent operations", function()
+        local SPAWN = { op = "spawn", prompt = "do it" }
+
+        --- @param process tests.mocks.PiProcessMock
+        local function ask_spawn(process)
+            process:ui_request({
+                id = "u1",
+                method = "input",
+                title = PiAgents.TITLE_PREFIX .. vim.json.encode(SPAWN),
+            })
+        end
+
+        it("go to the subscriber, which answers them", function()
+            local process, log = created()
+            ask_spawn(process)
+            local request = named(log, "agent_request")[1]
+            assert.same(SPAWN, request[2])
+            request[3]({ id = "s2" }, nil)
+            assert.same({
+                { id = "u1", response = { value = '{"id":"s2"}' } },
+            }, process.ui_responses)
+        end)
+
+        it("fail without a subscriber that takes them", function()
+            local handlers = recording()
+            handlers.on_agent_request = nil
+            client:create_session("/w", handlers, function() end)
+            local process = processes[1]
+            answer_setup(process, "s1")
+            ask_spawn(process)
+            local reply =
+                vim.json.decode(process.ui_responses[1].response.value)
+            assert.equal("string", type(reply.error))
+        end)
+    end)
+
+    it("sends a note outside the turns", function()
+        local process, log = created()
+        --- @type agentic.pi.PiAgents.Note
+        local note = { customType = "agent-message", text = "hi", from = "s0" }
+        local errs = {}
+        client:send_note("s1", note, function(err)
+            table.insert(errs, err or false)
+        end)
+        local prompt = process:take("prompt")
+        assert.equal(PiAgents.note_command(note), prompt.command.message)
+        prompt.callback({ disposition = "handled" })
+        assert.same({ false }, errs)
+        assert.same({}, named(log, "turn"))
+        assert.same({}, named(log, "taken"))
+
+        client:send_note("gone", note, function(err)
+            table.insert(errs, err)
+        end)
+        deferred.drain()
+        assert.equal(AgentClient.ERROR_CODES.TRANSPORT_ERROR, errs[2].code)
+    end)
+
+    it("reports a note the agent took in", function()
+        local process, log = created()
+        process:emit({
+            {
+                type = "message_end",
+                message = {
+                    role = "custom",
+                    customType = "agent-report",
+                    content = "From agent s2:\n\ndone",
+                    details = { from = "s2", text = "done" },
+                },
+            },
+            {
+                type = "message_end",
+                message = { role = "custom", customType = "other" },
+            },
+        })
+        assert.same({
+            {
+                "agent_note",
+                { customType = "agent-report", from = "s2", text = "done" },
+            },
+        }, named(log, "agent_note"))
     end)
 
     it("sends a prompt with its delivery", function()

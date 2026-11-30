@@ -46,7 +46,7 @@ describe("agentic.ui.PermissionManager", function()
 
         writer = MessageWriter:new(bufnr)
         local config_dir = vim.fn.tempname()
-        pm = PermissionManager:new(writer, { agent = bufnr }, nil, function()
+        pm = PermissionManager:new(writer, nil, function()
             return config_dir
         end)
 
@@ -370,7 +370,7 @@ describe("agentic.ui.PermissionManager", function()
         it("reveals the request's own block, not the proxy's", function()
             local anchor_buf = vim.api.nvim_create_buf(false, true)
             local anchor_writer = MessageWriter:new(anchor_buf)
-            pm._writer_for = function()
+            pm.owner.writer_for = function()
                 return anchor_writer
             end
             pm.proxy_tool_call = function()
@@ -441,7 +441,7 @@ describe("agentic.ui.PermissionManager", function()
                     },
                 },
             }, function() end)
-            pm._writer_for = function()
+            pm.owner.writer_for = function()
                 return new_writer
             end
             pm:_sync_anchor()
@@ -624,7 +624,7 @@ describe("agentic.ui.PermissionManager", function()
                 local saved = vim.deepcopy(Config.keymaps.permission_open)
                 Config.keymaps.permission_open.edit = "<localLeader>1"
                 host_stub:returns("chat")
-                pm.open_anchor = function() end
+                pm.owner.open_anchor = function() end
 
                 pm:add_request({
                     sessionId = "test-session",
@@ -643,7 +643,7 @@ describe("agentic.ui.PermissionManager", function()
                 )
                 pm:_complete_request("allow-once")
 
-                pm.open_anchor = nil
+                pm.owner.open_anchor = nil
                 Config.keymaps.permission_open = saved
                 assert.equal(
                     "own",
@@ -2809,7 +2809,7 @@ describe("agentic.ui.PermissionManager", function()
 
         it("calls on_decided only once the event loop runs", function()
             local on_decided = spy.new(function() end)
-            pm.on_decided = on_decided --[[@as function]]
+            pm.owner.on_decided = on_decided --[[@as function]]
 
             pm:record_causes("tc-1", only("grant"))
 
@@ -2910,6 +2910,131 @@ describe("agentic.ui.PermissionManager", function()
             pm:stash_causes("tc-1", only("grant"))
             pm:clear()
             assert.is_nil(pm:take_causes("tc-1"))
+        end)
+    end)
+
+    describe("owners", function()
+        --- @type integer
+        local child_buf
+        --- @type agentic.ui.MessageWriter
+        local child_writer
+        --- @type agentic.ui.PermissionManager.Owner
+        local child
+        --- @type TestSpy
+        local child_decided
+
+        before_each(function()
+            child_buf = vim.api.nvim_create_buf(false, true)
+            child_writer = MessageWriter:new(child_buf)
+            child_decided = spy.new(function() end)
+            child = {
+                buf_nrs = { agent = child_buf },
+                writer_for = function()
+                    return child_writer
+                end,
+                title_for = function()
+                    return "agent child"
+                end,
+                on_decided = child_decided --[[@as fun(tool_call_id: string, causes: agentic.PermissionCause[])]],
+            }
+        end)
+
+        after_each(function()
+            vim.api.nvim_buf_delete(child_buf, { force = true })
+        end)
+
+        --- A request that prompts.
+        --- @param id string
+        --- @return agentic.RequestPermission
+        local function request(id)
+            return {
+                sessionId = "s",
+                cwd = REQUEST_CWD,
+                toolCall = { toolCallId = id, kind = "fetch" },
+                options = {
+                    {
+                        optionId = "allow-once",
+                        name = "Allow",
+                        kind = "allow_once",
+                    },
+                    {
+                        optionId = "reject-once",
+                        name = "Reject",
+                        kind = "reject_once",
+                    },
+                },
+            }
+        end
+
+        it("shows a request on its owner's writer with its title", function()
+            pm:add_request(request("tc-child"), function() end, child)
+
+            assert.equal(child_writer, pm.current_request.writer)
+            assert.equal(child_buf, open_stub.calls[1][3])
+            assert.equal("agent child", open_stub.calls[1][4])
+        end)
+
+        it("tells the owner of a decided request", function()
+            schedule_stub:invokes(function(fn)
+                fn()
+            end)
+            pm:add_request(request("tc-child"), function() end, child)
+            pm:_complete_request("allow-once")
+
+            assert.equal("tc-child", child_decided.calls[1][1])
+        end)
+
+        it("cancels only the requests of the owner given", function()
+            local root_cb = spy.new(function() end)
+            local child_cb = spy.new(function() end)
+            pm:add_request(request("tc-root"), root_cb --[[@as function]])
+            pm:add_request(
+                request("tc-child"),
+                child_cb --[[@as function]],
+                child
+            )
+
+            pm:cancel_requests(pm.owner)
+
+            assert.is_true(root_cb:called_with(nil))
+            assert.spy(child_cb).was.called(0)
+            assert.equal("tc-child", pm.current_request.toolCallId)
+        end)
+
+        it("rejects all of the current request's owner only", function()
+            local first = spy.new(function() end)
+            local queued_root = spy.new(function() end)
+            local queued_child = spy.new(function() end)
+            pm:add_request(request("tc-1"), first --[[@as function]])
+            pm:add_request(
+                request("tc-2"),
+                queued_child --[[@as function]],
+                child
+            )
+            pm:add_request(request("tc-3"), queued_root --[[@as function]])
+
+            pm:reject_and_cancel_remaining()
+
+            assert.is_true(first:called_with("reject-once"))
+            assert.is_true(queued_root:called_with(nil))
+            assert.spy(queued_child).was.called(0)
+            assert.equal("tc-2", pm.current_request.toolCallId)
+        end)
+
+        it("clears the requests of its owner and keeps the others", function()
+            local child_cb = spy.new(function() end)
+            pm:add_request(
+                request("tc-child"),
+                child_cb --[[@as function]],
+                child
+            )
+            local GrantSafety = require("agentic.utils.grant_safety")
+            pm:add_grant_scope(GrantSafety.compile_scope("/tmp", "/tmp"))
+
+            pm:clear(pm.owner)
+
+            assert.spy(child_cb).was.called(0)
+            assert.same({}, pm:get_grant_scopes())
         end)
     end)
 end)

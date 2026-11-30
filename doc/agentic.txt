@@ -351,6 +351,13 @@ All options with defaults are in `lua/agentic/config_default.lua`.
         Ring the terminal bell when the agent needs attention. See
         |agentic-attention|.
 
+                                                      *agentic-config-agents*
+`agents` table
+    `show_on_spawn`    boolean (default: false)
+        Show the chat of an agent that `spawn_agent` starts in a new window
+        right of its spawner's chat in the current tabpage, else right of
+        the current window. See |agentic-spawned-agents|.
+
                                                  *agentic-config-file_picker*
 `file_picker` table
     `enabled`       boolean (default: true)
@@ -753,10 +760,15 @@ A tool call the agent is not cleared to make raises a prompt in a float
 showing that tool call's buffer: the chat, or the subagent's transcript.
 While no window there shows it, the float shows on the chat's window, else
 on the first window, titled with the session and subagent, and the open keys
-(|agentic-keymaps-permission|) open the tool call's buffer. The
-options come from the provider; the plugin inserts "Reject all" ahead of the
-provider's
-"Reject always", or appends it when there is none. When the agent leaves
+(|agentic-keymaps-permission|) open the tool call's buffer.
+
+A spawned agent's requests (|agentic-spawned-agents|) queue with those of
+the chat at the top of its spawner chain. While no window shows the agent's
+chat, the float shows on that chat's window. "Reject all" and a stop cancel
+only the requests of their own chat.
+
+The options come from the provider; the plugin inserts "Reject all" ahead of
+the provider's "Reject always", or appends it when there is none. When the agent leaves
 plan mode, the plugin adds "Clear context & implement plan" first. Keys:
 |agentic-keymaps-permission|.
 
@@ -1070,6 +1082,10 @@ next submit. While a later turn runs, the header shows 󰔟 in its place.
 When a permission float is shown, the bell rings if the chat window is not
 the current window.
 
+A spawned agent (|agentic-spawned-agents|) does not ring the bell when its
+turn ends: its spawner gets its reply. For its permission float, the bell
+rings unless the current window is the one the float is on.
+
 Auto-approved requests do none of this.
 
 ------------------------------------------------------------------------------
@@ -1206,20 +1222,50 @@ that subagent; the main agent's turn goes on.
 Transcripts are saved with the session (|agentic-buffers|) and come back on a
 resume and a re-create from history.
 
+                                                      *agentic-spawned-agents*
+The pi tools `spawn_agent`, `send_message` and `stop_agent` work only when
+agentic.nvim hosts pi. `spawn_agent` starts a chat session of its own on a
+new pi process, with the spawner's working directory, model and thinking
+level, and returns its pi session id once the task is sent. The task is the
+agent's first prompt, marked with 󰚩. The chat streams, takes input,
+prompts for permissions, is saved and resumes like any chat; it does not
+show in a window unless `agents.show_on_spawn` (|agentic-config-agents|).
+An untitled agent chat is titled `agent <id>`, where `<id>` is the last 8
+characters of its pi session id.
+
+When a run of the agent ends, not interrupted, its last reply, or the error
+text of a failed run, goes to the spawner as a report. A run the user
+prompted in the agent's chat reports too. `send_message` gives a message to
+any agent by its pi session id. A report or message starts a turn in an idle agent;
+a busy agent gets it when its run ends, also when the run is interrupted.
+It shows as a row headed `Report from agent <id>` (󰌑) or `Message from
+agent <id>` (󰇮), with the text folded. `stop_agent` interrupts a run of an
+agent the caller spawned, and fails for any other agent.
+
+The spawner's chat stays modified while any agent it spawned, at any depth,
+works, so |:bdelete| refuses it; `:bdelete!` ends it and all its agents.
+Closing the window of an agent's chat does not end the agent. `/new` and
+`/clear` wait while an agent the chat spawned works, at any depth, and then
+end its agents. `/new` or a load in an agent's chat also makes it an
+ordinary chat: its reports stop. A fork of it, and a resumed agent chat,
+are ordinary chats too. An agent uses the grants
+(|agentic-permissions-grant|), always-decisions and edit records of the chat
+at the top of its spawner chain; `/grant` in it changes those.
+
                                                         *agentic-agents-panel*
-The agents panel has a row for each subagent that works or whose transcript
-is listed, in aligned columns: state, mode, agent type, transcript name,
-label. The state is `working`, else how its last run ended. `toggle_agents`
-shows or hides it; without a row, it stays closed. With
-`windows.agents.auto_open`, it opens when a subagent starts work; it
-closes when its last row goes.
+The agents panel has a row for each agent the session spawned, in aligned
+columns: state (`working` or `idle`), chat name, title. `toggle_agents`
+shows or hides it. With `windows.agents.auto_open`, it opens when an agent
+is spawned.
 
     Key              Mode    Description ~
-    `gf`, `<CR>`       n       Open the row's transcript in the chat's window
-    `dd`, `d{motion}`  n       |:bdelete| the transcripts of the rows
-    `d`                x       |:bdelete| the transcripts of the selected rows
+    `gf`, `<CR>`       n       Show the row's chat in the chat's window
+    `<C-w>gf`          n       Show the row's chat in a new tabpage
+    `dd`, `d{motion}`  n       |:bdelete| the chats of the rows
+    `d`                x       |:bdelete| the chats of the selected rows
 
-`d` keeps the row of a subagent that works.
+`d` does not delete the chat of an agent that works or whose agents work,
+and shows an error.
 
 ------------------------------------------------------------------------------
 9.8 TAGS                                                        *agentic-tags*

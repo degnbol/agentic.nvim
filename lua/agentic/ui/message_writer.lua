@@ -2,6 +2,7 @@ local BufHelpers = require("agentic.utils.buf_helpers")
 local BufferNames = require("agentic.utils.buffer_names")
 local CanonicalToolCall = require("agentic.canonical_tool_call")
 local ChatBuffer = require("agentic.ui.chat_buffer")
+local ChatHistory = require("agentic.ui.chat_history")
 local Config = require("agentic.config")
 local Duration = require("agentic.utils.duration")
 local ErrorReport = require("agentic.error_report")
@@ -13,6 +14,7 @@ local Glyphs = require("agentic.glyphs")
 local Intervals = require("agentic.utils.intervals")
 local Logger = require("agentic.utils.logger")
 local MarkdownGuard = require("agentic.utils.markdown_guard")
+local PiAgents = require("agentic.pi.pi_agents")
 local PromptBlocks = require("agentic.utils.prompt_blocks")
 local Renderer = require("agentic.ui.tool_call_renderer")
 local TextWrap = require("agentic.utils.text_wrap")
@@ -2107,6 +2109,25 @@ function MessageWriter:notice_at(row)
         end
     end
     return nil
+end
+
+--- Write a note from another agent as a notice headed by its kind and
+--- sender, with its text as a folded markdown body.
+--- @param note agentic.ui.ChatHistory.AgentNoteMessage
+--- @param mid_turn boolean See `agentic.ui.MessageWriter.Notice`
+function MessageWriter:write_agent_note(note, mid_turn)
+    self:write_notice({
+        glyph = note.customType == "agent-report" and Glyphs.HANDBACK
+            or Glyphs.MESSAGE_RECEIVED,
+        glyph_hl = Theme.HL_GROUPS.GLYPH_AGENT,
+        title = string.format(
+            "%s from agent %s",
+            ChatHistory.note_kind(note),
+            PiAgents.short_id(note.from)
+        ),
+        fold_body = vim.split(vim.trim(note.text), "\n", { plain = true }),
+        mid_turn = mid_turn,
+    })
 end
 
 --- Extmark option keys that `write_user_prompt` sets on a prompt heading

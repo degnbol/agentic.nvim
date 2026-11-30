@@ -28,6 +28,7 @@ local Listeners = require("agentic.utils.listeners")
 local Logger = require("agentic.utils.logger")
 local MessageWriter = require("agentic.ui.message_writer")
 local PermissionOptions = require("agentic.permission_options")
+local PiAgents = require("agentic.pi.pi_agents")
 local PromptBlocks = require("agentic.utils.prompt_blocks")
 local Recovery = require("agentic.session_recovery")
 local RunClocks = require("agentic.ui.run_clocks")
@@ -87,8 +88,22 @@ end
 --- @field model? string
 --- @field mode? string
 
+--- How to create a session.
+--- @class agentic.SessionManager.Opts
+--- @field cwd? string Working directory; else the editor's
+--- @field model? string Model of the first session, `<provider>/<id>`
+--- @field thinking? string Thinking level of the first session
+--- @field parent_id? integer `SessionManager.id` of the session whose agent spawned this one
+--- @field parent_session_id? string The spawner's pi session id, which the agent's pi gets
+--- @field on_ready? fun(err: string|nil) Called once: when the first session is created, or with why it was not
+
 --- @class agentic.SessionManager
 --- @field id integer Monotonic identity, unique for the editor's lifetime. Names the session's buffers
+--- @field parent_id? integer `SessionManager.id` of the session whose agent spawned this one. Set from creation until `/new`, `/clear` or a load in this session
+--- @field _agent_opts? agentic.AgentClient.CreateOpts What a spawned agent was spawned with. Read only while `parent_id` is set
+--- @field _on_ready? fun(err: string|nil) `Opts.on_ready` until the first `new_session` takes it
+--- @field _held_notes? agentic.pi.PiAgents.Note[] Notes for the agent, held while the session has no pi session or loads
+--- @field _permission_owner agentic.ui.PermissionManager.Owner This session as the owner of its permission requests
 --- @field session_id? string
 --- @field _is_first_message boolean Whether this is the first message in the session, used to add system info only once
 --- @field is_generating boolean The running state the chat header shows
@@ -142,14 +157,117 @@ function SessionManager._ring_bell()
     end
 end
 
+--- The permission manager that decides the session's requests: its root
+--- session's while it is a spawned agent, else its own. Takes the session as
+--- an argument, not as a method, so a partial session table works too.
+--- @param session agentic.SessionManager
+--- @return agentic.ui.PermissionManager manager
+local function permissions(session)
+    if session.parent_id then
+        return SessionRegistry.root(session).permission_manager
+    end
+    return session.permission_manager
+end
+
+--- The live session whose agent spawned `session`, nil for none.
+--- @param session agentic.SessionManager
+--- @return agentic.SessionManager|nil parent
+local function parent_of(session)
+    return session.parent_id and SessionRegistry.by_id[session.parent_id] or nil
+end
+
+--- Whether an agent `session` spawned, at any depth, works.
+--- @param session agentic.SessionManager
+--- @return boolean works
+local function agents_work(session)
+    return vim.iter(SessionRegistry.descendants(session)):any(function(agent)
+        return agent:_in_flight()
+    end)
+end
+
+--- Tell the spawner of `session` that it changed, when it has one.
+--- @param session agentic.SessionManager
+local function notify_parent(session)
+    local parent = parent_of(session)
+    if parent then
+        parent:on_child_changed()
+    end
+end
+
+--- Make `session` an ordinary chat: cancel its permission requests and
+--- those of the agents it spawned on its root's manager, forget its spawner,
+--- and tell the spawner. No-op for a session no agent spawned.
+--- @param session agentic.SessionManager
+local function cut_parent_link(session)
+    if not session.parent_id then
+        return
+    end
+    session:cancel_permission_requests()
+    for _, agent in ipairs(SessionRegistry.descendants(session)) do
+        agent:cancel_permission_requests()
+    end
+    local parent = parent_of(session)
+    session.parent_id = nil
+    if parent then
+        parent:on_child_changed()
+    end
+end
+
+--- `value`, nil when it is empty.
+--- @param value string|nil
+--- @return string|nil value
+local function nonempty(value)
+    return value ~= "" and value or nil
+end
+
+--- What a pi session of a spawned agent starts with: its spawner's pi id
+--- and its current model and thinking level, else the ones it was spawned
+--- with.
+--- @param spawned agentic.AgentClient.CreateOpts What the agent was spawned with
+--- @param options agentic.AgentConfigOptions The agent's
+--- @return agentic.AgentClient.CreateOpts opts
+local function agent_create_opts(spawned, options)
+    --- @type agentic.AgentClient.CreateOpts
+    local opts = {
+        model = nonempty(options:current_model_id()) or spawned.model,
+        thinking = nonempty(options:current_thought_level())
+            or spawned.thinking,
+        parent_session_id = spawned.parent_session_id,
+    }
+    return opts
+end
+
+--- Give each of `notes` to the agent of `session`.
+--- @param session agentic.SessionManager
+--- @param notes agentic.pi.PiAgents.Note[]|nil
+local function send_notes(session, notes)
+    for _, note in ipairs(notes or {}) do
+        session:receive_note(note)
+    end
+end
+
 --- Notify the user that the agent needs attention: bell when the chat window
 --- is unfocused, and with `mark_idle`, the idle state in the chat header when
---- no chat window follows.
+--- no chat window follows. A spawned agent rings no bell on idle, as its
+--- spawner gets its reply; for its permission request it rings unless the
+--- current window hosts the permission float.
 --- @param mark_idle boolean
 function SessionManager:_notify_attention(mark_idle)
-    local is_chat_focused = vim.api.nvim_get_current_buf()
-        == self.widget.buf_nrs.agent
-    if not is_chat_focused then
+    local quiet
+    if self.parent_id then
+        local manager = permissions(self)
+        local shown = manager.current_request
+        quiet = mark_idle
+            or (
+                shown ~= nil
+                and shown.owner == self._permission_owner
+                and vim.api.nvim_get_current_win()
+                    == manager.permission_float:host_win()
+            )
+    else
+        quiet = vim.api.nvim_get_current_buf() == self.widget.buf_nrs.agent
+    end
+    if not quiet then
         SessionManager._ring_bell()
     end
     if mark_idle and not self.message_writer:any_following() then
@@ -158,11 +276,21 @@ function SessionManager:_notify_attention(mark_idle)
 end
 
 --- The session title and the label of the subagent whose transcript is
---- `bufnr`, joined by " · ", or the one of them that is set.
+--- `bufnr`, joined by " · ", or the one of them that is set. A spawned
+--- agent's chat with no title is titled `agent <short pi id>`, or `agent`
+--- before it has a pi session.
 --- @param bufnr integer
 --- @return string|nil title Nil when neither is set
 function SessionManager:_buf_title(bufnr)
     local title = self.chat_history.title ~= "" and self.chat_history.title
+    if not title and self.parent_id then
+        title = "agent"
+            .. (
+                self.session_id
+                    and " " .. PiAgents.short_id(self.session_id)
+                or ""
+            )
+    end
     local child_id = self._subagents:child_of_buf(bufnr)
     local label = child_id and self._subagents:agent_label(child_id)
     if title and label then
@@ -223,12 +351,13 @@ function SessionManager:_persist_history(history)
 end
 
 --- Set the `modified` flag of the chat and the transcripts, their only owner.
---- Each is true while `history` is unsaved; the chat's also while a turn or
---- a subagent works. Running work counts even once written: quitting would
---- cut it off, so `:qa`, `:wqa` and `:bd` refuse until it ends. A
---- history without a prompt from the user has nothing to save. A no-op
---- for any history but the current one, so a callback holding a replaced
---- history cannot touch the flags.
+--- Each is true while `history` is unsaved; the chat's also while a turn, a
+--- subagent or an agent it spawned (at any depth) works. Running work counts
+--- even once written: quitting would cut it off, so `:qa`, `:wqa` and `:bd`
+--- refuse until it ends. A history without a prompt from the user has
+--- nothing to save. A no-op for any history but
+--- the current one, so a callback holding a replaced history cannot touch the
+--- flags.
 --- @param history agentic.ui.ChatHistory
 function SessionManager:_sync_modified(history)
     if history ~= self.chat_history then
@@ -241,6 +370,7 @@ function SessionManager:_sync_modified(history)
         vim.bo[chat].modified = unsaved
             or self:_in_flight()
             or self._subagents:any_open()
+            or agents_work(self)
     end
     self._subagents:set_modified(unsaved)
 end
@@ -280,7 +410,12 @@ end
 --- Last `SessionManager.id` handed out.
 local last_id = 0
 
-function SessionManager:new()
+--- Create a session: its widget, agent client and managers. Its first pi
+--- session starts once the client is ready.
+--- @param create_opts agentic.SessionManager.Opts|nil
+--- @return agentic.SessionManager|nil session Nil when the agent client cannot be configured
+function SessionManager:new(create_opts)
+    create_opts = create_opts or {}
     Bootstrap.ensure()
 
     local AgentInstance = require("agentic.agent_instance")
@@ -297,9 +432,16 @@ function SessionManager:new()
         session_id = nil,
         _is_first_message = true,
         is_generating = false,
+        parent_id = create_opts.parent_id,
+        _agent_opts = create_opts.parent_id and {
+            model = create_opts.model,
+            thinking = create_opts.thinking,
+            parent_session_id = create_opts.parent_session_id,
+        },
+        _on_ready = create_opts.on_ready,
         _session_epoch = 0,
         _loading = false,
-        _cwd = vim.fn.getcwd(),
+        _cwd = create_opts.cwd or vim.fn.getcwd(),
         destroyed = false,
         --- @type string|nil Smart path of the most recently edited .md file (plan candidate)
         _last_edited_md = nil,
@@ -376,18 +518,32 @@ function SessionManager:new()
     self._subagents =
         Subagents:new(self.widget, self.main_view, self:_subagents_host())
 
-    self.permission_manager = PermissionManager:new(
-        self.message_writer,
-        self.widget.buf_nrs,
-        function(tool_call_id)
+    self._permission_owner = {
+        buf_nrs = self.widget.buf_nrs,
+        writer_for = function(tool_call_id)
             return self:_view_for(tool_call_id).writer
         end,
+        open_anchor = function(bufnr, how)
+            return WidgetLayout.open_buf(bufnr, how, self.widget:target_win())
+        end,
+        title_for = function(anchor)
+            return self:_buf_title(anchor)
+        end,
+        on_decided = function(tool_call_id, causes)
+            self:_on_permission_decided(tool_call_id, causes)
+        end,
+    }
+    self.permission_manager = PermissionManager:new(
+        self.message_writer,
+        self._permission_owner,
         function()
             return self.agent:claude_config_dir()
         end
     )
     self._grant_command = GrantCommand:new(
-        self.permission_manager,
+        function()
+            return permissions(self)
+        end,
         self.message_writer,
         function()
             return self._cwd
@@ -396,17 +552,8 @@ function SessionManager:new()
             return self:_turn_open()
         end
     )
-    self.permission_manager.open_anchor = function(bufnr, how)
-        return WidgetLayout.open_buf(bufnr, how, self.widget:target_win())
-    end
-    self.permission_manager.title_for = function(anchor)
-        return self:_buf_title(anchor)
-    end
     self.permission_manager.proxy_tool_call = function(anchor)
         return self._subagents:child_of_buf(anchor)
-    end
-    self.permission_manager.on_decided = function(tool_call_id, causes)
-        self:_on_permission_decided(tool_call_id, causes)
     end
 
     self.config_options = AgentConfigOptions:new(function(mode_id, opts)
@@ -444,13 +591,22 @@ function SessionManager:new()
     )
 
     self.agents_panel = AgentsPanel:new(buf_of("agents"), {
-        buf_of = function(child_id)
-            return self._subagents:buf_of(child_id)
+        buf_of = function(session_id)
+            local spawned = SessionRegistry.by_id[session_id]
+            return spawned and spawned.widget.buf_nrs.agent
         end,
-        open = function(child_id)
-            local bufnr = self._subagents:open_buf(child_id)
-            if bufnr then
-                WidgetLayout.open_buf(bufnr, "edit", self.widget:target_win())
+        open = function(session_id, tab)
+            local spawned = SessionRegistry.by_id[session_id]
+            if not spawned then
+                return
+            end
+            if tab then
+                spawned.widget:show(
+                    { tab = #vim.api.nvim_list_tabpages() },
+                    nil
+                )
+            else
+                spawned.widget:show(nil, self.widget:target_win())
             end
         end,
     })
@@ -855,9 +1011,9 @@ function SessionManager:_write_session()
     self:_persist_history(self.chat_history)
     -- Vim gives no reason when `:wqa` stops on a buffer its write left
     -- modified.
-    if self:_in_flight() or self._subagents:any_open() then
+    if self:_in_flight() or self._subagents:any_open() or agents_work(self) then
         Logger.notify(
-            "History written; the chat stays modified while a turn or a subagent runs",
+            "History written; the chat stays modified while a turn, a subagent or an agent it spawned runs",
             vim.log.levels.WARN
         )
     end
@@ -894,6 +1050,8 @@ function SessionManager:_setup_buffer_lifecycle()
                 local input = buf_nrs.input
                 if
                     not self.destroyed
+                    -- A spawned agent lives until its chat is deleted.
+                    and not self.parent_id
                     and not self.chat_history:has_prompt()
                     -- A wiped input holds no draft.
                     and not (vim.api.nvim_buf_is_valid(input) and vim.bo[input].modified)
@@ -1153,6 +1311,22 @@ function SessionManager:_on_usage(usage)
     self:render_info()
 end
 
+--- Write a note from another agent in the chat, and add it to the history.
+--- @param received agentic.pi.PiAgents.Note
+function SessionManager:_on_agent_note(received)
+    --- @type agentic.ui.ChatHistory.AgentNoteMessage
+    local note = {
+        type = "agent_note",
+        customType = received.customType,
+        from = received.from,
+        text = received.text,
+    }
+    self.message_writer:write_agent_note(note, self:_turn_open())
+    self.tail_lines:reposition()
+    self.chat_history:add_message(note)
+    self:_history_changed(self.chat_history)
+end
+
 --- The notice titles of a compaction's end, by status.
 --- @type table<string, string>
 local COMPACTION_ENDS = {
@@ -1254,6 +1428,7 @@ function SessionManager:_rename_session(new_title)
 
     self.chat_history:set_title(trimmed)
     self.widget:set_chat_title(trimmed)
+    notify_parent(self)
 
     self.message_writer:write_notice({
         glyph = Glyphs.COMMAND.rename,
@@ -1411,6 +1586,20 @@ function SessionManager:_build_handlers()
                 self:_on_prompt_taken()
             end
         end,
+
+        on_agent_note = function(note)
+            if not self.destroyed then
+                self:_on_agent_note(note)
+            end
+        end,
+
+        on_agent_request = function(op, respond)
+            if self.destroyed then
+                respond(nil, "The session of the calling agent has ended.")
+                return
+            end
+            self:_on_agent_request(op, respond)
+        end,
     }
 end
 
@@ -1450,7 +1639,7 @@ function SessionManager:_on_tool_call(tool_call, source_session_id)
     tool_call = self:_view_for(id):write_tool_call(
         self.chat_history,
         tool_call,
-        self.permission_manager:take_causes(id),
+        permissions(self):take_causes(id),
         agent_key
     )
     if self._run_clocks and not has_ended(tool_call.status) then
@@ -1472,9 +1661,9 @@ function SessionManager:_on_tool_call(tool_call, source_session_id)
     end
 end
 
---- Show what decided a tool call's permission on its block and in the history,
---- and take the causes from the permission manager once shown. No-op once the
---- session is destroyed.
+--- Show what decided the permission of one of this session's tool calls on
+--- its block and in the history, and take the causes from the permission
+--- manager that decided once shown. No-op once the session is destroyed.
 --- @param tool_call_id string
 --- @param causes agentic.PermissionCause[]
 function SessionManager:_on_permission_decided(tool_call_id, causes)
@@ -1483,7 +1672,7 @@ function SessionManager:_on_permission_decided(tool_call_id, causes)
     end
     local view = self:_view_for(tool_call_id)
     if view:show_causes(self.chat_history, tool_call_id, causes) then
-        self.permission_manager:take_causes(tool_call_id)
+        permissions(self):take_causes(tool_call_id)
         self:_history_changed(self.chat_history)
     end
 end
@@ -1504,7 +1693,7 @@ function SessionManager:_try_record_edit_range(tool_call_id)
     if not tool_call_id then
         return
     end
-    if self.permission_manager:has_edit_range(tool_call_id) then
+    if permissions(self):has_edit_range(tool_call_id) then
         return
     end
     local tracker =
@@ -1543,7 +1732,7 @@ function SessionManager:_try_record_edit_range(tool_call_id)
     if not start_line then
         return
     end
-    self.permission_manager:record_pending_edit(
+    permissions(self):record_pending_edit(
         tool_call_id,
         path,
         start_line,
@@ -1726,32 +1915,45 @@ function SessionManager:toggle_info()
     end)
 end
 
---- Render the agents panel from the subagents' entries: closed without one,
---- else fitted when open.
-function SessionManager:render_agents()
-    local entries = self._subagents:entries()
-    self.agents_panel:render(entries)
-    if #entries == 0 then
-        self.widget:close_panel("agents")
-    else
-        self.widget:resize_panel("agents")
-    end
+--- The agents `session` spawned, as rows of the agents panel.
+--- @param session agentic.SessionManager
+--- @return agentic.ui.AgentsPanel.Entry[] entries
+local function agent_entries(session)
+    return vim.tbl_map(function(agent)
+        --- @type agentic.ui.AgentsPanel.Entry
+        local entry = {
+            session_id = agent.id,
+            state = agent:_in_flight() and "working" or "idle",
+            name = agent.widget:buffer_name(),
+            title = agent:_buf_title(agent.widget.buf_nrs.agent) or "",
+        }
+        return entry
+    end, SessionRegistry.children(session))
 end
 
---- Show or hide the agents panel. Notifies, and opens nothing, without a
---- subagent to list.
-function SessionManager:toggle_agents()
-    if
-        not self.widget:panel_win("agents")
-        and #self._subagents:entries() == 0
-    then
-        Logger.notify(
-            "No subagents to list.",
-            vim.log.levels.INFO,
-            { title = "Agentic" }
-        )
+--- Render the agents panel from the agents this session spawned, and fit it
+--- when open.
+function SessionManager:render_agents()
+    self.agents_panel:render(agent_entries(self))
+    self.widget:resize_panel("agents")
+end
+
+--- Show the change of an agent this session spawned, at any depth: its row
+--- in the agents panel, and the `modified` flag of this chat and of each
+--- spawner up the chain.
+function SessionManager:on_child_changed()
+    if self.destroyed then
         return
     end
+    self:render_agents()
+    self:_sync_modified(self.chat_history)
+    notify_parent(self)
+    -- A `/new` held while the agents worked can run now.
+    self:_drain_queue()
+end
+
+--- Show or hide the agents panel.
+function SessionManager:toggle_agents()
     self.widget:toggle_panel("agents", function()
         self:render_agents()
     end)
@@ -1833,8 +2035,11 @@ function SessionManager:_on_request_permission(request, callback)
     -- the session. It resolves auto-approvals synchronously and reports whether
     -- an interactive prompt was queued — only then do we ring the bell / fire
     -- the hook, so auto-approved requests stay silent.
-    local prompted =
-        self.permission_manager:add_request(request, wrapped_callback)
+    local prompted = permissions(self):add_request(
+        request,
+        wrapped_callback,
+        self._permission_owner
+    )
 
     if prompted then
         if self._run_clocks then
@@ -2013,12 +2218,12 @@ function SessionManager:_on_tool_call_update(tool_call_update)
 
     -- Remove the permission request if the tool call failed before user granted it
     if tool_call_update.status == "failed" then
-        self.permission_manager:remove_request_by_tool_call_id(id)
-        self.permission_manager:drop_pending_edit(id)
+        permissions(self):remove_request_by_tool_call_id(id)
+        permissions(self):drop_pending_edit(id)
     end
 
     if tool_call_update.status == "completed" then
-        self.permission_manager:finalize_edit_range(id)
+        permissions(self):finalize_edit_range(id)
     end
 
     -- Debounce: rapid tool_call_update completions (e.g. hook retry cycles)
@@ -2359,6 +2564,12 @@ function SessionManager:_command_new(arg)
             self:_rename_session(arg)
         end
     end
+    cut_parent_link(self)
+    -- The agents are idle: `_submit_defer_reason` holds `/new` while one
+    -- works.
+    for _, agent in ipairs(SessionRegistry.children(self)) do
+        SessionRegistry.destroy(agent)
+    end
     self:new_session({ on_created = on_created })
 end
 
@@ -2544,7 +2755,7 @@ function SessionManager.register_local_command(name, spec)
     SlashCommands.register_builtin(name, spec.description)
 end
 
---- @alias agentic.SubmitDeferReason "usage_limited"|"in_flight"|"compacting"|"loading"|"not_ready"
+--- @alias agentic.SubmitDeferReason "usage_limited"|"in_flight"|"compacting"|"loading"|"not_ready"|"agents_working"
 
 --- How a turn returned its prompt to the user: the provider's usage limit
 --- turned it away before it produced anything, or the agent never took it in.
@@ -2563,6 +2774,7 @@ local SUBMIT_HOLDS = {
     loading = "the session is still loading",
     not_ready = "no session yet",
     compacting = "the conversation is being compacted",
+    agents_working = "agents it spawned are working",
 }
 
 --- Why `prompt` cannot go out as a turn of its own right now, or nil if it can.
@@ -2575,11 +2787,19 @@ local SUBMIT_HOLDS = {
 --- A local command without `takes_turn` (`LOCAL_COMMANDS`) is never
 --- deferred: it needs no provider round-trip, so it runs mid-turn and
 --- before a session exists. This makes `/new` and `/delete` usable to
---- recover a stuck session.
+--- recover a stuck session. `agents_working` holds `/new` and `/clear` while
+--- an agent this session spawned works, at any depth: they end the agents.
 --- @param prompt string
 --- @return agentic.SubmitDeferReason|nil
 function SessionManager:_submit_defer_reason(prompt)
     local word = parse_local_command(prompt)
+    if
+        word
+        and LOCAL_COMMANDS[word].method == "_command_new"
+        and agents_work(self)
+    then
+        return "agents_working"
+    end
     if word and not LOCAL_COMMANDS[word].takes_turn then
         return nil
     end
@@ -2800,8 +3020,14 @@ function SessionManager:stop_generation()
     )
     self._subagents:mark_foreground_stopped()
     self.agent:stop_generation(self.session_id)
-    self.permission_manager:cancel_requests()
+    permissions(self):cancel_requests(self._permission_owner)
     self:_set_generating(false)
+end
+
+--- Resolve this session's open and queued permission requests unanswered.
+--- The requests of other sessions that share its permission manager stay.
+function SessionManager:cancel_permission_requests()
+    permissions(self):cancel_requests(self._permission_owner)
 end
 
 --- Delete the automatic "continue" from the input while it is still queued
@@ -3244,6 +3470,13 @@ function SessionManager:_dispatch_turn(prompt, sent)
             if not self:_in_flight() then
                 self:_set_generating(false)
                 self:_notify_attention(true)
+                if
+                    self.parent_id
+                    and err.code
+                        ~= AgentClient.ERROR_CODES.REQUEST_CANCELLED
+                then
+                    self:_report_to_parent(err.message or "The prompt failed.")
+                end
             end
         end
     )
@@ -3276,6 +3509,7 @@ function SessionManager:_untaken_changed()
     end
     self.tail_lines:show_prompts(prompts)
     self:_sync_modified(self.chat_history)
+    notify_parent(self)
 end
 
 --- Take the oldest prompt not yet taken in as taken: write it to the chat,
@@ -3304,6 +3538,9 @@ function SessionManager:_on_turn_state(state)
     local was = self._foreground
     self._foreground = state.state
     self:_sync_modified(self.chat_history)
+    if (was == "idle") ~= (state.state == "idle") then
+        notify_parent(self)
+    end
     if state.state ~= "idle" then
         self:_set_generating(true)
     elseif was ~= "idle" then
@@ -3312,7 +3549,8 @@ function SessionManager:_on_turn_state(state)
 end
 
 --- End the turn `state` reports `idle`: per-turn state reset, error
---- dispatch, finalization, attention notification, hooks and queue drain. The
+--- dispatch, finalization, attention notification, the report to the
+--- spawner of a spawned agent, hooks and queue drain. The
 --- turn's prompt is the oldest taken in; work no prompt started has none.
 ---
 --- The turn returns its prompt when the usage limit turns it away before any
@@ -3401,6 +3639,12 @@ function SessionManager:_end_turn(state)
 
     if not busy then
         self:_notify_attention(true)
+        if self.parent_id and stop_reason ~= "cancelled" then
+            self:_report_to_parent(
+                err and (err.message or "The run failed.")
+                    or self.chat_history:last_agent_text()
+            )
+        end
     end
 
     P.invoke_hook("on_response_complete", {
@@ -3472,7 +3716,8 @@ end
 --- conversation into the new session: it becomes the session's history under
 --- the new session id, and its messages are prepended to the next submit.
 --- The agent's session is empty, so that is the only way they reach the
---- agent.
+--- agent. A spawned agent keeps its cwd, and its model and thinking level go
+--- on the pi command line. The first create answers `Opts.on_ready`.
 --- @param opts {history?: agentic.ui.ChatHistory, keep_cwd?: boolean, quiet_welcome?: boolean, on_created?: fun(), mode?: string}|nil `keep_cwd` keeps the session's working directory instead of taking the editor cwd. `history` implies it. `mode` is the mode to switch the new session to
 function SessionManager:new_session(opts)
     opts = opts or {}
@@ -3480,12 +3725,19 @@ function SessionManager:new_session(opts)
     local quiet_welcome = opts.quiet_welcome or false
     local on_created = opts.on_created
 
+    -- Read before the cancel below clears the config options.
+    local create_opts = self.parent_id
+            and agent_create_opts(self._agent_opts, self.config_options)
+        or nil
     -- Preserve the user-selected model across /new and /clear. The provider's
     -- session/new response carries its default configOptions, which would
     -- otherwise revert the model to the provider default.
     local preserved_model
     if not history then
-        preserved_model = self.config_options:current_model_id()
+        -- A spawned agent's model goes on the pi command line.
+        if not self.parent_id then
+            preserved_model = self.config_options:current_model_id()
+        end
         -- The "continue" refers to the conversation that hit the usage limit.
         -- Scheduled: a `/new` sent from the input runs before its submit
         -- deletes the sent rows, by number.
@@ -3505,9 +3757,12 @@ function SessionManager:new_session(opts)
     local epoch = self._session_epoch
     self.tail_lines:show_step("starting session")
 
-    if not (history or opts.keep_cwd) then
+    if not (history or opts.keep_cwd or self.parent_id) then
         self._cwd = vim.fn.getcwd()
     end
+    -- Answers the first create only, however it ends.
+    local on_ready = self._on_ready or function() end
+    self._on_ready = nil
     self.agent:create_session(self._cwd, handlers, function(response, err)
         -- This SessionManager may have been destroyed (for example the
         -- unused session a resume replaces) while session/new was in flight.
@@ -3519,6 +3774,7 @@ function SessionManager:new_session(opts)
             if response and response.sessionId and self.agent then
                 self.agent:unsubscribe(response.sessionId)
             end
+            on_ready("The session was closed.")
             return
         end
 
@@ -3530,6 +3786,7 @@ function SessionManager:new_session(opts)
         if err or not response then
             -- no log here, already logged in create_session
             self.session_id = nil
+            on_ready(err and err.message or "The session was not created.")
             return
         end
 
@@ -3537,6 +3794,7 @@ function SessionManager:new_session(opts)
         -- in flight.
         if epoch ~= self._session_epoch then
             self.agent:unsubscribe(response.sessionId)
+            on_ready("Another session replaced it.")
             return
         end
 
@@ -3587,10 +3845,17 @@ function SessionManager:new_session(opts)
             end
             -- After on_created, so the notice follows any history it replays.
             self:_refresh_name()
+            -- After the model, the mode and a replayed history are in place.
+            if not self.destroyed and epoch == self._session_epoch then
+                local held = self._held_notes
+                self._held_notes = nil
+                send_notes(self, held)
+            end
+            on_ready(self.destroyed and "The session was closed." or nil)
 
             self:_drain_queue()
         end)
-    end)
+    end, create_opts)
 end
 
 --- Load a saved chat: render its history and start the agent on its
@@ -3659,6 +3924,7 @@ function SessionManager:_do_load_acp_session(chat_id, cwd, model)
     -- Without a file, the id given is the agent's session id.
     local session_id = saved_data and saved_data.session_id or chat_id
 
+    cut_parent_link(self)
     -- The loading flag stops the constructor's deferred new_session, the
     -- epoch rejects an in-flight one.
     self:_advance_session_epoch()
@@ -3741,6 +4007,9 @@ function SessionManager:_do_load_acp_session(chat_id, cwd, model)
             })
             self:_reapply_model(model)
             self:_refresh_name()
+            local held = self._held_notes
+            self._held_notes = nil
+            send_notes(self, held)
 
             -- The only drain on this path: the loading flag keeps the
             -- constructor's on-ready from running new_session, and
@@ -3824,7 +4093,12 @@ function SessionManager:_reset_conversation()
     end
 
     self.session_id = nil
-    self.permission_manager:clear()
+    if self.parent_id then
+        -- The permission state is the root's.
+        self:cancel_permission_requests()
+    else
+        self.permission_manager:clear(self._permission_owner)
+    end
     self:_set_available_commands({})
     self._last_edited_md = nil
     self._subagents:reset()
@@ -3915,11 +4189,149 @@ end
 function SessionManager:destroy()
     self:_emit("destroy", {})
     self.destroyed = true
+    -- A destroy before the first create runs leaves the spawner waiting.
+    if self._on_ready then
+        self._on_ready("The session was closed.")
+        self._on_ready = nil
+    end
 
     self:_cancel_session()
     self.widget:destroy()
     if self._run_clocks then
         self._run_clocks:destroy()
+    end
+end
+
+--- Answer a request of this session's agent to operate on agents:
+--- - `spawn`: create a chat session on its own pi process, with this
+---   session's cwd, model and thinking level, and send it the task as a
+---   prompt from `agent`. Replies with its pi session id once sent.
+--- - `send`: give `text` as a message to the session whose pi id is `to`.
+---   Replies `{}`.
+--- - `stop`: stop the run of an agent this session spawned. Replies
+---   `{ id }`.
+--- @param op agentic.pi.PiAgents.Op
+--- @param respond fun(reply: table|nil, err: string|nil)
+function SessionManager:_on_agent_request(op, respond)
+    if op.op == "spawn" then
+        self:_spawn_agent(op.prompt --[[@as string]], respond)
+        return
+    end
+    if op.op == "send" then
+        local target =
+            SessionRegistry.session_for_acp_id(op.to --[[@as string]])
+        if not target then
+            respond(nil, "No agent with id " .. op.to .. ".")
+            return
+        end
+        target:receive_note({
+            customType = "agent-message",
+            text = op.text --[[@as string]],
+            from = self.session_id --[[@as string]],
+        }, function(err)
+            if err then
+                respond(nil, err)
+            else
+                respond({}, nil)
+            end
+        end)
+        return
+    end
+    local target = SessionRegistry.session_for_acp_id(op.id --[[@as string]])
+    if not target or target.parent_id ~= self.id then
+        respond(nil, "Agent " .. op.id .. " is not one that you spawned.")
+        return
+    end
+    target:stop_generation()
+    respond({ id = op.id }, nil)
+end
+
+--- Spawn an agent on `prompt`, see `_on_agent_request`. A spawned agent whose
+--- task cannot be sent is destroyed.
+--- @param prompt string
+--- @param respond fun(reply: table|nil, err: string|nil)
+function SessionManager:_spawn_agent(prompt, respond)
+    --- @type agentic.SessionManager|nil
+    local child
+    child = SessionRegistry.create({
+        cwd = self._cwd,
+        model = nonempty(self.config_options:current_model_id()),
+        thinking = nonempty(self.config_options:current_thought_level()),
+        parent_id = self.id,
+        parent_session_id = self.session_id,
+        on_ready = function(err)
+            local agent = child --[[@as agentic.SessionManager]]
+            local held = err or agent:send_from("agent", prompt)
+            if held then
+                SessionRegistry.destroy(agent)
+                respond(nil, "The agent did not start: " .. held)
+                return
+            end
+            respond({ id = agent.session_id }, nil)
+        end,
+    })
+    if not child then
+        respond(nil, "The agent's session could not be created.")
+        return
+    end
+    if Config.windows.agents.auto_open then
+        self.widget:open_panel("agents")
+    end
+    self:on_child_changed()
+    if Config.agents.show_on_spawn then
+        self:_show_agent(child)
+    end
+end
+
+--- Show a spawned agent's chat in a new window right of this session's chat
+--- in the current tabpage, else of the current window. Keeps the focus.
+--- @param agent agentic.SessionManager
+function SessionManager:_show_agent(agent)
+    local winid = vim.api.nvim_open_win(agent.widget.buf_nrs.agent, false, {
+        split = "right",
+        win = self.widget:chat_win_in_tab() or 0,
+    })
+    agent.widget:show_in(winid)
+end
+
+--- Give `note` to this session's agent. While the session has no pi session
+--- or loads, the note is held and sent once it has one. Without `on_sent`,
+--- notifies when pi refuses the note.
+--- @param note agentic.pi.PiAgents.Note
+--- @param on_sent fun(err: string|nil)|nil Called when pi takes the note or refuses it; at once for a held note
+function SessionManager:receive_note(note, on_sent)
+    if not self.session_id or self._loading then
+        self._held_notes = self._held_notes or {}
+        table.insert(self._held_notes, note)
+        if on_sent then
+            on_sent(nil)
+        end
+        return
+    end
+    self.agent:send_note(self.session_id, note, function(err)
+        local message = err and (err.message or "The note was not sent.")
+        if on_sent then
+            on_sent(message)
+        elseif message then
+            Logger.notify(
+                "Agent note not delivered: " .. message,
+                vim.log.levels.WARN
+            )
+        end
+    end)
+end
+
+--- Send `text` to the spawner of this session's agent as its report. No-op
+--- without a spawner, a pi session or a text.
+--- @param text string|nil
+function SessionManager:_report_to_parent(text)
+    local parent = parent_of(self)
+    if parent and self.session_id and text then
+        parent:receive_note({
+            customType = "agent-report",
+            text = text,
+            from = self.session_id,
+        })
     end
 end
 

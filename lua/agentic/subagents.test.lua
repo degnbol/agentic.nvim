@@ -4,7 +4,6 @@ local spy = require("tests.helpers.spy")
 local MiniTest = require("mini.test")
 
 local ChatHistory = require("agentic.ui.chat_history")
-local Config = require("agentic.config")
 local SessionResume = require("agentic.session_resume")
 local Subagents = require("agentic.subagents")
 
@@ -361,16 +360,6 @@ describe("agentic.Subagents", function()
         end)
 
         describe("start", function()
-            local original_auto_open
-
-            before_each(function()
-                original_auto_open = Config.windows.agents.auto_open
-            end)
-
-            after_each(function()
-                Config.windows.agents.auto_open = original_auto_open
-            end)
-
             --- Subagents with `c1` not working, its transcript unlisted.
             --- @return agentic.Subagents subagents
             --- @return TestSpy open_panel
@@ -386,23 +375,12 @@ describe("agentic.Subagents", function()
                 return subagents, open_panel, transcript.bufnr
             end
 
-            it("lists the transcript and opens the panel", function()
-                Config.windows.agents.auto_open = true
+            it("lists the transcript and opens no agents panel", function()
                 local subagents, open_panel, bufnr = make_closed()
 
                 subagents:_start_agent("c1")
 
                 assert.is_true(vim.bo[bufnr].buflisted)
-                assert.spy(open_panel).was.called(1)
-                assert.equal("agents", open_panel.calls[1][2])
-            end)
-
-            it("opens no panel without auto_open", function()
-                Config.windows.agents.auto_open = false
-                local subagents, open_panel = make_closed()
-
-                subagents:_start_agent("c1")
-
                 assert.spy(open_panel).was.called(0)
             end)
         end)

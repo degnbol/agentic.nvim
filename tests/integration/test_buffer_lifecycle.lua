@@ -1023,7 +1023,7 @@ _G.h.on_subagent_update({
                     assert.is_true(child_alive())
                     assert.truthy(session_file():find("first finding", 1, true))
                     assert.same({
-                        "History written; the chat stays modified while a turn or a subagent runs",
+                        "History written; the chat stays modified while a turn, a subagent or an agent it spawned runs",
                     }, child.lua_get("_G.notes"))
                 end)
 

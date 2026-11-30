@@ -68,6 +68,14 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- @field cwd string Working directory of the other chat
 --- @field title string The other chat's title when the link was made, else the first 8 characters of `chat_id`
 
+--- A note another agent sent to this session's agent: a message, or the
+--- final reply of an agent this session spawned.
+--- @class agentic.ui.ChatHistory.AgentNoteMessage
+--- @field type "agent_note"
+--- @field customType "agent-message"|"agent-report"
+--- @field from string The sending agent's pi session id
+--- @field text string
+
 --- @alias agentic.ui.ChatHistory.Message
 --- | agentic.ui.ChatHistory.UserMessage
 --- | agentic.ui.ChatHistory.AgentMessage
@@ -77,6 +85,7 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- | agentic.ui.ChatHistory.SubagentEnd
 --- | agentic.ui.ChatHistory.SideRecordsMessage
 --- | agentic.ui.ChatHistory.ForkLink
+--- | agentic.ui.ChatHistory.AgentNoteMessage
 
 --- The working directory, provider and model of a session.
 --- @class agentic.ui.ChatHistory.SessionContext
@@ -354,6 +363,31 @@ function ChatHistory:has_prompt()
     return false
 end
 
+--- The word for the kind of an agent note: `Report` or `Message`.
+--- @param note agentic.ui.ChatHistory.AgentNoteMessage
+--- @return string kind
+function ChatHistory.note_kind(note)
+    return note.customType == "agent-report" and "Report" or "Message"
+end
+
+--- The agent's final reply since the last prompt from the user (not
+--- synthetic) or agent note: the text of the last agent message after it.
+--- @return string|nil text Nil when no agent message follows it
+function ChatHistory:last_agent_text()
+    for i = #self.messages, 1, -1 do
+        local msg = self.messages[i]
+        if msg.type == "agent" then
+            return vim.trim(msg.text)
+        elseif
+            (msg.type == "user" and not msg.synthetic)
+            or msg.type == "agent_note"
+        then
+            return nil
+        end
+    end
+    return nil
+end
+
 --- @param title string
 function ChatHistory:set_title(title)
     self.title = title
@@ -583,6 +617,16 @@ function ChatHistory:prepend_history_messages(prompt)
                     .. table.concat(msg.body, "\n")
             end
             table.insert(prompt, { type = "text", text = tool_text })
+        elseif msg.type == "agent_note" then
+            table.insert(prompt, {
+                type = "text",
+                text = string.format(
+                    "%s from agent %s:\n%s",
+                    ChatHistory.note_kind(msg),
+                    msg.from,
+                    msg.text
+                ),
+            })
         elseif msg.type == "session_message" then
             local sent = msg.view == "sent"
             local peer = sent and msg.recipient_session_id
