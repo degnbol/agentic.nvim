@@ -19,6 +19,7 @@ local WidgetLayout = require("agentic.ui.widget_layout")
 --- @field context? string Dynamic info (managed internally)
 --- @field session_name? string Custom session name (set by /rename or first message)
 --- @field running? boolean The agent works
+--- @field waiting? boolean The agent has no run, and agents it spawned work
 --- @field idle? boolean A turn ended unseen
 
 --- @alias agentic.ui.ChatWidget.BufNrs table<agentic.ui.ChatWidget.PanelNames, integer>
@@ -896,7 +897,7 @@ end
 
 --- Set a state fact of a buffer's header.
 --- @param bufnr integer|nil Nil is a no-op
---- @param fact "running"|"idle"
+--- @param fact "running"|"waiting"|"idle"
 --- @param value boolean
 local function set_header_fact(bufnr, fact, value)
     if bufnr then
@@ -908,6 +909,12 @@ end
 --- @param idle boolean
 function ChatWidget:set_idle(idle)
     set_header_fact(self.buf_nrs.agent, "idle", idle)
+end
+
+--- Mark the chat's header as waiting for agents it spawned, or clear it.
+--- @param waiting boolean
+function ChatWidget:set_waiting(waiting)
+    set_header_fact(self.buf_nrs.agent, "waiting", waiting)
 end
 
 --- Mark the chat's header as running a turn, or clear it.

@@ -24,15 +24,17 @@ local WINDOW_HEADERS = {
     agents = { icon = Glyphs.COMMAND.agents, title = "Agents" },
 }
 
---- @alias agentic.ui.HeaderState "running"|"idle"
+--- @alias agentic.ui.HeaderState "running"|"waiting"|"idle"
 
---- The state a header shows after its title: a running turn, else an unseen
---- turn end. Nil without one.
+--- The state a header shows after its title: a running turn, else agents it
+--- spawned at work, else an unseen turn end. Nil without one.
 --- @param parts agentic.ui.ChatWidget.HeaderParts
 --- @return agentic.ui.HeaderState|nil state
 function WindowDecoration.header_state(parts)
     if parts.running then
         return "running"
+    elseif parts.waiting then
+        return "waiting"
     elseif parts.idle then
         return "idle"
     end
@@ -107,7 +109,7 @@ end
 --- Set one state fact of an Agentic buffer's header, as `set_header` does.
 --- A no-op when the fact already holds.
 --- @param bufnr integer
---- @param fact "running"|"idle"
+--- @param fact "running"|"waiting"|"idle"
 --- @param value boolean
 function WindowDecoration.set_header_fact(bufnr, fact, value)
     local header = WindowDecoration.get_header(bufnr)

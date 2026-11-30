@@ -6,6 +6,7 @@ local AgentClient = require("agentic.agent_client")
 local AgentConfigOptions = require("agentic.agent_config_options")
 local AgentView = require("agentic.ui.agent_view")
 local ChatHistory = require("agentic.ui.chat_history")
+local ChatWidget = require("agentic.ui.chat_widget")
 local FileSystem = require("agentic.utils.file_system")
 local Config = require("agentic.config")
 local Deferred = require("tests.helpers.deferred")
@@ -85,16 +86,22 @@ local function with_names(session)
     return session
 end
 
---- Give a fake session the turn predicates of `SessionManager`, idle with no
---- prompt sent unless it already has a turn state.
+--- Give a fake session the turn predicates and the waiting state of
+--- `SessionManager`, idle with no prompt sent and not waiting unless it
+--- already has a turn state.
 --- @param session agentic.SessionManager
 --- @return agentic.SessionManager session
 local function with_turn_state(session)
     session._foreground = session._foreground or "idle"
     session._untaken = session._untaken or {}
     session._taken = session._taken or {}
+    session._was_waiting = session._was_waiting or false
+    session._report_due = session._report_due or false
     session._turn_open = SessionManager._turn_open
     session._in_flight = SessionManager._in_flight
+    session._own_work_pending = SessionManager._own_work_pending
+    session._waiting = SessionManager._waiting
+    session._sync_waiting = SessionManager._sync_waiting
     return session
 end
 
@@ -718,7 +725,7 @@ describe("agentic.SessionManager", function()
         local function make_load_session()
             local noop = function() end
             captured_load_cb = nil
-            return with_names(with_events(with_subagents({
+            return with_turn_state(with_names(with_events(with_subagents({
                 session_id = nil,
                 _session_epoch = 0,
                 _is_first_message = true,
@@ -790,9 +797,6 @@ describe("agentic.SessionManager", function()
                 _reapply_model = SessionManager._reapply_model,
                 announce_model_loaded = SessionManager.announce_model_loaded,
                 _advance_session_epoch = SessionManager._advance_session_epoch,
-                _foreground = "idle",
-                _untaken = {},
-                _taken = {},
                 _drain_queue = noop,
                 _refresh_name = noop,
                 _cancel_session = SessionManager._cancel_session,
@@ -804,15 +808,13 @@ describe("agentic.SessionManager", function()
                 _install_history = SessionManager._install_history,
                 _render_history = noop,
                 _sync_modified = SessionManager._sync_modified,
-                _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
-                _turn_open = SessionManager._turn_open,
                 _build_handlers = SessionManager._build_handlers,
                 _grant_command = { apply_defaults = noop },
                 _on_tool_call = noop,
                 _on_tool_call_update = noop,
-            } --[[@as agentic.SessionManager]])))
+            } --[[@as agentic.SessionManager]]))))
         end
 
         local original_storage_path
@@ -1788,22 +1790,34 @@ describe("agentic.SessionManager", function()
             children_stub:revert()
         end)
 
-        --- A spawned agent, working, with id 7, chat name `n` and title `t`.
-        local child = {
-            id = 7,
-            widget = {
-                buf_nrs = { agent = 1 },
-                buffer_name = function()
-                    return "n"
+        --- A spawned agent with id `id`, chat name `n` and title `t`, in
+        --- flight and waiting as given.
+        --- @param id integer
+        --- @param in_flight boolean
+        --- @param waiting boolean
+        --- @return table
+        local function make_child(id, in_flight, waiting)
+            return {
+                id = id,
+                widget = {
+                    buf_nrs = { agent = 1 },
+                    buffer_name = function()
+                        return "n"
+                    end,
+                },
+                _in_flight = function()
+                    return in_flight
                 end,
-            },
-            _in_flight = function()
-                return true
-            end,
-            _buf_title = function()
-                return "t"
-            end,
-        }
+                _waiting = function()
+                    return waiting
+                end,
+                _buf_title = function()
+                    return "t"
+                end,
+            }
+        end
+
+        local child = make_child(7, true, false)
 
         --- @type agentic.ui.AgentsPanel.Entry
         local entry =
@@ -1841,6 +1855,23 @@ describe("agentic.SessionManager", function()
                 .called_with(session.agents_panel, { entry })
             assert.spy(session.widget.resize_panel).was.called(1)
             assert.spy(session.widget.close_panel).was.called(0)
+        end)
+
+        it("shows each agent working, waiting or idle", function()
+            local session = make_session({
+                make_child(7, true, false),
+                make_child(8, false, true),
+                make_child(9, false, false),
+            }, true)
+
+            session:render_agents()
+
+            local entries = session.agents_panel.render.calls[1][2]
+            assert.same({ "working", "waiting", "idle" }, {
+                entries[1].state,
+                entries[2].state,
+                entries[3].state,
+            })
         end)
 
         it("keeps the panel open without an agent", function()
@@ -3385,6 +3416,33 @@ describe("agentic.SessionManager", function()
                     .called_with(session, "done")
             end)
 
+            -- The spawner reads the due report when it hears of the change,
+            -- so it does not mark itself idle before the report's turn.
+            it("reports before it tells its spawner it stopped", function()
+                local SessionRegistry = require("agentic.session_registry")
+                local log = {}
+                local session = make_agent("done")
+                SessionRegistry.by_id[99] = {
+                    permission_manager = session.permission_manager,
+                    on_child_changed = function()
+                        table.insert(log, "changed")
+                    end,
+                } --[[@as agentic.SessionManager]]
+                MiniTest.finally(function()
+                    SessionRegistry.by_id[99] = nil
+                end)
+                session._report_to_parent = function()
+                    table.insert(log, "report")
+                end
+                session:_handle_input_submit("hello")
+                run_turn(session)
+
+                assert.same(
+                    { "report", "changed" },
+                    { log[#log - 1], log[#log] }
+                )
+            end)
+
             it("reports the error text of a failed run", function()
                 local session = make_agent("partial")
                 session:_handle_input_submit("hello")
@@ -4299,8 +4357,90 @@ describe("agentic.SessionManager", function()
                 session.widget.set_idle = function(_, idle)
                     table.insert(log, idle and "idle" or "not idle")
                 end
+                session.widget.set_waiting = function(_, waiting)
+                    table.insert(log, waiting and "waiting" or "not waiting")
+                end
                 return session, sink, answers, log
             end
+
+            it("forgets a due report when a turn starts", function()
+                local session = client_session()
+                session._report_due = true
+
+                session:_on_turn_state({ state = "running" })
+
+                assert.is_false(session._report_due)
+            end)
+
+            it(
+                "rings no bell and marks no idle at a turn end with a report due",
+                function()
+                    local session, _, _, log = client_session()
+                    session:_handle_input_submit("go")
+                    start_turn(session)
+                    session._report_due = true
+
+                    end_turn(session)
+
+                    assert.same({ "prompt go", "end" }, log)
+                    assert.spy(bell_stub).was.called(0)
+                end
+            )
+
+            describe("while an agent it spawned works", function()
+                local SessionRegistry = require("agentic.session_registry")
+
+                before_each(function()
+                    SessionRegistry.by_id[60] = {
+                        id = 60,
+                        parent_id = 1,
+                        _report_due = false,
+                        _in_flight = function()
+                            return true
+                        end,
+                    } --[[@as agentic.SessionManager]]
+                end)
+
+                after_each(function()
+                    SessionRegistry.by_id[60] = nil
+                end)
+
+                it("ends a turn waiting, with no bell or idle", function()
+                    local session, _, _, log = client_session()
+
+                    session:_handle_input_submit("go")
+                    run_turn(session)
+
+                    assert.same({ "prompt go", "waiting", "end" }, log)
+                    assert.spy(bell_stub).was.called(0)
+                end)
+
+                it("stops waiting at a submit", function()
+                    local session, _, _, log = client_session()
+                    session:_handle_input_submit("go")
+                    run_turn(session)
+
+                    session:_handle_input_submit("next")
+
+                    assert.equal("not waiting", log[#log])
+                end)
+
+                it(
+                    "rings no bell and marks no idle when a prompt fails before take-in",
+                    function()
+                        local session, _, answers, log = client_session()
+
+                        session:_handle_input_submit("go")
+                        answers[1](nil, {
+                            code = AgentClient.ERROR_CODES.INTERNAL_ERROR,
+                            message = "no model",
+                        })
+
+                        assert.same({ "waiting", "end" }, log)
+                        assert.spy(bell_stub).was.called(0)
+                    end
+                )
+            end)
 
             --- The turn_end events `session` emits.
             --- @param session agentic.SessionManager
@@ -5125,6 +5265,30 @@ describe("agentic.SessionManager", function()
             assert.is_false(session._loading)
         end)
 
+        -- The outgoing session's report turn no longer starts to clear it.
+        it("forgets a due report", function()
+            local session = {
+                _session_epoch = 0,
+                _report_due = true,
+                widget = { set_running = function() end },
+                message_writer = {
+                    any_following = function()
+                        return true
+                    end,
+                },
+                _advance_session_epoch = SessionManager._advance_session_epoch,
+                _untaken_changed = SessionManager._untaken_changed,
+                _reset_turn_state = SessionManager._reset_turn_state,
+                _set_generating = SessionManager._set_generating,
+                _sync_modified = function() end,
+            } --[[@as agentic.SessionManager]]
+            with_turn_state(with_subagents(session))
+
+            session:_advance_session_epoch()
+
+            assert.is_false(session._report_due)
+        end)
+
         -- The refused callback is what would have cleared it.
         it("ends the outgoing step", function()
             local session = {
@@ -5168,6 +5332,40 @@ describe("agentic.SessionManager", function()
             } --[[@as agentic.SessionManager]]))
             return session
         end
+
+        it("shows waiting once a running turn is reset", function()
+            local SessionRegistry = require("agentic.session_registry")
+            local session = make_session(false)
+            session.id = 70
+            session._foreground = "running"
+            session.widget.set_waiting = spy.new(function() end)
+            SessionRegistry.by_id[71] = {
+                id = 71,
+                parent_id = 70,
+                _report_due = false,
+                _in_flight = function()
+                    return true
+                end,
+            } --[[@as agentic.SessionManager]]
+            MiniTest.finally(function()
+                SessionRegistry.by_id[71] = nil
+            end)
+
+            session:_refresh()
+
+            assert
+                .spy(session.widget.set_waiting).was
+                .called_with(session.widget, true)
+        end)
+
+        it("forgets a due report", function()
+            local session = make_session(false)
+            session._report_due = true
+
+            session:_refresh()
+
+            assert.is_false(session._report_due)
+        end)
 
         it("leaves a load to its callback", function()
             local session = make_session(true)
@@ -7793,16 +7991,22 @@ describe("agentic.SessionManager", function()
                             return false
                         end,
                     },
-                    widget = { buf_nrs = { agent = chat } },
+                    widget = {
+                        buf_nrs = { agent = chat },
+                        set_idle = ChatWidget.set_idle,
+                        set_waiting = ChatWidget.set_waiting,
+                    },
+                    message_writer = {
+                        any_following = function()
+                            return false
+                        end,
+                    },
                     _subagents = {
                         any_open = function()
                             return false
                         end,
                         set_modified = function() end,
                     },
-                    _foreground = "idle",
-                    _untaken = {},
-                    _in_flight = SessionManager._in_flight,
                     _sync_modified = SessionManager._sync_modified,
                     render_agents = spy.new(function() end),
                     on_child_changed = SessionManager.on_child_changed,
@@ -7811,8 +8015,18 @@ describe("agentic.SessionManager", function()
                     _drain_queue = function() end,
                     _command_new = SessionManager._command_new,
                 }
+                with_turn_state(session --[[@as agentic.SessionManager]])
                 SessionRegistry.by_id[id] = session --[[@as agentic.SessionManager]]
                 return session
+            end
+
+            --- The chat header of `session`.
+            --- @param session table
+            --- @return agentic.ui.ChatWidget.HeaderParts
+            local function header(session)
+                return require("agentic.ui.window_decoration").get_header(
+                    session.widget.buf_nrs.agent
+                )
             end
 
             before_each(function()
@@ -7843,6 +8057,63 @@ describe("agentic.SessionManager", function()
                     grandchild._foreground = "idle"
                     middle:on_child_changed()
                     assert.is_false(vim.bo[root.widget.buf_nrs.agent].modified)
+                end
+            )
+
+            it("shows every spawner waiting while an agent works", function()
+                local root = make_linked(11, nil)
+                local middle = make_linked(12, 11)
+                local grandchild = make_linked(13, 12)
+
+                grandchild._foreground = "running"
+                middle:on_child_changed()
+
+                assert.is_true(header(root).waiting)
+                assert.is_true(header(middle).waiting)
+                assert.is_nil(header(grandchild).waiting)
+            end)
+
+            it(
+                "marks a spawner idle, with no bell, when its last agent stops unreported",
+                function()
+                    local bell = spy.stub(SessionManager, "_ring_bell")
+                    MiniTest.finally(function()
+                        bell:revert()
+                    end)
+                    local root = make_linked(11, nil)
+                    local middle = make_linked(12, 11)
+                    local grandchild = make_linked(13, 12)
+                    grandchild._foreground = "running"
+                    middle:on_child_changed()
+
+                    grandchild._foreground = "idle"
+                    middle:on_child_changed()
+
+                    for _, session in ipairs({ root, middle }) do
+                        assert.is_nil(header(session).waiting)
+                        assert.is_true(header(session).idle)
+                    end
+                    assert.spy(bell).was.called(0)
+                end
+            )
+
+            it(
+                "marks no spawner idle while a report to an agent is due",
+                function()
+                    local root = make_linked(11, nil)
+                    local middle = make_linked(12, 11)
+                    local grandchild = make_linked(13, 12)
+                    grandchild._foreground = "running"
+                    middle:on_child_changed()
+
+                    grandchild._foreground = "idle"
+                    middle._report_due = true
+                    middle:on_child_changed()
+
+                    assert.is_nil(header(middle).waiting)
+                    assert.is_nil(header(middle).idle)
+                    assert.is_true(header(root).waiting)
+                    assert.is_nil(header(root).idle)
                 end
             )
 
@@ -7922,7 +8193,7 @@ describe("agentic.SessionManager", function()
 
         describe("_report_to_parent", function()
             it("sends the text to the spawner as a report", function()
-                local parent = { receive_note = spy.new(function() end) }
+                local parent = { receive_report = spy.new(function() end) }
                 SessionRegistry.by_id[1] = parent --[[@as agentic.SessionManager]]
                 local session = {
                     parent_id = 1,
@@ -7933,12 +8204,50 @@ describe("agentic.SessionManager", function()
                 session:_report_to_parent(nil)
                 SessionRegistry.by_id[1] = nil
 
-                assert.equal(1, parent.receive_note.call_count)
+                assert.equal(1, parent.receive_report.call_count)
                 assert.same({
                     customType = "agent-report",
                     text = "done",
                     from = "p-2",
-                }, parent.receive_note.calls[1][2])
+                }, parent.receive_report.calls[1][2])
+            end)
+        end)
+
+        describe("receive_report", function()
+            --- A session whose agent takes each note or refuses it with
+            --- `err`.
+            --- @param err string|nil
+            --- @return table
+            local function make_receiver(err)
+                return {
+                    _report_due = false,
+                    receive_note = function(_, _, on_sent)
+                        on_sent(err)
+                    end,
+                    _sync_waiting = spy.new(function() end),
+                    receive_report = SessionManager.receive_report,
+                }
+            end
+
+            --- @type agentic.pi.PiAgents.Note
+            local note =
+                { customType = "agent-report", text = "r", from = "p-2" }
+
+            it("holds the report due once pi takes it", function()
+                local session = make_receiver(nil)
+                session:receive_report(note)
+                assert.is_true(session._report_due)
+            end)
+
+            it("lets the session go idle when pi refuses it", function()
+                local notify = spy.stub(Logger, "notify")
+                local session = make_receiver("gone")
+                session:receive_report(note)
+                notify:revert()
+
+                assert.is_false(session._report_due)
+                assert.spy(session._sync_waiting).was.called(1)
+                assert.spy(notify).was.called(1)
             end)
         end)
     end)

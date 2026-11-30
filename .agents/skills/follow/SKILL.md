@@ -63,3 +63,6 @@ handed it over (`hand_next_window_to_user`).
 
 `SessionManager:_notify_attention` marks the chat idle only when no chat window
 follows (`any_following`). Following again does not clear it; a submit does.
+While own work is pending (`_own_work_pending`) a turn end gives no idle
+signal. When waiting ends with no turn next (`_sync_waiting`), the chat is
+marked idle under the same `any_following` rule, without a bell.

@@ -23,6 +23,7 @@ Glyphs.AGENT = "󰚩"
 --- @type table<agentic.ui.HeaderState, string>
 Glyphs.HEADER_STATE = {
     running = "󰔟", -- nf-md-timer_sand
+    waiting = "󰭗", -- nf-md-account_clock_outline
     idle = "󰂞", -- nf-md-bell_ring
 }
 

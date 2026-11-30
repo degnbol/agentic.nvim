@@ -5,7 +5,7 @@ local Logger = require("agentic.utils.logger")
 --- An agent the session spawned, as a row of the panel.
 --- @class agentic.ui.AgentsPanel.Entry
 --- @field session_id integer The agent's `SessionManager.id`
---- @field state "working"|"idle"
+--- @field state "working"|"waiting"|"idle"
 --- @field name string Its chat's buffer name
 --- @field title string Its chat's title
 

@@ -131,14 +131,27 @@ describe("agentic.ui.WindowDecoration", function()
                 "idle",
                 WindowDecoration.header_state({ title = "", idle = true })
             )
+            assert.equal(
+                "waiting",
+                WindowDecoration.header_state({ title = "", waiting = true })
+            )
         end)
 
-        it("prefers running to idle", function()
+        it("prefers running to waiting to idle", function()
             assert.equal(
                 "running",
                 WindowDecoration.header_state({
                     title = "",
                     running = true,
+                    waiting = true,
+                    idle = true,
+                })
+            )
+            assert.equal(
+                "waiting",
+                WindowDecoration.header_state({
+                    title = "",
+                    waiting = true,
                     idle = true,
                 })
             )
@@ -196,7 +209,7 @@ describe("agentic.ui.WindowDecoration", function()
             )
         end)
 
-        it("colour idle, not running", function()
+        it("colour idle, not running or waiting", function()
             local function state_hl(parts)
                 local chunks = WindowDecoration.header_chunks(parts)
                 return chunks[#chunks][2]
@@ -206,6 +219,13 @@ describe("agentic.ui.WindowDecoration", function()
                 state_hl({ title = "", idle = true })
             )
             assert.is_nil(state_hl({ title = "", running = true }))
+            assert.same(
+                { { "Chat" }, { " 󰭗" } },
+                WindowDecoration.header_chunks({
+                    title = "Chat",
+                    waiting = true,
+                })
+            )
         end)
     end)
 end)

@@ -7,7 +7,7 @@ local Logger = require("agentic.utils.logger")
 local SessionRegistry = require("agentic.session_registry")
 
 --- @param session_id integer
---- @param state "working"|"idle"
+--- @param state "working"|"waiting"|"idle"
 --- @param title string|nil Default `agent <session_id>`
 --- @return agentic.ui.AgentsPanel.Entry
 local function entry(session_id, state, title)
@@ -27,10 +27,12 @@ describe("agentic.ui.AgentsPanel", function()
             assert.same(
                 {
                     "working  agentic://c1   agent 1",
+                    "waiting  agentic://c3   agent 3",
                     "idle     agentic://c12  Review",
                 },
                 AgentsPanel.lines({
                     entry(1, "working"),
+                    entry(3, "waiting"),
                     entry(12, "idle", "Review"),
                 })
             )

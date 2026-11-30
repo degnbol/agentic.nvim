@@ -1086,6 +1086,12 @@ A spawned agent (|agentic-spawned-agents|) does not ring the bell when its
 turn ends: its spawner gets its reply. For its permission float, the bell
 rings unless the current window is the one the float is on.
 
+While an agent the chat spawned, at any depth, works, a turn end gives no
+bell and no 󰂞. The header shows 󰭗 until the agents stop, and the end of
+the turn that their report starts gives the signals. When the last agent
+stops with no report, as when it is interrupted, the header shows 󰂞 if no
+chat window follows, with no bell.
+
 Auto-approved requests do none of this.
 
 ------------------------------------------------------------------------------
@@ -1240,11 +1246,15 @@ characters of its pi session id.
 When a run of the agent ends, not interrupted, its last reply, or the error
 text of a failed run, goes to the spawner as a report. A run the user
 prompted in the agent's chat reports too. `send_message` gives a message to
-any agent by its pi session id. A report or message starts a turn in an idle agent;
-a busy agent gets it when its run ends, also when the run is interrupted.
+any agent by its pi session id. A report or message starts a turn in an
+agent with no run; a busy agent gets it when its run ends, also when the run
+is interrupted.
 It shows as a row headed `Report from agent <id>` (󰌑) or `Message from
 agent <id>` (󰇮), with the text folded. `stop_agent` interrupts a run of an
 agent the caller spawned, and fails for any other agent.
+
+A spawner with no run while an agent it spawned, at any depth, works is
+waiting: its header shows 󰭗 (|agentic-attention|).
 
 The spawner's chat stays modified while any agent it spawned, at any depth,
 works, so |:bdelete| refuses it; `:bdelete!` ends it and all its agents.
@@ -1258,9 +1268,9 @@ at the top of its spawner chain; `/grant` in it changes those.
 
                                                         *agentic-agents-panel*
 The agents panel has a row for each agent the session spawned, in aligned
-columns: state (`working` or `idle`), chat name, title. `toggle_agents`
-shows or hides it. With `windows.agents.auto_open`, it opens when an agent
-is spawned.
+columns: state (`working`, `waiting` for its own agents, or `idle`), chat
+name, title. `toggle_agents` shows or hides it. With
+`windows.agents.auto_open`, it opens when an agent is spawned.
 
     Key              Mode    Description ~
     `gf`, `<CR>`       n       Show the row's chat in the chat's window
@@ -1428,8 +1438,8 @@ User AgenticHeadersChanged
     contains `buf`. Read the state, `header`, with
     `require("agentic.ui.window_decoration").get_header(buf)`, which falls
     back to the panel's default: a table with a `title` string, optional
-    `icon` and `context` strings, and optional `running` and `idle`
-    booleans.
+    `icon` and `context` strings, and optional `running`, `waiting` and
+    `idle` booleans.
     `require("agentic.ui.window_decoration").header_chunks(header)` gives
     it as a list of `{ text, hl_group }` chunks, `hl_group` nil or a group
     from |agentic-highlights|. The texts concatenate to the header text

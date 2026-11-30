@@ -142,6 +142,8 @@ end
 --- @field _foreground "running"|"requires_action"|"idle" The agent's foreground work, as the last turn state reported it
 --- @field _untaken agentic.SessionManager.SentPrompt[] Prompts sent and not yet taken in, oldest first
 --- @field _taken agentic.SessionManager.SentPrompt[] Prompts taken in whose turn has not ended, oldest first
+--- @field _was_waiting boolean The header's waiting fact, as last set
+--- @field _report_due boolean A report of an agent this session spawned is on its way to the agent: sent, and its turn not started
 --- @field _continue_mark? integer Queued-region tag of the automatic "continue"
 --- @field _checktime_scheduled boolean Coalesces rapid checktime calls into one deferred check
 --- @field extensions table<string, any> Per-session state of extensions, keyed by extension name
@@ -250,9 +252,14 @@ end
 --- is unfocused, and with `mark_idle`, the idle state in the chat header when
 --- no chat window follows. A spawned agent rings no bell on idle, as its
 --- spawner gets its reply; for its permission request it rings unless the
---- current window hosts the permission float.
+--- current window hosts the permission float. With `mark_idle` while own
+--- work is pending or a report is due, nothing: the agent waits, and the
+--- turn a report starts gives the signal at its end.
 --- @param mark_idle boolean
 function SessionManager:_notify_attention(mark_idle)
+    if mark_idle and (self._report_due or self:_own_work_pending()) then
+        return
+    end
     local quiet
     if self.parent_id then
         local manager = permissions(self)
@@ -388,6 +395,48 @@ function SessionManager:_turn_open()
     return self._foreground ~= "idle"
 end
 
+--- Whether work this session started outside its turns is pending: an agent
+--- it spawned, at any depth, works or has a report on its way to it. The
+--- next term is the background shell commands of the session.
+--- @return boolean
+function SessionManager:_own_work_pending()
+    return vim.iter(SessionRegistry.descendants(self)):any(function(agent)
+        return agent:_in_flight() or agent._report_due
+    end)
+end
+
+--- Whether the session waits: not in flight, with own work pending.
+--- @return boolean
+function SessionManager:_waiting()
+    return not self:_in_flight() and self:_own_work_pending()
+end
+
+--- Show `_waiting()` in the chat header. When waiting ends with no turn
+--- next (not in flight, no report due), as when the last agent is
+--- interrupted, mark the chat idle if no chat window follows. Give no bell:
+--- no turn ended. A spawner that
+--- `SessionRegistry` destroys after its agents can get the idle fact as its
+--- widget closes.
+function SessionManager:_sync_waiting()
+    if self.destroyed then
+        return
+    end
+    local waiting = self:_waiting()
+    if waiting == self._was_waiting then
+        return
+    end
+    self._was_waiting = waiting
+    self.widget:set_waiting(waiting)
+    if
+        not waiting
+        and not self:_in_flight()
+        and not self._report_due
+        and not self.message_writer:any_following()
+    then
+        self.widget:set_idle(true)
+    end
+end
+
 --- Set `is_generating` and show it in the chat header.
 --- @param generating boolean
 function SessionManager:_set_generating(generating)
@@ -448,6 +497,8 @@ function SessionManager:new(create_opts)
         _foreground = "idle",
         _untaken = {},
         _taken = {},
+        _was_waiting = false,
+        _report_due = false,
         _checktime_scheduled = false,
         _output_tails = {},
         _held_tool_call_updates = {},
@@ -1378,6 +1429,7 @@ function SessionManager:_refresh()
     -- never arrives or a prompt never taken in would otherwise defer every
     -- later submit with no way back, and unwedging that is what this
     -- function is for. A load is left alone: its callback always runs.
+    self._report_due = false
     self:_reset_turn_state()
     -- A subagent the provider never reports as ended holds the chat modified.
     self._subagents:close_all({ state = "unknown" })
@@ -1923,7 +1975,9 @@ local function agent_entries(session)
         --- @type agentic.ui.AgentsPanel.Entry
         local entry = {
             session_id = agent.id,
-            state = agent:_in_flight() and "working" or "idle",
+            state = agent:_in_flight() and "working"
+                or agent:_waiting() and "waiting"
+                or "idle",
             name = agent.widget:buffer_name(),
             title = agent:_buf_title(agent.widget.buf_nrs.agent) or "",
         }
@@ -1939,14 +1993,15 @@ function SessionManager:render_agents()
 end
 
 --- Show the change of an agent this session spawned, at any depth: its row
---- in the agents panel, and the `modified` flag of this chat and of each
---- spawner up the chain.
+--- in the agents panel, and the `modified` flag and waiting state of this
+--- chat and of each spawner up the chain.
 function SessionManager:on_child_changed()
     if self.destroyed then
         return
     end
     self:render_agents()
     self:_sync_modified(self.chat_history)
+    self:_sync_waiting()
     notify_parent(self)
     -- A `/new` held while the agents worked can run now.
     self:_drain_queue()
@@ -2984,6 +3039,8 @@ function SessionManager:_advance_session_epoch()
     self._session_epoch = self._session_epoch + 1
     self.tail_lines:clear_step()
     self._subagents:forget()
+    -- Its turn would start in the outgoing session.
+    self._report_due = false
     self:_reset_turn_state()
     self:_set_generating(false)
     self._loading = false
@@ -3506,7 +3563,7 @@ function SessionManager:_drop_untaken(sent)
 end
 
 --- Show the prompts not yet taken in below the chat, and sync the chat's
---- `modified` flag.
+--- `modified` flag and waiting state.
 function SessionManager:_untaken_changed()
     --- @type agentic.ui.TailLines.Prompt[]
     local prompts = {}
@@ -3518,6 +3575,7 @@ function SessionManager:_untaken_changed()
     end
     self.tail_lines:show_prompts(prompts)
     self:_sync_modified(self.chat_history)
+    self:_sync_waiting()
     notify_parent(self)
 end
 
@@ -3542,18 +3600,26 @@ end
 
 --- Apply a change of the agent's foreground work. An `idle` ends the turn
 --- running, if one runs; an `idle` while idle is a snapshot and ends nothing.
+--- A turn start clears a due report: the report starts that turn.
+--- `notify_parent` runs after `_end_turn`, so the report that `_end_turn`
+--- sends is already due when the spawner reads `_own_work_pending`.
 --- @param state agentic.AgentClient.TurnState
 function SessionManager:_on_turn_state(state)
     local was = self._foreground
     self._foreground = state.state
-    self:_sync_modified(self.chat_history)
-    if (was == "idle") ~= (state.state == "idle") then
-        notify_parent(self)
+    local changed = (was == "idle") ~= (state.state == "idle")
+    if changed and was == "idle" then
+        self._report_due = false
     end
+    self:_sync_waiting()
+    self:_sync_modified(self.chat_history)
     if state.state ~= "idle" then
         self:_set_generating(true)
     elseif was ~= "idle" then
         self:_end_turn(state)
+    end
+    if changed then
+        notify_parent(self)
     end
 end
 
@@ -4330,13 +4396,30 @@ function SessionManager:receive_note(note, on_sent)
     end)
 end
 
+--- Give `note`, the report of an agent this session spawned, to this
+--- session's agent, as `receive_note` does. The report is due until the
+--- next turn starts or pi refuses it.
+--- @param note agentic.pi.PiAgents.Note
+function SessionManager:receive_report(note)
+    self._report_due = true
+    self:receive_note(note, function(err)
+        if not err then
+            return
+        end
+        Logger.notify("Agent note not delivered: " .. err, vim.log.levels.WARN)
+        self._report_due = false
+        self:_sync_waiting()
+        notify_parent(self)
+    end)
+end
+
 --- Send `text` to the spawner of this session's agent as its report. No-op
 --- without a spawner, a pi session or a text.
 --- @param text string|nil
 function SessionManager:_report_to_parent(text)
     local parent = parent_of(self)
     if parent and self.session_id and text then
-        parent:receive_note({
+        parent:receive_report({
             customType = "agent-report",
             text = text,
             from = self.session_id,
