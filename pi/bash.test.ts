@@ -21,7 +21,7 @@ test("the bash tool takes a description next to the command", () => {
   assert.equal(tool.name, "bash");
   const schema = tool.parameters as { properties: Record<string, unknown>; required: string[] };
   assert.ok(schema.properties.description);
-  assert.deepEqual(schema.required, ["command", "description"]);
+  assert.deepEqual(schema.required, ["command"]);
 });
 
 test("the bash tool keeps the rest of pi's bash tool", () => {
