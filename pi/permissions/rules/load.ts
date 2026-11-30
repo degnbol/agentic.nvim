@@ -36,6 +36,15 @@ function entryDefects(name: string, entry: Entry): string[] {
   const defects: string[] = [];
   if (name === "*" && entry.arity) defects.push(": the * entry takes no arity");
   if (name === "*" && entry.writes) defects.push(": the * entry takes no writes");
+  // An empty `unless` gate holds always, so its gate never holds: a mistake.
+  const emptyUnless = (gates: readonly Gate[] | undefined, at: string) =>
+    (gates ?? []).forEach((g, i) => {
+      (g.unless ?? []).forEach((u, j) => {
+        if (Object.keys(u).length === 0) defects.push(`${at}/${i}/unless/${j}: an empty unless gate cancels its gate`);
+      });
+      emptyUnless(g.unless, `${at}/${i}/unless`);
+    });
+  for (const kind of ["read_only", "safe_write", "ask"] as const) emptyUnless(entry[kind], `/${kind}`);
   (entry.runs ?? []).forEach((item, i) => {
     if (item.path.startsWith("/")) defects.push(`/runs/${i}: the path must be relative`);
     if (item.path.slice(0, Math.max(0, item.path.lastIndexOf("/"))).includes("*")) {

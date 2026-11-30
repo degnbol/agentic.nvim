@@ -103,3 +103,8 @@ test("loadRules reads the user file's rules, and loads again when a file changes
 test("rulesFrom throws on an option identifier with no name", () => {
   for (const id of ["-", "--", "", "a=b", "a b"]) assert.throws(() => rulesFrom({}, { foo: { ask: [{ options: [id] }] } }), /\/foo\/ask\/0\/options\/0/, id);
 });
+
+test("rulesFrom throws on an empty unless gate", () => {
+  assert.throws(() => rulesFrom({}, { foo: { ask: [{ options: ["x"], unless: [{}] }] } }), /\/foo\/ask\/0\/unless\/0: an empty unless gate/);
+  assert.throws(() => rulesFrom({}, { foo: { read_only: [{ unless: [{ options: ["x"], unless: [{}] }] }] } }), /unless\/0\/unless\/0/);
+});

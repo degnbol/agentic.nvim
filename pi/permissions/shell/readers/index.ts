@@ -1,0 +1,250 @@
+import { spawnSync } from "node:child_process";
+import { closeSync, fstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
+import { posix } from "node:path";
+import type { RunsItem } from "../../rules/schema.ts";
+import { isSafeVarName, SHELL_C_COMMANDS, scriptFileSource } from "../commands.ts";
+import type { FileAccess } from "../walk.ts";
+import type { Word } from "../words.ts";
+import { keyPaths } from "./config-keys.ts";
+import { recipeCommands as justCommands } from "./just.ts";
+import { builtinPatterns, type PatternRule, recipeCommands as makeCommands } from "./make.ts";
+import type { Code, Reader } from "./types.ts";
+
+/** The largest file that a reader or the `runs` check reads. */
+const MAX_READ_BYTES = 64 * 1024;
+
+/** How long a reader waits for a subprocess. */
+const SUBPROCESS_TIMEOUT_MS = 2000;
+
+/** The bytes of a regular file of at most `MAX_READ_BYTES`, or undefined. */
+function readRegularFile(path: string): string | undefined {
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, "r");
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > MAX_READ_BYTES) return undefined;
+    const buf = Buffer.alloc(st.size);
+    const n = readSync(fd, buf, 0, st.size, 0);
+    return buf.subarray(0, n).toString("utf8");
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** File access through `node:fs`. */
+export const nodeFileAccess: FileAccess = {
+  realpath: (path) => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return undefined;
+    }
+  },
+  exists: (path) => statSync(path, { throwIfNoEntry: false }) !== undefined,
+  readFile: readRegularFile,
+  isDirectory: (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
+};
+
+/** Runs a command and waits at most `SUBPROCESS_TIMEOUT_MS`. Undefined when it does not start or does not end in time. */
+function run(cmd: string, args: string[], cwd?: string): { status: number | null; stdout: string } | undefined {
+  const result = spawnSync(cmd, args, { cwd, encoding: "utf8", timeout: SUBPROCESS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
+  if (result.error) return undefined;
+  return { status: result.status, stdout: result.stdout };
+}
+
+/** Whether any word is not static, an option, or a `NAME=value` assignment. */
+const hasUnreadWord = (words: readonly Word[]) => words.some((w) => w.knowledge !== "static" || w.text.startsWith("-") || w.text.includes("="));
+
+/**
+ * A reader for a shell that runs a script file, or for `source`/`.`: the
+ * file's text as one command, in the command's cwd. A `source`d file with a
+ * sibling `<path>.zwc` declines: zsh runs the compiled file.
+ */
+function shellReader(name: string): Reader {
+  return (words, cwd, read) => {
+    const operand = scriptFileSource(name, words);
+    if (operand === undefined) return undefined;
+    if (!operand.startsWith("/") && cwd === undefined) return undefined;
+    const path = operand.startsWith("/") ? posix.normalize(operand) : posix.join(cwd!, operand);
+    if ((name === "source" || name === ".") && read(`${path}.zwc`) !== undefined) return undefined;
+    const text = read(path);
+    return typeof text === "string" ? { dir: cwd, commands: [text] } : undefined;
+  };
+}
+
+/** The built-in pattern rules of the `make` on `PATH`, read once. */
+let makeBuiltins: PatternRule[] | undefined;
+
+/** GNU make's makefile names, in the order it looks for them. */
+const MAKEFILE_NAMES = ["GNUmakefile", "makefile", "Makefile"];
+
+/** The commands GNU make runs for its targets, from the makefile it picks in `cwd`. */
+const makeReader: Reader = (words, cwd, read) => {
+  if (cwd === undefined || hasUnreadWord(words)) return undefined;
+  for (const name of MAKEFILE_NAMES) {
+    const text = read(posix.join(cwd, name));
+    if (text === undefined) continue;
+    if (text === false) return undefined;
+    if (!makeBuiltins) {
+      const dump = run("make", ["-p", "-f", "/dev/null"]);
+      if (!dump?.stdout) return undefined;
+      makeBuiltins = builtinPatterns(dump.stdout);
+    }
+    const commands = makeCommands(
+      text,
+      words.map((w) => w.text),
+      makeBuiltins,
+      // A file of unknown bytes may exist.
+      (path) => read(posix.join(cwd, path)) !== undefined,
+      name,
+      isSafeVarName,
+    );
+    return commands ? { dir: cwd, commands } : undefined;
+  }
+  return undefined;
+};
+
+/**
+ * Whether a justfile may hold text that the dump does not show as written: an
+ * `import`, or a shell-expanded `x'…'` string.
+ */
+const justfileHidesText = (text: string) => /(?<![\w])x['"]/.test(text) || /(^|\n)\s*import[\s?]/.test(text);
+
+/**
+ * The commands `just` runs for its recipes, from its own parse of the
+ * justfile that `cwd` finds. Declines when the bytes `read` gives differ from
+ * disk, as `just` reads the disk itself.
+ */
+const justReader: Reader = (words, cwd, read, memo) => {
+  if (cwd === undefined || hasUnreadWord(words)) return undefined;
+  const key = `just\0${cwd}`;
+  if (!memo.has(key)) {
+    const result = run("just", ["--dump", "--dump-format", "json"], cwd);
+    let dump: unknown;
+    try {
+      dump = result?.status === 0 ? JSON.parse(result.stdout) : undefined;
+    } catch {
+      dump = undefined;
+    }
+    memo.set(key, dump);
+  }
+  const dump = memo.get(key) as { source?: unknown } | undefined;
+  const source = dump?.source;
+  if (typeof source !== "string") return undefined;
+  const text = readRegularFile(source);
+  if (text === undefined || read(source) !== text || justfileHidesText(text)) return undefined;
+  const commands = justCommands(
+    dump,
+    words.map((w) => w.text),
+  );
+  return commands ? ({ dir: posix.dirname(source), commands } satisfies Code) : undefined;
+};
+
+/** The reader of each command name that runs code it reads. */
+export const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
+  ["make", makeReader],
+  ["just", justReader],
+  ...[...SHELL_C_COMMANDS, "source", "."].map((n): [string, Reader] => [n, shellReader(n)]),
+]);
+
+/** A RegExp for a file glob: `*`, `?` and `{a,b}`, case-insensitive. */
+function globRegExp(glob: string): RegExp {
+  let re = "";
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i]!;
+    if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else if (c === "{") {
+      const end = glob.indexOf("}", i);
+      if (end < 0) re += "\\{";
+      else {
+        re += `(?:${glob
+          .slice(i + 1, end)
+          .split(",")
+          .map((a) => a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+          .join("|")})`;
+        i = end;
+      }
+    } else re += c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`, "is");
+}
+
+/** Whether a key path is at or below one of the dotted prefixes; `*` matches one segment. */
+function underAny(keyPath: readonly string[], prefixes: readonly string[]): boolean {
+  const dotted = `${keyPath.join(".")}.`;
+  return prefixes.some((prefix) => {
+    const pattern = `${prefix}.`
+      .split("*")
+      .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("[^.]+");
+    return new RegExp(`^${pattern}`, "s").test(dotted);
+  });
+}
+
+/** Whether a config file's content makes an item match. A file that cannot be read or parsed matches. */
+function fileMatches(item: RunsItem, path: string): boolean {
+  if (!item.keys && !item.except_keys) return true;
+  const text = readRegularFile(path);
+  const paths = text === undefined || !item.format ? undefined : keyPaths(text, item.format);
+  if (!paths) return true;
+  return paths.some((p) => (item.keys !== undefined && underAny(p, item.keys)) || (item.except_keys !== undefined && !underAny(p, item.except_keys)));
+}
+
+/** The files that are not directories which a glob relative to `dir` names. Only its last segment may hold glob syntax. */
+function globFiles(dir: string, glob: string): string[] {
+  const search = posix.join(dir, posix.dirname(glob));
+  const re = globRegExp(posix.basename(glob));
+  try {
+    return readdirSync(search, { withFileTypes: true })
+      .filter((e) => !e.isDirectory() && re.test(e.name))
+      .map((e) => posix.join(search, e.name));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The directory an item's path is relative to: the cwd, or for an `operand`
+ * anchor the one static operand that is a directory. Undefined when an
+ * argument is not static, or when there are no directory operands or several.
+ */
+function anchorDir(item: RunsItem, words: readonly Word[], cwd: string): string | undefined {
+  if (item.anchor !== "operand") return cwd;
+  const dirs: string[] = [];
+  for (const w of words) {
+    if (w.knowledge !== "static") return undefined;
+    if (w.text.startsWith("-")) continue;
+    const path = w.text.startsWith("/") ? w.text : posix.join(cwd, w.text);
+    if (nodeFileAccess.isDirectory(path)) dirs.push(path);
+  }
+  return dirs.length === 1 ? dirs[0] : undefined;
+}
+
+/**
+ * Whether a command may load code from a config file that one of `items`
+ * matches, as the files are on disk. An item whose anchor is not known
+ * matches.
+ *
+ * Args:
+ *     items: The `runs` items of the command's entry.
+ *     words: The words after the command name.
+ *     cwd: The absolute directory the command runs in.
+ *
+ * Returns:
+ *     True when a config file may make the command run code.
+ */
+export function runsCode(items: readonly RunsItem[], words: readonly Word[], cwd: string): boolean {
+  return items.some((item) => {
+    const anchor = anchorDir(item, words, cwd);
+    if (anchor === undefined) return true;
+    const dirs = [anchor];
+    for (let d = anchor; item.up && d !== "/"; ) {
+      d = posix.dirname(d);
+      dirs.push(d);
+    }
+    return dirs.some((dir) => globFiles(dir, item.path).some((path) => fileMatches(item, path)));
+  });
+}

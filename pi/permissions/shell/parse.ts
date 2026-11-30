@@ -284,9 +284,12 @@ const SIDE_EFFECT_SYNTAX: Record<string, (node: Node) => boolean> = {
       return key !== undefined && readsValue(key);
     }),
   binary_expression: comparisonReadsValue,
-  // `[[ -v name[sub] ]]` evaluates the subscript as arithmetic.
-  unary_expression: (n) =>
-    n.child(0)?.text === "-v" && n.namedChildren.some((c) => c.type !== "test_operator" && readsValue(/\[(.*)\]/s.exec(c.text)?.[1] ?? "")),
+  // `[[ -v name[sub] ]]` evaluates the subscript as arithmetic, `[[ -t fd ]]` the operand.
+  unary_expression: (n) => {
+    const operands = n.namedChildren.filter((c) => c.type !== "test_operator");
+    if (n.child(0)?.text === "-t") return operands.some((c) => readsValue(c.text));
+    return n.child(0)?.text === "-v" && operands.some((c) => readsValue(/\[(.*)\]/s.exec(c.text)?.[1] ?? ""));
+  },
   // `=`, `:=` and `::=` assign the parameter, and the name may be one that
   // changes execution (`${path::=…}`).
   expansion_default: (n) => n.children.some((c) => c.type === "=" || c.type === ":=" || c.type === "::="),

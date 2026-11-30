@@ -298,7 +298,7 @@ describe("entries", () => {
   });
 
   test("allowKind gives the kind the tier admits, read_only first", () => {
-    const base = { ask: false, readOnly: false, safeWrite: false, userAllow: false, writes: [], runs: [] };
+    const base = { ask: false, userAsk: false, readOnly: false, safeWrite: false, userAllow: false, writes: [], runs: [] };
     const cases: [Partial<typeof base> & { deny?: "every" | "some" }, Tier, string | undefined][] = [
       [{ readOnly: true, safeWrite: true, ask: true }, "safe_write", undefined],
       [{ readOnly: true, deny: "some" }, "safe_write", undefined],

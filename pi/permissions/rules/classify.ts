@@ -11,6 +11,8 @@ export type LeafClass = {
   deny?: "every" | "some";
   /** An ask gate holds in some parse. */
   ask: boolean;
+  /** An ask gate of the user rules holds in some parse. */
+  userAsk: boolean;
   /** A read_only gate holds in every parse. */
   readOnly: boolean;
   /** A safe_write gate holds in every parse. */
@@ -51,6 +53,7 @@ export function classify(leaf: Leaf, rules: Rules): LeafClass {
   return {
     ...(deny ? { deny } : {}),
     ask: gates("ask").some((g) => gateMay(g, ctx)),
+    userAsk: entries.some((e) => e.userKinds.has("ask") && (e.entry.ask ?? []).some((g) => gateMay(g, ctx))),
     readOnly: readOnly.length > 0,
     safeWrite: safeWrite.length > 0,
     userAllow: [...readOnly, ...safeWrite].includes(true),
