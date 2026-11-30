@@ -77,7 +77,7 @@ Facts that shape the design:
   structured rule in the extension's config.
 - Order with `REFACTOR-pi-only.md`: this plan edits Neovim files that its
   steps 3 and 8 change (`acp/canonical_tool_call.lua`, the load replay);
-  steps 2–4 below land after those.
+  steps 1–3 below land after those.
 
 ## Changes
 
@@ -238,27 +238,24 @@ and carry the calling agent's `agentId`.
    `get_commands`; if not, it reports the error and stops the session.
 
 ### Steps
-1. `grants/`, `automode.ts`, `state.ts`, `decide.ts`, with tests; the
-   corpus runs against `decide`, and each disagreement is resolved as a
-   Required behaviour change or a bug.
-2. One change: `index.ts`; `pi_client.lua` loads `pi/dist/` in place of
+1. One change: `index.ts`; `pi_client.lua` loads `pi/dist/` in place of
    `pi/agentic.ts`, which is deleted; `PiPermission` reads the request
    record and answers with labels; `PermissionManager` keeps the queue,
    the float and the keys and loses `decide`, the caches, grants, edit
    records and `apply_safeguard`; footer, rejection line, fold, search
    highlighting, file activity and `permission_highlight.lua` read the
    records; the loaded check.
-3. `/grant` forwards to pi; `grant_command.lua` goes.
-4. `background_session.lua` starts pi with `--agentic-background`, stops
+2. `/grant` forwards to pi; `grant_command.lua` goes.
+3. `background_session.lua` starts pi with `--agentic-background`, stops
    deciding, and its tripwire becomes Required behaviour 11.
-5. The user's `Bash(...)` `deny`/`ask` rules in `~/.claude/settings.json`
+4. The user's `Bash(...)` `deny`/`ask` rules in `~/.claude/settings.json`
    that are still wanted become rules in the user config. Then delete
    the Lua modules and tests in Relevant files that only the decision
    uses, the decision options in `config_default.lua` (`highlight_unapproved` stays),
    `CAUSE_TEXT`/`REJECTION_LINES`, and the `GitFiles` parts that
    `file_activity` does not use. `side_records.lua`'s `leading_path` goes
    if its hook readers are gone, else it reads the record.
-6. Docs: `doc/agentic.txt` § permissions (config file, `/grant`, auto
+5. Docs: `doc/agentic.txt` § permissions (config file, `/grant`, auto
    mode); the `permissions` skill rewritten for the extension (two-step
    system section removed); `CLAUDE.md` § Client-side auto-approval.
 

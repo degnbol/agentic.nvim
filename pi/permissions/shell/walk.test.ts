@@ -8,7 +8,7 @@ import { rulesFrom } from "../rules/load.ts";
 import { loadZsh } from "./parse.ts";
 import { nodeFileAccess, READERS, runsCode } from "./readers/index.ts";
 import { redirectedParts } from "./redirected.ts";
-import { type Analysis, analyse, leafKey, type WalkOptions } from "./walk.ts";
+import { type Analysis, analyse, DYNAMIC_ASK, leafKey, type WalkOptions } from "./walk.ts";
 
 const parser = await loadZsh(join(import.meta.dirname, "../../dist"));
 
@@ -48,7 +48,7 @@ function run(src: string, extra: Partial<WalkOptions> & { user?: Record<string, 
 function outcome(a: Analysis): string {
   if (a.refusals.some((r) => r.code === "deny")) return "reject";
   if (a.refusals.length === 0) return a.effects.length === 0 ? "allow" : "effects";
-  return [...new Set(a.refusals.map((r) => r.code))].sort().join(",");
+  return [...new Set(a.refusals.map((r) => (r.detail === DYNAMIC_ASK ? "dynamic" : r.code)))].sort().join(",");
 }
 
 /** The text of each refusal's range in `src`. */

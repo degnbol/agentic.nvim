@@ -22,7 +22,8 @@ export type CauseCode =
   | "structure"
   | "unparsed"
   | "tier"
-  | "opaque-write";
+  | "opaque-write"
+  | "error";
 
 /** Text for the agent, per code, for a cause with no `detail`. */
 const CAUSE_TEXT: Record<CauseCode, string> = {
@@ -50,6 +51,7 @@ const CAUSE_TEXT: Record<CauseCode, string> = {
   unparsed: "the command, or code it runs, does not parse",
   tier: "the auto-approval tier does not cover commands of its kind",
   "opaque-write": "it writes a file whose path the check cannot name",
+  error: "the permission check failed",
 };
 
 /** A byte range `[start, end)` in UTF-8 bytes. */
@@ -66,6 +68,13 @@ export type Cause = {
   detail?: string;
   /** Where in the command text, in UTF-8 bytes. */
   range?: Range;
+};
+
+/** A decision on a tool call: allow, reject, or undecided (a prompt), with the causes behind it. */
+export type Verdict = {
+  /** True: allow. False: reject. Undefined: undecided. */
+  allow: boolean | undefined;
+  causes: Cause[];
 };
 
 /**

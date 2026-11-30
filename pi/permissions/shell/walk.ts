@@ -42,6 +42,9 @@ const MAX_STEPS = 50_000;
 /** Stand-in word for the stdin items that `xargs` appends. The name avoids a variable of the command. */
 const XARGS_STDIN = "$__xargs_stdin";
 
+/** The detail of an `ask` refusal that only a word with no value until it runs may match. */
+export const DYNAMIC_ASK = "a word in it has no value until it runs, and may match an ask or deny rule";
+
 /** The directories that a point in a command may run in; undefined when any directory is possible. */
 export type Cwds = readonly string[] | undefined;
 
@@ -63,6 +66,8 @@ export type WalkLeaf = Leaf & {
   approved: boolean;
   /** For a report: the command that `uv run` runs. Its rules do not judge it, as `uv run` may run a file of the project. */
   shows?: Leaf;
+  /** The identity of the simple command (`leafKey`): its name and all its words, `find -exec` actions included, where `words` holds only the host's own words. */
+  key: string;
 };
 
 /** What a shell command runs and writes, and every part that the walk does not approve. */
@@ -875,7 +880,8 @@ class Walker {
     }
 
     const leaf: Leaf = { name, words };
-    const remembered = this.options.remembered?.has(leafKey(leaf)) ?? false;
+    const key = leafKey(leaf);
+    const remembered = this.options.remembered?.has(key) ?? false;
     let c = this.options.classify(leaf);
     const userAllow = c.userAllow || remembered;
 
@@ -911,11 +917,11 @@ class Walker {
     }
 
     const approved = this.judge(name, hostWords, hostWords === words, c, userAllow, remembered, node, frame, cwds, text);
-    const record: WalkLeaf = { name, words: hostWords, class: c, range: this.range(node, frame), readCode: frame.readCode, approved };
+    const record: WalkLeaf = { name, words: hostWords, class: c, range: this.range(node, frame), readCode: frame.readCode, approved, key };
     const shows = name === "uv" ? wrapperOperands(name, words, true) : undefined;
     const shown = shows && !shows.code ? words[shows.inner] : undefined;
     if (shown && isStatic(shown)) record.shows = { name: stripCommandPath(shown.text), words: words.slice(shows!.inner + 1) };
-    this.results.leaves.set(JSON.stringify([record.range, leafKey(record)]), record);
+    this.results.leaves.set(JSON.stringify([record.range, key]), record);
 
     if (name === "cd" || name === "chdir" || name === "pushd") return { ok: enter(cwds, cdTarget(name, words)), fail: cwds };
     if (name === "popd") return unknown;
@@ -981,7 +987,9 @@ class Walker {
       }
     }
     if (c.deny === "some" || c.ask) {
-      this.refuse(this.dynamicReason(name, words, true) ? "dynamic" : "ask", node, frame, undefined, text);
+      // An ask, also one that a dynamic word may match: no other check may approve it.
+      const detail = this.dynamicReason(name, words, true) ? DYNAMIC_ASK : undefined;
+      this.refuse("ask", node, frame, detail, text);
       return false;
     }
     const kind = allowKind(c, this.options.tier);
