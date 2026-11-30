@@ -172,8 +172,7 @@ vim.api.nvim_win_set_cursor(0, { vim.api.nvim_buf_line_count(chat), 0 })
 
     it("is mapped on a subagent transcript", function()
         child.lua([[
-_G.s:_on_session_update({
-    sessionUpdate = "subagent_update",
+_G.s._subagents:update({
     sessionId = "c1",
     title = "n",
     state = { state = "running" },

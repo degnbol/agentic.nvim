@@ -1,5 +1,5 @@
 -- Recovery flows for the session manager:
---   - A new ACP session that carries the conversation, after a usage_limit
+--   - A new agent session that carries the conversation, after a usage_limit
 --     error.
 --   - The automatic "continue" queued after a usage limit.
 --   - Surfacing of turns that ended with a non-terminal stop reason.
@@ -13,7 +13,7 @@
 
 local BufHelpers = require("agentic.utils.buf_helpers")
 local Duration = require("agentic.utils.duration")
-local UsageLimit = require("agentic.acp.usage_limit")
+local UsageLimit = require("agentic.usage_limit")
 
 local M = {}
 
@@ -150,7 +150,7 @@ end
 --- `auto_continue_on_usage_limit` is off, the input holds text or is being
 --- typed in, or the limit came back `UsageLimit.MAX_ATTEMPTS` times in a row.
 --- @param sm agentic.SessionManager
---- @param limit agentic.acp.UsageLimit The limit the turn hit
+--- @param limit agentic.UsageLimit The limit the turn hit
 function M.offer_auto_continue(sm, limit)
     local auto_continue = sm.agent:auto_continue_on_usage_limit()
     local attempt_suffix = ""

@@ -1,6 +1,6 @@
 local AgentClient = require("agentic.agent_client")
 local Logger = require("agentic.utils.logger")
-local transport_module = require("agentic.acp.acp_transport")
+local PiTransport = require("agentic.pi.pi_transport")
 
 --- @class agentic.pi.PiProcess.Opts
 --- @field command string
@@ -16,7 +16,7 @@ local transport_module = require("agentic.acp.acp_transport")
 --- runs on the main loop, in the order the records arrived.
 --- See https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md
 --- @class agentic.pi.PiProcess
---- @field _transport agentic.acp.ACPTransportInstance
+--- @field _transport agentic.pi.PiTransport.Instance
 --- @field _pending table<string, fun(data: table|nil, err: agentic.AgentClient.Error|nil)>
 --- @field _next_id integer
 --- @field _exited boolean
@@ -44,7 +44,7 @@ end
 --- Spawn the process. A failure to spawn counts as its exit.
 --- @param opts agentic.pi.PiProcess.Opts
 function PiProcess:_start(opts)
-    self._transport = transport_module.create_stdio_transport({
+    self._transport = PiTransport.create_stdio_transport({
         command = opts.command,
         args = opts.args,
         env = opts.env,

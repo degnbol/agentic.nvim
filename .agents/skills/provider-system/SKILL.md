@@ -1,18 +1,14 @@
 ---
 name: provider-system
 description:
-  agentic.nvim provider clients (`AgentClient`: ACP and pi) and ACP
-  plumbing. Event pipeline (Transport → ACPClient → SessionManager →
-  MessageWriter), session update routing, tool call lifecycle (two-phase
-  tool_call / tool_call_update flow and the MessageWriter tracker),
-  execute-tool rendering, adapter override points
-  (`__handle_tool_call`, `__build_tool_call_update`,
-  `__handle_request_permission`), and known ACP limitations as they
-  affect this plugin. Use when editing
-  `lua/agentic/acp/` (adapters, transport, client), `lua/agentic/pi/`,
-  `lua/agentic/agent_client.lua` or `lua/agentic/session_manager.lua`'s
-  update routing, or debugging provider-specific
-  pi quirks.
+  agentic.nvim's provider client (`AgentClient`, implemented by `PiClient`
+  over pi's RPC mode). Event pipeline (PiProcess → PiClient → handlers →
+  SessionManager → MessageWriter), the client handlers (one per event), the
+  tool call lifecycle (start block, end update, the MessageWriter tracker),
+  execute-tool rendering, and pi quirks as they affect this plugin. Use when
+  editing `lua/agentic/pi/`, `lua/agentic/agent_client.lua`, the handlers in
+  `session_manager.lua` or `background_session.lua`, or debugging
+  provider-specific behaviour.
 ---
 
 # Provider System
@@ -22,57 +18,40 @@ description:
 Session code sees a provider only through `agentic.AgentClient`
 (`lua/agentic/agent_client.lua`). The only client is `PiClient`, one pi
 process per session, configured by `Config.pi`; `AgentInstance` holds one
-client for attended sessions and one for unattended sessions. Only `on_prompt_taken` reports that a
-prompt was taken in, and only `on_turn_state` that a turn ended.
+client for attended sessions and one for unattended sessions. Only
+`on_prompt_taken` reports that a prompt was taken in, and only
+`on_turn_state` that a turn ended.
 
-## ACP Providers
-
-The plugin spawns ACP providers as subprocesses and talks ACP over stdio. An
-adapter in `lua/agentic/acp/adapters/` absorbs per-provider quirks. Install
-instructions live in `doc/agentic.txt`
-§ Requirements, whose pinned `claude-agent-acp` version is the single record of
-which bridge the plugin is developed against — bump it on `dev` when updating
-the bridge, and let the merge to `main` mark that the pin survived real use.
-Sessions record the version the bridge actually reported (`provider_version`),
-so a regression can be dated.
+`AgentClient` methods that only return a default (`subagent_record`,
+`drain_side_records`, `budget_windows`, …) have no pi implementation yet:
+the code they feed waits for a pi source.
 
 ## Event pipeline (top to bottom)
 
 ```
-Provider subprocess (external CLI)
-  | stdio: newline-delimited JSON-RPC
+pi --mode rpc (subprocess)
+  | stdio: newline-delimited JSON
   v
-ACPTransport      -- parses JSON, calls callbacks.on_message()
-  |
+PiTransport       -- spawns the process, parses each line
   v
-ACPClient         -- routes by message type (notification vs response)
-  |  on ACP v2: the class's `v2_codec` (below)
-  |  adapter override point: __handle_tool_call,
-  |  __handle_tool_call_update, __build_tool_call_update
+PiProcess         -- matches responses to commands by id; events, UI requests
   v
-SessionManager    -- registered as subscriber per session_id
-  |  routes by sessionUpdate type
-  |  (see "Session update routing" below)
+PiClient          -- one handler call per event (below)
+  |  PiTurns: prompt take-in and turn ends
+  |  PiToolCalls: tool call blocks
+  |  PiPermission: permission dialogs
+  v
+SessionManager    -- the session's handlers (`_build_handlers`)
   v
 MessageWriter     -- writes to chat buffer, tracks tool call state
 PermissionManager -- queues permission prompts, manages keymaps
 ChatHistory       -- accumulates messages for persistence
 ```
 
-### ACP v2
-
-An adapter class asks for v2 by setting `v2_codec`: claude-agent-acp's is
-`adapters/claude_v2_codec.lua`. `ACPClient` then passes session updates,
-permission requests, and its own requests and their results through it.
-Adapters and `SessionManager` see the v1 shapes the bridge sends a v1
-client, except `state_update` and `user_message`, which only v2 has, and
-`notice` and `compaction_*`, which a v1 client gets only by asking. What each
-v1 shape comes from: the codec's docstrings.
+`BackgroundSession` subscribes its own handlers and keeps only chunks, tool
+calls, permissions and turn state.
 
 ## pi (`lua/agentic/pi/`)
-
-pi speaks its own JSONL RPC (`pi --mode rpc`). `PiClient` emits the
-ACP-shaped updates `SessionManager` consumes.
 
 - **Turns.** A prompt goes with the caller's `streamingBehavior`: `steer`
   for a user submit, `followUp` for a queue drain.
@@ -83,37 +62,42 @@ ACP-shaped updates `SessionManager` consumes.
   and when no turn runs, reports a turn that starts and ends at once.
 - **Permissions.** `pi/agentic.ts` asks about every tool call through an
   extension dialog (`PiPermission`). An edit's diff is read from disk
-  (`PiToolCalls.edit_diff`) before the request.
+  (`PiToolCalls.edit_diff`) before the request. Flow: `permissions` skill.
+- **Process output.** Non-JSON stdout and all stderr go to the debug log.
 
-## Session update routing
+## Client handlers
 
-`ACPClient` receives `session/update` notifications. The `sessionUpdate` field
-determines routing:
+`agentic.AgentClient.ClientHandlers` has one handler per event. A client
+skips an optional handler that is absent.
 
-| `sessionUpdate` value   | Routed to                                  |
-| ----------------------- | ------------------------------------------ |
-| `"tool_call"`           | adapter `__handle_tool_call` → subscriber  |
-| `"tool_call_update"`    | adapter `__handle_tool_call_update` → sub  |
-| `"agent_message_chunk"` | `MessageWriter:write_message_chunk()`      |
-| `"agent_thought_chunk"` | `MessageWriter:write_message_chunk()`      |
-| `"plan"`                | `TodoList.render()`                        |
-| `"request_permission"`  | `PermissionManager` (queued, sequential)   |
-| others                  | `subscriber.on_session_update()` (generic) |
+| Handler | pi source | SessionManager |
+| --- | --- | --- |
+| `on_message_chunk` | `message_update` `text_delta` | `_on_agent_chunk(…, "agent")` |
+| `on_thought_chunk` | `message_update` `thinking_delta` | `_on_agent_chunk(…, "thought")` |
+| `on_tool_call` | `tool_execution_start` | `_on_tool_call` |
+| `on_tool_call_update` | `tool_execution_end` | `_on_tool_call_update` |
+| `on_request_permission` | `agentic.ts` select dialog | `_on_request_permission` |
+| `on_commands` | `get_commands` at session start | `_set_available_commands` |
+| `on_config_options` | session start, `thinking_level_changed` | `_on_config_options` |
+| `on_usage` | `get_session_stats` after each turn | `_on_usage` |
+| `on_compaction` | `compaction_start`, `compaction_end` | `_on_compaction` |
+| `on_turn_state`, `on_prompt_taken` | `PiTurns` | turn state |
+| `on_plan`, `on_subagent_update`, `on_session_message` | none yet | todo list, `Subagents` (`subagents` skill) |
 
-Subagent child sessions (`subagent_update`, `session_message`, child-tagged
-updates): the `subagents` project skill.
+A chunk's `messageId` is `<session id>:<assistant message count>`, so
+`ResponseBoundary` sees each model response start.
 
 ## Tool call lifecycle
 
 Tool calls go through **2 phases**. `MessageWriter` tracks each via
 `tool_call_blocks[tool_call_id]`, persisting state across both phases.
 
-**Phase 1 — `tool_call` (initial)**
+**Phase 1 — start**
 
 ```
-Provider sends "tool_call"
-  -> Adapter builds ToolCallBlock { tool_call_id, kind, argument, status, body?, diff? }
-  -> subscriber.on_tool_call(block)
+pi sends "tool_execution_start"
+  -> PiToolCalls.from_start builds ToolCallBlock { tool_call_id, kind, argument, status, body?, diff? }
+  -> handlers.on_tool_call(block)
   -> MessageWriter:write_tool_call_block(block)
      1. Writes ToolCallLayout.build's lines to buffer (footer is empty "")
      2. Stores block in tool_call_blocks[id]
@@ -122,13 +106,13 @@ Provider sends "tool_call"
      5. Writes status text into footer line via set_text + extmark highlight
 ```
 
-**Phase 2 — `tool_call_update` (one or more)**
+**Phase 2 — end**
 
 ```
-Provider sends "tool_call_update"
-  -> Adapter builds ToolCallBase { tool_call_id, status, body?, diff? }
+pi sends "tool_execution_end"
+  -> PiToolCalls.from_end builds ToolCallBase { tool_call_id, status, body?, ... }
      (only CHANGED fields needed — MessageWriter merges)
-  -> subscriber.on_tool_call_update(partial)
+  -> handlers.on_tool_call_update(partial)
   -> MessageWriter:update_tool_call_block(partial)
      1. Looks up tracker = tool_call_blocks[id]
      2. Deep-merges via tbl_deep_extend("force", tracker, partial)
@@ -139,80 +123,48 @@ Provider sends "tool_call_update"
      7. Content changed: replace buffer lines, write status, re-render decorations
 ```
 
+A nested call (`parentToolCallId`, from `codemode`) gets no block of its own.
+
 Status text is always real buffer content (written via `nvim_buf_set_text` to
 avoid displacing sign extmarks), then highlighted with an extmark in the
-`NS_STATUS` namespace. Extmarks work regardless of `vim.bo.syntax` state —
-whether treesitter has disabled it (default) or a user re-enables it with
-`vim.bo.syntax = 'ON'`. No deferred freezing, and blocks remain tracked after a
-terminal status.
+`NS_STATUS` namespace. Blocks remain tracked after a terminal status.
 
 A call open when its run ends gets `ended_as`, the word
 `CanonicalToolCall.status_word` shows once the call is `failed`; the status
-stays on the wire enum. A stop sets `interrupted` on the calls open at that
-moment, keeping their status: `stop_generation` on the main chat's and each
-working blocking subagent's, `Subagents:stop` on one subagent's. It is
-keyed by call, not by turn, because claude-agent-acp ends every open call
-`failed` at a `session/cancel`, a queued prompt's turn can resolve before
-those `failed` updates arrive, and a subagent's end can come before its own.
-A call keeps its first `ended_as`, and a subagent's launch block gets none:
-its status reports the launch, not the run (`MessageWriter:stamp_open_calls`).
+stays on the enum. A stop sets `interrupted` on the calls open at that
+moment, keeping their status (`MessageWriter:stamp_open_calls`). A call
+keeps its first `ended_as`, and a subagent's launch block gets none: its
+status reports the launch, not the run.
 
 A turn that ends with any stop reason but `end_turn`, or with an error, then
 ends every still-non-final block in the main chat and history `failed` with
-its word (`CanonicalToolCall.stop_reason_word`) — no provider is obliged to
-report back on a call it abandoned. `Subagents:end_agent` does the same for a
-subagent's calls, except at an `unknown` end. The sweep selects by current
-status, not by turn, so it assumes sequential turns (claude-agent-acp's
-`session.turnQueue`).
+its word (`CanonicalToolCall.stop_reason_word`). The sweep selects by
+current status, not by turn, so it assumes sequential turns.
 
-claude-agent-acp: `__apply_rejection` sets `rejection` from two sources. A
-call the CLI denied before asking the host gets one `failed` update with
-`_meta.claudeCode.toolResponse.decisionReasonType`, then the failed result; a
-main-agent call's failed result carries `_meta.claudeCode.nonExecutionKind`
-(`ClaudeUtils.non_execution_line`). A PreToolUse hook deny emits no denial
-update (`SDKPermissionDeniedMessage` in `claude-agent-sdk/sdk.d.ts`).
-
-### What each update carries
-
-A provider may leave unchanged fields out of an update; claude-agent-acp does. `ACPClient` fills `kind` from the call's earlier
-notifications (`ToolCallKinds`) until the call reports `completed` or
-`failed`. Other fields stay absent, so an adapter must read an absent `title`
-as unchanged, not as empty.
-
-claude-agent-acp: subagent (Task) calls carry `rawInput` on the initial
-`tool_call`; top-level calls carry it on refining `tool_call_update`s. The
-claude adapter enriches both build paths (`__apply_raw_input`) — else subagent
-edits render without a path or body. The edit diff is the one field not taken
-from `rawInput`; see "Edit diffs come from `content[]`".
-
-## Key design rules for adapters
+### Key design rules
 
 - **Read completed calls from the tracker:** fields like `argument` (file path)
-  arrive in an early update but are absent from the `completed` status update.
-  Code that inspects completed tool calls must read from the accumulated
-  `tracker` (`message_writer.tool_call_blocks[id]`), not from the individual
-  `tool_call_update` message.
+  arrive at the start and are absent from the end update. Code that inspects
+  completed tool calls must read from the accumulated `tracker`
+  (`message_writer.tool_call_blocks[id]`), not from one update.
 - **Diffs are immutable after first render:** Once a diff is written to the
-  buffer, content is frozen. Only status/decorations refresh on subsequent
-  updates.
+  buffer, content is frozen. Only status/decorations refresh on later updates.
 - **Body accumulates:** Multiple updates with different body content get
   concatenated with `---` dividers, not replaced.
 - **Sign column for borders:** Block decorations (glyph │ ╰─) use `sign_text`
-  extmarks in the sign column rather than inline virtual text. This is more
-  stable during buffer edits — signs survive line content replacement without
-  needing delete/recreate cycles.
+  extmarks in the sign column rather than inline virtual text. Signs survive
+  line content replacement without delete/recreate cycles.
 
 ## Execute tool call rendering
 
 Execute tool calls render their command inside a markdown fenced code block
 instead of inline in the header. This lets the markdown treesitter parser inject
 shell syntax highlighting automatically via its built-in injection queries. The
-fence label is the block's `shell`, stamped from `ACPClient:exec_shell()` (nil
-by default; the claude adapter overrides it), shared with `environment_info`;
-`nil` renders as `bash`. The label is cosmetic: the zsh treesitter parser is
-aliased to `bash` via `vim.treesitter.language.register("zsh", "bash")`, so
-highlighting is identical
-regardless and the literal word is only visible at conceallevel=0.
+fence label is the block's `shell`, from `AgentClient:exec_shell()` (nil
+by default), shared with `environment_info`; `nil` renders as `bash`. The
+label is cosmetic: the zsh treesitter parser is aliased to `bash` via
+`vim.treesitter.language.register("zsh", "bash")`, so highlighting is
+identical regardless and the literal word is only visible at conceallevel=0.
 
 Commands are formatted for readability using an external formatter (`shfmt` by
 default, configurable via `tool_call_display.execute_formatter`). If the
@@ -224,105 +176,35 @@ commands at top-level shell operators (&&, ||, ;, |).
 - `vim.treesitter.start(chat_bufnr, "agentic")` must be called on the chat
   buffer (done in `ChatBuffer.start`; `agentic` is a markdown-parser
   clone whose `injections.scm` copies markdown's, so bash/zsh injection still
-  fires — see the folding note in the project CLAUDE.md). Falls back to
-  `markdown` if the `agentic` language could not be registered.
+  fires). Falls back to `markdown` if the `agentic` language could not be
+  registered.
 - The zsh treesitter parser must be installed (bash is aliased to zsh via
   `vim.treesitter.language.register("zsh", "bash")` in `bootstrap.lua` as fallback)
 - Comment extmarks land only on unfenced rows (`comment_rows` in
   `tool_call_layout.lua`), so they never override injected highlights
   (extmark default priority 4096 > treesitter priority 100)
 
-**Format comparison:**
-
-```
-Read:         "### `/tmp/file.txt`"        (kind shows as the sign glyph only)
-Execute:      "### List files"             (description, or bare "###")
-              ```zsh                       (label from `shell` — treesitter injection)
-              ls -la /tmp
-              ```
-```
-
 Multi-line commands (containing `\n`) are split into separate lines within the
 fence rather than escaped to literal `\n`.
 
-### Command output via `terminal_output` (claude-agent-acp)
+## Tool kinds
 
-The claude adapter declares `clientCapabilities._meta.terminal_output`
-(`capability_meta`). The bridge then sends a command's content as
-`{ type = "terminal" }` only, and its raw output as a separate status-less
-`tool_call_update` carrying `_meta.terminal_output.data`, just before the
-status update of the same result (`tool-calls/renderer.js` `result()`). On
-v2, output and exit arrive as `terminal_update`s ahead of the report they
-came from (`v2Updates` in `dist/v2/agent.js`), which the codec decodes to the
-same status-less updates. So:
+`PiToolCalls.kind` maps a pi tool to a base kind (`ToolKind.PROTOCOL_KINDS`,
+lowercase); other code mints CamelCase kinds on top (`SubAgent`,
+`WebSearch`). Every kind lookup in the chat goes through
+`ToolKind.normalise`; a case-sensitive lookup (e.g. of `"Read"` in
+`auto_approve_kinds`) silently misses. Membership of `PROTOCOL_KINDS` tells
+a base kind from a minted one (see `strip_kind_prefix` in
+`ui/tool_call_layout.lua`). Every kind needs a `Glyphs.KIND` entry, or it
+shows `Glyphs.KIND_DEFAULT`.
 
-- **Description** comes from `rawInput.description` (or
-  `command_description`) into `ToolCallBase.description`, which names the
-  block's `###` head.
-- **Output** is held per root session (`_terminal_output`) and put into the
-  next status update, trailing whitespace trimmed: `failure_reason` on
-  `failed`, else `body` (`__apply_terminal_output`).
-- **Background commands**: a result announcing a local background task
-  (`ClaudeUtils.background_task`) sets `background_job_id` and, when the file
-  exists, `output_file`, which `SessionManager:_sync_output_tail` follows with
-  a `FileTail`. The command's end arrives later, often after the turn, as a
-  status-less update with only `_meta.terminal_exit` → `output_ended`. A
-  status update that already carries `terminal_exit` (the command ended
-  before its result arrived, or a replay) sets `output_ended` directly.
-
-## Permission flow and client-side auto-approval
-
-See the `permissions` project skill for the permission flow ASCII
-diagram, the four auto-approval mechanisms, and the `/grant` safety
-properties.
-
-## Adapter override points
-
-The override points are the `ACPClient` methods that only return a default
-(from `subagent_record` to `subagent_message_instruction` in `acp_client.lua`,
-plus `ignores_output`) and its protected `__` message handlers. Their
-docstrings give each contract and default. Provider-specific behaviour is read
-through these overrides, never from shared code.
-
-Override a `__` handler when the provider sends data in non-standard fields
-(e.g. `rawInput`, `rawOutput`), needs synthetic events, or skips events.
-
-An adapter whose provider has a plan mode sets `exits_plan` on the block of the
-call that leaves it, and overrides `plan_file(request)` (default nil) to name
-the plan file; `SessionManager` then offers "Clear context & implement plan"
-on that call's permission request.
-
-`__build_tool_call_message` and `__build_tool_call_update` take the session id
-as a trailing argument, for overrides needing session-scoped state — currently
-`session_roots(session_id)`, the directories a skill name resolves against.
-An override that ignores it needs no signature change.
-
-## Known ACP limitations
-
-### No permission rule management via ACP
-
-The Claude TUI has `/permissions` for viewing and editing persistent permission
-rules (allow/deny patterns for tools). ACP has no equivalent — no command, no
-schema, no API for querying, creating, or deleting permission rules
-programmatically. The protocol defines only the per-tool-call approval flow
-(`request_permission` with `allow_once`/`allow_always`/`reject_once`/
-`reject_always` options).
-
-When a user selects `allow_always` or `reject_always`, the provider may store
-that rule internally, but the ACP client cannot inspect or manage those rules.
-The protocol spec says only: "Clients MAY automatically allow or reject
-permission requests according to user settings" — delegating the mechanism
-entirely to the client.
-
-This is why agentic.nvim implements its own auto-approval (`permissions`
-project skill). For persistent rule management, users edit `~/.claude/settings.json`
-directly (or `.claude/settings.json` for project-local rules).
+## Known limitations
 
 ### Buffer/disk divergence in diff matching
 
 `ToolCallDiff.extract_diff_blocks` matches the edit's old text against the
 file content to locate edit positions. `read_from_buffer_or_disk` returns
-the loaded buffer when there is one, but the provider operates on disk, so
+the loaded buffer when there is one, but the agent operates on disk, so
 unsaved user edits or autoread lag make the two diverge. When the buffer
 match fails, `extract_diff_blocks` retries against
 `FileSystem.read_from_disk()` (bypasses loaded buffers). New diff code must
@@ -331,190 +213,50 @@ include this disk fallback.
 `diff_jump.lua` adds a reverse match (locate the new text) for an edit that
 has already been applied, where the old text is gone from the file.
 
-Providers do not write edits to disk before sending `request_permission`
-(verified 2026-04-17 by inspecting disk contents while an Edit permission
-prompt was pending). Do not plan new features around a pre-apply race.
+### Slash commands
 
-### Slash commands intercepted locally
-
-Some slash commands are handled entirely inside the provider process (TUI) and
-**never emitted** via the ACP protocol — the prompt response returns
-`{stopReason: "end_turn", usage: all zeros}` with no `agent_message_chunk`
-notifications. Others behave differently through ACP than in the TUI.
-
-These commands are intercepted in `SessionManager` before reaching the provider,
-and injected as builtin completions in `SlashCommands.setCommands` (since
-providers don't advertise them in `available_commands_update`):
-
-- **`/context`**: Displays token usage from the most recent `usage_update`
-  notification (which *is* sent via ACP). The chat header also shows a live
-  context percentage from `usage_update`.
-- **`/new`**: Manages session lifecycle locally (cancel, cleanup, fresh session).
-- **`/clear`**: Aliased to `/new`. Through ACP, `/clear` doesn't actually reset
-  provider context (unlike the TUI where it clears the conversation). Starting a
-  fresh session is the only reliable way to clear context via ACP.
-- **`/rename <name>`**: Updates `chat_history.title`, sets `session_name` in
-  headers state (for external UI plugins via `AgenticHeadersChanged`), persists
-  to the session JSON. Resets on `/new`.
-
-Providers intercept a line-start `/word` whether or not they advertised it,
-which is why `PromptBlocks.command` classifies on line shape and the advertised
-list only feeds completion. Measured 2026-09-09 by sending an unadvertised
-command:
-
-| Provider | Advertised | Unknown `/word` |
-| --- | --- | --- |
-| claude-agent-acp | 72, all `[%w_-]+` | `end_turn`, zero usage, one chunk `Unknown command: …` |
-
-No advertised name escapes the shape rule. pi expands a command only at
-the start of the prompt message (`AgentSession.prompt`).
-
-### `thought_level` (effort) ConfigOption — claude-agent-acp
-
-The bridge emits a `thought_level` ConfigOption (`id = "effort"`),
-**conditional on the current model supporting effort**. It is runtime-mutable
-via the ACP `session/set_config_option` method and rebuilt on model switch —
-mirroring the TUI's `/effort`.
-
-Captured as `AgentConfigOptions.thought_level`; picker:
-`show_thought_level_selector`. Non-Claude bridges may not emit it.
-
-### Tool identity is `_meta.claudeCode.toolName`, not `title` (claude-agent-acp)
-
-`title` is a display string the bridge rewords between releases (`Skill` is
-titled `Load skill: <name>`, `ExitPlanMode` `Approve Plan`), so a branch keyed
-on it dies silently at the next bump. Every notification built from a cached
-`tool_use` — initial `tool_call`, `refinement`, `partialRefinement` — carries
-the tool's own name on `_meta.claudeCode.toolName` (`toolUseMeta` in
-`tool-calls/renderer.js`); dispatch on that. The untracked-tool fallback
-carries no `_meta` at all — hence the guard in `ClaudeUtils.claude_meta`.
-
-`kind` identifies a tool no better: the provider sends `"other"` for
-EnterPlanMode but `"switch_mode"` for ExitPlanMode, so any kind-keyed branch
-that handles mode switches must accept both. The bridge also has no display
-formatter for its own orchestration tools (tool search, inter-agent messaging,
-background-task control, cron, MCP), so it kinds them all `other`.
-
-`ClaudeAgentACPAdapter:__apply_tool_identity` re-kinds those from the name
-(`ClaudeUtils.TOOL_KINDS`, `ClaudeUtils.tool_kind` for the `mcp__*` pattern) and
-sets the head the name alone gives (`ClaudeUtils.tool_head` with an empty
-input); `__apply_raw_input` calls `tool_head` again with the real input to
-refine it. It stays out of `__apply_raw_input`'s `rawInput` gate because a
-streamed top-level call's initial `tool_call` carries an empty `rawInput`.
-Per-kind field knowledge lives in `claude_utils.lua`, not in the adapter, and
-every kind it can mint needs a `Glyphs.KIND` entry.
-
-### Tool kind casing varies by provider
-
-The ACP schema spells kinds in lowercase (`"read"`, `"search"`, `"execute"`,
-…), and the bridges follow that, but adapter-minted kinds are capitalised
-(`"WebSearch"`, `"SubAgent"`). They render correctly because every kind lookup
-in the chat goes through `AcpKind.normalise`, but a case-sensitive lookup
-(e.g. of `"Read"` in `auto_approve_kinds`) silently misses. The vocabulary
-itself is `AcpKind.PROTOCOL_KINDS`, which is also how a consumer tells a
-bridge-assigned kind from an adapter-minted one (see `strip_kind_prefix` in
-`ui/tool_call_layout.lua`). Any kind-based dispatch must lowercase before
-lookup, or compose a table that includes both casings. The chat is not a
-reliable signal that the right `kind` arrived — normalising hides the
-difference.
-
-### Response boundaries come from `messageId` (claude-agent-acp)
-
-Message and thought chunks carry `update.messageId`, the API id of the model
-response they belong to: `currentStreamMessageId` (set on each streamed
-`message_start`) for main-agent chunks, `messageIdForGrouping(message)` for
-subagent chunks and consolidated remainders. System output (`/usage`, refusal
-text, the result fallback) carries none. No end-of-message event reaches the
-client, so a response's end is only visible as the next chunk's id change —
-which `ResponseBoundary` turns into a blank line inside an open prose run.
-Other providers are unverified; without the field, nothing changes.
-
-### Permission optionId is opaque
-
-`request.options[].optionId` is a provider-assigned opaque string (e.g.
-`"reject-once"`), NOT the same as `option.kind` (e.g. `"reject_once"`). To
-determine the kind of a selected option, look up the option by `optionId` in the
-original `request.options` array and read its `kind` field. Never compare
-`optionId` directly against kind strings.
+The plugin handles some commands itself (`LOCAL_COMMANDS` in
+`session_manager.lua`: `/new`, `/clear`, `/compact`, `/context`,
+`/rename`, `/grant`, `/delete`) and adds them to the completion list next
+to the commands pi advertises (`on_commands`). pi expands a command only at
+the start of the prompt message (`AgentSession.prompt`);
+`PromptBlocks.command` classifies on line shape, and the advertised list
+only feeds completion.
 
 ### Chat buffer is UI only — the model never reads it
 
-The chat buffer is a client-side rendering artefact. On a load the
-agent resumes its own session file, not anything the client stored, and
-on `session/prompt` the model only sees the prompt content the client
-sends.
+The chat buffer is a client-side rendering artefact. On a load pi resumes
+its own session file, not anything the client stored, and on a prompt the
+model only sees the prompt content the client sends.
 
 Consequence for feature design: anything that needs to reach the model
-must travel through `session/prompt` — either embedded in the next
-user prompt or via a synthetic prompt turn. Text rendered into the
-chat buffer (status footers, decorations, trailing annotations on
-tool-call blocks) is visible to the user only. It is not part of the
-agent's conversation history and does not survive session resume into
-the model's context.
+must travel in a prompt — either embedded in the next user prompt or via a
+synthetic prompt turn. Text rendered into the chat buffer (status footers,
+decorations, trailing annotations on tool-call blocks) is visible to the
+user only, and does not survive a resume into the model's context.
 
 There are two paths that use this asymmetry differently:
 
 - **Path A — load: `AgentClient:load_session`.** The chat renders from
-  the saved chat file, and `PiClient` starts pi on the saved `sessionId`
+  the saved chat file, and `PiClient` starts pi on the saved session id
   (`--session`); pi replays nothing. `_history_to_send` is *not* set. Used
   by `SessionResume.resume`. Path B when pi cannot open the session (its
   session file is gone) and the chat file is readable.
 - **Path B — re-create from history: `new_session({ history })`.** Used by
   Path A's fallback, `restart_session` and a fork
-  (`_start_fork_from_history`; `PiClient` cuts no fork) (all through `replace_with_history`,
-  which also replays the saved messages into the chat buffer), and
-  `renew_session` (`session_recovery.lua`: same client, new ACP
-  session) after a usage limit. `new_session` stashes the
-  history on `self._history_to_send`.
-  On the first `send_prompt`, `ChatHistory.prepend_history_messages`
-  (`ui/chat_history.lua`) injects them as text Content blocks
-  (`"User: …"`, `"Assistant: …"`, `"Assistant (thinking): …"`, `"Tool
-  call (…): …\nResult:\n…"`) ahead of the user's prompt. The provider
-  sees one large user message — tool-call provenance is collapsed
-  into prose, no native conversation state.
-
-### Process output never reaches a chat
-
-Non-JSON stdout and all stderr lines go to `ACPClient:_on_process_output`: it
-logs every line and notifies once per `LogLine.summary`. An adapter whose
-provider can keep its info logs off stderr does so (claude: `CLAUDE_AGENT_LOGS`,
-set in `ClaudeAgentACPAdapter:new`); `ignores_output` is for providers that
-cannot. Rules: those docstrings.
-
-### Prompt loop stall — no client-side fix
-
-The claude-agent-acp bridge can stall its prompt generator for one turn:
-`agent_message_chunk` / `tool_call` / `tool_call_update` silently stop reaching
-the client while `session/request_permission` keeps working, and the missing
-content flushes on the next user prompt. The stall is upstream in the bridge's
-prompt generator — the bytes never leave the bridge, so:
-
-- **Nothing in `MessageWriter` or the dispatch layer can fix it** — the content
-  never arrives. Client-layer tests in isolation cannot reproduce it.
-- **Do not add client-side state resets** ("redraw", reset turn state) as a
-  "fix" — they don't touch the bridge's stalled generator.
-- The viable workaround avoids the stalled generator: a new ACP session
-  when the limit is reported (Path B `renew_session`).
+  (`_start_fork_from_history`; `PiClient` cuts no fork) (all through
+  `replace_with_history`, which also replays the saved messages into the
+  chat buffer), and `renew_session` (`session_recovery.lua`: same client,
+  new session) after a usage limit. `new_session` stashes the history on
+  `self._history_to_send`. On the first `send_prompt`,
+  `ChatHistory.prepend_history_messages` (`ui/chat_history.lua`) injects
+  them as text content blocks (`"User: …"`, `"Assistant: …"`,
+  `"Assistant (thinking): …"`, `"Tool call (…): …\nResult:\n…"`) ahead of
+  the user's prompt. The model sees one large user message — tool-call
+  provenance is collapsed into prose, no native conversation state.
 
 ### Error classification reads the message text
 
 `ErrorReport.format` classifies an error from its message text: embedded
 Anthropic error JSON, then the usage-limit reset clause. pi's errors carry
 no `data`.
-
-### Edit diffs come from `content[]`, not `rawInput`
-
-Edit diffs travel in the standard ACP `content[]` array as
-`{type="diff", path, oldText, newText}` (`oldText` is null for a Write).
-`ACPClient:find_content_diff` scans for that entry: a provider may put a
-status-text entry first, so `content[1]` is not reliable and
-`extract_content_body`, which only inspects `content[1]`, is not a
-substitute.
-
-**For claude-agent-acp, never rebuild the diff from `rawInput`.** That
-bridge streams tool input field-by-field and omits `content` from the
-partial updates on purpose — a diff built from half-arrived input renders
-as a whole-file deletion, and diffs are frozen after first render (see
-"Key design rules for adapters"), so the partial one is what sticks.
-`replace_all` is the only diff field still read from `rawInput`; the
-content entry holds one old/new pair however many sites it applies to.

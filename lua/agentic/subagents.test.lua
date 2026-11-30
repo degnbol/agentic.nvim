@@ -74,7 +74,7 @@ describe("agentic.Subagents", function()
 
     describe("set_config_options", function()
         --- @param model_id string
-        --- @return agentic.acp.ConfigOption[]
+        --- @return agentic.ConfigOption[]
         local function model_options(model_id)
             return {
                 {
@@ -421,10 +421,9 @@ describe("agentic.Subagents", function()
         end)
 
         --- @param message_id string
-        --- @return agentic.acp.SessionMessage
+        --- @return agentic.SessionMessage
         local function view(message_id)
             return {
-                sessionUpdate = "session_message",
                 messageId = message_id,
                 senderSessionId = "root",
                 recipientSessionId = "c1",
@@ -519,10 +518,9 @@ describe("agentic.Subagents", function()
         end
 
         --- @param message_id string
-        --- @return agentic.acp.SessionMessage
+        --- @return agentic.SessionMessage
         local function result(message_id)
             return {
-                sessionUpdate = "session_message",
                 messageId = message_id,
                 senderSessionId = "c1",
                 recipientSessionId = "root",

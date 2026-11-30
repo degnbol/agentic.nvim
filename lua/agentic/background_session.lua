@@ -1,8 +1,8 @@
-local AcpKind = require("agentic.utils.acp_kind")
+local ToolKind = require("agentic.utils.tool_kind")
 local AgentClient = require("agentic.agent_client")
-local AgentInstance = require("agentic.acp.agent_instance")
+local AgentInstance = require("agentic.agent_instance")
 local BufHelpers = require("agentic.utils.buf_helpers")
-local CanonicalToolCall = require("agentic.acp.canonical_tool_call")
+local CanonicalToolCall = require("agentic.canonical_tool_call")
 local ChatHistory = require("agentic.ui.chat_history")
 local Config = require("agentic.config")
 local GrantSafety = require("agentic.utils.grant_safety")
@@ -134,7 +134,7 @@ function BackgroundSession:new(opts)
     return self
 end
 
---- @param result agentic.acp.SessionCreationResponse|nil
+--- @param result agentic.SessionCreationResponse|nil
 --- @param err agentic.AgentClient.Error|nil
 function BackgroundSession:_on_created(result, err)
     if self._destroyed then
@@ -165,7 +165,7 @@ end
 
 --- Set `opts.model` through the config option of category `model`. Without a
 --- model, `on_set` runs at once; without that option, it gets an error.
---- @param config_options agentic.acp.ConfigOption[]|nil
+--- @param config_options agentic.ConfigOption[]|nil
 --- @param on_set fun(err: agentic.AgentClient.Error|nil)
 function BackgroundSession:_set_model(config_options, on_set)
     local model = self._opts.model
@@ -283,9 +283,15 @@ function BackgroundSession:_handlers()
     end
     --- @type agentic.AgentClient.ClientHandlers
     return {
-        on_session_update = function(update)
+        on_message_chunk = function(chunk)
             if live() then
-                self:_on_session_update(update)
+                self:_on_agent_chunk(chunk, "agent")
+                self:_mark_unmodified()
+            end
+        end,
+        on_thought_chunk = function(chunk)
+            if live() then
+                self:_on_agent_chunk(chunk, "thought")
                 self:_mark_unmodified()
             end
         end,
@@ -331,32 +337,32 @@ function BackgroundSession:_handlers()
 end
 
 --- Write an agent chunk to the transcript and the history, and keep a
---- message chunk's text for the turn. Other updates are provider state.
---- @param update agentic.acp.SessionUpdateMessage
-function BackgroundSession:_on_session_update(update)
-    local kind = update.sessionUpdate
-    if kind ~= "agent_message_chunk" and kind ~= "agent_thought_chunk" then
-        return
-    end
-    --- @cast update agentic.acp.AgentMessageChunk|agentic.acp.AgentThoughtChunk
+--- message chunk's text for the turn.
+--- @param chunk agentic.MessageChunk
+--- @param role "agent"|"thought" A message chunk, or a thought chunk
+function BackgroundSession:_on_agent_chunk(chunk, role)
     local view = self._transcript.view
-    local is_message = kind == "agent_message_chunk"
-    local chunk, starts_response = update, nil
+    local is_message = role == "agent"
+    local starts_response
     if is_message then
         local filtered
-        filtered, starts_response = view.response_boundary:filter_chunk(
-            update --[[@as agentic.acp.AgentMessageChunk]]
-        )
+        filtered, starts_response = view.response_boundary:filter_chunk(chunk)
         if not filtered then
             return
         end
         chunk = filtered
+        view.writer:write_message_chunk(
+            chunk,
+            starts_response,
+            self._turn ~= nil
+        )
+    else
+        view.writer:write_thought_chunk(chunk)
     end
-    view.writer:write_message_chunk(chunk, starts_response, self._turn ~= nil)
     local text = chunk.content and chunk.content.text
     if text then
         self._history:append_agent_text({
-            type = is_message and "agent" or "thought",
+            type = role,
             text = text,
             provider_name = self._client.provider_config.name,
         }, starts_response)
@@ -413,7 +419,7 @@ end
 --- for the turn's refusal prompt. A request without the needed option is
 --- cancelled, which the provider treats as a rejection, and gets a reason
 --- line of its own.
---- @param request agentic.acp.RequestPermission
+--- @param request agentic.RequestPermission
 --- @param callback fun(option_id: string|nil)
 function BackgroundSession:_on_request_permission(request, callback)
     local permissions = self._permissions --[[@as agentic.ui.PermissionManager]]
@@ -468,7 +474,7 @@ function BackgroundSession:_check_tripwire(tool_call_id)
     then
         return
     end
-    local kind = AcpKind.normalise(tracker.kind)
+    local kind = ToolKind.normalise(tracker.kind)
     if not GUARDED_KINDS[kind] then
         return
     end
@@ -478,7 +484,7 @@ function BackgroundSession:_check_tripwire(tool_call_id)
         toolCallId = tool_call_id,
         kind = kind,
         rawInput = raw_input,
-    } --[[@as agentic.acp.ToolCall]], tracker.diff, nil)
+    } --[[@as agentic.ToolCall]], tracker.diff, nil)
     if verdict.allow == true then
         return
     end

@@ -1,7 +1,7 @@
 local assert = require("tests.helpers.assert")
 local Child = require("tests.helpers.child")
 
-describe("a history carried into a new ACP session", function()
+describe("a history carried into a new agent session", function()
     local child = Child.new()
 
     before_each(function()

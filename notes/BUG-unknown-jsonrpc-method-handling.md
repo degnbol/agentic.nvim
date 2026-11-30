@@ -86,7 +86,7 @@ are better surfaced than silently mishandled.
 
 Introduce the reporter here rather than depending on another change for it:
 this is the first caller, and the unknown-kind warning in
-`ACPClient:__handle_session_update` (gated on `AcpKind.PROTOCOL_KINDS`) already
+`ACPClient:__handle_session_update` (gated on `ToolKind.PROTOCOL_KINDS`) already
 hand-assembles the same kind of "please report" message.
 
 ```lua

@@ -77,22 +77,12 @@ describe("agentic.ui.MessageWriter", function()
     end
 
     --- @param text string
-    --- @return agentic.acp.SessionUpdateMessage
+    --- @return agentic.MessageChunk
     local function make_message_update(text)
-        return {
-            sessionUpdate = "agent_message_chunk",
-            content = { type = "text", text = text },
-        }
+        return { content = { type = "text", text = text } }
     end
 
-    --- @param text string
-    --- @return agentic.acp.SessionUpdateMessage
-    local function make_thought_update(text)
-        return {
-            sessionUpdate = "agent_thought_chunk",
-            content = { type = "text", text = text },
-        }
-    end
+    local make_thought_update = make_message_update
 
     --- @param id string
     --- @param status agentic.ui.ToolCallStatus
@@ -353,7 +343,7 @@ describe("agentic.ui.MessageWriter", function()
                 )
             end,
             ["thought run"] = function()
-                writer:write_message_chunk(make_thought_update("hmm"))
+                writer:write_thought_chunk(make_thought_update("hmm"))
                 writer:write_message_chunk(make_message_update("two"))
             end,
             ["turn end"] = function()
@@ -430,7 +420,7 @@ describe("agentic.ui.MessageWriter", function()
         it("goes when thinking follows the prose", function()
             stream("one")
 
-            writer:write_message_chunk(make_thought_update("hmm"), nil, true)
+            writer:write_thought_chunk(make_thought_update("hmm"))
 
             assert.same({}, cursors())
         end)
@@ -1004,14 +994,14 @@ describe("agentic.ui.MessageWriter", function()
         end
 
         it("writes nothing until the run ends", function()
-            writer:write_message_chunk(make_thought_update("half a thought"))
+            writer:write_thought_chunk(make_thought_update("half a thought"))
 
             assert.same({ "" }, buffer_lines())
             assert.same({}, rail())
         end)
 
         it("renders the run as a folded, glyph-signed block", function()
-            writer:write_message_chunk(
+            writer:write_thought_chunk(
                 make_thought_update("first thought\nsecond thought")
             )
             writer:write_message_chunk(make_message_update("the answer"))
@@ -1032,7 +1022,7 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it("widens the fence past backticks in the thinking", function()
-            writer:write_message_chunk(
+            writer:write_thought_chunk(
                 make_thought_update("try:\n```lua\nx = 1\n```\nno")
             )
             writer:finalize_turn()
@@ -1043,7 +1033,7 @@ describe("agentic.ui.MessageWriter", function()
         it("leaves a one-line run unfenced under the glyph", function()
             -- Vim cannot close a one-line fold, and a visible ``` around a
             -- single line is worse than the line.
-            writer:write_message_chunk(make_thought_update("brief"))
+            writer:write_thought_chunk(make_thought_update("brief"))
             writer:finalize_turn()
 
             assert.equal("brief", buffer_lines()[1])
@@ -1051,11 +1041,11 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it("keeps two runs separated by a tool call apart", function()
-            writer:write_message_chunk(make_thought_update("one\ntwo"))
+            writer:write_thought_chunk(make_thought_update("one\ntwo"))
             writer:write_tool_call_block(
                 make_tool_call_block("t1", "completed")
             )
-            writer:write_message_chunk(make_thought_update("three\nfour"))
+            writer:write_thought_chunk(make_thought_update("three\nfour"))
             writer:finalize_turn()
 
             local markers = {}
@@ -1072,7 +1062,7 @@ describe("agentic.ui.MessageWriter", function()
         it("places the run above a whole stored message", function()
             -- Replay writes stored agent prose through write_message, and
             -- stores thoughts as separate entries.
-            writer:write_message_chunk(make_thought_update("stored\nthinking"))
+            writer:write_thought_chunk(make_thought_update("stored\nthinking"))
             writer:write_message(make_message_update("stored answer"))
 
             local lines = buffer_lines()
@@ -1086,7 +1076,7 @@ describe("agentic.ui.MessageWriter", function()
             )
             local before = #buffer_lines()
 
-            writer:write_message_chunk(make_thought_update("  \n\n "))
+            writer:write_thought_chunk(make_thought_update("  \n\n "))
 
             assert.equal(before, #buffer_lines())
             -- The boundary belongs to whatever writes next; an empty run must
@@ -1095,7 +1085,7 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it("places the run above the prompt that interrupts it", function()
-            writer:write_message_chunk(make_thought_update("mid\nthought"))
+            writer:write_thought_chunk(make_thought_update("mid\nthought"))
             writer:write_user_prompt("actually, stop")
 
             local lines = buffer_lines()
@@ -1104,7 +1094,7 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it("places the run above an error that ends the turn", function()
-            writer:write_message_chunk(make_thought_update("mid\nthought"))
+            writer:write_thought_chunk(make_thought_update("mid\nthought"))
             writer:write_error_message({ code = 1, message = "boom" })
 
             local lines = buffer_lines()
@@ -1113,7 +1103,7 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it("flushes at end_runs", function()
-            writer:write_message_chunk(make_thought_update("task a\nthinking"))
+            writer:write_thought_chunk(make_thought_update("task a\nthinking"))
             writer:end_runs()
 
             local lines = buffer_lines()
@@ -1121,7 +1111,7 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it("flushes before a mid-turn notice", function()
-            writer:write_message_chunk(make_thought_update("mid\nthought"))
+            writer:write_thought_chunk(make_thought_update("mid\nthought"))
             writer:write_notice({
                 glyph = Glyphs.COMMAND.grant,
                 title = "repo",
@@ -1141,7 +1131,7 @@ describe("agentic.ui.MessageWriter", function()
             local block = make_tool_call_block("t1", "completed")
             block.description = "list the directory"
             writer:write_tool_call_block(block)
-            writer:write_message_chunk(make_thought_update("now\nwhat"))
+            writer:write_thought_chunk(make_thought_update("now\nwhat"))
             writer:write_message_chunk(make_message_update("and the answer"))
             writer:finalize_turn()
 
@@ -1307,7 +1297,7 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it("flushes a buffered thought run ahead of itself", function()
-            writer:write_message_chunk(make_thought_update("one\ntwo"))
+            writer:write_thought_chunk(make_thought_update("one\ntwo"))
             writer:write_hook_block({
                 body = { "injected", "context" },
                 title = TITLE,
@@ -1520,7 +1510,7 @@ describe("agentic.ui.MessageWriter", function()
 
         --- @param body string[]
         --- @param tool_call_id string|nil
-        --- @return agentic.acp.DiscoveredSkills
+        --- @return agentic.DiscoveredSkills
         local function skills(body, tool_call_id)
             return { title = TITLE, body = body, tool_call_id = tool_call_id }
         end
@@ -1590,7 +1580,7 @@ describe("agentic.ui.MessageWriter", function()
 
     describe("write_folded_row", function()
         it("appends after a buffered thought run, closed", function()
-            writer:write_message_chunk(make_thought_update("pondering"))
+            writer:write_thought_chunk(make_thought_update("pondering"))
 
             writer:write_folded_row("Found it.", { "detail" }, "R")
 
@@ -2280,7 +2270,7 @@ describe("agentic.ui.MessageWriter", function()
         it("gives a turn that ends on a thought no region", function()
             -- A thought run is its own region, so a turn closing on one has no
             -- trailing prose left to bracket.
-            writer:write_message_chunk(
+            writer:write_thought_chunk(
                 make_thought_update("still thinking\nabout it")
             )
             writer:finalize_turn()
@@ -2289,7 +2279,7 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it("opens on the answer, not the thinking before it", function()
-            writer:write_message_chunk(
+            writer:write_thought_chunk(
                 make_thought_update("thinking hard\nabout the problem")
             )
             writer:write_message_chunk(
@@ -5133,7 +5123,6 @@ describe("agentic.ui.MessageWriter", function()
             --- @param text string
             local function stream(text)
                 writer:write_message_chunk({
-                    sessionUpdate = "agent_message_chunk",
                     content = { type = "text", text = text },
                 })
             end
@@ -5412,7 +5401,7 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it("flushes buffered thinking above a standalone action", function()
-            writer:write_message_chunk(make_thought_update("a\nb"))
+            writer:write_thought_chunk(make_thought_update("a\nb"))
             writer:write_error_action(ACTION)
 
             local lines = buffer_lines()
@@ -5600,7 +5589,7 @@ describe("agentic.ui.MessageWriter", function()
         it("puts one blank between a block and the prose after it", function()
             local writes = {
                 thinking = function()
-                    writer:write_message_chunk(make_thought_update("a\nb"))
+                    writer:write_thought_chunk(make_thought_update("a\nb"))
                 end,
                 hook = function()
                     writer:write_hook_block({ body = { "a", "b" } })
@@ -5672,7 +5661,7 @@ describe("agentic.ui.MessageWriter", function()
                     )
                 end,
                 thinking = function()
-                    writer:write_message_chunk(make_thought_update("a\nb"))
+                    writer:write_thought_chunk(make_thought_update("a\nb"))
                 end,
                 hook_row = function()
                     writer:write_hook_row({ text = "ran" })
@@ -6108,7 +6097,7 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it("closes the fold over a thought run", function()
-            writer:write_message_chunk(
+            writer:write_thought_chunk(
                 make_thought_update("first\nsecond\nthird")
             )
             writer:finalize_turn()
@@ -7709,12 +7698,9 @@ describe("agentic.ui.MessageWriter wrapped table rows", function()
     end
 
     --- @param text string
-    --- @param kind string|nil
-    local function update(text, kind)
-        return {
-            sessionUpdate = kind or "agent_message_chunk",
-            content = { type = "text", text = text },
-        }
+    --- @return agentic.MessageChunk
+    local function update(text)
+        return { content = { type = "text", text = text } }
     end
 
     it("underlines row ends of a message in an empty buffer", function()
@@ -7756,9 +7742,7 @@ describe("agentic.ui.MessageWriter wrapped table rows", function()
     end)
 
     it("underlines a table in a thought run's body", function()
-        writer:write_message_chunk(
-            update(table.concat(TABLE, "\n"), "agent_thought_chunk")
-        )
+        writer:write_thought_chunk(update(table.concat(TABLE, "\n")))
         writer:flush_thought_run()
         assert.same({ 5, 6, 7 }, underlined_rows())
     end)

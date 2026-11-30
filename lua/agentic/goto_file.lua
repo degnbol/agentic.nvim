@@ -10,7 +10,7 @@ GotoFile.EXPR = "v:lua.require'agentic.goto_file'.resolve(v:fname)"
 
 --- SKILL.md of skill `name` for a `/name`, searched in the roots of the
 --- session that owns the current buffer. Returns `fname` unchanged when it is
---- not `/name`, the buffer has no session with a started ACP session, or no
+--- not `/name`, the buffer has no session with a started agent session, or no
 --- such skill exists, so gf reports its own E447.
 --- @param fname string Name under the cursor (`v:fname`)
 --- @return string path

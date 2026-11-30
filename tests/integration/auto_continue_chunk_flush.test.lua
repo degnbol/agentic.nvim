@@ -22,17 +22,16 @@ local Config = require("agentic.config")
 local MessageWriter = require("agentic.ui.message_writer")
 
 --- @param text string
---- @return agentic.acp.SessionUpdateMessage
+--- @return agentic.MessageChunk
 local function chunk(text)
     return {
-        sessionUpdate = "agent_message_chunk",
         content = { type = "text", text = text },
     }
 end
 
 --- @param id string
---- @param status agentic.acp.ToolCallStatus
---- @param kind? agentic.acp.ToolKind
+--- @param status agentic.ToolCallStatus
+--- @param kind? agentic.ToolKind
 --- @param argument? string
 --- @return agentic.ui.MessageWriter.ToolCallBlock
 local function tool_call(id, status, kind, argument)
@@ -45,7 +44,7 @@ local function tool_call(id, status, kind, argument)
 end
 
 --- @param id string
---- @param status agentic.acp.ToolCallStatus
+--- @param status agentic.ToolCallStatus
 --- @param body? string[]
 --- @return agentic.ui.MessageWriter.ToolCallBase
 local function tool_update(id, status, body)
@@ -57,10 +56,9 @@ local function tool_update(id, status, body)
 end
 
 --- @param text string
---- @return agentic.acp.SessionUpdateMessage
+--- @return agentic.MessageChunk
 local function user_message(text)
     return {
-        sessionUpdate = "user_message_chunk",
         content = { type = "text", text = text },
     }
 end

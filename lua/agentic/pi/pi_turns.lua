@@ -25,8 +25,8 @@ local AgentClient = require("agentic.agent_client")
 local PiTurns = {}
 PiTurns.__index = PiTurns
 
---- pi's `stopReason` → ACP stop reason.
---- @type table<string, agentic.acp.StopReason>
+--- pi's `stopReason` → stop reason.
+--- @type table<string, agentic.StopReason>
 local STOP_REASONS = {
     stop = "end_turn",
     toolUse = "end_turn",

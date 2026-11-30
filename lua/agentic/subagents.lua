@@ -1,8 +1,8 @@
-local AgentConfigOptions = require("agentic.acp.agent_config_options")
+local AgentConfigOptions = require("agentic.agent_config_options")
 local AgentView = require("agentic.ui.agent_view")
 local BufHelpers = require("agentic.utils.buf_helpers")
 local BufferNames = require("agentic.utils.buffer_names")
-local CanonicalToolCall = require("agentic.acp.canonical_tool_call")
+local CanonicalToolCall = require("agentic.canonical_tool_call")
 local Config = require("agentic.config")
 local Json = require("agentic.utils.json")
 local Logger = require("agentic.utils.logger")
@@ -17,7 +17,7 @@ local SessionResume = require("agentic.session_resume")
 --- @field parent_session_id? string The session that announced it. Nil for one read from a session file
 --- @field title? string The provider's title for it, the label's fallback
 --- @field description? string The provider's description of its task, the label
---- @field config_options? agentic.acp.AgentConfigOptions Its own, once the provider reports any
+--- @field config_options? agentic.AgentConfigOptions Its own, once the provider reports any
 --- @field model_announced? boolean Its transcript has had a `Loaded` line
 
 --- What a session gives its subagents.
@@ -25,7 +25,7 @@ local SessionResume = require("agentic.session_resume")
 --- @field agent fun(): agentic.AgentClient The session's current client
 --- @field history fun(): agentic.ui.ChatHistory The session's current history
 --- @field session_id fun(): string|nil
---- @field config_options fun(): agentic.acp.AgentConfigOptions The main agent's current config options
+--- @field config_options fun(): agentic.AgentConfigOptions The main agent's current config options
 --- @field history_changed fun() The current history was mutated
 --- @field sync_modified fun() Set the `modified` flags of the chat and the transcripts from the current history and the running work
 --- @field setup_buf fun(bufnr: integer, writer: agentic.ui.MessageWriter|nil) Bind the session's own maps; with `writer`, a chat-style buffer, also the session's 'tagfunc'
@@ -450,7 +450,7 @@ end
 --- The subagent a message or thought chunk belongs to, with what the chunk
 --- tells about it noted, and its transcript to write to. Nil for the main
 --- agent's.
---- @param update agentic.acp.SessionUpdateMessage
+--- @param update agentic.MessageChunk
 --- @param source_session_id string|nil
 --- @return string|nil child_id
 --- @return agentic.ui.SubagentTranscript|nil transcript
@@ -607,7 +607,7 @@ end
 
 --- The word for how a subagent's work ended. An `idle` without a stop reason
 --- ended for a reason the provider does not give: `ended`.
---- @param state agentic.acp.SubagentWorkState
+--- @param state agentic.SubagentWorkState
 --- @return string
 local function end_word(state)
     if state.state ~= "idle" then
@@ -626,7 +626,7 @@ end
 --- an ended agent, only a report with error text writes a row, holding that
 --- text: the provider can report a failure a second time to add it.
 --- @param child_id string
---- @param state agentic.acp.SubagentWorkState
+--- @param state agentic.SubagentWorkState
 function Subagents:end_agent(child_id, state)
     local agent = self._agents[child_id]
     local word = end_word(state)
@@ -660,7 +660,7 @@ function Subagents:end_agent(child_id, state)
 end
 
 --- End every working subagent as `state`.
---- @param state agentic.acp.SubagentWorkState
+--- @param state agentic.SubagentWorkState
 function Subagents:close_all(state)
     for child_id, agent in pairs(self._agents) do
         if agent.open then
@@ -752,8 +752,8 @@ end
 --- Apply a `subagent_update`: announce an unknown child, relabel a known one,
 --- then start or end its work. A label is the description, else the title,
 --- else the child session id. Any other state, custom (`_`-prefixed) or
---- from a later ACP version, neither starts nor ends it.
---- @param update agentic.acp.SubagentUpdate
+--- from a later version, neither starts nor ends it.
+--- @param update agentic.SubagentUpdate
 --- @param source_session_id string The session it arrived on, the child's parent
 function Subagents:update(update, source_session_id)
     local child_id = update.sessionId
@@ -862,7 +862,7 @@ end
 --- it arrived on, tagged with the message id. A received view on a subagent
 --- that is not a result is a delegation, whose id routes to the subagent. A
 --- launch's reply is marked `launch_reply` and settles its launch.
---- @param update agentic.acp.SessionMessage
+--- @param update agentic.SessionMessage
 --- @param source_session_id string The session it arrived on
 function Subagents:message(update, source_session_id)
     local on_root = source_session_id == self._host.session_id()
@@ -918,11 +918,11 @@ function Subagents:message(update, source_session_id)
     end
 end
 
---- Show a message the session received outside the ACP feed as a received
+--- Show a message the session received outside the event feed as a received
 --- row in the chat, once per message id. The row names its sender's
 --- transcript when the sender is one of the subagents, else the sender's name.
 --- The row records no recipient.
---- @param message agentic.acp.ReceivedMessage
+--- @param message agentic.ReceivedMessage
 function Subagents:write_received_message(message)
     local key = self._host.session_id() .. ":" .. message.message_id
     if self._seen_messages[key] then
@@ -964,7 +964,7 @@ function Subagents:_announce_model(agent)
     then
         return
     end
-    --- @cast options agentic.acp.AgentConfigOptions
+    --- @cast options agentic.AgentConfigOptions
     agent.model_announced = true
     transcript.view:announce_model(
         options,
@@ -977,7 +977,7 @@ end
 --- them, and announce its model (`_announce_model`). Those of an unknown
 --- child are dropped with a debug log.
 --- @param child_id string
---- @param options agentic.acp.ConfigOption[]
+--- @param options agentic.ConfigOption[]
 function Subagents:set_config_options(child_id, options)
     local agent = self._agents[child_id]
     if not agent then

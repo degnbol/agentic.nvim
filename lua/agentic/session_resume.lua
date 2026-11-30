@@ -1,6 +1,6 @@
-local ACPPayloads = require("agentic.acp.acp_payloads")
+local Payloads = require("agentic.payloads")
 local BufferNames = require("agentic.utils.buffer_names")
-local CanonicalToolCall = require("agentic.acp.canonical_tool_call")
+local CanonicalToolCall = require("agentic.canonical_tool_call")
 local ChatHistory = require("agentic.ui.chat_history")
 local Config = require("agentic.config")
 local Glyphs = require("agentic.glyphs")
@@ -159,7 +159,7 @@ local function show_chat(session, opts)
     end
 end
 
---- Show the chat of the open session whose chat id or ACP session id is
+--- Show the chat of the open session whose chat id or agent session id is
 --- `ref.chat_id`. Else create a session, apply `sessions.cd_on_load`, load
 --- the saved chat into it and show its chat. A nil `cwd` or `model` takes
 --- the value of the saved file, when there is one.
@@ -292,7 +292,7 @@ function SessionResume.open_name(args)
     drop_placeholder(args.buf)
 end
 
---- Saved sessions of all projects whose chat id or ACP session id starts
+--- Saved sessions of all projects whose chat id or agent session id starts
 --- with `query`, else whose title equals `query` (case-insensitive). One row
 --- per chat id, newest activity first.
 --- @param query string
@@ -523,15 +523,9 @@ function SessionResume.replay_messages(writer, messages, peer_detail)
         if msg.type == "user" and not msg.synthetic then
             writer:write_user_prompt(msg.text, nil, msg.author, msg)
         elseif msg.type == "agent" then
-            local agent_message = ACPPayloads.generate_agent_message(msg.text)
-            writer:write_message(agent_message)
+            writer:write_message(Payloads.text_chunk(msg.text))
         elseif msg.type == "thought" then
-            --- @type agentic.acp.AgentThoughtChunk
-            local thought_chunk = {
-                sessionUpdate = "agent_thought_chunk",
-                content = { type = "text", text = msg.text },
-            }
-            writer:write_message_chunk(thought_chunk)
+            writer:write_thought_chunk(Payloads.text_chunk(msg.text))
         elseif msg.type == "tool_call" then
             -- Records saved before normalisation at ingress hold the raw
             -- argument. Only the split is safe to repeat (`normalise`).

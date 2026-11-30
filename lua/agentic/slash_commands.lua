@@ -1,17 +1,17 @@
 local States = require("agentic.states")
 
---- @class agentic.acp.SlashCommand
+--- @class agentic.SlashCommand
 --- @field word string Command name (without leading /)
 --- @field menu string Short description
 --- @field info string Full description
 
---- @class agentic.acp.SlashCommands
+--- @class agentic.SlashCommands
 local SlashCommands = {}
 
 --- Commands that should always be available regardless of what the
 --- provider advertises. All of them are intercepted locally in
 --- SessionManager before reaching the provider.
---- @type table<string, agentic.acp.SlashCommand>
+--- @type table<string, agentic.SlashCommand>
 local builtins = {
     new = {
         word = "new",
@@ -61,9 +61,9 @@ end
 --- Validates each command has required fields, skips invalid commands and commands with spaces.
 --- Adds the builtins the provider does not supply.
 --- @param bufnr integer
---- @param available_commands agentic.acp.AvailableCommand[]
+--- @param available_commands agentic.AvailableCommand[]
 function SlashCommands.setCommands(bufnr, available_commands)
-    --- @type agentic.acp.SlashCommand[]
+    --- @type agentic.SlashCommand[]
     local commands = {}
 
     --- @type table<string, true>
@@ -74,7 +74,7 @@ function SlashCommands.setCommands(bufnr, available_commands)
             -- Provider-supplied command overrides builtin description
             supplied[cmd.name] = true
 
-            --- @type agentic.acp.SlashCommand
+            --- @type agentic.SlashCommand
             local item = {
                 word = cmd.name,
                 menu = cmd.description,

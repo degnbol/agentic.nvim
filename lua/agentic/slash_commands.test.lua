@@ -2,8 +2,8 @@ local assert = require("tests.helpers.assert")
 
 local States = require("agentic.states")
 
-describe("agentic.acp.SlashCommands", function()
-    local SlashCommands = require("agentic.acp.slash_commands")
+describe("agentic.SlashCommands", function()
+    local SlashCommands = require("agentic.slash_commands")
 
     --- @type integer
     local bufnr
@@ -20,8 +20,8 @@ describe("agentic.acp.SlashCommands", function()
     end)
 
     --- Helper: collect commands into a name→command map
-    --- @param commands agentic.acp.SlashCommand[]
-    --- @return table<string, agentic.acp.SlashCommand>
+    --- @param commands agentic.SlashCommand[]
+    --- @return table<string, agentic.SlashCommand>
     local function by_name(commands)
         local map = {}
         for _, cmd in ipairs(commands) do
@@ -32,7 +32,7 @@ describe("agentic.acp.SlashCommands", function()
 
     describe("setCommands", function()
         it("sets commands from ACP provider and adds builtins", function()
-            --- @type agentic.acp.AvailableCommand[]
+            --- @type agentic.AvailableCommand[]
             local commands_mock = {
                 { name = "plan", description = "Create a plan" },
                 { name = "review", description = "Review code" },
@@ -61,7 +61,7 @@ describe("agentic.acp.SlashCommands", function()
         end)
 
         it("does not duplicate builtin if already provided", function()
-            --- @type agentic.acp.AvailableCommand[]
+            --- @type agentic.AvailableCommand[]
             local commands_mock = {
                 { name = "new", description = "Custom new description" },
                 { name = "clear", description = "Custom clear" },
@@ -93,7 +93,7 @@ describe("agentic.acp.SlashCommands", function()
         end)
 
         it("filters out commands with spaces in name", function()
-            --- @type agentic.acp.AvailableCommand[]
+            --- @type agentic.AvailableCommand[]
             local commands_mock = {
                 { name = "valid", description = "Valid command" },
                 { name = "has space", description = "Invalid command" },
@@ -153,12 +153,12 @@ describe("agentic.acp.SlashCommands", function()
         it("allows independent commands per buffer instance", function()
             local bufnr2 = vim.api.nvim_create_buf(false, true)
 
-            --- @type agentic.acp.AvailableCommand[]
+            --- @type agentic.AvailableCommand[]
             local commands1 = {
                 { name = "plan", description = "Create a plan" },
             }
 
-            --- @type agentic.acp.AvailableCommand[]
+            --- @type agentic.AvailableCommand[]
             local commands2 = {
                 { name = "review", description = "Review code" },
             }

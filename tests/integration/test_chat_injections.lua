@@ -158,7 +158,6 @@ writer:write_tool_call_block({
     body = { "## Heading", "", "```lua", "x = 1", "```", "", "tail" },
 })
 writer:write_message({
-    sessionUpdate = "agent_message",
     content = { type = "text", text = table.concat({
         "````pandoc", "```lua", "y = 2", "```", "````", "",
         "```Markdown", "# Title", "```", "",
@@ -315,7 +314,6 @@ end
                 child.lua(
                     [[
 _G.s.message_writer:write_message_chunk({
-    sessionUpdate = "agent_message_chunk",
     content = { type = "text", text = ... },
 })
 ]],

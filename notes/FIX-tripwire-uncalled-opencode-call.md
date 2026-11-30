@@ -6,8 +6,8 @@ Depends:
 ## Relevant files
 - `lua/agentic/acp/adapters/opencode_acp_adapter.lua` — `pre_run_rejection`, `OpenCodeACPAdapter:__handle_tool_call_update`
 - `lua/agentic/acp/adapters/opencode_acp_adapter.test.lua` — the `shell_end` tests
-- `lua/agentic/acp/canonical_tool_call.lua` — `status_word`; `ran`, `rejection_line` (read only)
-- `lua/agentic/acp/canonical_tool_call.test.lua` — `status_word` tests
+- `lua/agentic/canonical_tool_call.lua` — `status_word`; `ran`, `rejection_line` (read only)
+- `lua/agentic/canonical_tool_call.test.lua` — `status_word` tests
 - `lua/agentic/ui/message_writer.lua` — `stamp_open_calls`, the `ended_as` field (read only)
 - `lua/agentic/background_session.lua` — `_check_tripwire` (read only)
 - `lua/agentic/skeptic/init.lua` — `_on_agent_destroyed` (read only)
@@ -75,7 +75,7 @@ does not match, so an unknown shape keeps today's fail-closed result.
   set `message.ended_as = "interrupted"`: the run's cancel ended the open
   call, which is what `ended_as` records.
 
-`lua/agentic/acp/canonical_tool_call.lua`: in `status_word`, check
+`lua/agentic/canonical_tool_call.lua`: in `status_word`, check
 `ended_as` on a failed call before `rejection_line`, so this call shows
 `interrupted`, not `rejected`. Update the docstring order. No path sets
 both today: `stamp_open_calls` stamps only non-final calls, and every
@@ -98,7 +98,7 @@ an optional `raw_input` parameter, set as `rawInput`. New tests:
   model argument, so only `cwd` may be ignored.
 - "keeps a failed call with another error as run" (no `rawInput`) stays.
 
-`lua/agentic/acp/canonical_tool_call.test.lua`, `status_word`: a failed
+`lua/agentic/canonical_tool_call.test.lua`, `status_word`: a failed
 call with both a rejection line and `ended_as = "interrupted"` →
 `interrupted`; with a rejection line only → `rejected`.
 

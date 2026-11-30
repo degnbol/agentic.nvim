@@ -16,8 +16,9 @@ _G.s.agent.provider_config.env = { CLAUDE_CONFIG_DIR = _G.config_dir }
 
 _G.COMPLETED = { state = "idle", stopReason = "end_turn" }
 
-_G.update = function(source, update)
-    _G.s:_on_session_update(update, source)
+-- Call the handler `name` of the session's client handlers.
+_G.send = function(name, source, payload)
+    _G.s:_build_handlers()[name](payload, source)
 end
 -- The announce of a child on `parent` (default the root): running unless
 -- `state` is given, `false` for none.
@@ -25,8 +26,7 @@ _G.announce = function(child_id, label, parent, state)
     if state == nil then
         state = { state = "running" }
     end
-    _G.update(parent or "root", {
-        sessionUpdate = "subagent_update",
+    _G.send("on_subagent_update", parent or "root", {
         sessionId = child_id,
         description = label or "find it",
         capabilities = { cancel = {} },
@@ -39,8 +39,7 @@ _G.message = function(id, sender, recipient, text)
         { session = sender, link = "recipientMessageId" },
         { session = recipient, link = "senderMessageId" },
     }) do
-        _G.update(view.session, {
-            sessionUpdate = "session_message",
+        _G.send("on_session_message", view.session, {
             messageId = id,
             senderSessionId = sender,
             recipientSessionId = recipient,
@@ -56,15 +55,13 @@ _G.spawn = function(child_id, label, parent)
     _G.message("toolu_" .. child_id, parent or "root", child_id, "Find the files.")
 end
 _G.state = function(child_id, state, parent)
-    _G.update(parent or "root", {
-        sessionUpdate = "subagent_update",
+    _G.send("on_subagent_update", parent or "root", {
         sessionId = child_id,
         state = state,
     })
 end
 _G.chunk = function(source, text, task_id)
-    _G.update(source, {
-        sessionUpdate = "agent_message_chunk",
+    _G.send("on_message_chunk", source, {
         content = { type = "text", text = text },
         _meta = task_id and { claudeCode = { parentToolUseId = task_id } }
             or nil,
@@ -85,14 +82,12 @@ _G.child_options = function(child_id, model_id, mode_id)
             options = { { value = mode_id, name = mode_id } },
         })
     end
-    _G.update(child_id, {
-        sessionUpdate = "config_option_update", configOptions = options,
-    })
+    _G.send("on_config_options", child_id, options)
 end
--- A message or thought chunk on a child's session, of response `message_id`.
+-- A message or thought chunk (`kind` "message" or "thought") on a child's
+-- session, of response `message_id`.
 _G.child_chunk = function(child_id, kind, text, message_id)
-    _G.update(child_id, {
-        sessionUpdate = kind,
+    _G.send("on_" .. kind .. "_chunk", child_id, {
         messageId = message_id,
         content = { type = "text", text = text },
     })
@@ -301,9 +296,9 @@ describe("native subagent sessions", function()
         function()
             child.lua([[
 _G.spawn("c1")
-_G.update("root", { sessionUpdate = "subagent_update", sessionId = "c1", state = vim.NIL })
-_G.update("c1", {
-    sessionUpdate = "session_message", messageId = "m9", recipientSessionId = "c1",
+_G.send("on_subagent_update", "root", { sessionId = "c1", state = vim.NIL })
+_G.send("on_session_message", "c1", {
+    messageId = "m9", recipientSessionId = "c1",
 })
 ]])
 
@@ -736,8 +731,7 @@ vim.api.nvim_win_set_cursor(
     it("an incoming view without a sender has no path", function()
         child.lua([[
 _G.spawn("c1")
-_G.update("c1", {
-    sessionUpdate = "session_message",
+_G.send("on_session_message", "c1", {
     messageId = "c1:prompt:2",
     recipientSessionId = "c1",
     content = { { type = "text", text = "Hello." } },
@@ -868,7 +862,7 @@ _G.state("c1", ...)
                 assert.equal(
                     open and "pending" or case.word,
                     child.lua_get(
-                        [[require("agentic.acp.canonical_tool_call").status_word(_G.transcript("c1").view.writer.tool_call_blocks.t1)]]
+                        [[require("agentic.canonical_tool_call").status_word(_G.transcript("c1").view.writer.tool_call_blocks.t1)]]
                     )
                 )
                 assert.equal(
@@ -980,7 +974,7 @@ _G.s:_on_turn_state({ state = "idle", stop_reason = "cancelled" })
             assert.equal(
                 "interrupted",
                 child.lua_get(
-                    [[require("agentic.acp.canonical_tool_call").status_word(_G.transcript("c1").view.writer.tool_call_blocks.t1)]]
+                    [[require("agentic.canonical_tool_call").status_word(_G.transcript("c1").view.writer.tool_call_blocks.t1)]]
                 )
             )
         end
@@ -1004,7 +998,7 @@ _G.s:_build_handlers().on_disconnect()
         assert.equal(
             "ended",
             child.lua_get(
-                [[require("agentic.acp.canonical_tool_call").status_word(_G.transcript("c1").view.writer.tool_call_blocks.t1)]]
+                [[require("agentic.canonical_tool_call").status_word(_G.transcript("c1").view.writer.tool_call_blocks.t1)]]
             )
         )
         assert.equal(
@@ -1077,8 +1071,8 @@ _G.state("c1", { state = "running" })
         child.lua([[
 _G.spawn("c1")
 _G.child_options("c1", "child-model")
-_G.child_chunk("c1", "agent_thought_chunk", "pondering", "r1")
-_G.child_chunk("c1", "agent_message_chunk", "the answer", "r1")
+_G.child_chunk("c1", "thought", "pondering", "r1")
+_G.child_chunk("c1", "message", "the answer", "r1")
 ]])
 
         local transcript = child.lua_get([[_G.ttext("c1")]])
@@ -1092,19 +1086,19 @@ _G.child_chunk("c1", "agent_message_chunk", "the answer", "r1")
     it("a child's prose cursor shows while it writes prose", function()
         child.lua([[
 _G.spawn("c1")
-_G.child_chunk("c1", "agent_message_chunk", "writing", "r1")
+_G.child_chunk("c1", "message", "writing", "r1")
 _G.while_writing = _G.prose_cursor_at_end("c1")
-_G.child_chunk("c1", "agent_thought_chunk", "pondering", "r2")
+_G.child_chunk("c1", "thought", "pondering", "r2")
 ]])
 
         assert.is_true(child.lua_get("_G.while_writing"))
         assert.is_false(child.lua_get([[_G.prose_cursor_at_end("c1")]]))
 
         child.lua([[
-_G.child_chunk("c1", "agent_message_chunk", "more", "r3")
+_G.child_chunk("c1", "message", "more", "r3")
 _G.state("c1", _G.COMPLETED)
 _G.after_end = _G.prose_cursor_at_end("c1")
-_G.child_chunk("c1", "agent_message_chunk", "late", "r4")
+_G.child_chunk("c1", "message", "late", "r4")
 ]])
 
         assert.is_false(child.lua_get("_G.after_end"))
@@ -1115,13 +1109,10 @@ _G.child_chunk("c1", "agent_message_chunk", "late", "r4")
         "an unknown child's config options stay out of the main agent's",
         function()
             child.lua([[
-_G.update("stranger", {
-    sessionUpdate = "config_option_update",
-    configOptions = { {
-        id = "model", name = "Model", category = "model", type = "select",
-        currentValue = "child-model", options = {},
-    } },
-})
+_G.send("on_config_options", "stranger", { {
+    id = "model", name = "Model", category = "model", type = "select",
+    currentValue = "child-model", options = {},
+} })
 ]])
 
             assert.is_true(
@@ -1207,7 +1198,7 @@ end)]]
 
         it("a relabel updates its block in its parent's transcript", function()
             child.lua([[
-_G.update("c1", { sessionUpdate = "subagent_update", sessionId = "c2", description = "gamma" })
+_G.send("on_subagent_update", "c1", { sessionId = "c2", description = "gamma" })
 ]])
 
             assert.truthy(
@@ -1220,7 +1211,7 @@ _G.update("c1", { sessionUpdate = "subagent_update", sessionId = "c2", descripti
             function()
                 child.lua([[
 vim.cmd.bwipeout({ args = { tostring(_G.transcript("c1").bufnr) }, bang = true })
-_G.update("c1", { sessionUpdate = "subagent_update", sessionId = "c2", description = "gamma" })
+_G.send("on_subagent_update", "c1", { sessionId = "c2", description = "gamma" })
 ]])
 
                 assert.is_true(child.lua_get([[_G.transcript("c1") == nil]]))
@@ -1236,7 +1227,7 @@ _G.update("c1", { sessionUpdate = "subagent_update", sessionId = "c2", descripti
             function()
                 child.lua([[
 _G.transcript("c1"):unload()
-_G.update("c1", { sessionUpdate = "subagent_update", sessionId = "c2", description = "gamma" })
+_G.send("on_subagent_update", "c1", { sessionId = "c2", description = "gamma" })
 vim.fn.bufload(_G.transcript("c1").bufnr)
 ]])
 
@@ -1519,7 +1510,7 @@ _G.s2:replace_with_history(vim.deepcopy(_G.saved))
             local name = child.lua_get(
                 [[vim.api.nvim_buf_get_name(_G.s2._subagents._agents.c1.transcript.bufnr)]]
             )
-            -- The history keeps its chat id into the new ACP session.
+            -- The history keeps its chat id into the new agent session.
             assert.equal(
                 "agentic://sid-x/subagent/"
                     .. child.lua_get(
@@ -1609,8 +1600,8 @@ _G.s2 = require("agentic.session_registry").current()
 ]])
         child.flush()
         child.lua([[
-_G.s2:_on_session_update({
-    sessionUpdate = "subagent_update", sessionId = "c2",
+_G.s2._subagents:update({
+    sessionId = "c2",
     title = "other", state = { state = "running" },
 }, "root2")
 _G.s2._subagents:reset()
@@ -1798,8 +1789,7 @@ _G.s:_drain_side_records()
     it("a turn the message started shows under it, thinking first", function()
         child.lua([[
 _G.receive()
-_G.update("root", {
-    sessionUpdate = "agent_thought_chunk",
+_G.send("on_thought_chunk", "root", {
     messageId = "msg_1",
     content = { type = "text", text = "pondering" },
 })
@@ -1815,8 +1805,7 @@ _G.s.message_writer:flush_thought_run()
     it("thinking drains once per response", function()
         child.lua([[
 _G.think = function()
-    _G.update("root", {
-        sessionUpdate = "agent_thought_chunk",
+    _G.send("on_thought_chunk", "root", {
         messageId = "msg_1",
         content = { type = "text", text = "pondering" },
     })
@@ -1848,8 +1837,7 @@ _G.s:_on_tool_call({
 _G.s._foreground = "running"
 _G.s._taken = { { user_msg = {} } }
 _G.receive()
-_G.update("root", {
-    sessionUpdate = "agent_thought_chunk",
+_G.send("on_thought_chunk", "root", {
     messageId = "msg_1",
     content = { type = "text", text = "pondering" },
 })

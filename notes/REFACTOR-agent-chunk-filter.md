@@ -3,10 +3,10 @@ Status: spec
 Priority: P3
 
 ## Relevant files
-- `lua/agentic/acp/response_boundary.lua` — `filter_chunk`
+- `lua/agentic/response_boundary.lua` — `filter_chunk`
 - `lua/agentic/session_manager.lua` — `_on_agent_chunk`
 - `lua/agentic/background_session.lua` — `_on_session_update`
-- Tests: `lua/agentic/acp/response_boundary.test.lua`
+- Tests: `lua/agentic/response_boundary.test.lua`
   (`describe("filter_chunk")`); `session_manager.test.lua` and
   `background_session.test.lua` (existing chunk cases, unchanged)
 
@@ -19,7 +19,7 @@ Which chunks the boundary sees is the boundary's rule, so it goes in
 
 ## Changes
 1. `response_boundary.lua`, `filter_chunk(update)`: `update` is
-   `agentic.acp.AgentMessageChunk|agentic.acp.AgentThoughtChunk`. A chunk
+   `agentic.AgentMessageChunk|agentic.AgentThoughtChunk`. A chunk
    whose `sessionUpdate` is not `"agent_message_chunk"` returns
    `update, false` and does not change the boundary's state. The docstring
    lead becomes "Run an agent chunk through the boundary. A thought chunk
@@ -35,7 +35,7 @@ Which chunks the boundary sees is the boundary's rule, so it goes in
    ```
    `is_message` stays: later lines use it.
 3. `background_session.lua`, `_on_session_update`: the same two statements.
-   Remove the `--[[@as agentic.acp.AgentMessageChunk]]` cast.
+   Remove the `--[[@as agentic.AgentMessageChunk]]` cast.
 
 ## Tests (`response_boundary.test.lua`, `describe("filter_chunk")`)
 Write first. Add "passes a thought chunk through": after a message chunk

@@ -181,7 +181,7 @@ Other changes in the file:
 - `find_files` looks for `<session-id>.meta.json`.
 - `read_sessions_from_folder` reads only `*.meta.json`, takes
   `prompt_count` from it, and strips `%.meta%.json$` for the session id.
-- `agentic.acp.SideRecord`'s docstring (from 6a17d2e)
+- `agentic.SideRecord`'s docstring (from 6a17d2e)
   names `ChatHistory.read` instead of `from_data` as where a field rename
   needs a migration.
 

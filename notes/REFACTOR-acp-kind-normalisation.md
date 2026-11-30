@@ -14,7 +14,7 @@ Priority: P3
 > deletion (§4).
 >
 > Supersedes this file's earlier option-1/option-3 comparison. Option 1 (hoist
-> the helper into `utils/acp_kind.lua`) is applied in the working tree,
+> the helper into `utils/tool_kind.lua`) is applied in the working tree,
 > uncommitted; §6 removes it.
 
 ## The premise that justified normalising was false
@@ -44,7 +44,7 @@ of what this plan does):
 1. `.claude/skills/provider-system/SKILL.md:330-339` — a whole section, *"Tool
    kind casing varies by provider"*, ending *"Any kind-based dispatch must
    lowercase before lookup"*.
-2. `utils/acp_kind.lua:6-7` (was `permission_manager.lua:130` at HEAD) — the
+2. `utils/tool_kind.lua:6-7` (was `permission_manager.lua:130` at HEAD) — the
    docstring the hoist carried forward.
 3. `session_manager.test.lua:1625` — *"opencode capitalises kinds"*, in the
    comment of a test that exists to assert the behaviour §6 deletes.
@@ -102,7 +102,7 @@ None of these can land alone.
 ### 1a. Rewrite the twelve mints
 `subagent`, `skill`, `websearch`, `slashcommand`, `todowrite`.
 
-### 1b. Rewrite the `agentic.acp.ToolKind` alias
+### 1b. Rewrite the `agentic.ToolKind` alias
 `acp_client.lua:1188-1205` enumerates the five CamelCase literals (inside the
 `CRITICAL: … DO NOT REMOVE` block at `:39`). Without this hunk §1a fails
 `make validate` on `assign-type-mismatch`.
@@ -223,7 +223,7 @@ which copies, so the mutation cannot alias back into `request.toolCall`. The
 `tool_call_update` subclasses do carry a kind
 (`claude_agent_acp_adapter.lua:18`, `opencode_acp_adapter.lua:102`,
 `mistral_vibe_acp_adapter.lua:70` all declare
-`@field kind? agentic.acp.ToolKind`), which is why the gate covers both
+`@field kind? agentic.ToolKind`), which is why the gate covers both
 branches; no other `sessionUpdate` type has the field.
 
 **One path bypasses it:** `gemini_acp_adapter.lua:92` re-enters
@@ -307,7 +307,7 @@ also cover `gemini_acp_adapter.lua:85`, an eighth raw read of it.
 
 ## 6. Delete the reader-side normalisation
 
-All 24 remaining `AcpKind.normalise` call sites, and `utils/acp_kind.lua`.
+All 24 remaining `ToolKind.normalise` call sites, and `utils/tool_kind.lua`.
 Three of the 24 — §5's `permission_manager.lua:169`, `:319`, `:844` — become
 inline `(kind or ""):lower()` rather than disappearing.
 
@@ -316,13 +316,13 @@ contracts — casing *and* `nil`→`""` — and the second is load-bearing at
 `permission_manager.lua:169`:
 
 ```lua
-local kind = AcpKind.normalise(tool_call.kind)
+local kind = ToolKind.normalise(tool_call.kind)
 if kind == "" then return nil end            -- goes dead
 …
 return kind .. ":" .. stable_repr(key_data)  -- :220 — concatenates nil
 ```
 
-`agentic.acp.ToolCall.kind` is optional (`acp_client.lua:1238`), so a kindless
+`agentic.ToolCall.kind` is optional (`acp_client.lua:1238`), so a kindless
 permission request reaches `:220` and errors inside the permission path. The
 `{ kind }` branch is wrong too (`#parts == 0`, so the `== 1` guard misses and
 `table.concat` yields `""` as a cache key). §5 keeps this site's normalise,
@@ -356,7 +356,7 @@ block field only, per § Scope.
 - **`trust_safety.lua:488`'s `safe_for_kind` is where two of them meet.**
   `permission_manager.lua:679` passes `kind_lc` (ACP), `:539` passes `eff.kind`
   (bash effects). `luals` is silent because `delete` and `write` happen to be
-  members of both vocabularies, so the `@param kind agentic.acp.ToolKind` at
+  members of both vocabularies, so the `@param kind agentic.ToolKind` at
   `:484` is semantically wrong but not a diagnostic — do not go looking for a
   lint. Pre-existing; this plan neither creates nor fixes it.
 - **Documentation §1a invalidates**, beyond the three premise copies:

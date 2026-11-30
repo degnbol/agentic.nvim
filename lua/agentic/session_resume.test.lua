@@ -708,7 +708,7 @@ describe("SessionResume", function()
             local writer = {
                 write_message = write_message_spy,
                 write_user_prompt = write_prompt_spy,
-                write_message_chunk = write_chunk_spy,
+                write_thought_chunk = write_chunk_spy,
                 write_tool_call_block = write_tool_spy,
                 flush_thought_run = flush_spy,
             }
@@ -1045,7 +1045,7 @@ describe("SessionResume", function()
 
             local writer = {
                 write_message = write_message_spy,
-                write_message_chunk = write_chunk_spy,
+                write_thought_chunk = write_chunk_spy,
                 write_tool_call_block = write_tool_spy,
                 flush_thought_run = flush_spy,
             }
@@ -1072,7 +1072,7 @@ describe("SessionResume", function()
 
             local writer = {
                 write_message = write_message_spy,
-                write_message_chunk = write_chunk_spy,
+                write_thought_chunk = write_chunk_spy,
                 write_tool_call_block = write_tool_spy,
                 flush_thought_run = flush_spy,
             }
@@ -1101,7 +1101,7 @@ describe("SessionResume", function()
 
             local writer = {
                 write_message = spy.new(function() end),
-                write_message_chunk = spy.new(function() end),
+                write_thought_chunk = spy.new(function() end),
                 write_tool_call_block = write_tool_spy,
                 flush_thought_run = spy.new(function() end),
             }
@@ -1133,7 +1133,7 @@ describe("SessionResume", function()
 
             local writer = {
                 write_message = spy.new(function() end),
-                write_message_chunk = spy.new(function() end),
+                write_thought_chunk = spy.new(function() end),
                 write_tool_call_block = write_tool_spy,
                 flush_thought_run = spy.new(function() end),
             }
@@ -1161,7 +1161,7 @@ describe("SessionResume", function()
 
             local writer = {
                 write_message = spy.new(function() end),
-                write_message_chunk = spy.new(function() end),
+                write_thought_chunk = spy.new(function() end),
                 write_tool_call_block = write_tool_spy,
                 flush_thought_run = spy.new(function() end),
             }
@@ -1194,7 +1194,7 @@ describe("SessionResume", function()
 
             local writer = {
                 write_message = spy.new(function() end),
-                write_message_chunk = spy.new(function() end),
+                write_thought_chunk = spy.new(function() end),
                 write_tool_call_block = write_tool_spy,
                 flush_thought_run = spy.new(function() end),
             }
@@ -1289,8 +1289,8 @@ describe("SessionResume", function()
             end)
 
             --- @param path string
-            --- @param anchor agentic.acp.Anchor
-            --- @return agentic.acp.SideRecord
+            --- @param anchor agentic.Anchor
+            --- @return agentic.SideRecord
             local function loaded(path, anchor)
                 return {
                     kind = "loaded_file",

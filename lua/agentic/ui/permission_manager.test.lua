@@ -82,8 +82,8 @@ describe("agentic.ui.PermissionManager", function()
             Config = require("agentic.config")
         end)
 
-        --- @param kind agentic.acp.ToolKind
-        --- @return agentic.acp.RequestPermission
+        --- @param kind agentic.ToolKind
+        --- @return agentic.RequestPermission
         local function make_request_with_kind(kind)
             return {
                 sessionId = "test-session",
@@ -166,8 +166,8 @@ describe("agentic.ui.PermissionManager", function()
     end)
 
     describe("add_request return value", function()
-        --- @param kind agentic.acp.ToolKind
-        --- @return agentic.acp.RequestPermission
+        --- @param kind agentic.ToolKind
+        --- @return agentic.RequestPermission
         local function make_request(kind)
             return {
                 sessionId = "test-session",
@@ -207,7 +207,7 @@ describe("agentic.ui.PermissionManager", function()
 
         it("returns false for an invalid request", function()
             local prompted = pm:add_request(
-                { options = {} } --[[@as agentic.acp.RequestPermission]],
+                { options = {} } --[[@as agentic.RequestPermission]],
                 function() end --[[@as function]]
             )
             assert.is_false(prompted)
@@ -230,9 +230,9 @@ describe("agentic.ui.PermissionManager", function()
             Config.permissions.auto_mode = original_auto_mode
         end)
 
-        --- @param tool_call agentic.acp.ToolCall
+        --- @param tool_call agentic.ToolCall
         --- @param outcome string|nil Nil for a request without a verdict
-        --- @return agentic.acp.RequestPermission
+        --- @return agentic.RequestPermission
         local function make_request(tool_call, outcome)
             return {
                 sessionId = "test-session",
@@ -664,7 +664,7 @@ describe("agentic.ui.PermissionManager", function()
         --- The wire shape: the provider kinds a skill load "other", and the
         --- skill kind only exists on the tracker the adapter minted from the
         --- tool name.
-        --- @return agentic.acp.RequestPermission
+        --- @return agentic.RequestPermission
         local function make_skill_request()
             writer.tool_call_blocks["tc-skill"] = {
                 tool_call_id = "tc-skill",
@@ -733,9 +733,9 @@ describe("agentic.ui.PermissionManager", function()
     end)
 
     describe("allow_always client-side cache", function()
-        --- @param kind agentic.acp.ToolKind
+        --- @param kind agentic.ToolKind
         --- @param file_path string|nil
-        --- @return agentic.acp.RequestPermission
+        --- @return agentic.RequestPermission
         local function make_edit_request(kind, file_path)
             return {
                 sessionId = "test-session",
@@ -857,9 +857,9 @@ describe("agentic.ui.PermissionManager", function()
         describe("a command filled in from the tracker", function()
             --- A permission request for tool call `id` on wire kind `kind`.
             --- @param id string
-            --- @param kind agentic.acp.ToolKind
-            --- @param raw_input agentic.acp.RawInput|nil
-            --- @return agentic.acp.RequestPermission
+            --- @param kind agentic.ToolKind
+            --- @param raw_input agentic.RawInput|nil
+            --- @return agentic.RequestPermission
             local function make_request(id, kind, raw_input)
                 local request = make_edit_request(kind)
                 request.toolCall.toolCallId = id
@@ -932,7 +932,7 @@ describe("agentic.ui.PermissionManager", function()
 
         --- @param command string|nil
         --- @param tool_call_id string
-        --- @return agentic.acp.RequestPermission
+        --- @return agentic.RequestPermission
         local function make_execute_request(command, tool_call_id)
             return {
                 sessionId = "test-session",
@@ -940,7 +940,7 @@ describe("agentic.ui.PermissionManager", function()
                 toolCall = {
                     toolCallId = tool_call_id,
                     kind = "execute",
-                    rawInput = command and { command = command } --[[@as agentic.acp.RawInput]] or nil,
+                    rawInput = command and { command = command } --[[@as agentic.RawInput]] or nil,
                 },
                 options = {
                     {
@@ -1195,15 +1195,15 @@ describe("agentic.ui.PermissionManager", function()
         --- @param kind string
         --- @param raw_input table|nil
         --- @param tool_call_id string
-        --- @return agentic.acp.RequestPermission
+        --- @return agentic.RequestPermission
         local function make_kind_request(kind, raw_input, tool_call_id)
             return {
                 sessionId = "test-session",
                 cwd = REQUEST_CWD,
                 toolCall = {
                     toolCallId = tool_call_id,
-                    kind = kind --[[@as agentic.acp.ToolKind]],
-                    rawInput = raw_input --[[@as agentic.acp.RawInput]],
+                    kind = kind --[[@as agentic.ToolKind]],
+                    rawInput = raw_input --[[@as agentic.RawInput]],
                 },
                 options = {
                     {
@@ -1393,9 +1393,9 @@ describe("agentic.ui.PermissionManager", function()
         end
 
         --- @param tool_call_id string
-        --- @param kind agentic.acp.ToolKind
+        --- @param kind agentic.ToolKind
         --- @param file_path string
-        --- @return agentic.acp.RequestPermission
+        --- @return agentic.RequestPermission
         local function make_grant_request(tool_call_id, kind, file_path)
             return {
                 sessionId = "test-session",
@@ -1781,7 +1781,7 @@ describe("agentic.ui.PermissionManager", function()
                     -- Command outside read_only_commands list so the
                     -- read-only auto-approve layer doesn't fire — the test
                     -- is about grant scopes, not command matching.
-                    rawInput = { command = "make build" } --[[@as agentic.acp.RawInput]],
+                    rawInput = { command = "make build" } --[[@as agentic.RawInput]],
                 },
                 options = {
                     {
@@ -1834,7 +1834,7 @@ describe("agentic.ui.PermissionManager", function()
                 request.toolCall.rawInput = {
                     file_path = a_lua,
                     destination_path = dest,
-                } --[[@as agentic.acp.RawInput]]
+                } --[[@as agentic.RawInput]]
                 local cb = spy.new(function() end)
                 pm:add_request(request, cb --[[@as function]])
                 local approved = cb.call_count == 1
@@ -2039,13 +2039,13 @@ describe("agentic.ui.PermissionManager", function()
 
             it("a cached reject beats a grant", function()
                 grant(repo)
-                --- @type agentic.acp.ToolCall
+                --- @type agentic.ToolCall
                 local tool_call = {
                     toolCallId = "tc-rej-bash",
                     kind = "execute",
                     rawInput = {
                         command = "echo x > " .. repo .. "/new.md",
-                    } --[[@as agentic.acp.RawInput]],
+                    } --[[@as agentic.RawInput]],
                 }
                 assert.is_true(pm:decide("execute", tool_call, nil).allow)
                 pm._always_cache[
@@ -2064,7 +2064,7 @@ describe("agentic.ui.PermissionManager", function()
                         kind = "execute",
                         rawInput = {
                             command = "grep x f > " .. tmp .. "/out",
-                        } --[[@as agentic.acp.RawInput]],
+                        } --[[@as agentic.RawInput]],
                     }, nil)
                     assert.same({
                         allow = true,
@@ -2085,7 +2085,7 @@ describe("agentic.ui.PermissionManager", function()
                         kind = "execute",
                         rawInput = {
                             command = "curl -o " .. tmp .. "/x https://x",
-                        } --[[@as agentic.acp.RawInput]],
+                        } --[[@as agentic.RawInput]],
                     }, nil)
                     assert.same({
                         allow = true,
@@ -2106,7 +2106,7 @@ describe("agentic.ui.PermissionManager", function()
                         kind = "execute",
                         rawInput = {
                             command = "curl -o " .. dirty_md .. " https://x",
-                        } --[[@as agentic.acp.RawInput]],
+                        } --[[@as agentic.RawInput]],
                     }, nil)
                     assert.same({
                         causes = {
@@ -2247,7 +2247,7 @@ describe("agentic.ui.PermissionManager", function()
 
         --- @param command string
         --- @param tool_call_id string
-        --- @return agentic.acp.RequestPermission
+        --- @return agentic.RequestPermission
         local function make_execute_request(command, tool_call_id)
             return {
                 sessionId = "test-session",
@@ -2255,7 +2255,7 @@ describe("agentic.ui.PermissionManager", function()
                 toolCall = {
                     toolCallId = tool_call_id,
                     kind = "execute",
-                    rawInput = { command = command } --[[@as agentic.acp.RawInput]],
+                    rawInput = { command = command } --[[@as agentic.RawInput]],
                 },
                 options = {
                     {
@@ -2365,11 +2365,11 @@ describe("agentic.ui.PermissionManager", function()
             end)
 
             it("decide reads a script from the given cwd", function()
-                --- @type agentic.acp.ToolCall
+                --- @type agentic.ToolCall
                 local tool_call = {
                     toolCallId = "t",
                     kind = "execute",
-                    rawInput = { command = "zsh run.sh" } --[[@as agentic.acp.RawInput]],
+                    rawInput = { command = "zsh run.sh" } --[[@as agentic.RawInput]],
                 }
                 assert.is_nil(pm:decide("execute", tool_call, nil).allow)
                 assert.is_true(pm:decide("execute", tool_call, nil, dir).allow)
@@ -2378,7 +2378,7 @@ describe("agentic.ui.PermissionManager", function()
             --- The request for `command`, which writes, starting in `dir`.
             --- @param command string
             --- @param tool_call_id string
-            --- @return agentic.acp.RequestPermission
+            --- @return agentic.RequestPermission
             local function writing_request(command, tool_call_id)
                 vim.fn.writefile({ "rm x" }, dir .. "/w.sh")
                 local request = make_execute_request(command, tool_call_id)
@@ -2529,7 +2529,7 @@ describe("agentic.ui.PermissionManager", function()
             local function callback(option_id)
                 table.insert(sent, option_id)
             end
-            --- @type agentic.acp.RequestPermission
+            --- @type agentic.RequestPermission
             local request = {
                 sessionId = "s",
                 toolCall = { toolCallId = "t" },
@@ -2774,9 +2774,9 @@ describe("agentic.ui.PermissionManager", function()
 
     describe("causes", function()
         --- @param tool_call_id string
-        --- @param kind agentic.acp.ToolKind
+        --- @param kind agentic.ToolKind
         --- @param option_kinds string[]
-        --- @return agentic.acp.RequestPermission
+        --- @return agentic.RequestPermission
         local function make_request(tool_call_id, kind, option_kinds)
             local options = {}
             for _, option_kind in ipairs(option_kinds) do

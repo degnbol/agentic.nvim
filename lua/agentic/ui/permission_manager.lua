@@ -1,4 +1,4 @@
-local AcpKind = require("agentic.utils.acp_kind")
+local ToolKind = require("agentic.utils.tool_kind")
 local BufHelpers = require("agentic.utils.buf_helpers")
 local Config = require("agentic.config")
 local FileSystem = require("agentic.utils.file_system")
@@ -6,7 +6,7 @@ local GitFiles = require("agentic.utils.git_files")
 local Logger = require("agentic.utils.logger")
 local PermissionFloat = require("agentic.ui.permission_float")
 local PermissionHighlight = require("agentic.ui.permission_highlight")
-local PermissionOptions = require("agentic.acp.permission_options")
+local PermissionOptions = require("agentic.permission_options")
 local PermissionRules = require("agentic.utils.permission_rules")
 local GrantSafety = require("agentic.utils.grant_safety")
 
@@ -198,10 +198,10 @@ end
 --- Returns `nil` when no identifying input is available. The cache then
 --- silently skips the decision and the next call prompts again — safer
 --- than under-scoping by caching on bare kind.
---- @param tool_call agentic.acp.ToolCall Keyed on its `kind` and `rawInput` alone, with nothing filled in from the tool call tracker
+--- @param tool_call agentic.ToolCall Keyed on its `kind` and `rawInput` alone, with nothing filled in from the tool call tracker
 --- @return string|nil
 function PermissionManager:_build_cache_key(tool_call)
-    local kind = AcpKind.normalise(tool_call.kind)
+    local kind = ToolKind.normalise(tool_call.kind)
     if kind == "" then
         return nil
     end
@@ -238,7 +238,7 @@ function PermissionManager:_build_cache_key(tool_call)
 end
 
 --- Find an option by kind and return its optionId.
---- @param options agentic.acp.PermissionOption[]
+--- @param options agentic.PermissionOption[]
 --- @param kind string
 --- @return string|nil
 local function find_option_id(options, kind)
@@ -251,7 +251,7 @@ local function find_option_id(options, kind)
 end
 
 --- Answer a request with its option of `kind`, when it has one.
---- @param request agentic.acp.RequestPermission
+--- @param request agentic.RequestPermission
 --- @param callback fun(option_id: string|nil)
 --- @param kind "allow_once"|"reject_once"
 --- @return boolean sent False when the request has no such option
@@ -266,7 +266,7 @@ local function send_option(request, callback, kind)
 end
 
 --- Answer a request with its allow_once option, when it has one.
---- @param request agentic.acp.RequestPermission
+--- @param request agentic.RequestPermission
 --- @param callback fun(option_id: string|nil)
 --- @return boolean sent False when the request has no such option
 function PermissionManager.approve(request, callback)
@@ -274,7 +274,7 @@ function PermissionManager.approve(request, callback)
 end
 
 --- Answer a request with its reject_once option, when it has one.
---- @param request agentic.acp.RequestPermission
+--- @param request agentic.RequestPermission
 --- @param callback fun(option_id: string|nil)
 --- @return boolean sent False when the request has no such option
 function PermissionManager.reject(request, callback)
@@ -283,7 +283,7 @@ end
 
 --- The shell command of a permission request: `rawInput.command`, else the
 --- `argument` of its tool call tracker when that tracker's kind is execute.
---- @param request agentic.acp.RequestPermission
+--- @param request agentic.RequestPermission
 --- @return string|nil command
 function PermissionManager:_request_command(request)
     local tool_call = request.toolCall
@@ -292,7 +292,7 @@ function PermissionManager:_request_command(request)
     if not command and tool_call then
         local tracker =
             self:_writer(tool_call.toolCallId).tool_call_blocks[tool_call.toolCallId]
-        if tracker and AcpKind.normalise(tracker.kind) == "execute" then
+        if tracker and ToolKind.normalise(tracker.kind) == "execute" then
             command = tracker.argument
         end
     end
@@ -334,13 +334,13 @@ end
 
 --- Whether the policy's kinds, else `Config.permissions.auto_approve_kinds`,
 --- list a kind, compared case-insensitively.
---- @param kind_lc string Trimmed, lowercase kind (the `AcpKind.normalise` form)
+--- @param kind_lc string Trimmed, lowercase kind (the `ToolKind.normalise` form)
 --- @return boolean
 function PermissionManager:_is_approved_kind(kind_lc)
     local kinds = self._policy and self._policy.kinds
         or Config.permissions.auto_approve_kinds
     return vim.tbl_contains(kinds, function(k)
-        return AcpKind.normalise(k) == kind_lc
+        return ToolKind.normalise(k) == kind_lc
     end, { predicate = true })
 end
 
@@ -367,9 +367,9 @@ end
 --- - tool_call: a copy with the tracker's command as `rawInput.command` when
 ---   the request has none.
 --- All four are nil when the request has no tool call.
---- @param request agentic.acp.RequestPermission
+--- @param request agentic.RequestPermission
 --- @return string|nil kind
---- @return agentic.acp.ToolCall|nil tool_call
+--- @return agentic.ToolCall|nil tool_call
 --- @return table|nil diff The tracker's edit diff
 --- @return string|nil cwd The request's `cwd`
 function PermissionManager:resolve_request(request)
@@ -381,19 +381,19 @@ function PermissionManager:resolve_request(request)
     local tracker =
         self:_writer(tool_call.toolCallId).tool_call_blocks[tool_call.toolCallId]
     local kind = tool_call.kind
-    local tracker_kind_lc = tracker and AcpKind.normalise(tracker.kind) or ""
+    local tracker_kind_lc = tracker and ToolKind.normalise(tracker.kind) or ""
     if self:_is_approved_kind(tracker_kind_lc) then
         kind = tracker.kind
     end
 
     local command = self:_request_command(request)
     if command and not (tool_call.rawInput and tool_call.rawInput.command) then
-        tool_call = vim.tbl_extend("force", {}, tool_call) --[[@as agentic.acp.ToolCall]]
+        tool_call = vim.tbl_extend("force", {}, tool_call) --[[@as agentic.ToolCall]]
         tool_call.rawInput = vim.tbl_extend(
             "force",
             tool_call.rawInput or {},
             { command = command }
-        ) --[[@as agentic.acp.RawInput]]
+        ) --[[@as agentic.RawInput]]
     end
 
     return kind, tool_call, tracker and tracker.diff, request.cwd
@@ -415,7 +415,7 @@ end
 --- is on and the classifier did not flag the call. Otherwise returns
 --- `verdict` itself.
 --- @param verdict agentic.PermissionVerdict
---- @param safeguard agentic.acp.Safeguard|nil
+--- @param safeguard agentic.Safeguard|nil
 --- @return agentic.PermissionVerdict
 function PermissionManager.apply_safeguard(verdict, safeguard)
     if
@@ -436,7 +436,7 @@ end
 --- On an allow verdict calls `callback` with the request's allow_once option,
 --- on a deny verdict with its reject_once option. Not handled when the
 --- request has no such option.
---- @param request agentic.acp.RequestPermission
+--- @param request agentic.RequestPermission
 --- @param callback fun(option_id: string|nil)
 --- @return boolean handled
 function PermissionManager:_try_auto_approve(request, callback)
@@ -702,7 +702,7 @@ end
 --- in literal and resolved form, passes `GrantSafety.safe_for_kind`, and
 --- does not change on disk during the check.
 --- @param kind_lc string Normalised tool kind (passed in — see `decide`)
---- @param tool_call agentic.acp.ToolCall
+--- @param tool_call agentic.ToolCall
 --- @param diff { old?: string[], new?: string[], all?: boolean }|nil Edit diff
 --- @return boolean ok
 --- @return string reason Why the mutation is or is not safe
@@ -852,13 +852,13 @@ end
 ---
 --- Reads only its arguments, never the tool call tracker, since the tracker
 --- may be unpopulated. A command must be in `tool_call.rawInput.command`.
---- @param kind string|nil ACP tool kind
---- @param tool_call agentic.acp.ToolCall
+--- @param kind string|nil tool kind
+--- @param tool_call agentic.ToolCall
 --- @param diff { old?: string[], new?: string[], all?: boolean }|nil Edit diff for the grant check
 --- @param cwd string|nil Directory a Bash command starts in; nil when unknown
 --- @return agentic.PermissionVerdict
 function PermissionManager:decide(kind, tool_call, diff, cwd)
-    local kind_lc = AcpKind.normalise(kind)
+    local kind_lc = ToolKind.normalise(kind)
 
     local command = tool_call.rawInput and tool_call.rawInput.command
     if command then
@@ -1011,7 +1011,7 @@ function PermissionManager:get_grant_scopes()
 end
 
 --- Add a new permission request to the queue to be processed sequentially
---- @param request agentic.acp.RequestPermission
+--- @param request agentic.RequestPermission
 --- @param callback fun(option_id: string|nil)
 --- @return boolean prompted true only when an interactive prompt was queued
 --- (user must act); false when auto-resolved or the request was invalid
@@ -1146,7 +1146,7 @@ end
 --- is shown. A request counts as execute when its tracked tool call is one,
 --- for providers that re-kind a request under the underlying tool's
 --- toolCallId.
---- @param request agentic.acp.RequestPermission
+--- @param request agentic.RequestPermission
 function PermissionManager:_apply_unapproved_highlight(request)
     if not Config.permissions.highlight_unapproved then
         return
@@ -1157,9 +1157,9 @@ function PermissionManager:_apply_unapproved_highlight(request)
     end
     local tracker =
         self:_writer(tool_call.toolCallId).tool_call_blocks[tool_call.toolCallId]
-    local tracker_kind_lc = tracker and AcpKind.normalise(tracker.kind) or ""
+    local tracker_kind_lc = tracker and ToolKind.normalise(tracker.kind) or ""
     if
-        AcpKind.normalise(tool_call.kind) ~= "execute"
+        ToolKind.normalise(tool_call.kind) ~= "execute"
         and tracker_kind_lc ~= "execute"
     then
         return
@@ -1190,8 +1190,8 @@ function PermissionManager:_clear_unapproved_highlight()
     end
 end
 
---- @param options agentic.acp.PermissionOption[]
---- @return agentic.acp.PermissionOption[]
+--- @param options agentic.PermissionOption[]
+--- @return agentic.PermissionOption[]
 function PermissionManager._sort_permission_options(options)
     local sorted = {}
     for _, option in ipairs(options) do
@@ -1220,7 +1220,7 @@ function PermissionManager:_complete_request(option_id)
         PermissionOptions.option_kind(current.request.options, option_id)
     if selected == "allow_always" or selected == "reject_always" then
         local _, resolved, _, cwd = self:resolve_request(current.request)
-        local tool_call = resolved --[[@as agentic.acp.ToolCall]]
+        local tool_call = resolved --[[@as agentic.ToolCall]]
         -- Allow-always on an execute prompt remembers the individual safe-but-
         -- unruled leaves, so a later block sharing them auto-approves. Only the
         -- non-leaf parts (deny/ask-gated, structural) need the whole-command
@@ -1338,7 +1338,7 @@ function PermissionManager:reject_and_cancel_remaining()
 
     local reject_option_id
     for _, option in ipairs(self.current_request.request.options) do
-        if AcpKind.normalise(option.kind) == "reject_once" then
+        if ToolKind.normalise(option.kind) == "reject_once" then
             reject_option_id = option.optionId
             break
         end

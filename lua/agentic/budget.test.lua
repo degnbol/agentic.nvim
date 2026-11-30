@@ -10,7 +10,7 @@ local HOUR = 3600
 --- @param utilization number
 --- @param reset_in number
 --- @param state "ok"|"warning"|"exhausted"|nil
---- @return agentic.acp.BudgetWindow
+--- @return agentic.BudgetWindow
 local function five_hour(utilization, reset_in, state)
     return {
         label = "5h",

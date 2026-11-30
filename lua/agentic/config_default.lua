@@ -16,17 +16,17 @@
 --- Data passed to the on_prompt_submit hook
 --- @class agentic.UserConfig.PromptSubmitData
 --- @field prompt string The user's prompt text
---- @field session_id string The ACP session ID
+--- @field session_id string The agent session id
 
 --- Data passed to the on_response_complete hook
 --- @class agentic.UserConfig.ResponseCompleteData
---- @field session_id string The ACP session ID
+--- @field session_id string The agent session id
 --- @field success boolean Whether response completed without error
 --- @field error? table Error details if failed
 
 --- Data passed to the on_permission_request hook
 --- @class agentic.UserConfig.PermissionRequestData
---- @field session_id string The ACP session ID
+--- @field session_id string The agent session id
 --- @field tool_call_id string The tool call ID requesting permission
 
 --- @class agentic.UserConfig.Hooks
@@ -436,7 +436,7 @@ local ConfigDefault = {
     --- @class agentic.UserConfig.Permissions
     --- @field use_plugin_defaults boolean Load the bundled structured rules from permissions.json
     --- @field use_claude_settings boolean Match the Bash(...) allow/deny/ask patterns in the global and project Claude settings.json
-    --- @field auto_approve_kinds string[] ACP tool kinds approved without a prompt, whatever the target path
+    --- @field auto_approve_kinds string[] tool kinds approved without a prompt, whatever the target path
     --- @field auto_approve_tier agentic.PermAutoApproveTier Which allow rules auto-approve execute calls. Settings.json allow patterns count under either tier. nil approves none (deny/ask still apply).
     --- @field structured agentic.StructuredEntries Cmd-keyed structured rules merged over the bundled permissions.json (deep-extend "force"). A user kind-array replaces the bundled array of that kind; kinds the user omits stay bundled. Set a cmd to vim.NIL to disable the bundled entry.
     --- @field highlight_unapproved boolean Highlight the non-known-safe parts of an execute permission prompt while it is shown (independent of `auto_approve_tier`).

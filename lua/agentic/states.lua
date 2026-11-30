@@ -53,13 +53,13 @@ end
 
 --- Slash commands are stored per buffer, as it can only be triggered in insert mode, so the use will be in the right buffer
 --- @param bufnr integer
---- @param items agentic.acp.SlashCommand[]
+--- @param items agentic.SlashCommand[]
 function M.setSlashCommands(bufnr, items)
     safe_set(vim.b, bufnr, "agentic_slash_commands", items)
 end
 
 --- @param bufnr integer
---- @return agentic.acp.SlashCommand[]
+--- @return agentic.SlashCommand[]
 function M.getSlashCommands(bufnr)
     return safe_get(vim.b, bufnr, "agentic_slash_commands") or {}
 end

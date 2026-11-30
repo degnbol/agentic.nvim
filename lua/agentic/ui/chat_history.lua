@@ -1,4 +1,4 @@
-local CanonicalToolCall = require("agentic.acp.canonical_tool_call")
+local CanonicalToolCall = require("agentic.canonical_tool_call")
 local Config = require("agentic.config")
 local Logger = require("agentic.utils.logger")
 local FileSystem = require("agentic.utils.file_system")
@@ -54,10 +54,10 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- @field error? string The provider's error text
 --- @field agent_key? string Key of the subagent that owns the row: its task id, else its child session id while that is unknown
 
---- Records a provider wrote outside the ACP feed.
+--- Records a provider wrote outside the event feed.
 --- @class agentic.ui.ChatHistory.SideRecordsMessage
 --- @field type "side_records"
---- @field records agentic.acp.SideRecord[]
+--- @field records agentic.SideRecord[]
 
 --- A link to the other chat of a fork. The plugin's own: no provider
 --- transcript holds it.
@@ -97,12 +97,12 @@ local TextWrap = require("agentic.utils.text_wrap")
 
 --- @class agentic.ui.ChatHistory.SessionMeta : agentic.ui.ChatHistory.SessionRef, agentic.ui.ChatHistory.SessionHeader
 --- @field chat_id string The file's name
---- @field session_id string The file's ACP session id, else its name
+--- @field session_id string The file's agent session id, else its name
 --- @field file_path string Full path to the session file
 --- @field prompt_count? integer Number of user prompts in the session
 
 --- @class agentic.ui.ChatHistory.StorageData : agentic.ui.ChatHistory.SessionHeader
---- @field session_id string The ACP session id at the last save
+--- @field session_id string The agent session id at the last save
 --- @field messages agentic.ui.ChatHistory.Message[]
 --- @field subagent_messages? agentic.ui.ChatHistory.Message[] Absent from files written before subagent output was saved
 --- @field subagents? table<string, agentic.ui.ChatHistory.Subagent> Absent from files written before subagents were sessions of their own
@@ -115,7 +115,7 @@ local TextWrap = require("agentic.utils.text_wrap")
 
 --- @class agentic.ui.ChatHistory
 --- @field chat_id string 8 hex digits the plugin gives the chat; the session file's name
---- @field session_id? string The current ACP session id
+--- @field session_id? string The current agent session id
 --- @field timestamp integer Unix timestamp when the chat was created
 --- @field messages agentic.ui.ChatHistory.Message[]
 --- @field subagent_messages agentic.ui.ChatHistory.Message[] Kept apart from `messages`, which are what a re-create from history sends to the provider, what the picker previews and what the chat replays
@@ -534,7 +534,7 @@ end
 
 --- Prepend the main chat's messages to `prompt` as a text transcript (ACP
 --- content). Synthetic prompts are skipped.
---- @param prompt agentic.acp.Content[] The prompt array to prepend to
+--- @param prompt agentic.Content[] The prompt array to prepend to
 function ChatHistory:prepend_history_messages(prompt)
     for _, msg in ipairs(self.messages) do
         if msg.type == "user" and not msg.synthetic then
@@ -602,7 +602,7 @@ function ChatHistory:prepend_history_messages(prompt)
 end
 
 --- Write the history to the file of its chat id in the project folder of
---- `cwd`, synchronously, and record `cwd` and the ACP session id in it.
+--- `cwd`, synchronously, and record `cwd` and the agent session id in it.
 --- Clears `dirty` on success.
 --- @param cwd string Working directory of the session
 --- @return string|nil err Why nothing was written
@@ -819,7 +819,7 @@ local function newest_per_id(sessions)
     return distinct
 end
 
---- The sessions `query` matches: those whose chat id or ACP session id
+--- The sessions `query` matches: those whose chat id or agent session id
 --- starts with it, else those whose title equals it (case-insensitive). In
 --- the order of `sessions`.
 --- @param sessions agentic.ui.ChatHistory.SessionMeta[]

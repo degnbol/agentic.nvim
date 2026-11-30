@@ -6,7 +6,7 @@ local ShellParse = require("agentic.utils.shell_parse")
 --- @class agentic.ui.SideRecords
 local SideRecords = {}
 
---- @type table<agentic.acp.HookOutcome, string>
+--- @type table<agentic.HookOutcome, string>
 local OUTCOME_WORDS = {
     blocked = "blocked",
     stopped = "stopped the turn",
@@ -20,7 +20,7 @@ local OUTCOME_WORDS = {
 --- the command as one, else its `hook_name`, else `hook`. An absolute or `~`
 --- path is shown smart; a relative one verbatim, as it is relative to the
 --- hook's cwd, not the editor's.
---- @param record agentic.acp.HookRecord
+--- @param record agentic.HookRecord
 --- @return string
 local function hook_label(record)
     if not record.command then
@@ -37,7 +37,7 @@ end
 
 --- One row naming a hook record, then ` · <outcome>` and ` · <duration>` for
 --- those recorded.
---- @param record agentic.acp.HookRecord
+--- @param record agentic.HookRecord
 --- @return string
 local function hook_title(record)
     local title = hook_label(record)
@@ -60,7 +60,7 @@ SideRecords.KINDS =
 --- is one row: one that passed, failed or acted (`outcome`). Records of other
 --- kinds are not written.
 --- @param writer agentic.ui.MessageWriter
---- @param records agentic.acp.SideRecord[]
+--- @param records agentic.SideRecord[]
 function SideRecords.write(writer, records)
     for _, side in ipairs(records) do
         if side.kind == "loaded_file" then

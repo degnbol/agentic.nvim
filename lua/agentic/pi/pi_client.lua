@@ -6,7 +6,7 @@ local PiPermission = require("agentic.pi.pi_permission")
 local PiProcess = require("agentic.pi.pi_process")
 local PiToolCalls = require("agentic.pi.pi_tool_calls")
 local PiTurns = require("agentic.pi.pi_turns")
-local UsageLimit = require("agentic.acp.usage_limit")
+local UsageLimit = require("agentic.usage_limit")
 
 local PI_DIR = vim.fs.joinpath(
     assert(vim.fs.root(debug.getinfo(1, "S").source:sub(2), "lua")),
@@ -101,9 +101,9 @@ end
 
 --- `ConfigOption`s for a session's model and thinking level.
 --- @param options agentic.pi.PiClient.Options
---- @return agentic.acp.ConfigOption[]
+--- @return agentic.ConfigOption[]
 local function config_options(options)
-    --- @type agentic.acp.ConfigOption.Option[]
+    --- @type agentic.ConfigOption.Option[]
     local models = {}
     for _, model in ipairs(options.models) do
         table.insert(models, {
@@ -112,12 +112,12 @@ local function config_options(options)
             description = model.provider,
         })
     end
-    --- @type agentic.acp.ConfigOption.Option[]
+    --- @type agentic.ConfigOption.Option[]
     local levels = {}
     for _, level in ipairs(options.levels) do
         table.insert(levels, { value = level, name = level, description = "" })
     end
-    --- @type agentic.acp.ConfigOption[]
+    --- @type agentic.ConfigOption[]
     local result = {
         {
             id = "model",
@@ -291,7 +291,7 @@ end
 --- @param setup table
 --- @param callback fun(result: table|nil, err: agentic.AgentClient.Error|nil)
 function PiClient:_finish_setup(session_id, setup, callback)
-    --- @type agentic.acp.SessionCreationResponse
+    --- @type agentic.SessionCreationResponse
     local result = {
         sessionId = session_id,
         configOptions = config_options(setup.options),
@@ -301,7 +301,7 @@ function PiClient:_finish_setup(session_id, setup, callback)
     if not subscriber then
         return
     end
-    --- @type agentic.acp.AvailableCommand[]
+    --- @type agentic.AvailableCommand[]
     local commands = {}
     for _, command in ipairs(setup.commands) do
         table.insert(commands, {
@@ -309,15 +309,14 @@ function PiClient:_finish_setup(session_id, setup, callback)
             description = command.description or "",
         })
     end
-    subscriber.on_session_update({
-        sessionUpdate = "available_commands_update",
-        availableCommands = commands,
-    }, session_id)
+    if subscriber.on_commands then
+        subscriber.on_commands(commands)
+    end
 end
 
 --- @param cwd string
 --- @param handlers agentic.AgentClient.ClientHandlers
---- @param callback fun(result: agentic.acp.SessionCreationResponse|nil, err: agentic.AgentClient.Error|nil)
+--- @param callback fun(result: agentic.SessionCreationResponse|nil, err: agentic.AgentClient.Error|nil)
 function PiClient:create_session(cwd, handlers, callback)
     self:_open(cwd, {}, nil, function(session_id, setup, err)
         if not session_id then
@@ -382,7 +381,7 @@ function PiClient:load_session(
 end
 
 --- The text of a prompt and its images, in pi's `prompt` shape.
---- @param prompt agentic.acp.Content[]
+--- @param prompt agentic.Content[]
 --- @param delivery agentic.AgentClient.Delivery
 --- @return table|nil command
 --- @return string|nil err
@@ -430,7 +429,7 @@ end
 --- Send `prompt`. The callback runs when pi takes it in, or with the error
 --- when pi rejects it or a stop cancels it first.
 --- @param session_id string
---- @param prompt agentic.acp.Content[]
+--- @param prompt agentic.Content[]
 --- @param delivery agentic.AgentClient.Delivery
 --- @param callback fun(result: table|nil, err: agentic.AgentClient.Error|nil)
 function PiClient:send_prompt(session_id, prompt, delivery, callback)
@@ -467,8 +466,8 @@ function PiClient:send_prompt(session_id, prompt, delivery, callback)
 end
 
 --- Compact the session's conversation: a summary takes the place of its
---- older part. The subscriber gets the start and the end as
---- `compaction_update`s. pi stops a running turn first.
+--- older part. The subscriber's `on_compaction` gets the start and the
+--- end. pi stops a running turn first.
 --- @param session_id string
 --- @param instructions string|nil What the summary must focus on
 --- @param callback fun(result: table|nil, err: agentic.AgentClient.Error|nil) Runs when the compaction completes, fails or is cancelled
@@ -515,13 +514,13 @@ function PiClient:_apply_signals(session_id, session, signals)
     end
 end
 
---- Send the session's context use and cost as a `usage_update`.
+--- Send the session's context use and cost to the subscriber.
 --- @param session_id string
 --- @param session agentic.pi.PiClient.Session
 function PiClient:_send_usage(session_id, session)
     session.process:request({ type = "get_session_stats" }, function(stats)
         local subscriber = self.subscribers[session_id]
-        if not (stats and subscriber) then
+        if not (stats and subscriber and subscriber.on_usage) then
             return
         end
         local context = Json.present(stats.contextUsage)
@@ -530,22 +529,35 @@ function PiClient:_send_usage(session_id, session)
         if not (used and size) then
             return
         end
-        --- @type agentic.acp.UsageUpdate
-        local update = {
-            sessionUpdate = "usage_update",
-            used = used,
-            size = size,
-        }
+        --- @type agentic.Usage
+        local usage = { used = used, size = size }
         local cost = Json.present(stats.cost)
         if cost then
-            update.cost = { amount = cost, currency = "USD" }
+            usage.cost = { amount = cost, currency = "USD" }
         end
-        subscriber.on_session_update(update, session_id)
+        subscriber.on_usage(usage)
     end)
 end
 
---- Send a pi session event to the subscriber as turn signals, session
---- updates and tool calls. Events from a replaced process are dropped.
+--- The end of a compaction that a `compaction_end` event reports.
+--- @param event table
+--- @return agentic.Compaction
+local function compaction_end(event)
+    local result = Json.present(event.result)
+    --- @type agentic.Compaction
+    local compaction = {
+        status = result and "completed"
+            or event.aborted and "cancelled"
+            or "failed",
+        -- `compaction.ts` keeps the summary apart from its wrapping.
+        summary = result
+            and (vim.tbl_get(result, "details", "summary") or result.summary),
+        error = Json.present(event.errorMessage),
+    }
+    return compaction
+end
+
+--- Send a pi session event to the subscriber's handler for it. Events from a replaced process are dropped.
 --- @param session_id string
 --- @param process agentic.pi.PiProcess
 --- @param event table
@@ -565,11 +577,12 @@ function PiClient:_on_event(session_id, process, event)
     end
     if event.type == "message_update" then
         local delta = event.assistantMessageEvent or {}
-        local update_type = delta.type == "text_delta" and "agent_message_chunk"
-            or delta.type == "thinking_delta" and "agent_thought_chunk"
-        if update_type then
-            subscriber.on_session_update({
-                sessionUpdate = update_type,
+        local handler = delta.type == "text_delta"
+                and subscriber.on_message_chunk
+            or delta.type == "thinking_delta"
+                and subscriber.on_thought_chunk
+        if handler then
+            handler({
                 content = { type = "text", text = delta.delta },
                 messageId = session_id .. ":" .. session.message_count,
             }, session_id)
@@ -586,29 +599,20 @@ function PiClient:_on_event(session_id, process, event)
         subscriber.on_tool_call_update(PiToolCalls.from_end(event), session_id)
     elseif event.type == "thinking_level_changed" then
         session.options.level = event.level
-        subscriber.on_session_update({
-            sessionUpdate = "config_option_update",
-            configOptions = config_options(session.options),
-        }, session_id)
+        if subscriber.on_config_options then
+            subscriber.on_config_options(
+                config_options(session.options),
+                session_id
+            )
+        end
     elseif event.type == "compaction_start" then
-        subscriber.on_session_update({
-            sessionUpdate = "compaction_update",
-            status = "in_progress",
-        }, session_id)
+        if subscriber.on_compaction then
+            subscriber.on_compaction({ status = "in_progress" })
+        end
     elseif event.type == "compaction_end" then
-        local result = Json.present(event.result)
-        subscriber.on_session_update({
-            sessionUpdate = "compaction_update",
-            status = result and "completed"
-                or event.aborted and "cancelled"
-                or "failed",
-            -- `compaction.ts` keeps the summary apart from its wrapping.
-            summary = result
-                and (
-                    vim.tbl_get(result, "details", "summary") or result.summary
-                ),
-            error = Json.present(event.errorMessage),
-        }, session_id)
+        if subscriber.on_compaction then
+            subscriber.on_compaction(compaction_end(event))
+        end
     elseif event.type == "extension_error" then
         Logger.notify(
             string.format(

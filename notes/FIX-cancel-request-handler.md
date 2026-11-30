@@ -34,11 +34,11 @@ any later user answer is dropped.
 
 ## Changes
 `lua/agentic/acp/acp_client.lua`:
-- New field `_permission_requests: table<integer|string, agentic.acp.OpenPermissionRequest>`,
+- New field `_permission_requests: table<integer|string, agentic.OpenPermissionRequest>`,
   `{}` in `new`. The class:
   ```lua
-  --- @class agentic.acp.OpenPermissionRequest
-  --- @field subscriber agentic.acp.ClientHandlers
+  --- @class agentic.OpenPermissionRequest
+  --- @field subscriber agentic.ClientHandlers
   --- @field tool_call_id string
   ```
 - `_connect`: reset `_permission_requests = {}` next to `_v2_states`. A new

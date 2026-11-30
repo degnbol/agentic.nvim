@@ -5,7 +5,7 @@ local TextWrap = require("agentic.utils.text_wrap")
 local DiagnosticsContext = {}
 
 --- @class agentic.ui.DiagnosticsContext.FormatResult
---- @field prompt_entries agentic.acp.TextContent[]
+--- @field prompt_entries agentic.TextContent[]
 --- @field summary_lines string[]
 
 --- @param file_path string|nil
@@ -47,7 +47,7 @@ end
 --- @param width integer Display width the summary lines are truncated to, or below 4 (such as 0) to leave them whole
 --- @return agentic.ui.DiagnosticsContext.FormatResult format_result
 function DiagnosticsContext.format_diagnostics(diagnostics, width)
-    --- @type agentic.acp.TextContent[]
+    --- @type agentic.TextContent[]
     local prompt_entries = {}
     --- @type string[]
     local summary_lines = {}

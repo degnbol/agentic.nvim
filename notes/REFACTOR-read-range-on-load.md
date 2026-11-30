@@ -7,10 +7,10 @@ Priority: P3
   `tool_call` branch)
 - `lua/agentic/ui/chat_history.lua` — `ChatHistory.from_data`,
   `prepend_history_messages` (reads `read_range`)
-- `lua/agentic/acp/canonical_tool_call.lua` — `split_read_range`, `normalise`
+- `lua/agentic/canonical_tool_call.lua` — `split_read_range`, `normalise`
 - Tests: `lua/agentic/ui/chat_history.test.lua` (`from_data`),
   `lua/agentic/session_resume.test.lua` (`replay_messages`),
-  `lua/agentic/acp/canonical_tool_call.test.lua` (`split_read_range`)
+  `lua/agentic/canonical_tool_call.test.lua` (`split_read_range`)
 - Notes: `notes/PERF-append-session-log.md` deletes `from_data` and does not
   read old `.json` files
 

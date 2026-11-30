@@ -37,8 +37,7 @@ _G.loaded = function()
     return _G.Registry.session_for_key("sid-saved")
 end
 _G.announce = function(child_id, label)
-    _G.s:_on_session_update({
-        sessionUpdate = "subagent_update",
+    _G.s._subagents:update({
         sessionId = child_id,
         description = label,
         state = { state = "running" },

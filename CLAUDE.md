@@ -118,18 +118,11 @@ See the `permissions` project skill for the two-tier model
 Implementation lives in `PermissionManager`, `PermissionRules`,
 `GrantSafety`, `GitFiles`, and `PermissionFloat`.
 
-## ACP details
+## Provider client
 
-Event pipeline, session-update routing, tool-call lifecycle, adapter
-override points, execute rendering, and known ACP limitations live in
-the `provider-system` project skill. Load it before any work in
-`lua/agentic/acp/`.
-
-### Upstream issues (claude-agent-sdk)
-
-- **anthropics/claude-code#35298** — Skills with `paths` triggers crashed
-  Read/Write/Edit for files outside cwd. Fixed in SDK 0.2.104 / claude-agent-acp
-  0.27.0.
+Event pipeline, client handlers, tool-call lifecycle, execute rendering,
+and pi quirks live in the `provider-system` project skill. Load it before
+any work in `lua/agentic/pi/` or `agent_client.lua`.
 
 ## Testing
 

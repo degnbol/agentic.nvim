@@ -1,7 +1,7 @@
 local assert = require("tests.helpers.assert")
-local CanonicalToolCall = require("agentic.acp.canonical_tool_call")
+local CanonicalToolCall = require("agentic.canonical_tool_call")
 
-describe("agentic.acp.CanonicalToolCall", function()
+describe("agentic.CanonicalToolCall", function()
     describe("parse_read_range", function()
         it("splits a trailing range off the path", function()
             local path, range =

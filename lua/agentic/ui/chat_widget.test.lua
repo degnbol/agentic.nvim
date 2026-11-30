@@ -1298,7 +1298,6 @@ describe("agentic.ui.ChatWidget", function()
         it("[[ and ]] land on markers and skip agent ## headings", function()
             writer:write_user_prompt("First prompt")
             writer:write_message({
-                sessionUpdate = "agent_message_chunk",
                 content = { type = "text", text = "## Not a prompt\nbody" },
             })
             writer:write_user_prompt("Second prompt")

@@ -75,8 +75,23 @@ describe("agentic.pi.PiClient", function()
         local log = {}
         --- @type agentic.AgentClient.ClientHandlers
         local handlers = {
-            on_session_update = function(update)
-                table.insert(log, { "update", update })
+            on_message_chunk = function(chunk)
+                table.insert(log, { "message_chunk", chunk })
+            end,
+            on_thought_chunk = function(chunk)
+                table.insert(log, { "thought_chunk", chunk })
+            end,
+            on_commands = function(commands)
+                table.insert(log, { "commands", commands })
+            end,
+            on_config_options = function(options)
+                table.insert(log, { "config_options", options })
+            end,
+            on_usage = function(usage)
+                table.insert(log, { "usage", usage })
+            end,
+            on_compaction = function(compaction)
+                table.insert(log, { "compaction", compaction })
             end,
             on_tool_call = function(block)
                 table.insert(log, { "tool_call", block })
@@ -149,9 +164,8 @@ describe("agentic.pi.PiClient", function()
 
     it("advertises pi's commands", function()
         local _, log = created()
-        local update = named(log, "update")[1][2]
-        assert.equal("available_commands_update", update.sessionUpdate)
-        assert.equal("skill:review", update.availableCommands[1].name)
+        local commands = named(log, "commands")[1][2]
+        assert.equal("skill:review", commands[1].name)
     end)
 
     it("sends a prompt with its delivery", function()
@@ -218,22 +232,19 @@ describe("agentic.pi.PiClient", function()
         })
         assert.same({ { disposition = "started" } }, { answered[1] })
         local kinds = vim.tbl_map(function(entry)
-            local update = entry[2]
-            return entry[1] == "update" and update.sessionUpdate
-                or entry[1] == "turn" and "turn:" .. update.state
-                or entry[1]
+            return entry[1] == "turn" and "turn:" .. entry[2].state or entry[1]
         end, log)
         assert.same({
-            "available_commands_update",
+            "commands",
             "turn:running",
             "taken",
-            "agent_thought_chunk",
-            "agent_message_chunk",
+            "thought_chunk",
+            "message_chunk",
             "tool_call",
             "tool_call_update",
             "turn:idle",
         }, kinds)
-        local chunk = named(log, "update")[3][2]
+        local chunk = named(log, "message_chunk")[1][2]
         assert.equal("s1:1", chunk.messageId)
         assert.equal("end_turn", named(log, "turn")[2][2].stop_reason)
 
@@ -241,9 +252,8 @@ describe("agentic.pi.PiClient", function()
             cost = 0.5,
             contextUsage = { tokens = 100, contextWindow = 1000 },
         })
-        local usage = log[#log][2]
+        local usage = named(log, "usage")[1][2]
         assert.same({
-            sessionUpdate = "usage_update",
             used = 100,
             size = 1000,
             cost = { amount = 0.5, currency = "USD" },
@@ -417,7 +427,7 @@ describe("agentic.pi.PiClient", function()
 
     it("reports a compaction's start and each kind of end", function()
         local process, log = created()
-        local first = #named(log, "update")
+        local first = #named(log, "compaction")
         process:emit({
             { type = "compaction_start", reason = "threshold" },
             {
@@ -442,22 +452,19 @@ describe("agentic.pi.PiClient", function()
         })
         local updates = vim.tbl_map(function(entry)
             return entry[2]
-        end, vim.list_slice(named(log, "update"), first + 1))
+        end, vim.list_slice(named(log, "compaction"), first + 1))
         assert.same({
-            { sessionUpdate = "compaction_update", status = "in_progress" },
+            { status = "in_progress" },
             {
-                sessionUpdate = "compaction_update",
                 status = "completed",
                 summary = "S",
             },
             {
-                sessionUpdate = "compaction_update",
                 status = "completed",
                 summary = "PI",
             },
-            { sessionUpdate = "compaction_update", status = "cancelled" },
+            { status = "cancelled" },
             {
-                sessionUpdate = "compaction_update",
                 status = "failed",
                 error = "Compaction failed: Already compacted",
             },

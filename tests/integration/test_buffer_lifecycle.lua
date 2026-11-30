@@ -90,7 +90,7 @@ vim.uv.fs_stat(require("agentic.ui.chat_history").get_file_path("sid-1", _G.s._c
             open_session()
             child.lua([[
 _G.s.message_writer:write_message(
-    require("agentic.acp.acp_payloads").generate_agent_message("rendered")
+    require("agentic.payloads").text_chunk("rendered")
 )
 ]])
             assert.is_false(chat_modified())
@@ -439,10 +439,7 @@ _G.s.file_list:add(_G.path)
         it("of the input reads as empty and comes back on input_win", function()
             open_two_sessions()
             child.lua([[
-_G.h.on_session_update({
-    sessionUpdate = "available_commands_update",
-    availableCommands = { { name = "foo", description = "Foo" } },
-}, "sid-1")
+_G.h.on_commands({ { name = "foo", description = "Foo" } })
 ]])
             wipe("input")
 
@@ -564,7 +561,6 @@ vim.api.nvim_set_current_win(_G.s.widget:home_win())
             child.cmd("edit!")
             child.lua([[
 _G.s.message_writer:write_message_chunk({
-    sessionUpdate = "agent_message_chunk",
     content = { type = "text", text = "later chunk" },
 })
 ]])
@@ -633,8 +629,7 @@ vim.api.nvim_set_current_win(_G.s.widget:input_win())
             child.lua(
                 [[
 local id = ...
-_G.h.on_session_update({
-    sessionUpdate = "subagent_update",
+_G.h.on_subagent_update({
     sessionId = id,
     title = "map",
     state = { state = "running" },
@@ -672,8 +667,7 @@ _G.h.on_tool_call({
             child.lua(
                 [[
 local text, parent = ...
-_G.h.on_session_update({
-    sessionUpdate = "agent_message_chunk",
+_G.h.on_message_chunk({
     content = { type = "text", text = text },
     _meta = { claudeCode = { parentToolUseId = "toolu-" .. parent } },
 }, parent)
@@ -943,8 +937,7 @@ _G.second_tracker = _G.writer_of(_G.s).tool_call_blocks["c-2"]
             --- End subagent `task-1` with an idle update.
             local function end_working()
                 child.lua([[
-_G.h.on_session_update({
-    sessionUpdate = "subagent_update",
+_G.h.on_subagent_update({
     sessionId = "task-1",
     state = { state = "idle", stopReason = "end_turn" },
 }, "sid-1")

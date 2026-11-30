@@ -1,5 +1,5 @@
 local assert = require("tests.helpers.assert")
-local AgentConfigOptions = require("agentic.acp.agent_config_options")
+local AgentConfigOptions = require("agentic.agent_config_options")
 local AgentView = require("agentic.ui.agent_view")
 local ChatBuffer = require("agentic.ui.chat_buffer")
 local ChatHistory = require("agentic.ui.chat_history")
@@ -27,9 +27,9 @@ describe("agentic.ui.AgentView", function()
 
     --- Options offering `models`, running `current` at an `Effort: High`
     --- thought level.
-    --- @param models agentic.acp.ConfigOption.Option[]
+    --- @param models agentic.ConfigOption.Option[]
     --- @param current string|nil
-    --- @return agentic.acp.AgentConfigOptions
+    --- @return agentic.AgentConfigOptions
     local function offering(models, current)
         local noop = function() end
         local options = AgentConfigOptions:new(noop, noop, noop)

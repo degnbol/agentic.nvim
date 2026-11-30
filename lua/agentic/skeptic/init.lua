@@ -282,7 +282,7 @@ function Skeptic:_drop_check()
     self._queued = nil
 end
 
---- Handle a new ACP session: history before the prompt of the next turn to
+--- Handle a new agent session: history before the prompt of the next turn to
 --- end counts as checked. A conversation that carries on keeps its running
 --- check. One that does not also forgets its checked claims and held
 --- deliveries, and restarts the skeptic agents, which then start in the

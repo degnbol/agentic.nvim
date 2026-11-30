@@ -23,7 +23,7 @@ describe("agentic.session_recovery", function()
             }
         end)
 
-        --- A session on `agent` holding ACP session `session_id`.
+        --- A session on `agent` holding agent session `session_id`.
         --- @param id integer `SessionManager.id`
         --- @param session_id string|nil
         --- @param agent table|nil Default the shared client
@@ -147,7 +147,7 @@ describe("agentic.session_recovery", function()
 
     describe("prompts put back in the input", function()
         local ChatWidget = require("agentic.ui.chat_widget")
-        local UsageLimit = require("agentic.acp.usage_limit")
+        local UsageLimit = require("agentic.usage_limit")
         local MiniTest = require("mini.test")
         local last_owner_id = 9000
         --- @type agentic.SessionManager.PanelContext
@@ -297,7 +297,7 @@ describe("agentic.session_recovery", function()
 
         describe("offer_auto_continue", function()
             --- @param attempt integer
-            --- @return agentic.acp.UsageLimit
+            --- @return agentic.UsageLimit
             local function limit_at(attempt)
                 local limit = UsageLimit:new(function() end)
                 limit.attempt = attempt

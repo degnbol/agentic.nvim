@@ -3,10 +3,10 @@ Status: reviewed spec
 Priority: P3
 
 ## Relevant files
-- `lua/agentic/acp/agent_config_options.lua` — `show_model_selector`, `_show_selector`
+- `lua/agentic/agent_config_options.lua` — `show_model_selector`, `_show_selector`
 - `lua/agentic/acp/agent_models.lua` — legacy `AgentModels:show_model_selector`
 - `lua/agentic/utils/model_order.lua` (new), `lua/agentic/utils/model_order.test.lua` (new)
-- `lua/agentic/acp/agent_config_options.test.lua`, `lua/agentic/acp/agent_models.test.lua`
+- `lua/agentic/agent_config_options.test.lua`, `lua/agentic/acp/agent_models.test.lua`
 - `notes/REFACTOR-option-selector.md` — moves the `vim.ui.select` call of
   `_show_selector` and `AgentModels:show_model_selector` into
   `OptionSelector.show`; the ordered list becomes its `items`. Either plan
@@ -81,9 +81,9 @@ Claude's duplicate-name labels (`Opus 4.6 (claude-opus-4-6)`) parse as a
 version plus a suffix family; in the tail they sort beside other rows of that
 suffix family. Accepted: they are rare and the order stays deterministic.
 
-### `lua/agentic/acp/agent_config_options.lua`
+### `lua/agentic/agent_config_options.lua`
 - `_show_selector(target, prompt, handle_change, options)`, new docstring line
-  `--- @param options agentic.acp.ConfigOption.Option[]|nil rows to show; default target.options`.
+  `--- @param options agentic.ConfigOption.Option[]|nil rows to show; default target.options`.
   The existing guard stays on `target.options`.
 - `show_model_selector`:
   ```lua

@@ -26,7 +26,7 @@ local OPTION_NAMES = {
 --- @field toolName string
 --- @field input table The call's arguments after pi's normalisation
 --- @field cwd? string Absolute directory pi's tools run the call in (`ctx.cwd`)
---- @field safeguard? agentic.acp.Safeguard
+--- @field safeguard? agentic.Safeguard
 
 --- The call an extension UI request asks permission for.
 --- @param request table An `extension_ui_request`
@@ -58,14 +58,14 @@ end
 --- @param session_id string
 --- @param call agentic.pi.PiPermission.Call
 --- @param session_cwd string Absolute working directory of the session, for a call that names no `cwd`
---- @return agentic.acp.RequestPermission
+--- @return agentic.RequestPermission
 function M.to_request(session_id, call, session_cwd)
     local cwd = call.cwd or session_cwd
     local input = vim.deepcopy(call.input)
     if type(input.path) == "string" then
         input.path = PiToolCalls.resolve_path(input.path, cwd)
     end
-    --- @type agentic.acp.PermissionOption[]
+    --- @type agentic.PermissionOption[]
     local options = {}
     for _, id in ipairs(M.OPTION_IDS) do
         table.insert(
@@ -73,7 +73,7 @@ function M.to_request(session_id, call, session_cwd)
             { optionId = id, name = OPTION_NAMES[id], kind = id }
         )
     end
-    --- @type agentic.acp.RequestPermission
+    --- @type agentic.RequestPermission
     local request = {
         sessionId = session_id,
         toolCall = {

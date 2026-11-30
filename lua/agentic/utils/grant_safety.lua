@@ -519,7 +519,7 @@ end
 ---     disjoint from the unstaged hunks; or every overlapping hunk inside a
 ---     verified Claude-owned range
 ---   * move   — the source passes `edit` and the destination passes `write`
---- @param kind agentic.acp.ToolKind
+--- @param kind agentic.ToolKind
 --- @param args agentic.utils.GrantSafety.KindArgs
 --- @return boolean safe
 --- @return string|nil reason

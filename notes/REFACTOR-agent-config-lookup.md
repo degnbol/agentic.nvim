@@ -3,21 +3,21 @@ Status: spec
 Priority: P3
 
 ## Relevant files
-- `lua/agentic/acp/agent_config_options.lua` — `new`, `bind_keymaps`,
+- `lua/agentic/agent_config_options.lua` — `new`, `bind_keymaps`,
   `has_model`, `set_pending_initial_model`, `_flush_pending_initial_model`,
   `set_initial_mode`, `getter`, `get_mode`, `get_mode_name`, `get_model`,
   `get_model_name`, `model_entry`, `model_display`, `show_mode_selector`,
   `show_model_selector`, `show_thought_level_selector`,
   `_flush_pending_model_select`
-- `lua/agentic/acp/agent_modes.lua` (`get_mode` → `agentic.acp.AgentMode`),
-  `agent_models.lua` (`get_model` → `agentic.acp.Model`): the legacy lists,
+- `lua/agentic/acp/agent_modes.lua` (`get_mode` → `agentic.AgentMode`),
+  `agent_models.lua` (`get_model` → `agentic.Model`): the legacy lists,
   not changed
 - Callers: `lua/agentic/session_manager.lua` — `_info_snapshot`
   (`get_mode_name`), `_reapply_model` (`has_model`),
   `_notice_mode_switched` (`get_mode` + legacy `get_mode`), the
   `create_session` callback (`set_initial_mode`); `lua/agentic/subagents.lua`
   `set_config_options` (constructor only, unchanged)
-- Tests: `lua/agentic/acp/agent_config_options.test.lua`;
+- Tests: `lua/agentic/agent_config_options.test.lua`;
   `lua/agentic/session_manager.test.lua` — the config-options mocks in
   `describe("_on_session_update: current_mode_update")`,
   `describe("model announce")` and `describe("_handle_mode_change")`, and
@@ -63,7 +63,7 @@ parameter, and every caller passes the stored callback or an equivalent:
   deleted):
   ```lua
   --- The option of `id` in `option`, else the legacy entry `legacy_get` gives.
-  --- @param option agentic.acp.ConfigOption|nil
+  --- @param option agentic.ConfigOption|nil
   --- @param legacy_get fun(id: string): table|nil
   --- @param id string
   --- @return table|nil entry
@@ -71,12 +71,12 @@ parameter, and every caller passes the stored callback or an equivalent:
   local function lookup(option, legacy_get, id)
 
   --- @param mode_id string
-  --- @return agentic.acp.ConfigOption.Option|agentic.acp.AgentMode|nil entry
+  --- @return agentic.ConfigOption.Option|agentic.AgentMode|nil entry
   --- @return boolean is_legacy
   function AgentConfigOptions:mode_entry(mode_id)
 
   --- @param model_id string
-  --- @return agentic.acp.ConfigOption.Option|agentic.acp.Model|nil entry
+  --- @return agentic.ConfigOption.Option|agentic.Model|nil entry
   --- @return boolean is_legacy
   function AgentConfigOptions:model_entry(model_id)
   ```

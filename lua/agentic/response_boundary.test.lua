@@ -1,7 +1,7 @@
 local assert = require("tests.helpers.assert")
-local ResponseBoundary = require("agentic.acp.response_boundary")
+local ResponseBoundary = require("agentic.response_boundary")
 
-describe("agentic.acp.ResponseBoundary", function()
+describe("agentic.ResponseBoundary", function()
     --- Run `chunks` through one boundary and collect each verdict.
     --- @param chunks { [1]: string|nil, [2]: string }[] `{ message_id, text }` pairs
     --- @return { [1]: string, [2]: boolean }[] verdicts `{ text, starts_response }` per chunk
@@ -70,11 +70,10 @@ describe("agentic.acp.ResponseBoundary", function()
     describe("filter_chunk", function()
         --- @param message_id string|nil
         --- @param text string
-        --- @return agentic.acp.AgentMessageChunk
+        --- @return agentic.MessageChunk
         local function chunk(message_id, text)
-            --- @type agentic.acp.AgentMessageChunk
+            --- @type agentic.MessageChunk
             local update = {
-                sessionUpdate = "agent_message_chunk",
                 messageId = message_id,
                 content = { type = "text", text = text },
             }

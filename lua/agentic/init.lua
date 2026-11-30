@@ -146,7 +146,7 @@ end
 
 --- Resume the saved chat `id` on its saved provider and show it. When a
 --- session already holds `id`, show that chat instead.
---- @param id string A chat id, or the full ACP id of a session with no saved file
+--- @param id string A chat id, or the full agent session id of a session with no saved file
 --- @param cwd string|nil Working directory of the session. When nil, the saved one, else vim.fn.getcwd()
 --- @param model string|nil Model id. When nil, the saved one
 --- @param mods vim.api.keyset.cmd_mods|nil Command modifiers. A split or tab modifier shows the chat in a new window
@@ -157,7 +157,7 @@ function Agentic.load_acp_session(id, cwd, model, mods)
     )
 end
 
---- Saved sessions of all projects whose chat id or ACP session id starts
+--- Saved sessions of all projects whose chat id or agent session id starts
 --- with `query`, else whose title equals `query` (case-insensitive).
 --- @param query string
 --- @param callback fun(matches: agentic.ui.ChatHistory.SessionMeta[])

@@ -1,9 +1,9 @@
-local ACPPayloads = require("agentic.acp.acp_payloads")
-local CanonicalToolCall = require("agentic.acp.canonical_tool_call")
+local Payloads = require("agentic.payloads")
+local CanonicalToolCall = require("agentic.canonical_tool_call")
 local ChatBuffer = require("agentic.ui.chat_buffer")
 local ChatHistory = require("agentic.ui.chat_history")
 local MessageWriter = require("agentic.ui.message_writer")
-local ResponseBoundary = require("agentic.acp.response_boundary")
+local ResponseBoundary = require("agentic.response_boundary")
 local TailLines = require("agentic.ui.tail_lines")
 
 --- One agent's chat-style buffer, with what writes to it.
@@ -11,7 +11,7 @@ local TailLines = require("agentic.ui.tail_lines")
 --- @field bufnr integer
 --- @field writer agentic.ui.MessageWriter
 --- @field tail_lines agentic.ui.TailLines
---- @field response_boundary agentic.acp.ResponseBoundary
+--- @field response_boundary agentic.ResponseBoundary
 local AgentView = {}
 AgentView.__index = AgentView
 
@@ -37,9 +37,9 @@ end
 --- Write `**Loaded <name>** · <id>`, plus ` · <thought level>` for the current
 --- model, and the model's description: a marker whose place in the scrollback shows
 --- from where on the model runs. Buffer only, so a replay does not restore it.
---- @param options agentic.acp.AgentConfigOptions
+--- @param options agentic.AgentConfigOptions
 --- @param model_id string|nil Nil writes nothing
---- @param fallback agentic.acp.AgentConfigOptions|nil Names and describes a model `options` lists without a description
+--- @param fallback agentic.AgentConfigOptions|nil Names and describes a model `options` lists without a description
 function AgentView:announce_model(options, model_id, fallback)
     if not model_id then
         return
@@ -54,7 +54,7 @@ function AgentView:announce_model(options, model_id, fallback)
         table.insert(lines, description)
     end
 
-    self.writer:write_message(ACPPayloads.generate_agent_message(lines))
+    self.writer:write_message(Payloads.text_chunk(lines))
 end
 
 --- Write a new tool call's block and record it in `history`.

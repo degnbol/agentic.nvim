@@ -18,20 +18,18 @@ The agent picks the commands; the user only answers prompts.
 
 ## Two-step system
 
-The ACP provider's SDK runs its own permission check first — settings.json
-allow/deny/ask, the claude provider's `allowed_tools` (`--allowedTools`),
-working-directory membership, path safety. Only if that
-returns `ask` does the SDK call `canUseTool`, which the bridge translates
-into `session/request_permission` over ACP. On that path the plugin is
-downstream: it decides only what the SDK escalates as `ask`. Every layer
-below reduces prompt fatigue inside that escalation surface; the one
-exception that *grants* new authorisation is `/grant`, which compensates
-with git-recoverability gates.
+pi runs the tools, and `pi-claude-bridge` starts Claude Code with
+`permissionMode: "bypassPermissions"`, so Claude Code's own check
+(settings.json allow/deny/ask, the working-directory sandbox, path safety)
+is off. `pi/agentic.ts` asks about every tool call on pi's `tool_call`
+event through an extension `select` dialog; `PiPermission` turns that
+dialog into a request for `PermissionManager`. The plugin therefore decides
+every call. Every layer below reduces prompt fatigue; the one exception that
+*grants* new authorisation is `/grant`, which compensates with
+git-recoverability gates. Claude Code's auto mode classifier still gives a
+verdict through the bridge (§ Auto mode verdict).
 
-Our `deny` is a backstop on the escalation surface only: a
-command the SDK auto-approves never reaches us. An unconditional block needs
-a settings.json `deny` rule. ACP has no method to read or write persistent SDK rules, so the
-user edits `~/.claude/settings.json` for those.
+Our `deny` rules are the only block: no settings.json rule applies.
 
 State is per-session: it clears when the session ends or a saved session
 loads, and survives a stop, a renewal and a provider switch.
@@ -39,7 +37,7 @@ loads, and survives a stop, a renewal and a provider switch.
 ## Permission flow
 
 ```
-Provider sends "session/request_permission"
+agentic.ts asks through a select dialog -> PiPermission -> PiClient
   -> PermissionManager.add_request(request, callback)
      -> _try_auto_approve -> decide() runs the checks in § Four auto-approval
         mechanisms, then apply_safeguard() (§ Auto mode verdict)
@@ -51,7 +49,7 @@ Provider sends "session/request_permission"
   -> User presses permission key (PermissionManager:_complete_request)
      -> Cache an allow/reject-always decision
      -> Close float
-     -> Send result back to provider via callback
+     -> Send the answer back to the dialog via callback
      -> Dequeue next
 ```
 
@@ -144,8 +142,7 @@ non-nil `auto_approve_tier`, never bypassing a `deny`/`ask` that *did* match:
 
 ### 3. Allow/reject-always cache
 
-ACP leaves persistence of `allow_always`/`reject_always` to the provider, and
-providers vary. The plugin caches every `*_always` decision in
+pi has no persistence of `allow_always`/`reject_always`. The plugin caches every `*_always` decision in
 `PermissionManager._always_cache`, keyed per resource, not per kind (see
 `_build_cache_key`). A cache hit sends `allow_once`/`reject_once`.
 
@@ -165,7 +162,7 @@ or glob compiled by `GrantSafety.compile_scope`; the keywords `.` and `root`
 resolve against the session's working directory (`SessionManager._cwd`) in
 `GrantCommand.resolve_input`.
 
-Two mutation producers feed one policy: ACP file tool calls (`_check_grant`)
+Two mutation producers feed one policy: file tool calls (`_check_grant`)
 and Bash effects — redirect writes, values of the options a `writes` gate
 lists (`PermissionStructured.write_values`) and plain `rm` operands that
 `PermissionRules.evaluate` pins to literal paths (`_bash_effects_clear`).

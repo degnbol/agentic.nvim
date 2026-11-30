@@ -12,7 +12,7 @@ Depends:
 - `lua/agentic/ui/permission_manager.lua` — `decide`, `_try_auto_approve`,
   `approve`, `reject`, `_process_next`, `_anchor_title`, `_complete_request`,
   `record_causes`, `CAUSE_TEXT`, `agentic.PermissionCauseCode`
-- `lua/agentic/acp/canonical_tool_call.lua` — `REJECTION_LINES`, `causes_line`
+- `lua/agentic/canonical_tool_call.lua` — `REJECTION_LINES`, `causes_line`
 - `lua/agentic/background_session.lua` — `_on_request_permission`
 - `lua/agentic/config_default.lua` — `permissions`
 - Skill: `permissions`
@@ -84,7 +84,7 @@ it rejects.
 ## Changes
 
 Done: the extension puts the verdict in the title JSON as `safeguard`;
-`request.safeguard` (`agentic.acp.Safeguard`); `PermissionManager.apply_safeguard`
+`request.safeguard` (`agentic.Safeguard`); `PermissionManager.apply_safeguard`
 allows an undecided `not_flagged` call with no `ask` cause, cause
 `auto-mode-allow`, in the main and background sessions;
 `permissions.auto_mode` (default true) and its help.

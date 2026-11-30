@@ -1,7 +1,7 @@
 local assert = require("tests.helpers.assert")
 local Child = require("tests.helpers.child")
 
-describe("a chat moved to a new ACP session", function()
+describe("a chat moved to a new agent session", function()
     local child = Child.new()
 
     before_each(function()
@@ -30,8 +30,7 @@ _G.s.chat_history.timestamp = 1000
 _G.s.chat_history:add_message({
     type = "user", text = "go", timestamp = 0, provider_name = "p",
 })
-_G.s:_on_session_update({
-    sessionUpdate = "subagent_update",
+_G.s._subagents:update({
     sessionId = "c1",
     description = "finder",
     state = { state = "running" },

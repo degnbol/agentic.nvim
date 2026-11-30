@@ -34,12 +34,12 @@ require("agentic.session_manager")._ring_bell = function()
     _G.bells = _G.bells + 1
 end
 
-_G.update = function(source, update)
-    _G.s:_on_session_update(update, source)
+-- Call the handler `name` of the session's client handlers.
+_G.send = function(name, source, payload)
+    _G.s:_build_handlers()[name](payload, source)
 end
 _G.spawn = function(child_id, name)
-    _G.update("root", {
-        sessionUpdate = "subagent_update",
+    _G.send("on_subagent_update", "root", {
         sessionId = child_id,
         description = name or "find it",
         capabilities = { cancel = {} },
@@ -47,16 +47,14 @@ _G.spawn = function(child_id, name)
     })
 end
 _G.state = function(child_id, state)
-    _G.update("root", {
-        sessionUpdate = "subagent_update",
+    _G.send("on_subagent_update", "root", {
         sessionId = child_id,
         state = state,
     })
 end
 _G.COMPLETED = { state = "idle", stopReason = "end_turn" }
 _G.chunk = function(source, text)
-    _G.update(source, {
-        sessionUpdate = "agent_message_chunk",
+    _G.send("on_message_chunk", source, {
         content = { type = "text", text = text },
     })
 end
@@ -149,8 +147,8 @@ _G.read_record("c1")
 ]],
         finished = [[_G.state("c1", _G.COMPLETED)]],
         ["not cancellable"] = [[
-_G.update("root", {
-    sessionUpdate = "subagent_update", sessionId = "c1", capabilities = vim.NIL,
+_G.send("on_subagent_update", "root", {
+    sessionId = "c1", capabilities = vim.NIL,
 })
 ]],
     }) do

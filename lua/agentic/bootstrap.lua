@@ -1,4 +1,4 @@
-local AgentInstance = require("agentic.acp.agent_instance")
+local AgentInstance = require("agentic.agent_instance")
 local Budget = require("agentic.budget")
 local Config = require("agentic.config")
 local EdgeConceal = require("agentic.ui.edge_conceal")

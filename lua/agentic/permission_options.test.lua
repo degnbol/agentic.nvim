@@ -1,10 +1,10 @@
 --- @diagnostic disable: assign-type-mismatch
 local assert = require("tests.helpers.assert")
 
-describe("agentic.acp.PermissionOptions", function()
-    local PermissionOptions = require("agentic.acp.permission_options")
+describe("agentic.PermissionOptions", function()
+    local PermissionOptions = require("agentic.permission_options")
 
-    --- @type agentic.acp.PermissionOption[]
+    --- @type agentic.PermissionOption[]
     local options = {
         { optionId = "proceed_once", name = "Allow", kind = "allow_once" },
         { optionId = "cancel", name = "Reject", kind = " Reject_Once " },

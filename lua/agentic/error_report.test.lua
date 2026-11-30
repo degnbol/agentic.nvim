@@ -1,7 +1,7 @@
 local assert = require("tests.helpers.assert")
-local ErrorReport = require("agentic.acp.error_report")
+local ErrorReport = require("agentic.error_report")
 
-describe("agentic.acp.ErrorReport", function()
+describe("agentic.ErrorReport", function()
     describe("format", function()
         it("parses auth error with embedded JSON", function()
             --- @type agentic.AgentClient.Error

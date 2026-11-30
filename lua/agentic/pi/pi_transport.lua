@@ -1,31 +1,29 @@
 local LineReader = require("agentic.utils.line_reader")
 local Logger = require("agentic.utils.logger")
 
---- @alias agentic.acp.TransportType "stdio" | "tcp" | "websocket"
-
---- @class agentic.acp.ACPTransportModule
+--- @class agentic.pi.PiTransport
 local M = {}
 
---- @alias agentic.acp.TransportState "connecting"|"connected"|"disconnected"|"error"
+--- @alias agentic.pi.PiTransport.State "connecting"|"connected"|"disconnected"|"error"
 
---- @class agentic.acp.TransportCallbacks
---- @field on_state_change fun(state: agentic.acp.TransportState): nil
---- @field on_message fun(message: agentic.acp.ResponseRaw): nil
+--- @class agentic.pi.PiTransport.Callbacks
+--- @field on_state_change fun(state: agentic.pi.PiTransport.State): nil
+--- @field on_message fun(message: table): nil
 --- @field on_stdout_line fun(line: string): nil A non-blank stdout line that is not JSON, untrimmed. Called in the luv read callback.
 --- @field on_stderr_line fun(line: string): nil A non-blank stderr line, untrimmed. Called in the luv read callback.
 
---- @class agentic.acp.StdioTransportConfig
+--- @class agentic.pi.PiTransport.Config
 --- @field command string Command to spawn agent
 --- @field args? string[] Arguments for agent command
 --- @field env? table<string, string|nil> Environment variables
 --- @field cwd? string Working directory of the process. Nil: nvim's working directory
 
---- Create stdio transport for ACP communication
---- @param config agentic.acp.StdioTransportConfig
---- @param callbacks agentic.acp.TransportCallbacks
---- @return agentic.acp.ACPTransportInstance
+--- Spawn a process that speaks newline-delimited JSON on stdio.
+--- @param config agentic.pi.PiTransport.Config
+--- @param callbacks agentic.pi.PiTransport.Callbacks
+--- @return agentic.pi.PiTransport.Instance
 function M.create_stdio_transport(config, callbacks)
-    --- @class agentic.acp.ACPTransportInstance
+    --- @class agentic.pi.PiTransport.Instance
     local transport = {
         --- @type uv.uv_pipe_t|nil
         stdin = nil,
@@ -53,7 +51,7 @@ function M.create_stdio_transport(config, callbacks)
 
         if not stdin or not stdout or not stderr then
             callbacks.on_state_change("error")
-            error("Failed to create pipes for ACP agent")
+            error("Failed to create pipes for the agent process")
         end
 
         -- Capture stderr for better error reporting
@@ -75,7 +73,7 @@ function M.create_stdio_transport(config, callbacks)
             env_map[k] = v
         end
 
-        -- Add default variables for ACP providers (overwrites parent if present)
+        -- Add default variables for the agent process (overwrites parent if present)
         env_map["NODE_NO_WARNINGS"] = "1"
         env_map["IS_AI_TERMINAL"] = "1"
 
@@ -108,7 +106,7 @@ function M.create_stdio_transport(config, callbacks)
                 .. (#args > 0 and " " .. table.concat(args, " ") or "")
 
             local exit_info = {
-                "ACP agent exited:",
+                "Agent process exited:",
                 "  Command: " .. cmd_str,
                 "  Exit code: " .. tostring(code),
                 "  Signal: " .. tostring(signal),
@@ -125,7 +123,7 @@ function M.create_stdio_transport(config, callbacks)
 
             if code ~= 0 then
                 local error_msg = string.format(
-                    "ACP agent '%s' failed (exit code %d)",
+                    "Agent process '%s' failed (exit code %d)",
                     config.command,
                     code
                 )
@@ -146,11 +144,11 @@ function M.create_stdio_transport(config, callbacks)
             end
         end)
 
-        Logger.debug("Spawned ACP agent process with PID ", tostring(pid))
+        Logger.debug("Spawned agent process with PID ", tostring(pid))
 
         if not handle then
             callbacks.on_state_change("error")
-            error("Failed to spawn ACP agent process")
+            error("Failed to spawn the agent process")
         end
 
         self.process = handle
@@ -175,7 +173,10 @@ function M.create_stdio_transport(config, callbacks)
 
         stdout:read_start(function(err, data)
             if err then
-                Logger.notify("ACP stdout error: " .. err, vim.log.levels.ERROR)
+                Logger.notify(
+                    "Agent stdout error: " .. err,
+                    vim.log.levels.ERROR
+                )
                 callbacks.on_state_change("error")
                 return
             end

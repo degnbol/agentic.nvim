@@ -3,27 +3,27 @@ local Config = require("agentic.config")
 local Logger = require("agentic.utils.logger")
 
 --- How a mode, model or thought level change should be reported to the user.
---- @class agentic.acp.AgentConfigOptions.ChangeOpts
+--- @class agentic.AgentConfigOptions.ChangeOpts
 --- @field as_notice? boolean The user picked this value, so announce it as a command notice
 
---- @alias agentic.acp.AgentConfigOptions.OnChange fun(value: string, opts: agentic.acp.AgentConfigOptions.ChangeOpts|nil)
+--- @alias agentic.AgentConfigOptions.OnChange fun(value: string, opts: agentic.AgentConfigOptions.ChangeOpts|nil)
 
---- @class agentic.acp.AgentConfigOptions
---- @field mode? agentic.acp.ConfigOption
---- @field model? agentic.acp.ConfigOption
---- @field thought_level? agentic.acp.ConfigOption
+--- @class agentic.AgentConfigOptions
+--- @field mode? agentic.ConfigOption
+--- @field model? agentic.ConfigOption
+--- @field thought_level? agentic.ConfigOption
 --- @field _pending_model_select boolean
 --- @field _pending_initial_model? string model id to apply once options arrive
---- @field _set_mode_callback agentic.acp.AgentConfigOptions.OnChange
---- @field _set_model_callback agentic.acp.AgentConfigOptions.OnChange
---- @field _set_thought_level_callback agentic.acp.AgentConfigOptions.OnChange
+--- @field _set_mode_callback agentic.AgentConfigOptions.OnChange
+--- @field _set_model_callback agentic.AgentConfigOptions.OnChange
+--- @field _set_thought_level_callback agentic.AgentConfigOptions.OnChange
 local AgentConfigOptions = {}
 AgentConfigOptions.__index = AgentConfigOptions
 
---- @param set_mode_callback agentic.acp.AgentConfigOptions.OnChange
---- @param set_model_callback agentic.acp.AgentConfigOptions.OnChange
---- @param set_thought_level_callback agentic.acp.AgentConfigOptions.OnChange
---- @return agentic.acp.AgentConfigOptions
+--- @param set_mode_callback agentic.AgentConfigOptions.OnChange
+--- @param set_model_callback agentic.AgentConfigOptions.OnChange
+--- @param set_thought_level_callback agentic.AgentConfigOptions.OnChange
+--- @return agentic.AgentConfigOptions
 function AgentConfigOptions:new(
     set_mode_callback,
     set_model_callback,
@@ -82,7 +82,7 @@ function AgentConfigOptions:clear()
     self._pending_initial_model = nil
 end
 
---- @param configOptions agentic.acp.ConfigOption[]|nil
+--- @param configOptions agentic.ConfigOption[]|nil
 function AgentConfigOptions:set_options(configOptions)
     local was_pending = self._pending_model_select
     local pending_initial = self._pending_initial_model
@@ -192,9 +192,9 @@ function AgentConfigOptions:set_initial_mode(target_mode, handle_mode_change)
     end
 end
 
---- @param target agentic.acp.ConfigOption|nil
+--- @param target agentic.ConfigOption|nil
 --- @param value string
---- @return agentic.acp.ConfigOption.Option|nil
+--- @return agentic.ConfigOption.Option|nil
 local function getter(target, value)
     if not target or not target.options or #target.options == 0 then
         return nil
@@ -210,7 +210,7 @@ local function getter(target, value)
 end
 
 --- @param mode_value string
---- @return agentic.acp.ConfigOption.Option|nil
+--- @return agentic.ConfigOption.Option|nil
 function AgentConfigOptions:get_mode(mode_value)
     return getter(self.mode, mode_value)
 end
@@ -223,7 +223,7 @@ function AgentConfigOptions:get_mode_name(mode_value)
 end
 
 --- @param model_value string
---- @return agentic.acp.ConfigOption.Option|nil
+--- @return agentic.ConfigOption.Option|nil
 function AgentConfigOptions:get_model(model_value)
     return getter(self.model, model_value)
 end
@@ -240,7 +240,7 @@ end
 --- then to the id. A `Default…` name gives way to the description's first word, the
 --- model it stands for.
 --- @param model_id string
---- @param fallback agentic.acp.AgentConfigOptions|nil
+--- @param fallback agentic.AgentConfigOptions|nil
 --- @return string name
 --- @return string|nil description
 function AgentConfigOptions:model_display(model_id, fallback)
@@ -288,7 +288,7 @@ end
 --- Pick a mode interactively. Like `show_model_selector`, every selection is
 --- a user switch and is flagged as such; `set_initial_mode` calls the same
 --- callback without the flag.
---- @param handle_mode_change agentic.acp.AgentConfigOptions.OnChange
+--- @param handle_mode_change agentic.AgentConfigOptions.OnChange
 --- @return boolean shown
 function AgentConfigOptions:show_mode_selector(handle_mode_change)
     local shown = self:_show_selector(
@@ -313,7 +313,7 @@ end
 --- Pick a model interactively. Every selection made here is a user switch, so
 --- the callback is told to render it as such — the queued-initial-model path
 --- calls the same callback without that flag.
---- @param handle_model_change agentic.acp.AgentConfigOptions.OnChange
+--- @param handle_model_change agentic.AgentConfigOptions.OnChange
 --- @return boolean shown
 function AgentConfigOptions:show_model_selector(handle_model_change)
     local shown = self:_show_selector(
@@ -339,7 +339,7 @@ end
 
 --- Pick a thought level interactively and pass it on flagged `as_notice`.
 --- Notifies instead when the session has no thought level option.
---- @param handle_change agentic.acp.AgentConfigOptions.OnChange
+--- @param handle_change agentic.AgentConfigOptions.OnChange
 --- @return boolean shown
 function AgentConfigOptions:show_thought_level_selector(handle_change)
     local level = self.thought_level
@@ -371,7 +371,7 @@ function AgentConfigOptions:_flush_pending_model_select()
     end)
 end
 
---- @param target agentic.acp.ConfigOption|nil
+--- @param target agentic.ConfigOption|nil
 --- @param prompt string
 --- @param handle_change fun(value: string): any
 --- @return boolean shown
@@ -383,7 +383,7 @@ function AgentConfigOptions:_show_selector(target, prompt, handle_change)
     vim.ui.select(target.options, {
         prompt = prompt,
         format_item = function(item)
-            --- @cast item agentic.acp.ConfigOption.Option -- need to cast because `select` has a Generic, but not for `format_item`
+            --- @cast item agentic.ConfigOption.Option -- need to cast because `select` has a Generic, but not for `format_item`
             local prefix = item.value == target.currentValue and "● " or "  "
 
             if item.description and item.description ~= "" then

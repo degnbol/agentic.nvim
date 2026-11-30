@@ -1,4 +1,4 @@
-local AcpKind = require("agentic.utils.acp_kind")
+local ToolKind = require("agentic.utils.tool_kind")
 local Ansi = require("agentic.utils.ansi")
 local Config = require("agentic.config")
 local DiffHighlighter = require("agentic.utils.diff_highlighter")
@@ -20,12 +20,12 @@ M.NS_DECORATIONS = NS_DECORATIONS
 M.NS_DIFF_HIGHLIGHTS = NS_DIFF_HIGHLIGHTS
 M.NS_STATUS = NS_STATUS
 
---- The glyph carrying an ACP kind's identity, stamped as the sign on the
+--- The glyph carrying a tool kind's identity, stamped as the sign on the
 --- block's opening row (see `render_decorations`).
 --- @param kind string
 --- @return string
 local function kind_glyph(kind)
-    return Glyphs.KIND[AcpKind.normalise(kind)] or Glyphs.KIND_DEFAULT
+    return Glyphs.KIND[ToolKind.normalise(kind)] or Glyphs.KIND_DEFAULT
 end
 
 -- ---------------------------------------------------------------------------
@@ -259,7 +259,7 @@ end
 --- are not shifted — set_lines replaces the line, displacing extmarks.
 ---
 --- The icon is optional: `status_icons` is user-configurable and need not cover
---- every `agentic.acp.ToolCallStatus`, so an absent or empty one drops the glyph
+--- every `agentic.ToolCallStatus`, so an absent or empty one drops the glyph
 --- column rather than padding it with a second space.
 --- @param bufnr integer
 --- @param footer_line integer 0-indexed footer line number
@@ -340,7 +340,7 @@ end
 --- @param bufnr integer
 --- @param start_row integer
 --- @param end_row integer
---- @param kind string ACP tool kind, supplying the header row's identity glyph
+--- @param kind string tool kind, supplying the header row's identity glyph
 --- @return integer[] decoration_extmark_ids
 function M.render_decorations(bufnr, start_row, end_row, kind)
     return ExtmarkBlock.render_block(bufnr, NS_DECORATIONS, {

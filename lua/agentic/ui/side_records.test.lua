@@ -6,10 +6,10 @@ describe("SideRecords.write", function()
     --- Write `records` to a writer that records each call.
     --- @param records table[] side records, or bare hook records to wrap as one
     --- @return agentic.ui.MessageWriter.HookBlock[] written one per write_hook_block call
-    --- @return agentic.acp.LoadedFile[] loaded one per write_loaded_file call
+    --- @return agentic.LoadedFile[] loaded one per write_loaded_file call
     --- @return agentic.ui.MessageWriter.HookRow[] rows one per write_hook_row call
     --- @return string[] calls the writer methods called, in order
-    --- @return agentic.acp.DiscoveredSkills[] skills one per write_discovered_skills call
+    --- @return agentic.DiscoveredSkills[] skills one per write_discovered_skills call
     local function write(records)
         local sides = vim.tbl_map(function(record)
             return record.kind and record or { kind = "hook", hook = record }

@@ -1,6 +1,6 @@
-local AcpKind = require("agentic.utils.acp_kind")
+local ToolKind = require("agentic.utils.tool_kind")
 local Ansi = require("agentic.utils.ansi")
-local CanonicalToolCall = require("agentic.acp.canonical_tool_call")
+local CanonicalToolCall = require("agentic.canonical_tool_call")
 local Config = require("agentic.config")
 local FenceRows = require("agentic.ui.fence_rows")
 local FileSystem = require("agentic.utils.file_system")
@@ -62,7 +62,7 @@ local M = {}
 --- A call as the section builders read it.
 --- @class agentic.ui.ToolCallLayout.Call
 --- @field block agentic.ui.MessageWriter.ToolCallBlock
---- @field kind string `AcpKind.normalise(block.kind)`
+--- @field kind string `ToolKind.normalise(block.kind)`
 --- @field argument string `block.argument` without the kind prefix
 --- @field wrap_width integer 0 = soft wrap
 --- @field measure agentic.utils.MarkdownTable.Measure
@@ -88,17 +88,17 @@ end
 --- The header already shows the kind, so "Read filename.txt" → "filename.txt".
 ---
 --- Only a title the bridge wrote is stripped, so only a kind the bridge
---- assigned qualifies (`AcpKind.PROTOCOL_KINDS`). Against a head an adapter
+--- assigned qualifies (`ToolKind.PROTOCOL_KINDS`). Against a head an adapter
 --- built itself the strip can only misfire — a `Monitor` whose description
 --- opens "Monitor the CI run" would render as "the CI run".
---- @param kind string ACP tool kind
+--- @param kind string tool kind
 --- @param argument string|nil
 --- @return string
 local function strip_kind_prefix(kind, argument)
     if not argument or argument == "" then
         return ""
     end
-    if not AcpKind.PROTOCOL_KINDS[AcpKind.normalise(kind)] then
+    if not ToolKind.PROTOCOL_KINDS[ToolKind.normalise(kind)] then
         return argument
     end
     local display = display_kind(kind)
@@ -984,7 +984,7 @@ function M.build(block, wrap_width, measure)
     --- @type agentic.ui.ToolCallLayout.Call
     local call = {
         block = block,
-        kind = AcpKind.normalise(block.kind),
+        kind = ToolKind.normalise(block.kind),
         argument = strip_kind_prefix(block.kind, block.argument),
         wrap_width = wrap_width,
         measure = measure,

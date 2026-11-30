@@ -3,9 +3,9 @@ local spy = require("tests.helpers.spy")
 
 --- @param content string
 --- @param status string
---- @return agentic.acp.PlanEntry
+--- @return agentic.PlanEntry
 local function entry(content, status)
-    --- @type agentic.acp.PlanEntry
+    --- @type agentic.PlanEntry
     local e = { content = content, status = status, priority = "medium" }
     return e
 end

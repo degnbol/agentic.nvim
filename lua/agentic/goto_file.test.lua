@@ -61,7 +61,7 @@ describe("agentic.GotoFile", function()
         end)
 
         it(
-            "returns the name unchanged before the ACP session exists",
+            "returns the name unchanged before the agent session exists",
             function()
                 owner_stub:returns(owner(nil))
 

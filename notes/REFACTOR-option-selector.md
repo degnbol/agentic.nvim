@@ -3,7 +3,7 @@ Status: spec
 Priority: P3
 
 ## Relevant files
-- `lua/agentic/acp/agent_config_options.lua` — `_show_selector`
+- `lua/agentic/agent_config_options.lua` — `_show_selector`
 - `lua/agentic/acp/agent_modes.lua` — `show_mode_selector`
 - `lua/agentic/acp/agent_models.lua` — `show_model_selector`
 - New `lua/agentic/ui/option_selector.lua` and its test

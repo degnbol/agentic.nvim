@@ -8,7 +8,7 @@ local MIN_WAIT_S = 10
 
 --- A provider account's usage limit: whether it holds prompts back, and the
 --- timer that calls `on_lift` after it lifts.
---- @class agentic.acp.UsageLimit
+--- @class agentic.UsageLimit
 --- @field resets_at? number Epoch seconds the provider reports the limit lifts at, or nil when not held
 --- @field lifts_at? number Epoch seconds the timer fires at, or nil when no timer runs
 --- @field attempt integer Limits hit in a row, counted once per reset
@@ -21,7 +21,7 @@ UsageLimit.__index = UsageLimit
 UsageLimit.MAX_ATTEMPTS = 3
 
 --- @param on_lift fun() Called on the main loop when the timer fires
---- @return agentic.acp.UsageLimit
+--- @return agentic.UsageLimit
 function UsageLimit:new(on_lift)
     return setmetatable({ attempt = 0, _on_lift = on_lift }, self)
 end

@@ -63,7 +63,6 @@ end)
 local paragraphs = {}
 for i = 1, 100 do paragraphs[i] = "prose paragraph " .. i end
 _G.s.message_writer:write_message_chunk({
-    sessionUpdate = "agent_message_chunk",
     content = { type = "text", text = table.concat(paragraphs, "\n\n") },
 })
 ]])
@@ -164,7 +163,7 @@ vim.fn.winrestview({ topline = last - 5, lnum = last - 5 })
     it("the writes after a short prose run follow the bottom", function()
         child.lua([[
 local writer = _G.s.message_writer
-writer:write_message_chunk({ sessionUpdate = "agent_message_chunk", content = { type = "text", text = "short prose" } })
+writer:write_message_chunk({ content = { type = "text", text = "short prose" } })
 writer:write_error_message({ code = -32603, message = "boom" })
 ]])
         child.flush()

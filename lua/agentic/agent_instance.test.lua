@@ -2,8 +2,8 @@ local assert = require("tests.helpers.assert")
 local spy = require("tests.helpers.spy")
 local MiniTest = require("mini.test")
 
-describe("agentic.acp.AgentInstance", function()
-    local AgentInstance = require("agentic.acp.agent_instance")
+describe("agentic.AgentInstance", function()
+    local AgentInstance = require("agentic.agent_instance")
     local PiClient = require("agentic.pi.pi_client")
 
     --- Stub of `PiClient:new`

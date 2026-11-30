@@ -1,4 +1,4 @@
-local AcpKind = require("agentic.utils.acp_kind")
+local ToolKind = require("agentic.utils.tool_kind")
 local BufHelpers = require("agentic.utils.buf_helpers")
 local Config = require("agentic.config")
 local Logger = require("agentic.utils.logger")
@@ -101,7 +101,7 @@ local function find_win_in_tab(bufnr)
 end
 
 --- Build the lines and option_mapping for the prompt body.
---- @param options agentic.acp.PermissionOption[]
+--- @param options agentic.PermissionOption[]
 --- @return string[] lines
 --- @return table<string, string> option_mapping Option id by the key that selects it (see `Config.keymaps.permission`)
 local function build_lines(options)
@@ -116,7 +116,7 @@ local function build_lines(options)
     local reject_all_inserted = false
     for _, option in ipairs(options) do
         if
-            AcpKind.normalise(option.kind) == "reject_always"
+            ToolKind.normalise(option.kind) == "reject_always"
             and not reject_all_inserted
         then
             table.insert(merged_options, {
@@ -139,7 +139,7 @@ local function build_lines(options)
     local kind_keys = Config.keymaps.permission or {}
 
     for i, option in ipairs(merged_options) do
-        local lhs = kind_keys[AcpKind.normalise(option.kind)]
+        local lhs = kind_keys[ToolKind.normalise(option.kind)]
         if not lhs or option_mapping[lhs] then
             lhs = "<localLeader>" .. i
         end
@@ -326,7 +326,7 @@ end
 
 --- Open the permission float listing `options` in order, replacing any open
 --- float, and `place` it.
---- @param options agentic.acp.PermissionOption[]
+--- @param options agentic.PermissionOption[]
 --- @param anchor_bufnr? integer Buffer whose window the float anchors to (defaults to the main chat buffer)
 --- @param title string|nil See `set_anchor`
 --- @return table<string, string> option_mapping Option id by the key that selects it

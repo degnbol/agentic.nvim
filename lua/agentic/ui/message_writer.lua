@@ -1,10 +1,10 @@
 local BufHelpers = require("agentic.utils.buf_helpers")
 local BufferNames = require("agentic.utils.buffer_names")
-local CanonicalToolCall = require("agentic.acp.canonical_tool_call")
+local CanonicalToolCall = require("agentic.canonical_tool_call")
 local ChatBuffer = require("agentic.ui.chat_buffer")
 local Config = require("agentic.config")
 local Duration = require("agentic.utils.duration")
-local ErrorReport = require("agentic.acp.error_report")
+local ErrorReport = require("agentic.error_report")
 local ExtmarkBlock = require("agentic.utils.extmark_block")
 local FenceRows = require("agentic.ui.fence_rows")
 local FileSystem = require("agentic.utils.file_system")
@@ -155,7 +155,7 @@ end
 
 --- A tool call status: the wire enum. Blocks saved by earlier versions can
 --- also hold `cancelled`.
---- @alias agentic.ui.ToolCallStatus agentic.acp.ToolCallStatus
+--- @alias agentic.ui.ToolCallStatus agentic.ToolCallStatus
 
 --- How an Agent-tool subagent runs: `blocking` holds the parent's tool call
 --- open until the agent ends, `background` returns it at launch.
@@ -180,7 +180,7 @@ end
 --- @field status agentic.ui.ToolCallStatus
 --- @field body? string[]
 --- @field diff? agentic.ui.MessageWriter.ToolCallDiff
---- @field kind? agentic.acp.ToolKind
+--- @field kind? agentic.ToolKind
 --- @field argument? string
 --- @field search_pattern? string Regex pattern for highlighting matches in search output
 --- @field read_range? { offset: integer, limit?: integer } Line range for partial reads
@@ -205,7 +205,7 @@ end
 --- @field provider_note? agentic.ui.MessageWriter.ProviderNote
 --- @field duration_ms? integer How long the call ran, from its allow answer when the client gave one
 --- @class agentic.ui.MessageWriter.ToolCallBlock : agentic.ui.MessageWriter.ToolCallBase
---- @field kind agentic.acp.ToolKind
+--- @field kind agentic.ToolKind
 --- @field argument string
 --- @field extmark_id? integer Range extmark spanning the block
 --- @field decoration_extmark_ids? integer[] IDs of decoration extmarks from ExtmarkBlock
@@ -960,15 +960,21 @@ function MessageWriter:_own_edit(fn)
     return result
 end
 
+--- The text of a chunk, when it holds text.
+--- @param chunk agentic.MessageChunk
+--- @return string|nil text Nil when the chunk holds no text, or empty text
+local function chunk_text(chunk)
+    local content = chunk.content
+    local text = content and content.type == "text" and content.text
+    return text and text ~= "" and text or nil
+end
+
 --- Write a full message to the chat buffer as its own block, after ending an
 --- open prose run, with one blank row after it. Prose lines are hard-wrapped
 --- at `wrap_width`; code blocks are untouched.
---- @param update agentic.acp.SessionUpdateMessage
-function MessageWriter:write_message(update)
-    local text = update.content
-        and update.content.type == "text"
-        and update.content.text --[[@as string]]
-
+--- @param chunk agentic.MessageChunk
+function MessageWriter:write_message(chunk)
+    local text = chunk_text(chunk)
     if not text or not text:match("%S") then
         return
     end
@@ -1463,7 +1469,7 @@ end
 --- goes after. Before anything is placed under a tool call that row is the
 --- block's status footer: its blank and the rows after it are not the block's
 --- (`write_tool_call_block`).
---- @param anchor agentic.acp.Anchor
+--- @param anchor agentic.Anchor
 --- @return agentic.ui.MessageWriter.Placed|nil placed nil when the anchor is not in the buffer
 --- @return integer|nil last_row 0-indexed
 function MessageWriter:_resolve_anchor(anchor)
@@ -1595,7 +1601,7 @@ function MessageWriter:flush_thought_run()
     })
 end
 
---- @class agentic.ui.MessageWriter.HookBlock : agentic.acp.Anchor
+--- @class agentic.ui.MessageWriter.HookBlock : agentic.Anchor
 --- @field body string[] The hook's output, unwrapped
 --- @field title? string First row of the region, above the body and never wrapped
 --- @field failed? boolean The hook timed out or exited non-zero with an error
@@ -1610,7 +1616,7 @@ end
 ---
 --- An empty body writes nothing, even with a title. A one-row body is left
 --- open, titled or not, unless `opts.closed`.
---- @param anchor agentic.acp.Anchor
+--- @param anchor agentic.Anchor
 --- @param title string|nil First row of the region, above the body
 --- @param body string[] Already wrapped
 --- @param sign string `sign_text` identifying the region
@@ -1680,7 +1686,7 @@ end
 --- its anchor while that is in the buffer, appended at the end otherwise. Left
 --- open for a single skill. The rows are not wrapped, so each skill name stays
 --- whole.
---- @param skills agentic.acp.DiscoveredSkills
+--- @param skills agentic.DiscoveredSkills
 function MessageWriter:write_discovered_skills(skills)
     self:_place_collapsed_region(
         skills,
@@ -1711,7 +1717,7 @@ function MessageWriter:write_folded_row(title, body, glyph)
     })
 end
 
---- @class agentic.ui.MessageWriter.HookRow : agentic.acp.Anchor
+--- @class agentic.ui.MessageWriter.HookRow : agentic.Anchor
 --- @field text string The row, never wrapped
 --- @field failed? boolean Signed with Glyphs.HOOK_FAILED
 
@@ -1734,7 +1740,7 @@ end
 --- caused it, or at the end when that is not in the buffer (`_place_row`).
 --- The row is the path as one code span, signed with the read glyph: a load
 --- is a file read.
---- @param file agentic.acp.LoadedFile
+--- @param file agentic.LoadedFile
 function MessageWriter:write_loaded_file(file)
     -- The span's backtick run is safe for any path, and `gf` stops at the
     -- concealed backticks.
@@ -1754,7 +1760,7 @@ end
 --- Write `text` as one row indented two spaces, right after `anchor`, or at
 --- the end when the anchor is not in the buffer. Rows under one anchor are
 --- contiguous.
---- @param anchor agentic.acp.Anchor
+--- @param anchor agentic.Anchor
 --- @param text string
 --- @param decorate fun(bufnr: integer, row: integer) Called with the written row, 0-indexed
 function MessageWriter:_place_row(anchor, text, decorate)
@@ -2644,26 +2650,27 @@ function MessageWriter:_reflow_chunks(bufnr, flush_all)
     end
 end
 
---- Appends message chunks to the last line and column in the chat buffer
---- Some ACP providers stream chunks instead of full messages
---- @param update agentic.acp.SessionUpdateMessage
---- @param starts_response boolean|nil The chunk starts a new model response, which is separated by a blank line from prose it follows
---- @param live boolean|nil The agent is still writing: show the prose cursor after a message chunk, until the run ends or `hide_prose_cursor`. Else hide it.
-function MessageWriter:write_message_chunk(update, starts_response, live)
-    local text = update.content
-        and update.content.type == "text"
-        and update.content.text --[[@as string]]
-
-    if not text or text == "" then
+--- Add a thought chunk to the thinking run. Thinking accumulates out of the
+--- buffer until the run ends; the answer that follows is what ends it, and
+--- has to be written after it (`flush_thought_run`).
+--- @param chunk agentic.MessageChunk
+function MessageWriter:write_thought_chunk(chunk)
+    local text = chunk_text(chunk)
+    if not text then
         return
     end
+    self._thought_run = (self._thought_run or "") .. text
+    -- The prose has stopped.
+    self:hide_prose_cursor()
+end
 
-    -- Thinking accumulates out of the buffer until the run ends; the answer
-    -- that follows is what ends it, and has to be written after it.
-    if update.sessionUpdate == "agent_thought_chunk" then
-        self._thought_run = (self._thought_run or "") .. text
-        -- The prose has stopped.
-        self:hide_prose_cursor()
+--- Append a message chunk to the prose at the end of the chat buffer.
+--- @param chunk agentic.MessageChunk
+--- @param starts_response boolean|nil The chunk starts a new model response, which is separated by a blank line from prose it follows
+--- @param live boolean|nil The agent is still writing: show the prose cursor after the chunk, until the run ends or `hide_prose_cursor`. Else hide it.
+function MessageWriter:write_message_chunk(chunk, starts_response, live)
+    local text = chunk_text(chunk)
+    if not text then
         return
     end
     self:flush_thought_run()

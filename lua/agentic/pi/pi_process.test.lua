@@ -6,7 +6,7 @@ local spy = require("tests.helpers.spy")
 describe("agentic.pi.PiProcess", function()
     local AgentClient = require("agentic.agent_client")
     local PiProcess = require("agentic.pi.pi_process")
-    local transport_module = require("agentic.acp.acp_transport")
+    local PiTransport = require("agentic.pi.pi_transport")
 
     --- A transport that records what is sent and lets the test deliver.
     --- @class tests.FakePiTransport
@@ -34,7 +34,7 @@ describe("agentic.pi.PiProcess", function()
     before_each(function()
         deferred = deferred_helper.capture()
         timers = {}
-        create_stub = spy.stub(transport_module, "create_stdio_transport")
+        create_stub = spy.stub(PiTransport, "create_stdio_transport")
         create_stub:invokes(function(_config, callbacks)
             transport = {
                 callbacks = callbacks,

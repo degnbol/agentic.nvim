@@ -2,9 +2,9 @@
 local assert = require("tests.helpers.assert")
 local spy = require("tests.helpers.spy")
 
-local UsageLimit = require("agentic.acp.usage_limit")
+local UsageLimit = require("agentic.usage_limit")
 
-describe("agentic.acp.UsageLimit", function()
+describe("agentic.UsageLimit", function()
     local NOW = 1000000
     --- @type integer
     local now
@@ -12,7 +12,7 @@ describe("agentic.acp.UsageLimit", function()
     local time_stub
     --- @type TestSpy
     local on_lift
-    --- @type agentic.acp.UsageLimit
+    --- @type agentic.UsageLimit
     local limit
 
     before_each(function()

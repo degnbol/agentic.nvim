@@ -4,9 +4,9 @@
 --- @field subscribers table<string, agentic.AgentClient.ClientHandlers> Handlers per root session id
 --- @field provider_name agentic.UserConfig.ProviderName Config key of the provider this client runs
 --- @field provider_config agentic.UserConfig.Pi
---- @field agent_info? agentic.acp.AgentInfo
---- @field auth_status? agentic.acp.AuthStatus Identity the agent process authenticates with; nil while none is reported, which is distinct from a reported `kind = "none"`
---- @field usage_limit agentic.acp.UsageLimit The provider account's usage limit
+--- @field agent_info? agentic.AgentInfo
+--- @field auth_status? agentic.AuthStatus Identity the agent process authenticates with; nil while none is reported, which is distinct from a reported `kind = "none"`
+--- @field usage_limit agentic.UsageLimit The provider account's usage limit
 local AgentClient = {}
 AgentClient.__index = AgentClient
 
@@ -14,7 +14,7 @@ AgentClient.__index = AgentClient
 --- subscriber.
 --- @class agentic.AgentClient.TurnState
 --- @field state "running"|"requires_action"|"idle"
---- @field stop_reason? agentic.acp.StopReason|"error" With `idle` at a turn's end; nil on a resume snapshot
+--- @field stop_reason? agentic.StopReason|"error" With `idle` at a turn's end; nil on a resume snapshot
 --- @field usage? table
 --- @field error? agentic.AgentClient.Error With `idle` when the work failed
 --- @field more? boolean With `idle`: other prompts are still waiting, and the next turn starts at once
@@ -60,7 +60,7 @@ end
 --- Start a session in `cwd` and subscribe `handlers` to it.
 --- @param _cwd string Working directory of the session
 --- @param _handlers agentic.AgentClient.ClientHandlers
---- @param _callback fun(result: agentic.acp.SessionCreationResponse|nil, err: agentic.AgentClient.Error|nil)
+--- @param _callback fun(result: agentic.SessionCreationResponse|nil, err: agentic.AgentClient.Error|nil)
 function AgentClient:create_session(_cwd, _handlers, _callback)
     not_implemented("create_session")
 end
@@ -90,7 +90,7 @@ end
 --- Send `prompt` to the session `session_id`. The subscriber's
 --- `on_prompt_taken` and `on_turn_state` report what becomes of it.
 --- @param _session_id string A root session
---- @param _prompt agentic.acp.Content[]
+--- @param _prompt agentic.Content[]
 --- @param _delivery agentic.AgentClient.Delivery Ignored while the agent is idle
 --- @param _callback fun(result: table|nil, err: agentic.AgentClient.Error|nil) Gets the answer, or an error when the prompt is never taken in (`REQUEST_CANCELLED` when a stop ended it before)
 function AgentClient:send_prompt(_session_id, _prompt, _delivery, _callback)
@@ -112,8 +112,8 @@ function AgentClient:set_config_option(
 end
 
 --- Compact the session's conversation: a summary takes the place of its
---- older part. The subscriber gets the start and the end as
---- `compaction_update`s. Stops a running turn first.
+--- older part. The subscriber's `on_compaction` gets the start and the
+--- end. Stops a running turn first.
 --- @param _session_id string A root session
 --- @param _instructions string|nil What the summary must focus on
 --- @param _callback fun(result: table|nil, err: agentic.AgentClient.Error|nil) Runs when the compaction completes, fails or is cancelled
@@ -155,13 +155,21 @@ function AgentClient:session_roots(_session_id)
     return {}
 end
 
---- @alias agentic.AgentClient.ClientHandlers.on_session_update fun(update: agentic.acp.SessionUpdateMessage, source_session_id: string|nil): nil
---- @alias agentic.AgentClient.ClientHandlers.on_request_permission fun(request: agentic.acp.RequestPermission, callback: fun(option_id: string | nil)): nil
-
---- Handlers for a specific session. Each session subscribes with its own handlers.
+--- Handlers for a specific session, one per event. Each session subscribes
+--- with its own handlers. `source_session_id` is the session an event came
+--- from: the root, or a subagent's child session. A client skips an
+--- optional handler that is absent.
 --- @class agentic.AgentClient.ClientHandlers
---- @field on_session_update agentic.AgentClient.ClientHandlers.on_session_update
---- @field on_request_permission agentic.AgentClient.ClientHandlers.on_request_permission
+--- @field on_message_chunk fun(chunk: agentic.MessageChunk, source_session_id: string|nil): nil A part of the agent's answer
+--- @field on_thought_chunk fun(chunk: agentic.MessageChunk, source_session_id: string|nil): nil A part of the agent's thinking
+--- @field on_commands? fun(commands: agentic.AvailableCommand[]): nil The commands the session offers
+--- @field on_config_options? fun(options: agentic.ConfigOption[], source_session_id: string|nil): nil The session's config options changed
+--- @field on_usage? fun(usage: agentic.Usage): nil The session's context use and cost
+--- @field on_compaction? fun(compaction: agentic.Compaction): nil A compaction started or ended
+--- @field on_plan? fun(entries: agentic.PlanEntry[]): nil The agent's todo list changed
+--- @field on_subagent_update? fun(update: agentic.SubagentUpdate, source_session_id: string): nil A subagent of the source session was announced or changed
+--- @field on_session_message? fun(message: agentic.SessionMessage, source_session_id: string): nil A message between two sessions, seen from the source session
+--- @field on_request_permission fun(request: agentic.RequestPermission, callback: fun(option_id: string|nil)): nil
 --- @field on_tool_call fun(tool_call: agentic.ui.MessageWriter.ToolCallBlock, source_session_id: string|nil): nil
 --- @field on_tool_call_update fun(tool_call: agentic.ui.MessageWriter.ToolCallBase, source_session_id: string|nil): nil
 --- @field on_disconnect? fun(): nil The provider process died or failed
@@ -171,7 +179,7 @@ end
 
 --- Error codes: JSON-RPC's, and the client's own
 AgentClient.ERROR_CODES = {
-    -- ACP / JSON-RPC codes
+    -- JSON-RPC codes
     METHOD_NOT_FOUND = -32601,
     INVALID_PARAMS = -32602,
     INTERNAL_ERROR = -32603,
@@ -182,7 +190,7 @@ AgentClient.ERROR_CODES = {
 }
 
 --- What a provider recorded about a subagent's spawn.
---- @class agentic.acp.SubagentRecord
+--- @class agentic.SubagentRecord
 --- @field agent_type string Subagent type the agent was spawned as
 --- @field background boolean The agent runs in the background rather than blocking its spawner
 --- @field task_id string Id of the tool call that spawned the agent
@@ -191,7 +199,7 @@ AgentClient.ERROR_CODES = {
 --- providers that keep such a record override this.
 --- @param _session_id string The root session
 --- @param _child_id string The subagent's child session id
---- @return agentic.acp.SubagentRecord|nil record Nil while there is none
+--- @return agentic.SubagentRecord|nil record Nil while there is none
 function AgentClient:subagent_record(_session_id, _child_id)
     return nil
 end
@@ -204,7 +212,7 @@ function AgentClient:name(_session_id)
     return nil
 end
 
---- @alias agentic.acp.HookRecordGroup
+--- @alias agentic.HookRecordGroup
 --- | "context" context a hook delivered to the model
 --- | "passed" ran to completion with nothing to report; the body is empty
 --- | "stray" stdout the model did not see
@@ -212,23 +220,23 @@ end
 --- | "failure" timed out, exited non-zero with an error, or its output was rejected
 --- | "verbatim" the provider's own record of it did not parse; the body is that record
 
---- Where a record the provider wrote outside the ACP feed belongs: right
+--- Where a record the provider wrote outside the event feed belongs: right
 --- after what it happened with. None set: nowhere in particular.
---- @class agentic.acp.Anchor
+--- @class agentic.Anchor
 --- @field tool_call_id? string After this tool call; may name a call the client never saw
 --- @field after_prompt? boolean After the last prompt
 --- @field after_compaction? boolean After the last compaction
 
---- Hook activity a provider recorded outside the ACP feed.
---- @class agentic.acp.HookRecord : agentic.acp.Anchor
---- @field group agentic.acp.HookRecordGroup
+--- Hook activity a provider recorded outside the event feed.
+--- @class agentic.HookRecord : agentic.Anchor
+--- @field group agentic.HookRecordGroup
 --- @field body string[]
 --- @field hook_name? string The hook's configured name, e.g. `PreToolUse:Bash`
 --- @field command? string The hook's invocation, when the record is of one run
 --- @field duration_ms? number How long that run took
---- @field outcome? agentic.acp.HookOutcome What the hook did, when it did more than report
+--- @field outcome? agentic.HookOutcome What the hook did, when it did more than report
 
---- @alias agentic.acp.HookOutcome
+--- @alias agentic.HookOutcome
 --- | "blocked" the hook returned a blocking error; the model received its reason
 --- | "stopped" the hook ended the turn
 --- | "allowed" the hook approved the tool call
@@ -237,38 +245,38 @@ end
 --- | "deferred" the hook deferred the tool call to the host
 
 --- A file the provider added to the model's context without a tool call.
---- @class agentic.acp.LoadedFile : agentic.acp.Anchor
+--- @class agentic.LoadedFile : agentic.Anchor
 --- @field path string Absolute
 
 --- Skills the provider made available to the model during the session.
---- @class agentic.acp.DiscoveredSkills : agentic.acp.Anchor
+--- @class agentic.DiscoveredSkills : agentic.Anchor
 --- @field title string The row announcing the skills
 --- @field body string[] One row per skill
 
 --- A message the session received from another session or a subagent.
---- @class agentic.acp.ReceivedMessage
+--- @class agentic.ReceivedMessage
 --- @field message_id string
 --- @field text string
 --- @field sender_id? string The sending subagent's id, as the provider names it
 --- @field sender_name? string The display name the provider gave the sender
 
---- `tool_call` carries fields of a tool call that the ACP feed left out.
+--- `tool_call` carries fields of a tool call that the event feed left out.
 ---
 --- Stored in the chat history as drained, so renaming a field needs a
 --- migration in `ChatHistory.from_data`.
---- @alias agentic.acp.SideRecord
---- | { kind: "hook", hook: agentic.acp.HookRecord }
---- | { kind: "loaded_file", loaded_file: agentic.acp.LoadedFile }
---- | { kind: "discovered_skills", discovered_skills: agentic.acp.DiscoveredSkills }
+--- @alias agentic.SideRecord
+--- | { kind: "hook", hook: agentic.HookRecord }
+--- | { kind: "loaded_file", loaded_file: agentic.LoadedFile }
+--- | { kind: "discovered_skills", discovered_skills: agentic.DiscoveredSkills }
 --- | { kind: "tool_call", tool_call: agentic.ui.MessageWriter.ToolCallBase }
---- | { kind: "received_message", received_message: agentic.acp.ReceivedMessage }
+--- | { kind: "received_message", received_message: agentic.ReceivedMessage }
 
---- Records the provider wrote outside the ACP feed since the last call, for
+--- Records the provider wrote outside the event feed since the last call, for
 --- the session or for one of its subagents. Adapters for providers that keep
 --- such records override this.
 --- @param _session_id string The root session
 --- @param _child_id string|nil A subagent's child session id
---- @return agentic.acp.SideRecord[]
+--- @return agentic.SideRecord[]
 function AgentClient:drain_side_records(_session_id, _child_id)
     return {}
 end
@@ -284,7 +292,7 @@ end
 --- The task id an update is tagged with: the id of the tool call that gave
 --- its subagent its current work, the one that spawned it or one that
 --- resumed it. Adapters for providers that tag subagent updates override this.
---- @param _update agentic.acp.SessionUpdateMessage
+--- @param _update agentic.MessageChunk
 --- @return string|nil task_id Nil for an update that is not a subagent's
 function AgentClient:subagent_task_id(_update)
     return nil
@@ -293,7 +301,7 @@ end
 --- The task id of the launch a session message replies to. Nil by default: a
 --- launch's reply and a subagent's hand-back both go from child to parent,
 --- and only a provider's message ids can tell them apart.
---- @param _update agentic.acp.SessionMessage
+--- @param _update agentic.SessionMessage
 --- @return string|nil task_id Nil when it is not a launch's reply
 function AgentClient:launch_reply_task(_update)
     return nil
@@ -307,7 +315,7 @@ function AgentClient:exec_shell()
 end
 
 --- One usage-limit window the provider reported.
---- @class agentic.acp.BudgetWindow
+--- @class agentic.BudgetWindow
 --- @field label string Short name of the window, e.g. "5h", "7d"
 --- @field utilization number Fraction 0-1 of the window used
 --- @field resets_at number Epoch seconds when the window refills
@@ -315,8 +323,8 @@ end
 --- @field state "ok"|"warning"|"exhausted"
 
 --- The usage-limit windows a usage update reports, shortest window first.
---- @param _update agentic.acp.UsageUpdate
---- @return agentic.acp.BudgetWindow[]|nil windows Nil when the update reports none
+--- @param _update agentic.Usage
+--- @return agentic.BudgetWindow[]|nil windows Nil when the update reports none
 function AgentClient:budget_windows(_update)
     return nil
 end
@@ -348,7 +356,7 @@ function AgentClient:claude_config_dir()
 end
 
 --- The plan file a permission request asks approval for.
---- @param _request agentic.acp.RequestPermission
+--- @param _request agentic.RequestPermission
 --- @return string|nil path Absolute path; nil when the request names none
 function AgentClient:plan_file(_request)
     return nil

@@ -52,7 +52,7 @@ describe("agentic.ui.PermissionFloat", function()
         --- @type agentic.ui.PermissionFloat
         local float
 
-        --- @return agentic.acp.PermissionOption[]
+        --- @return agentic.PermissionOption[]
         local function make_options()
             return {
                 {

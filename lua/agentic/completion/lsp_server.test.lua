@@ -83,8 +83,8 @@ describe("agentic.completion.LspServer", function()
 
     describe("slash command completion", function()
         before_each(function()
-            local SlashCommands = require("agentic.acp.slash_commands")
-            --- @type agentic.acp.AvailableCommand[]
+            local SlashCommands = require("agentic.slash_commands")
+            --- @type agentic.AvailableCommand[]
             local commands = {
                 { name = "context", description = "Show context usage" },
                 { name = "plan", description = "Create a plan" },
@@ -230,8 +230,8 @@ describe("agentic.completion.LspServer", function()
 
     describe("bare word slash command completion", function()
         before_each(function()
-            local SlashCommands = require("agentic.acp.slash_commands")
-            --- @type agentic.acp.AvailableCommand[]
+            local SlashCommands = require("agentic.slash_commands")
+            --- @type agentic.AvailableCommand[]
             local commands = {
                 { name = "pymol", description = "Load PyMOL skill" },
                 { name = "plan", description = "Create a plan" },

@@ -6,7 +6,7 @@ local NS_CHECKBOX = vim.api.nvim_create_namespace("agentic_todo_checkbox")
 --- @field _get_bufnr fun(): integer|nil
 --- @field _on_change fun(todoList: agentic.ui.TodoList)
 --- @field _on_close fun()
---- @field _entries agentic.acp.PlanEntry[] Last rendered entries
+--- @field _entries agentic.PlanEntry[] Last rendered entries
 --- @field completed_count integer
 --- @field total_count integer
 local TodoList = {}
@@ -48,7 +48,7 @@ local STATUS_CHECKBOX = {
 
 --- Store plan entries and render them as a markdown todo list. While
 --- `get_bufnr` gives nil, only stores them: no write, no `on_change`.
---- @param entries agentic.acp.PlanEntry[]
+--- @param entries agentic.PlanEntry[]
 function TodoList:render(entries)
     self._entries = entries
     local lines = {}
@@ -111,7 +111,7 @@ end
 
 --- Scroll the window showing `bufnr` to show at least 2 non-completed items.
 --- @param bufnr integer
---- @param entries agentic.acp.PlanEntry[]
+--- @param entries agentic.PlanEntry[]
 function TodoList:_scroll_to_non_completed(bufnr, entries)
     local wins = vim.fn.win_findbuf(bufnr)
     if #wins == 0 then

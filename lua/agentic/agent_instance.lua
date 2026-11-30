@@ -1,7 +1,7 @@
 local Config = require("agentic.config")
 local Logger = require("agentic.utils.logger")
 
---- @class agentic.acp.AgentInstance
+--- @class agentic.AgentInstance
 local AgentInstance = {}
 
 --- The client for attended sessions, and the one for unattended sessions

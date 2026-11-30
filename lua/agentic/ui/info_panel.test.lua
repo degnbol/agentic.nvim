@@ -10,7 +10,7 @@ local HOUR = 3600
 --- A five-hour window resetting `reset_in` seconds after `NOW`.
 --- @param utilization number
 --- @param reset_in number
---- @return agentic.acp.BudgetWindow
+--- @return agentic.BudgetWindow
 local function five_hour(utilization, reset_in)
     return {
         label = "5h",
@@ -336,7 +336,7 @@ describe("agentic.ui.InfoPanel", function()
 
         it("aligns the columns of the windows", function()
             local short = five_hour(0.43, 2 * HOUR + 52 * 60)
-            --- @type agentic.acp.BudgetWindow
+            --- @type agentic.BudgetWindow
             local long = {
                 label = "7d",
                 utilization = 0.96,

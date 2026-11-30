@@ -164,7 +164,7 @@ function M.instrument(out_path, test_file)
     local PermissionRules = require("agentic.utils.permission_rules")
     local PermissionStructured = require("agentic.utils.permission_structured")
     local PermissionManager = require("agentic.ui.permission_manager")
-    local AcpKind = require("agentic.utils.acp_kind")
+    local ToolKind = require("agentic.utils.tool_kind")
 
     local tmp_root = vim.fs.dirname(vim.fn.tempname())
     local real_root = vim.uv.fs_realpath(tmp_root)
@@ -536,7 +536,7 @@ function M.instrument(out_path, test_file)
     wrap(PermissionManager, "decide", function(a, r)
         local pm, kind, tool_call, diff, cwd = a[1], a[2], a[3], a[4], a[5]
         local raw = tool_call.rawInput or {}
-        local kind_lc = AcpKind.normalise(kind)
+        local kind_lc = ToolKind.normalise(kind)
         local tool
         if raw.command then
             tool = "bash"

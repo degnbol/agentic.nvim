@@ -33,7 +33,7 @@ local function fire_changed()
 end
 
 --- Whether any of `windows` has not reset at `now`.
---- @param windows agentic.acp.BudgetWindow[]
+--- @param windows agentic.BudgetWindow[]
 --- @param now integer Epoch seconds
 --- @return boolean
 local function any_pending(windows, now)
@@ -95,7 +95,7 @@ end
 --- @param next_history agentic.BudgetHistory
 local function apply(next_history)
     history = next_history
-    --- @type agentic.acp.BudgetWindow[]
+    --- @type agentic.BudgetWindow[]
     local windows = {}
     for _, entry in pairs(history.windows) do
         table.insert(windows, entry.window)
@@ -146,7 +146,7 @@ end
 --- Record a report of the windows at `now`: merge it into the history, and
 --- into the shared file if there is one. Rewrites the file whenever it lacks
 --- part of the result, so samples lost to a concurrent write are restored.
---- @param windows agentic.acp.BudgetWindow[]
+--- @param windows agentic.BudgetWindow[]
 --- @param now integer Epoch seconds
 function Budget.record(windows, now)
     local merged =
@@ -173,7 +173,7 @@ function Budget.record(windows, now)
 end
 
 --- Fraction of `window_s` passed at `now`, clamped to 0-1.
---- @param window agentic.acp.BudgetWindow
+--- @param window agentic.BudgetWindow
 --- @param now integer Epoch seconds
 --- @return number
 function Budget.elapsed(window, now)
@@ -182,7 +182,7 @@ function Budget.elapsed(window, now)
 end
 
 --- Seconds until the window refills, 0 once `resets_at` has passed.
---- @param window agentic.acp.BudgetWindow
+--- @param window agentic.BudgetWindow
 --- @param now integer Epoch seconds
 --- @return integer
 function Budget.resets_in(window, now)
@@ -197,7 +197,7 @@ end
 --- falls in the span. `known` is the span's length in seconds without the
 --- time that is blocked, or whose usage is unknown: before the window's start
 --- without a `previous`, or before `previous`'s first sample.
---- @param window agentic.acp.BudgetWindow
+--- @param window agentic.BudgetWindow
 --- @param previous agentic.BudgetHistory.Span|nil The window that reset before `window`, ignored unless it reset at or before `window`'s start
 --- @param blocked agentic.Interval[] Times when the account could not be used
 --- @param now integer Epoch seconds
@@ -239,7 +239,7 @@ function Budget.trailing_rate(window, previous, blocked, now)
 end
 
 --- `trailing_rate` of the window with the recorded history.
---- @param window agentic.acp.BudgetWindow
+--- @param window agentic.BudgetWindow
 --- @param now integer Epoch seconds
 --- @return number|nil rate
 function Budget.rate(window, now)
@@ -254,7 +254,7 @@ end
 
 --- Projected utilization of the window at its reset, at `Budget.rate`. Above
 --- 1 the limit is hit before the reset.
---- @param window agentic.acp.BudgetWindow
+--- @param window agentic.BudgetWindow
 --- @param now integer Epoch seconds
 --- @return number|nil pace Nil when the rate is nil
 function Budget.pace(window, now)
@@ -265,7 +265,7 @@ end
 --- Seconds from `now` until the window's utilization reaches 1 at
 --- `Budget.rate`, rounded to the nearest. Less than `Budget.resets_in` when
 --- the pace is above 1.
---- @param window agentic.acp.BudgetWindow
+--- @param window agentic.BudgetWindow
 --- @param now integer Epoch seconds
 --- @return integer|nil seconds Nil when the rate is nil or 0, or the window is used up
 function Budget.limit_in(window, now)
@@ -300,7 +300,7 @@ end
 
 --- The window's state at `now`: "ok" once `resets_at` has passed, else the
 --- provider's state, raised from "ok" to "warning" when the pace is above 1.
---- @param window agentic.acp.BudgetWindow
+--- @param window agentic.BudgetWindow
 --- @param now integer Epoch seconds
 --- @return "ok"|"warning"|"exhausted"
 function Budget.state(window, now)
@@ -334,7 +334,7 @@ end
 function Budget.statusline(opts)
     opts = opts or {}
     local now = opts.now or os.time()
-    --- @type agentic.acp.BudgetWindow[]
+    --- @type agentic.BudgetWindow[]
     local windows = vim.g.agentic_budget or {}
     local items = {}
     for _, window in ipairs(windows) do

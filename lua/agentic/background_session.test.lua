@@ -9,7 +9,7 @@ local MiniTest = require("mini.test")
 local REQUEST_CWD = vim.fn.tempname()
 
 describe("agentic.BackgroundSession", function()
-    local AgentInstance = require("agentic.acp.agent_instance")
+    local AgentInstance = require("agentic.agent_instance")
     local BackgroundSession = require("agentic.background_session")
     local ChatHistory = require("agentic.ui.chat_history")
     local ChatWidget = require("agentic.ui.chat_widget")
@@ -168,15 +168,14 @@ describe("agentic.BackgroundSession", function()
 
     --- @param text string
     local function message(text)
-        client.handlers.on_session_update({
-            sessionUpdate = "agent_message_chunk",
+        client.handlers.on_message_chunk({
             content = { type = "text", text = text },
         })
     end
 
     --- @param id string
     --- @param command string
-    --- @return agentic.acp.RequestPermission
+    --- @return agentic.RequestPermission
     local function shell_request(id, command)
         return {
             sessionId = "bg-1",

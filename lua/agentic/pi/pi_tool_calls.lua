@@ -4,7 +4,7 @@ local FileSystem = require("agentic.utils.file_system")
 --- @class agentic.pi.PiToolCalls
 local M = {}
 
---- @type table<string, agentic.acp.ToolKind>
+--- @type table<string, agentic.ToolKind>
 local KINDS = {
     bash = "execute",
     read = "read",
@@ -15,9 +15,9 @@ local KINDS = {
     ls = "search",
 }
 
---- The ACP tool kind of a pi tool.
+--- The tool kind of a pi tool.
 --- @param tool_name string
---- @return agentic.acp.ToolKind
+--- @return agentic.ToolKind
 function M.kind(tool_name)
     return KINDS[tool_name] or "other"
 end

@@ -5,7 +5,7 @@ description:
   transcripts, the blocking/background mode (predicted vs confirmed), and how
   they differ from background sessions. Use when editing `subagents.lua`,
   `ui/subagent_transcript.lua`, `background_session.lua`, `SubagentInfo`/`SubagentMode` in
-  `message_writer.lua`, the adapters' subagent overrides (`subagent_*`,
+  `message_writer.lua`, the `AgentClient` subagent methods (`subagent_*`,
   `launch_reply_task`), or when designing or discussing any subagent UI
   ("running subagents", "background subagent", "blocking subagent",
   "foreground", "transcript", "child session", "SendMessage",
@@ -22,13 +22,13 @@ vocabulary and the cross-file map.
 
 | Term | Meaning | Defined at |
 | --- | --- | --- |
-| subagent | An agent the main agent (or another subagent) spawned with its Agent/Task tool, run as an ACP child session | `agentic.Subagents` |
+| subagent | An agent the main agent (or another subagent) spawned with its Agent/Task tool, run as a child session | `agentic.Subagents` |
 | child id | The child session id; the key of `Subagents._agents` | `agentic.Subagents.Agent` |
-| task id | The id of the tool call that gave a subagent its work (spawn or resume). The spawning one keys its history rows (`agent_key`) | `ACPClient:subagent_task_id`, `Subagents:agent_key` |
+| task id | The id of the tool call that gave a subagent its work (spawn or resume). The spawning one keys its history rows (`agent_key`) | `AgentClient:subagent_task_id`, `Subagents:agent_key` |
 | launch block | The `SubAgent` tool call block in the parent's view (the chat, or the spawning subagent's transcript) | `Subagents:_open_agent` |
 | transcript | A subagent's own chat-style buffer | `agentic.ui.SubagentTranscript` |
 | mode | `blocking` or `background`, the only two values | `agentic.ui.MessageWriter.SubagentMode` |
-| predicted / confirmed | `SubagentInfo.confirmed`: false while the mode is the adapter's guess (`subagent_predicted_mode`, set by provider config `subagents.force_background`), true once `Subagents:read_record` reads the SDK's record | `agentic.ui.MessageWriter.SubagentInfo` |
+| predicted / confirmed | `SubagentInfo.confirmed`: false while the mode is the client's guess (`subagent_predicted_mode`, set by provider config `subagents.force_background`), true once `Subagents:read_record` reads the SDK's record | `agentic.ui.MessageWriter.SubagentInfo` |
 | open (running) | The subagent is working. A turn's end does not close it | `Subagents:update`, `close_all`, `forget` |
 
 "foreground" is not a plugin mode. It is the SDK's word for blocking (the
@@ -56,16 +56,17 @@ the pi process, and no transcript shows them yet.
 
 ## Event flow
 
-`ACPClient` records each announced child under its root session; every update
-then reaches the root's subscriber with the session it arrived on as
-`source_session_id`.
+A client sends a child's events to the root session's handlers
+(`agentic.AgentClient.ClientHandlers`), with the session each arrived on as
+`source_session_id`. No `PiClient` path sends the subagent events yet.
 
-| Event | Handler |
+| Handler | Goes to |
 | --- | --- |
-| `subagent_update` | `Subagents:update` (announce, relabel, start, end) |
-| `session_message` | `Subagents:message` |
-| A child's tool calls | `Subagents:claim_tool_call` → its transcript |
-| A child's chunks | `Subagents:agent_of_chunk` → its transcript |
+| `on_subagent_update` | `Subagents:update` (announce, relabel, start, end) |
+| `on_session_message` | `Subagents:message` |
+| `on_tool_call` of a child | `Subagents:claim_tool_call` → its transcript |
+| `on_message_chunk`, `on_thought_chunk` of a child | `Subagents:agent_of_chunk` → its transcript |
+| `on_config_options` of a child | `Subagents:set_config_options` |
 
 Which calls a stop or an end marks: `provider-system` skill § Tool call
 lifecycle.

@@ -1,4 +1,4 @@
-local CanonicalToolCall = require("agentic.acp.canonical_tool_call")
+local CanonicalToolCall = require("agentic.canonical_tool_call")
 local Duration = require("agentic.utils.duration")
 local MarkdownGuard = require("agentic.utils.markdown_guard")
 local TextWrap = require("agentic.utils.text_wrap")

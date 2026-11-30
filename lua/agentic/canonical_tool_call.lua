@@ -1,8 +1,8 @@
-local AcpKind = require("agentic.utils.acp_kind")
+local ToolKind = require("agentic.utils.tool_kind")
 local TextWrap = require("agentic.utils.text_wrap")
 
 --- Canonical form of tool call messages.
---- @class agentic.acp.CanonicalToolCall
+--- @class agentic.CanonicalToolCall
 local M = {}
 
 --- Split a trailing `(N - M)` line range off a read argument.
@@ -43,7 +43,7 @@ end
 --- @return T split a shallow copy of `message`
 function M.split_read_range(message, kind)
     local split = vim.tbl_extend("force", {}, message)
-    if AcpKind.normalise(kind) == "read" and message.argument then
+    if ToolKind.normalise(kind) == "read" and message.argument then
         local path, range = M.parse_read_range(message.argument)
         if path then
             split.argument = path
@@ -103,7 +103,7 @@ local STOP_REASON_WORDS = {
     error = "failed",
 }
 
---- The word for how a run ended with an ACP stop reason: `completed`,
+--- The word for how a run ended with a stop reason: `completed`,
 --- `interrupted`, `failed`, else the reason itself (`max_tokens`, …).
 --- @param reason string
 --- @return string
@@ -139,7 +139,7 @@ end
 --- @return T normalised a shallow copy of `message`
 function M.normalise(message, kind)
     local normalised = M.split_read_range(message, kind)
-    if AcpKind.normalise(kind) == "execute" and normalised.body then
+    if ToolKind.normalise(kind) == "execute" and normalised.body then
         normalised.body = TextWrap.fenced_inner(normalised.body)
             or normalised.body
     end

@@ -3,7 +3,7 @@ local assert = require("tests.helpers.assert")
 local spy = require("tests.helpers.spy")
 
 local AgentClient = require("agentic.agent_client")
-local AgentConfigOptions = require("agentic.acp.agent_config_options")
+local AgentConfigOptions = require("agentic.agent_config_options")
 local AgentView = require("agentic.ui.agent_view")
 local ChatHistory = require("agentic.ui.chat_history")
 local FileSystem = require("agentic.utils.file_system")
@@ -16,7 +16,7 @@ local Logger = require("agentic.utils.logger")
 local MiniTest = require("mini.test")
 local SessionManager = require("agentic.session_manager")
 local Subagents = require("agentic.subagents")
-local UsageLimit = require("agentic.acp.usage_limit")
+local UsageLimit = require("agentic.usage_limit")
 
 local last_id = 0
 
@@ -188,7 +188,7 @@ local function with_commands(session)
 end
 
 describe("agentic.SessionManager", function()
-    describe("_on_session_update: config_option_update", function()
+    describe("_on_config_options", function()
         --- @type TestSpy
         local render_header_spy
         --- @type agentic.SessionManager
@@ -217,7 +217,7 @@ describe("agentic.SessionManager", function()
                     render_header = render_header_spy,
                     buf_nrs = { agent = test_bufnr },
                 },
-                _on_session_update = SessionManager._on_session_update,
+                _on_config_options = SessionManager._on_config_options,
                 render_info = function() end,
                 _update_chat_header = SessionManager._update_chat_header,
                 _handle_new_config_options = SessionManager._handle_new_config_options,
@@ -229,28 +229,25 @@ describe("agentic.SessionManager", function()
         end)
 
         it("sets config options without touching the header", function()
-            --- @type agentic.acp.ConfigOptionsUpdate
-            local update = {
-                sessionUpdate = "config_option_update",
-                configOptions = {
-                    {
-                        id = "mode-1",
-                        category = "mode",
-                        currentValue = "plan",
-                        description = "Mode",
-                        name = "Mode",
-                        options = {
-                            {
-                                value = "plan",
-                                name = "Plan",
-                                description = "",
-                            },
+            --- @type agentic.ConfigOption[]
+            local options = {
+                {
+                    id = "mode-1",
+                    category = "mode",
+                    currentValue = "plan",
+                    description = "Mode",
+                    name = "Mode",
+                    options = {
+                        {
+                            value = "plan",
+                            name = "Plan",
+                            description = "",
                         },
                     },
                 },
             }
 
-            session:_on_session_update(update)
+            session:_on_config_options(options)
 
             assert.is_not_nil(session.config_options.mode)
             assert.equal("plan", session.config_options.mode.currentValue)
@@ -298,7 +295,7 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("_on_session_update: compaction", function()
+    describe("_on_compaction", function()
         --- @type agentic.ui.MessageWriter.Notice[]
         local notices
         --- @type TestStub
@@ -316,8 +313,7 @@ describe("agentic.SessionManager", function()
                     end,
                 },
                 _turn_open = SessionManager._turn_open,
-                _on_compaction_update = SessionManager._on_compaction_update,
-                _on_session_update = SessionManager._on_session_update,
+                _on_compaction = SessionManager._on_compaction,
             } --[[@as agentic.SessionManager]]
             return session
         end
@@ -334,12 +330,10 @@ describe("agentic.SessionManager", function()
             "writes a compaction's start, then its end with the summary",
             function()
                 local session = make_session()
-                session:_on_session_update({
-                    sessionUpdate = "compaction_update",
+                session:_on_compaction({
                     status = "in_progress",
                 })
-                session:_on_session_update({
-                    sessionUpdate = "compaction_update",
+                session:_on_compaction({
                     status = "completed",
                     summary = "Line one\nLine two\n",
                 })
@@ -351,8 +345,7 @@ describe("agentic.SessionManager", function()
         )
 
         it("writes a cancelled compaction with no summary", function()
-            make_session():_on_session_update({
-                sessionUpdate = "compaction_update",
+            make_session():_on_compaction({
                 status = "cancelled",
             })
 
@@ -361,8 +354,7 @@ describe("agentic.SessionManager", function()
         end)
 
         it("shows why a compaction failed", function()
-            make_session():_on_session_update({
-                sessionUpdate = "compaction_update",
+            make_session():_on_compaction({
                 status = "failed",
                 error = "Prompt too long",
             })
@@ -373,7 +365,7 @@ describe("agentic.SessionManager", function()
         end)
 
         it("resets is_generating on reset mid-turn", function()
-            local SlashCommands = require("agentic.acp.slash_commands")
+            local SlashCommands = require("agentic.slash_commands")
             local stubs = {
                 spy.stub(SlashCommands, "setCommands"),
             }
@@ -430,7 +422,7 @@ describe("agentic.SessionManager", function()
     end)
 
     describe("_reset_conversation", function()
-        local SlashCommands = require("agentic.acp.slash_commands")
+        local SlashCommands = require("agentic.slash_commands")
         local noop = function() end
 
         --- @type TestStub[]
@@ -572,15 +564,10 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("_on_session_update: usage_update", function()
-        --- @param fields table|nil Extra usage_update fields (cost, _meta)
-        --- @return agentic.acp.UsageUpdate
-        local function usage_update(fields)
-            return vim.tbl_extend("force", {
-                sessionUpdate = "usage_update",
-                used = 1000,
-                size = 200000,
-            }, fields or {}) --[[@as agentic.acp.UsageUpdate]]
+    describe("_on_usage", function()
+        --- @return agentic.Usage
+        local function usage()
+            return { used = 1000, size = 200000 }
         end
 
         --- @type TestStub
@@ -594,7 +581,7 @@ describe("agentic.SessionManager", function()
             record_stub:revert()
         end)
 
-        --- @param windows agentic.acp.BudgetWindow[]|nil What the agent reports
+        --- @param windows agentic.BudgetWindow[]|nil What the agent reports
         --- @return agentic.SessionManager
         local function make_session(windows)
             return {
@@ -604,7 +591,7 @@ describe("agentic.SessionManager", function()
                     end,
                 },
                 _update_chat_header = function() end,
-                _on_session_update = SessionManager._on_session_update,
+                _on_usage = SessionManager._on_usage,
                 render_info = function() end,
             } --[[@as agentic.SessionManager]]
         end
@@ -620,13 +607,13 @@ describe("agentic.SessionManager", function()
                 },
             }
 
-            make_session(windows):_on_session_update(usage_update())
+            make_session(windows):_on_usage(usage())
 
             assert.same(windows, record_stub.calls[1][1])
         end)
 
         it("records nothing when the agent reports no windows", function()
-            make_session(nil):_on_session_update(usage_update())
+            make_session(nil):_on_usage(usage())
 
             assert.spy(record_stub).was.called(0)
         end)
@@ -639,7 +626,7 @@ describe("agentic.SessionManager", function()
                 cost = { amount = 1.5, currency = "USD" },
             }
 
-            session:_on_session_update(usage_update())
+            session:_on_usage(usage())
 
             assert.equal(1.5, session._usage.cost.amount)
         end)
@@ -651,7 +638,7 @@ describe("agentic.SessionManager", function()
                 used_at_render = this._usage.used
             end
 
-            session:_on_session_update(usage_update())
+            session:_on_usage(usage())
 
             assert.equal(1000, used_at_render)
         end)
@@ -660,7 +647,7 @@ describe("agentic.SessionManager", function()
         -- reachable to unwedge one. A load that never completes would
         -- otherwise defer every submit into the fresh session.
         it("opens every session gate on /new", function()
-            local SlashCommands = require("agentic.acp.slash_commands")
+            local SlashCommands = require("agentic.slash_commands")
             local stubs = {
                 spy.stub(SlashCommands, "setCommands"),
             }
@@ -823,7 +810,6 @@ describe("agentic.SessionManager", function()
                 _turn_open = SessionManager._turn_open,
                 _build_handlers = SessionManager._build_handlers,
                 _grant_command = { apply_defaults = noop },
-                _on_session_update = noop,
                 _on_tool_call = noop,
                 _on_tool_call_update = noop,
             } --[[@as agentic.SessionManager]])))
@@ -1377,7 +1363,7 @@ describe("agentic.SessionManager", function()
     end)
 
     describe("model announce", function()
-        --- @param models table<string, agentic.acp.ConfigOption.Option>
+        --- @param models table<string, agentic.ConfigOption.Option>
         --- @param current { model_id?: string, thought_level?: string }|nil
         local function make_session(models, current)
             current = current or {}
@@ -1491,9 +1477,9 @@ describe("agentic.SessionManager", function()
         end)
 
         --- @param current string
-        --- @return agentic.acp.ConfigOption
+        --- @return agentic.ConfigOption
         local function model_option(current)
-            --- @type agentic.acp.ConfigOption
+            --- @type agentic.ConfigOption
             local option = {
                 id = "model",
                 category = "model",
@@ -1888,9 +1874,9 @@ describe("agentic.SessionManager", function()
 
         --- The mode option with `current` as its value.
         --- @param current string
-        --- @return agentic.acp.ConfigOption
+        --- @return agentic.ConfigOption
         local function mode_option(current)
-            --- @type agentic.acp.ConfigOption
+            --- @type agentic.ConfigOption
             local option = {
                 id = "mode",
                 name = "Mode",
@@ -2049,7 +2035,7 @@ describe("agentic.SessionManager", function()
                 function() end
             )
             --- @param level string
-            --- @return agentic.acp.ConfigOption[]
+            --- @return agentic.ConfigOption[]
             local function options_at(level)
                 return {
                     {
@@ -2418,11 +2404,11 @@ describe("agentic.SessionManager", function()
         --- @param block table|nil Tracker for the requesting tool call
         --- @param new_session fun()|nil Stub for `session.new_session`
         --- @param plan_file string|nil The plan file the request names
-        --- @return agentic.acp.RequestPermission request as add_request saw it
+        --- @return agentic.RequestPermission request as add_request saw it
         --- @return fun(option_id: string) choose What a pick in the prompt calls
         --- @return agentic.SessionManager session
         local function request_for(block, new_session, plan_file)
-            --- @type agentic.acp.RequestPermission
+            --- @type agentic.RequestPermission
             local seen
             --- @type fun(option_id: string)
             local choose
@@ -2592,10 +2578,10 @@ describe("agentic.SessionManager", function()
         --- @param records table[] hook records, or side records as they are
         --- @return agentic.SessionManager
         --- @return agentic.ui.MessageWriter.HookBlock[] written one per write_hook_block call
-        --- @return agentic.acp.LoadedFile[] loaded one per write_loaded_file call
+        --- @return agentic.LoadedFile[] loaded one per write_loaded_file call
         --- @return agentic.ui.MessageWriter.HookRow[] rows one per write_hook_row call
         --- @return string[] calls the writer methods called, in order
-        --- @return agentic.acp.DiscoveredSkills[] skills one per write_discovered_skills call
+        --- @return agentic.DiscoveredSkills[] skills one per write_discovered_skills call
         local function make_session(records)
             local sides = vim.tbl_map(function(record)
                 return record.kind and record
@@ -4179,7 +4165,7 @@ describe("agentic.SessionManager", function()
         end)
 
         describe("turn state from the client", function()
-            local ResponseBoundary = require("agentic.acp.response_boundary")
+            local ResponseBoundary = require("agentic.response_boundary")
             --- @type TestStub
             local bell_stub
             --- @type TestStub
@@ -4300,10 +4286,9 @@ describe("agentic.SessionManager", function()
 
                 session:_on_turn_state({ state = "running" })
                 session:_on_agent_chunk({
-                    sessionUpdate = "agent_message_chunk",
                     content = { type = "text", text = "done" },
                     messageId = "m",
-                }, "s-1")
+                }, "agent", "s-1")
                 session:_on_turn_state({
                     state = "idle",
                     stop_reason = "end_turn",
@@ -4724,7 +4709,7 @@ describe("agentic.SessionManager", function()
             end)
 
             it("adds its completion item", function()
-                local SlashCommands = require("agentic.acp.slash_commands")
+                local SlashCommands = require("agentic.slash_commands")
                 local bufnr = vim.api.nvim_create_buf(false, true)
                 MiniTest.finally(function()
                     vim.api.nvim_buf_delete(bufnr, { force = true })
@@ -5120,7 +5105,7 @@ describe("agentic.SessionManager", function()
     end)
 
     describe("permission memory", function()
-        local SlashCommands = require("agentic.acp.slash_commands")
+        local SlashCommands = require("agentic.slash_commands")
         local MessageWriter = require("agentic.ui.message_writer")
         local PermissionManager = require("agentic.ui.permission_manager")
 
@@ -5601,7 +5586,7 @@ describe("agentic.SessionManager", function()
         end)
 
         describe("rejected and ended calls", function()
-            local CanonicalToolCall = require("agentic.acp.canonical_tool_call")
+            local CanonicalToolCall = require("agentic.canonical_tool_call")
             --- @type TestStub[]
             local float_stubs
 
@@ -6152,7 +6137,7 @@ describe("agentic.SessionManager", function()
                     { optionId = "yes", kind = "allow_once", name = "Yes" },
                     { optionId = "no", kind = "reject_once", name = "No" },
                 },
-            } --[[@as agentic.acp.RequestPermission]]
+            } --[[@as agentic.RequestPermission]]
 
             before_each(function()
                 clocks = RunClocks:new(5000, function() end)
@@ -6942,7 +6927,7 @@ describe("agentic.SessionManager", function()
     end)
 
     describe("_sync_history_context", function()
-        --- @param agent_info? agentic.acp.AgentInfo
+        --- @param agent_info? agentic.AgentInfo
         --- @param recorded_version? string
         --- @return agentic.SessionManager
         local function make_session(agent_info, recorded_version)
@@ -7052,8 +7037,8 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("_on_session_update: agent_message_chunk", function()
-        local ResponseBoundary = require("agentic.acp.response_boundary")
+    describe("_on_agent_chunk", function()
+        local ResponseBoundary = require("agentic.response_boundary")
 
         --- @type agentic.SessionManager
         local session
@@ -7068,7 +7053,7 @@ describe("agentic.SessionManager", function()
         --- @type string[]
         local main_calls
         --- The task id each update is tagged with.
-        --- @type table<agentic.acp.AgentMessageChunk, string>
+        --- @type table<agentic.MessageChunk, string>
         local tags = {}
 
         before_each(function()
@@ -7122,11 +7107,10 @@ describe("agentic.SessionManager", function()
         --- @param message_id string|vim.NIL
         --- @param text string
         --- @param task_id string|nil Tags the chunk as subagent content
-        --- @return agentic.acp.AgentMessageChunk
+        --- @return agentic.MessageChunk
         local function chunk(message_id, text, task_id)
-            --- @type agentic.acp.AgentMessageChunk
+            --- @type agentic.MessageChunk
             local update = {
-                sessionUpdate = "agent_message_chunk",
                 content = { type = "text", text = text },
                 messageId = message_id,
             }
@@ -7146,10 +7130,10 @@ describe("agentic.SessionManager", function()
         end
 
         it("marks the first text of a new response", function()
-            session:_on_session_update(chunk("X", "reviewer."))
-            session:_on_session_update(chunk(vim.NIL, " more"))
-            session:_on_session_update(chunk("Y", "\n"))
-            session:_on_session_update(chunk("Y", "Next"))
+            session:_on_agent_chunk(chunk("X", "reviewer."), "agent")
+            session:_on_agent_chunk(chunk(vim.NIL, " more"), "agent")
+            session:_on_agent_chunk(chunk("Y", "\n"), "agent")
+            session:_on_agent_chunk(chunk("Y", "Next"), "agent")
 
             assert.same({
                 { "reviewer.", false },
@@ -7163,18 +7147,18 @@ describe("agentic.SessionManager", function()
         end)
 
         it("leaves the update it was given unchanged", function()
-            session:_on_session_update(chunk("X", "a"))
+            session:_on_agent_chunk(chunk("X", "a"), "agent")
             local update = chunk("Y", "\nb")
 
-            session:_on_session_update(update)
+            session:_on_agent_chunk(update, "agent")
 
             assert.equal("\nb", update.content.text)
         end)
 
         it("tracks subagent responses apart from the main agent's", function()
-            session:_on_session_update(chunk("X", "main"))
-            session:_on_session_update(chunk("S1", "sub", "task"))
-            session:_on_session_update(chunk("S2", "next", "task"))
+            session:_on_agent_chunk(chunk("X", "main"), "agent")
+            session:_on_agent_chunk(chunk("S1", "sub", "task"), "agent")
+            session:_on_agent_chunk(chunk("S2", "next", "task"), "agent")
 
             assert.same({ { "main", false } }, writes(main_write))
             assert.same(
@@ -7185,34 +7169,28 @@ describe("agentic.SessionManager", function()
         end)
 
         it("drains hook records before a new response's text", function()
-            session:_on_session_update(chunk("X", "first"))
-            session:_on_session_update(chunk("Y", "reply"))
+            session:_on_agent_chunk(chunk("X", "first"), "agent")
+            session:_on_agent_chunk(chunk("Y", "reply"), "agent")
 
             assert.same({ "first", "drain", "reply" }, main_calls)
         end)
 
         it("does not drain at a subagent's new response", function()
-            session:_on_session_update(chunk("S1", "sub", "task"))
-            session:_on_session_update(chunk("S2", "next", "task"))
+            session:_on_agent_chunk(chunk("S1", "sub", "task"), "agent")
+            session:_on_agent_chunk(chunk("S2", "next", "task"), "agent")
 
             assert.equal(0, drain.call_count)
         end)
 
         it("writes a thought chunk unfiltered", function()
-            session:_on_session_update(chunk("X", "answer"))
-            --- @type agentic.acp.AgentThoughtChunk
-            local thought = {
-                sessionUpdate = "agent_thought_chunk",
-                content = { type = "text", text = "\nhm" },
-                messageId = "Y",
-            }
+            local write_thought = spy.new(function() end)
+            session.main_view.writer.write_thought_chunk = write_thought
+            session:_on_agent_chunk(chunk("X", "answer"), "agent")
 
-            session:_on_session_update(thought)
+            session:_on_agent_chunk(chunk("Y", "\nhm"), "thought")
 
-            assert.same(
-                { { "answer", false }, { "\nhm", nil } },
-                writes(main_write)
-            )
+            assert.same({ { "answer", false } }, writes(main_write))
+            assert.equal("\nhm", write_thought.calls[1][2].content.text)
             assert.equal("thought", session.chat_history.messages[2].type)
         end)
 
@@ -7226,17 +7204,17 @@ describe("agentic.SessionManager", function()
         end
 
         it("writes the chat's chunks live while a turn is open", function()
-            session:_on_session_update(chunk("X", "a"))
+            session:_on_agent_chunk(chunk("X", "a"), "agent")
             session._foreground = "idle"
-            session:_on_session_update(chunk("X", "b"))
+            session:_on_agent_chunk(chunk("X", "b"), "agent")
 
             assert.same({ true, false }, live(main_write))
         end)
 
         it("writes a subagent's chunks live while it is open", function()
-            session:_on_session_update(chunk("S1", "a", "task"))
+            session:_on_agent_chunk(chunk("S1", "a", "task"), "agent")
             session._subagents._agents.c1.open = false
-            session:_on_session_update(chunk("S1", "b", "task"))
+            session:_on_agent_chunk(chunk("S1", "b", "task"), "agent")
 
             assert.same({ true, false }, live(subagent_write))
         end)

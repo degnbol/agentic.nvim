@@ -75,9 +75,6 @@ Facts that shape the design:
   `not_flagged` in Lua; this plan moves it and adds the flagged path.
 - Claude's settings.json is not read (user decision); a user rule is a
   structured rule in the extension's config.
-- Order with `REFACTOR-pi-only.md`: this plan edits Neovim files that its
-  steps 3 and 8 change (`acp/canonical_tool_call.lua`, the load replay);
-  steps 1–3 below land after those.
 
 ## Changes
 

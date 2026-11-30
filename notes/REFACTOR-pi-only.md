@@ -4,11 +4,9 @@ Priority: P3
 Depends:
 
 ## Relevant files
-- `lua/agentic/acp/` — what remains after the ACP client and adapters went
 - `lua/agentic/agent_client.lua`, `lua/agentic/pi/`, `pi/agentic.ts`
-- `lua/agentic/session_manager.lua` — `_on_session_update`, `fork_at_cursor`
+- `lua/agentic/session_manager.lua` — `_build_handlers`, `fork_at_cursor`
 - `lua/agentic/subagents.lua`, `ui/subagent_transcript.lua`
-- `lua/agentic/utils/acp_kind.lua`, `lua/agentic/acp/canonical_tool_call.lua`
 - Skills: `provider-system`, `session-lifecycle`, `subagents`, `permissions`
 - `pi-claude-bridge` (`https://github.com/elidickinson/pi-claude-bridge`): README § Session history, § Provider options, § Hooks written for Claude Code; `src/index.ts` (the provider query options), `src/cc-child.ts` (`CLAUDE_MD_EXCLUDES`, `CC_CHILD_ENV`), `src/rate-limit.ts`
 - pi 1.6.1 docs: `compaction.md`, `configuration.md` (context files, `SYSTEM.md`), `mcp.md`, `extensions.md` § `after_provider_response`, § Custom UI, `rpc-extension-ui.md`; source `src/core/system-prompt.ts` (`buildSystemPromptSections`)
@@ -18,8 +16,8 @@ pi is the only provider: the ACP client and its adapters are gone. Claude
 runs on pi through `pi-claude-bridge`: it uses the Agent SDK with Claude
 Code's own login and system prompt, keeps a Claude Code session file in step
 with pi's history, and pi runs the tools, billed to the plan (dotfiles
-`config/pi/install.sh`). What remains of the ACP layer serves pi under ACP
-names (step 8), or has no pi user yet (step 7).
+`config/pi/install.sh`). What remains of the ACP layer has no pi user yet
+(step 7).
 
 The bridge uses Claude Code as the model client only. It starts Claude Code
 with `tools: []`, `permissionMode: "bypassPermissions"`, user settings only,
@@ -38,20 +36,6 @@ supplies today is therefore absent, or comes from somewhere else (step 9).
    `session_roots` (Project skills). With no row: `exec_shell` and `name`,
    which `PiClient` could answer, and `ErrorReport`'s text heuristics,
    written for claude-agent-acp's error text.
-
-### Rename
-8. ACP-named shapes that stay as the plugin's own vocabulary get neutral
-   names: `agentic.acp.*` types → `agentic.*`, `AcpKind` → `ToolKind`,
-   the rest of `lua/agentic/acp/` out of `acp/` (the transport to
-   `lua/agentic/pi/`). `PiClient` calls one handler
-   per event (`on_message_chunk`, `on_usage`, …) in place of
-   `on_session_update` with a `sessionUpdate` string. Types in
-   `acp_types.lua` that no pi path builds (ACP wire messages such as
-   `ToolCallMessage`, `UserMessage`, `StateUpdate`, `CurrentModeUpdate`)
-   are removed, not renamed. The skills `provider-system`, `subagents` and
-   `permissions` (§ Two-step system) are rewritten around pi, against the
-   new names: they still describe the ACP client, its adapters and
-   claude-agent-acp as live.
 
 ### Capabilities that came from Claude Code
 9. Each row gets one choice: a bridge option, a pi package, our own pi
@@ -113,7 +97,7 @@ supplies today is therefore absent, or comes from somewhere else (step 9).
 
 ## Expected outcome
 - Every chat runs on pi.
-- `lua/agentic/acp/` is gone; no code branches on a provider.
+- No code branches on a provider.
 - The harness gives every datum in step 10 to a client with no UI; the UI
   reads nothing but the harness interface.
 

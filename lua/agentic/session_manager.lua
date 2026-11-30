@@ -3,14 +3,14 @@
 -- When the user creates a new session, the SessionManager should be responsible for cleaning the existing session (if any) and initializing a new one.
 
 local AgentClient = require("agentic.agent_client")
-local ACPPayloads = require("agentic.acp.acp_payloads")
-local AcpKind = require("agentic.utils.acp_kind")
-local AgentConfigOptions = require("agentic.acp.agent_config_options")
+local Payloads = require("agentic.payloads")
+local ToolKind = require("agentic.utils.tool_kind")
+local AgentConfigOptions = require("agentic.agent_config_options")
 local AgentView = require("agentic.ui.agent_view")
 local Bootstrap = require("agentic.bootstrap")
 local BufHelpers = require("agentic.utils.buf_helpers")
 local Budget = require("agentic.budget")
-local CanonicalToolCall = require("agentic.acp.canonical_tool_call")
+local CanonicalToolCall = require("agentic.canonical_tool_call")
 local ChatHistory = require("agentic.ui.chat_history")
 local CodeSelection = require("agentic.ui.code_selection")
 local Config = require("agentic.config")
@@ -27,7 +27,7 @@ local Json = require("agentic.utils.json")
 local Listeners = require("agentic.utils.listeners")
 local Logger = require("agentic.utils.logger")
 local MessageWriter = require("agentic.ui.message_writer")
-local PermissionOptions = require("agentic.acp.permission_options")
+local PermissionOptions = require("agentic.permission_options")
 local PromptBlocks = require("agentic.utils.prompt_blocks")
 local Recovery = require("agentic.session_recovery")
 local RunClocks = require("agentic.ui.run_clocks")
@@ -35,7 +35,7 @@ local SessionRegistry = require("agentic.session_registry")
 local SessionResume = require("agentic.session_resume")
 local ShellParse = require("agentic.utils.shell_parse")
 local SideRecords = require("agentic.ui.side_records")
-local SlashCommands = require("agentic.acp.slash_commands")
+local SlashCommands = require("agentic.slash_commands")
 local States = require("agentic.states")
 local Subagents = require("agentic.subagents")
 local ToolTimings = require("agentic.tool_timings")
@@ -107,7 +107,7 @@ end
 --- @field file_activity agentic.ui.FileActivity
 --- @field code_selection agentic.ui.CodeSelection
 --- @field diagnostics_list agentic.ui.DiagnosticsList
---- @field config_options agentic.acp.AgentConfigOptions
+--- @field config_options agentic.AgentConfigOptions
 --- @field todo_list agentic.ui.TodoList
 --- @field agents_panel agentic.ui.AgentsPanel
 --- @field chat_history agentic.ui.ChatHistory
@@ -117,10 +117,10 @@ end
 --- @field _session_epoch integer Monotonic counter incremented on each new_session/load; guards stale create_session callbacks
 --- @field _loading boolean A load waits for the agent to open its session
 --- @field _pending_fork? agentic.SessionManager.ForkStart A fork the constructor's on-ready starts instead of a new session
---- @field _cwd string Working directory of the ACP session. Also selects the project folder of its session file
+--- @field _cwd string Working directory of the agent session. Also selects the project folder of its session file
 --- @field _usage? agentic.ui.InfoPanel.Usage
 --- @field _name? string The provider's name for the session as last shown
---- @field _available_commands? agentic.acp.AvailableCommand[] The provider's last advertised slash commands; nil before the first advertisement
+--- @field _available_commands? agentic.AvailableCommand[] The provider's last advertised slash commands; nil before the first advertisement
 --- @field _last_prompt? string
 --- @field destroyed boolean Flag set on destroy() to guard async callbacks
 --- @field _draining_queue? boolean A queued block is being taken; guards _drain_queue against re-entry
@@ -283,7 +283,7 @@ local last_id = 0
 function SessionManager:new()
     Bootstrap.ensure()
 
-    local AgentInstance = require("agentic.acp.agent_instance")
+    local AgentInstance = require("agentic.agent_instance")
     local ChatWidget = require("agentic.ui.chat_widget")
     local FileActivity = require("agentic.ui.file_activity")
     local FileList = require("agentic.ui.file_list")
@@ -586,7 +586,7 @@ function SessionManager:_setup_panel_buf(panel, bufnr)
 end
 
 --- Keep the provider's advertised slash commands, and offer them in the input.
---- @param commands agentic.acp.AvailableCommand[]
+--- @param commands agentic.AvailableCommand[]
 function SessionManager:_set_available_commands(commands)
     self._available_commands = commands
     SlashCommands.setCommands(self.widget.buf_nrs.input, commands)
@@ -1058,19 +1058,18 @@ end
 --- cursor. A message chunk that opens a new response loses its leading
 --- newlines, and is dropped if no text is left. A thought chunk is written
 --- as sent.
---- @param update agentic.acp.AgentMessageChunk|agentic.acp.AgentThoughtChunk
+--- @param chunk agentic.MessageChunk
+--- @param role "agent"|"thought" A message chunk, or a thought chunk
 --- @param source_session_id string|nil The session that sent it: the root, or a subagent's child session
-function SessionManager:_on_agent_chunk(update, source_session_id)
-    local is_message = update.sessionUpdate == "agent_message_chunk"
+function SessionManager:_on_agent_chunk(chunk, role, source_session_id)
+    local is_message = role == "agent"
     local child_id, transcript =
-        self._subagents:agent_of_chunk(update, source_session_id)
+        self._subagents:agent_of_chunk(chunk, source_session_id)
     local view = transcript and transcript.view or self.main_view
-    local chunk, starts_response = update, nil
+    local starts_response
     if is_message then
         local filtered
-        filtered, starts_response = view.response_boundary:filter_chunk(
-            update --[[@as agentic.acp.AgentMessageChunk]]
-        )
+        filtered, starts_response = view.response_boundary:filter_chunk(chunk)
         if not filtered then
             return
         end
@@ -1084,7 +1083,7 @@ function SessionManager:_on_agent_chunk(update, source_session_id)
         -- taken in.
         local starts_thinking = false
         if not is_message then
-            local message_id = Json.present(update.messageId)
+            local message_id = Json.present(chunk.messageId)
             starts_thinking = message_id ~= self._thought_response_id
             self._thought_response_id = message_id
         end
@@ -1099,11 +1098,15 @@ function SessionManager:_on_agent_chunk(update, source_session_id)
     else
         live = self:_turn_open()
     end
-    view.writer:write_message_chunk(chunk, starts_response, live)
+    if is_message then
+        view.writer:write_message_chunk(chunk, starts_response, live)
+    else
+        view.writer:write_thought_chunk(chunk)
+    end
     view.tail_lines:reposition()
     if chunk.content and chunk.content.text then
         self.chat_history:append_agent_text({
-            type = is_message and "agent" or "thought",
+            type = role,
             text = chunk.content.text,
             provider_name = self.agent.provider_config.name,
             agent_key = child_id and self._subagents:agent_key(child_id),
@@ -1118,64 +1121,36 @@ function SessionManager:_on_agent_chunk(update, source_session_id)
     end
 end
 
---- @param update agentic.acp.SessionUpdateMessage
---- @param source_session_id string|nil The session that sent it: the root, or a subagent's child session
-function SessionManager:_on_session_update(update, source_session_id)
-    -- order the IF blocks in order of likeliness to be called for performance
-
-    if update.sessionUpdate == "plan" then
-        if Config.windows.todos.display then
-            self.todo_list:render(update.entries)
-        end
-    elseif
-        update.sessionUpdate == "agent_message_chunk"
-        or update.sessionUpdate == "agent_thought_chunk"
-    then
-        self:_on_agent_chunk(update, source_session_id)
-    elseif update.sessionUpdate == "subagent_update" then
-        self._subagents:update(update, source_session_id --[[@as string]])
-    elseif update.sessionUpdate == "session_message" then
-        self._subagents:message(update, source_session_id --[[@as string]])
-    elseif update.sessionUpdate == "available_commands_update" then
-        self:_set_available_commands(update.availableCommands)
-    elseif update.sessionUpdate == "config_option_update" then
-        if source_session_id and source_session_id ~= self.session_id then
-            self._subagents:set_config_options(
-                source_session_id,
-                update.configOptions
-            )
-        else
-            self:_handle_new_config_options(update.configOptions)
-        end
-    elseif update.sessionUpdate == "usage_update" then
-        self._usage = {
-            used = update.used,
-            size = update.size,
-            -- Rate-limit-triggered updates omit cost; keep the last known value.
-            cost = update.cost or (self._usage and self._usage.cost),
-        }
-
-        local windows = self.agent:budget_windows(update)
-        if windows then
-            Budget.record(windows, os.time())
-        end
-
-        self:_update_chat_header()
-        self:render_info()
-    elseif update.sessionUpdate == "compaction_update" then
-        self:_on_compaction_update(update)
+--- Apply a session's config options: a subagent's to its transcript, the
+--- root session's to the chat.
+--- @param options agentic.ConfigOption[]
+--- @param source_session_id string|nil The session they belong to
+function SessionManager:_on_config_options(options, source_session_id)
+    if source_session_id and source_session_id ~= self.session_id then
+        self._subagents:set_config_options(source_session_id, options)
     else
-        -- TODO: Move this to Logger from notify to debug when confidence is high
-        Logger.notify(
-            "Unknown session update type: "
-                .. tostring(
-                    --- @diagnostic disable-next-line: undefined-field -- expected it to be unknown
-                    update.sessionUpdate
-                ),
-            vim.log.levels.WARN,
-            { title = "⚠️ Unknown session update" }
-        )
+        self:_handle_new_config_options(options)
     end
+end
+
+--- Keep the session's context use and cost, record the usage-limit windows
+--- the client reads from it, and show it in the header and the info panel.
+--- @param usage agentic.Usage
+function SessionManager:_on_usage(usage)
+    self._usage = {
+        used = usage.used,
+        size = usage.size,
+        -- Rate-limit-triggered usage omits cost; keep the last known value.
+        cost = usage.cost or (self._usage and self._usage.cost),
+    }
+
+    local windows = self.agent:budget_windows(usage)
+    if windows then
+        Budget.record(windows, os.time())
+    end
+
+    self:_update_chat_header()
+    self:render_info()
 end
 
 --- The notice titles of a compaction's end, by status.
@@ -1188,10 +1163,10 @@ local COMPACTION_ENDS = {
 
 --- Write a notice at a compaction's start, and one at its end with the
 --- summary in a fold.
---- @param update agentic.acp.CompactionUpdate
-function SessionManager:_on_compaction_update(update)
+--- @param compaction agentic.Compaction
+function SessionManager:_on_compaction(compaction)
     local mid_turn = self:_turn_open()
-    if update.status == "in_progress" then
+    if compaction.status == "in_progress" then
         self.message_writer:write_notice({
             glyph = Glyphs.COMMAND.compact,
             title = "Compacting conversation",
@@ -1201,11 +1176,13 @@ function SessionManager:_on_compaction_update(update)
     end
     self.message_writer:write_notice({
         glyph = Glyphs.COMMAND.compact,
-        title = COMPACTION_ENDS[update.status],
-        detail = update.error,
-        fold_body = update.summary
-                and vim.split(vim.trim(update.summary), "\n", { plain = true })
-            or nil,
+        title = COMPACTION_ENDS[compaction.status],
+        detail = compaction.error,
+        fold_body = compaction.summary and vim.split(
+            vim.trim(compaction.summary),
+            "\n",
+            { plain = true }
+        ) or nil,
         mid_turn = mid_turn,
     })
 end
@@ -1293,7 +1270,7 @@ function SessionManager:_delete_session()
     local chat_id = self.chat_history.chat_id
     if not self.chat_history.session_id then
         self.message_writer:write_message(
-            ACPPayloads.generate_agent_message("No active session to delete.")
+            Payloads.text_chunk("No active session to delete.")
         )
         self:_finalize_turn()
         return
@@ -1334,9 +1311,7 @@ function SessionManager:_delete_session()
             )
         else
             self.message_writer:write_message(
-                ACPPayloads.generate_agent_message(
-                    "Failed to delete session: " .. problem
-                )
+                Payloads.text_chunk("Failed to delete session: " .. problem)
             )
             self:_finalize_turn()
         end
@@ -1361,8 +1336,42 @@ end
 function SessionManager:_build_handlers()
     --- @type agentic.AgentClient.ClientHandlers
     return {
-        on_session_update = function(update, source_session_id)
-            self:_on_session_update(update, source_session_id)
+        on_message_chunk = function(chunk, source_session_id)
+            self:_on_agent_chunk(chunk, "agent", source_session_id)
+        end,
+
+        on_thought_chunk = function(chunk, source_session_id)
+            self:_on_agent_chunk(chunk, "thought", source_session_id)
+        end,
+
+        on_commands = function(commands)
+            self:_set_available_commands(commands)
+        end,
+
+        on_config_options = function(options, source_session_id)
+            self:_on_config_options(options, source_session_id)
+        end,
+
+        on_usage = function(usage)
+            self:_on_usage(usage)
+        end,
+
+        on_compaction = function(compaction)
+            self:_on_compaction(compaction)
+        end,
+
+        on_plan = function(entries)
+            if Config.windows.todos.display then
+                self.todo_list:render(entries)
+            end
+        end,
+
+        on_subagent_update = function(update, source_session_id)
+            self._subagents:update(update, source_session_id)
+        end,
+
+        on_session_message = function(message, source_session_id)
+            self._subagents:message(message, source_session_id)
         end,
 
         on_tool_call = function(tool_call, source_session_id)
@@ -1500,7 +1509,7 @@ function SessionManager:_try_record_edit_range(tool_call_id)
     end
     local tracker =
         self:_view_for(tool_call_id).writer.tool_call_blocks[tool_call_id]
-    if not tracker or AcpKind.normalise(tracker.kind) ~= "edit" then
+    if not tracker or ToolKind.normalise(tracker.kind) ~= "edit" then
         return
     end
     if tracker.status == "completed" or tracker.status == "failed" then
@@ -1569,7 +1578,7 @@ function SessionManager:_record_file_op(tool_call_id)
     if not tracker then
         return
     end
-    local kind = AcpKind.normalise(tracker.kind)
+    local kind = ToolKind.normalise(tracker.kind)
     if kind == "execute" then
         self:_record_shell_ops(tool_call_id, tracker)
         return
@@ -1756,7 +1765,7 @@ local PLAN_IMPLEMENT_ID = "__plan_implement__"
 --- For a tool call marked `exits_plan`, injects a "Clear context & implement plan"
 --- option that accepts the plan, cancels the session, and starts a fresh
 --- session with the plan file as the initial prompt.
---- @param request agentic.acp.RequestPermission
+--- @param request agentic.RequestPermission
 --- @param callback fun(option_id: string|nil)
 function SessionManager:_on_request_permission(request, callback)
     local tool_call_id = request.toolCall.toolCallId
@@ -1781,7 +1790,7 @@ function SessionManager:_on_request_permission(request, callback)
         if option_id == PLAN_IMPLEMENT_ID then
             local accept_id
             for _, opt in ipairs(request.options) do
-                if AcpKind.normalise(opt.kind) == "allow_once" then
+                if ToolKind.normalise(opt.kind) == "allow_once" then
                     accept_id = opt.optionId
                     break
                 end
@@ -1865,7 +1874,7 @@ function SessionManager:_drain_side_records()
     -- A subagent's record links its call to it, and may not have existed when
     -- the subagent was announced.
     self._subagents:read_records()
-    --- @type agentic.acp.SideRecord[]
+    --- @type agentic.SideRecord[]
     local placed = {}
     local stored = false
     local function store_placed()
@@ -1889,7 +1898,7 @@ function SessionManager:_drain_side_records()
             store_placed()
             self._subagents:write_received_message(side.received_message)
         else
-            local anchor = side[side.kind] --[[@as agentic.acp.Anchor]]
+            local anchor = side[side.kind] --[[@as agentic.Anchor]]
             anchor.tool_call_id = self:_block_id(anchor.tool_call_id)
             table.insert(placed, side)
         end
@@ -2019,7 +2028,8 @@ function SessionManager:_on_tool_call_update(tool_call_update)
     if tool_call_update.status == "completed" then
         local tracker = writer.tool_call_blocks[id]
         local mutates_file = tracker ~= nil
-            and FILE_MUTATING_KINDS[AcpKind.normalise(tracker.kind)] == true
+            and FILE_MUTATING_KINDS[ToolKind.normalise(tracker.kind)]
+                == true
         if mutates_file then
             if not self._checktime_scheduled then
                 self._checktime_scheduled = true
@@ -2137,7 +2147,7 @@ end
 
 --- Send the newly selected mode to the agent and handle the response
 --- @param mode_id string
---- @param opts agentic.acp.AgentConfigOptions.ChangeOpts|nil `as_notice` is
+--- @param opts agentic.AgentConfigOptions.ChangeOpts|nil `as_notice` is
 ---   set by the mode picker. Without it the change is silent, since the
 ---   configured `default_mode` at session start arrives through this same
 ---   callback and is not a user switch.
@@ -2151,7 +2161,7 @@ end
 
 --- Send the newly selected model to the agent
 --- @param model_id string
---- @param opts agentic.acp.AgentConfigOptions.ChangeOpts|nil `as_notice` renders the announce as
+--- @param opts agentic.AgentConfigOptions.ChangeOpts|nil `as_notice` renders the announce as
 ---   a command notice instead of prose. Set by the model picker; the render
 ---   style cannot be inferred from the call site, since the queued-initial-model
 ---   flush (resume, `/new`, `/clear`) arrives through this same callback and is
@@ -2168,7 +2178,7 @@ end
 
 --- Set the session's thought level on the agent.
 --- @param value string
---- @param opts agentic.acp.AgentConfigOptions.ChangeOpts|nil
+--- @param opts agentic.AgentConfigOptions.ChangeOpts|nil
 function SessionManager:_handle_thought_level_change(value, opts)
     self:_set_session_option("thought_level", value, function()
         if opts and opts.as_notice then
@@ -2357,7 +2367,7 @@ end
 function SessionManager:_command_rename(arg)
     if arg == "" then
         self.message_writer:write_message(
-            ACPPayloads.generate_agent_message("Usage: `/rename <new name>`")
+            Payloads.text_chunk("Usage: `/rename <new name>`")
         )
         self:_finalize_turn()
         return
@@ -2712,7 +2722,7 @@ end
 
 --- Run `listener` on `event` of this session:
 --- - `turn_end`: a turn ended and is not being retried.
---- - `session_changed`: the session has a new ACP session id.
+--- - `session_changed`: the session has a new agent session id.
 --- - `destroy`: the session is being destroyed, before it tears anything down.
 --- @param event agentic.SessionEvent
 --- @param listener fun(session: agentic.SessionManager, data: agentic.SessionEventData)
@@ -2728,7 +2738,7 @@ function SessionManager:_emit(event, data)
     self._listeners[event]:call(self, data)
 end
 
---- Working directory of the ACP session.
+--- Working directory of the agent session.
 --- @return string
 function SessionManager:cwd()
     return self._cwd
@@ -2952,7 +2962,7 @@ function SessionManager:_handle_input_submit_inner(input_text, delivery)
         return
     end
 
-    --- @type agentic.acp.Content[]
+    --- @type agentic.Content[]
     local prompt = {}
 
     -- The splitter's line shape, so a block dispatches as what it was split
@@ -3066,7 +3076,7 @@ function SessionManager:_handle_input_submit_inner(input_text, delivery)
         consumed.files = files
 
         for _, file_path in ipairs(files) do
-            table.insert(prompt, ACPPayloads.create_file_content(file_path))
+            table.insert(prompt, Payloads.create_file_content(file_path))
 
             table.insert(
                 extra_lines,
@@ -3128,7 +3138,7 @@ end
 --- message.
 --- @param input_text string
 --- @param delivery agentic.AgentClient.Delivery
---- @param prompt agentic.acp.Content[] Blocks to send ahead of the text. The text block is appended to it
+--- @param prompt agentic.Content[] Blocks to send ahead of the text. The text block is appended to it
 --- @param extra_lines string[] Display-only lines below the prompt in the chat
 --- @param on_returned agentic.OnReturned|nil Called when the turn returns the prompt
 --- @param author string|nil Who wrote the prompt, a key of `Glyphs.AUTHOR`; nil for the user, the only author the `on_prompt_submit` hook runs for
@@ -3204,7 +3214,7 @@ end
 --- A prompt the agent fails before taking it in goes back through its
 --- `on_returned` (`"untaken"`), with the error written to the chat unless a
 --- cancel ended it.
---- @param prompt agentic.acp.Content[]
+--- @param prompt agentic.Content[]
 --- @param sent agentic.SessionManager.SentPrompt
 function SessionManager:_dispatch_turn(prompt, sent)
     table.insert(self._untaken, sent)
@@ -3418,7 +3428,7 @@ function SessionManager:_end_turn(state)
     end
 end
 
---- Make the just-created ACP session `session_id` this session's: take its
+--- Make the just-created agent session `session_id` this session's: take its
 --- id, clear the name, give the history its id, apply the grant defaults,
 --- announce the change, and apply and show the mode and model options of
 --- `response`.
@@ -3457,7 +3467,7 @@ function SessionManager:_set_initial_mode(mode_id)
     end)
 end
 
---- Create a new ACP session. Without `history`, first cancel the current
+--- Create a new agent session. Without `history`, first cancel the current
 --- session and keep its selected model. With `history`, carry that
 --- conversation into the new session: it becomes the session's history under
 --- the new session id, and its messages are prepended to the next submit.
@@ -3559,7 +3569,7 @@ function SessionManager:new_session(opts)
                 )
 
                 self.message_writer:write_message(
-                    ACPPayloads.generate_user_message(welcome_message)
+                    Payloads.text_chunk(welcome_message)
                 )
 
                 -- A re-create from history replays after this, so its
@@ -3786,7 +3796,7 @@ function SessionManager:clear_chat()
     end
 end
 
---- Return the session to an empty conversation with no ACP session. Sends
+--- Return the session to an empty conversation with no agent session. Sends
 --- nothing to the provider. With a session, also clears the chat, the
 --- context panels, the config options and the file tally, and ends a
 --- running turn. Without one, keeps the context the user added before the
@@ -3834,7 +3844,7 @@ function SessionManager:_reset_conversation()
     self:render_info()
 end
 
---- Cancel the ACP session on the provider and reset the conversation like
+--- Cancel the agent session on the provider and reset the conversation like
 --- `_reset_conversation`.
 function SessionManager:_cancel_session()
     if self.session_id then
@@ -3896,7 +3906,7 @@ function SessionManager:_apply_session_options(response)
     end
 end
 
---- @param new_config_options agentic.acp.ConfigOption[]
+--- @param new_config_options agentic.ConfigOption[]
 function SessionManager:_handle_new_config_options(new_config_options)
     self.config_options:set_options(new_config_options)
     self:render_info()
@@ -3913,7 +3923,7 @@ function SessionManager:destroy()
     end
 end
 
---- Replace the conversation with `history` in a new ACP session: clear the
+--- Replace the conversation with `history` in a new agent session: clear the
 --- chat, take the history's title and file tally, and once the session is
 --- created, replay the messages into the chat and put the session back on its
 --- model. The history is sent with the first prompt.

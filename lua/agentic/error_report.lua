@@ -2,7 +2,7 @@
 --- the message text (embedded Anthropic error JSON, the usage-limit reset
 --- clause); any other error falls back to its message without the bridge
 --- wrapper.
---- @class agentic.acp.ErrorReport
+--- @class agentic.ErrorReport
 local M = {}
 
 --- Hints for known error classes, keyed by the Anthropic `error.type`

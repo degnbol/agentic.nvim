@@ -19,9 +19,9 @@ local DAY = 24 * 3600
 --- @field mode? string
 --- @field thought_level? string
 --- @field name? string The provider's name for the session
---- @field auth? agentic.acp.AuthStatus
+--- @field auth? agentic.AuthStatus
 --- @field usage? agentic.ui.InfoPanel.Usage
---- @field budget? agentic.acp.BudgetWindow[]
+--- @field budget? agentic.BudgetWindow[]
 
 --- A session's agent, account, context usage and usage-limit windows as a
 --- markdown list.
@@ -71,7 +71,7 @@ end
 
 --- The account line, followed by an indented line of the identity parts the
 --- account reports.
---- @param auth agentic.acp.AuthStatus|nil
+--- @param auth agentic.AuthStatus|nil
 --- @return string[]
 local function account_lines(auth)
     if not auth then
@@ -108,7 +108,7 @@ local RIGHT_COLUMNS = { [4] = true, [6] = true, [8] = true, [12] = true }
 --- are coloured by the window's state, the time to the limit when it is
 --- before the reset. Once the reset has passed, label and 0% only. Without a
 --- known limit, no limit cells.
---- @param window agentic.acp.BudgetWindow
+--- @param window agentic.BudgetWindow
 --- @param now integer Epoch seconds
 --- @return agentic.ui.Chunk[]
 local function window_cells(window, now)

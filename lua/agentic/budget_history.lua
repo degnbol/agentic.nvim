@@ -15,7 +15,7 @@ local BudgetHistory = {}
 --- @field samples agentic.BudgetHistory.Sample[] Ascending `t`
 
 --- @class agentic.BudgetHistory.Entry
---- @field window agentic.acp.BudgetWindow Newest report of the current window
+--- @field window agentic.BudgetWindow Newest report of the current window
 --- @field samples agentic.BudgetHistory.Sample[] Of the current window, ascending `t`
 --- @field previous? agentic.BudgetHistory.Span The window that reset before the current one
 
@@ -33,7 +33,7 @@ function BudgetHistory.empty()
 end
 
 --- The history of one report.
---- @param windows agentic.acp.BudgetWindow[]
+--- @param windows agentic.BudgetWindow[]
 --- @param now integer Epoch seconds
 --- @return agentic.BudgetHistory history One sample per window, blocked from `now` until the reset of each exhausted window
 function BudgetHistory.from_windows(windows, now)
@@ -76,8 +76,8 @@ end
 
 --- Whether report `a` ranks above report `b` of the same window: higher
 --- utilization, then the more severe state.
---- @param a agentic.acp.BudgetWindow
---- @param b agentic.acp.BudgetWindow
+--- @param a agentic.BudgetWindow
+--- @param b agentic.BudgetWindow
 --- @return boolean
 local function ranks_above(a, b)
     if a.utilization ~= b.utilization then
@@ -110,7 +110,7 @@ local function merge_entries(entries)
         return a > b
     end)
 
-    --- @type agentic.acp.BudgetWindow|nil
+    --- @type agentic.BudgetWindow|nil
     local window
     for _, entry in ipairs(entries) do
         local candidate = entry.window

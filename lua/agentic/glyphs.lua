@@ -26,7 +26,7 @@ Glyphs.HEADER_STATE = {
     idle = "󰂞", -- nf-md-bell_ring
 }
 
---- Per-kind tool-call glyph, keyed on the lowercased ACP kind; unlisted kinds
+--- Per-kind tool-call glyph, keyed on the lowercased tool kind; unlisted kinds
 --- fall back to `KIND_DEFAULT`.
 ---
 --- Covers every kind any adapter can produce — the lowercase protocol set and
@@ -79,7 +79,7 @@ Glyphs.KIND = {
 
 --- The kind carries no identity worth showing. Two populations reach it, and
 --- the gutter cannot separate them: `other`, which the protocol defines and
---- `AcpKind.PROTOCOL_KINDS` accepts — the Claude bridge kinds a large share of its
+--- `ToolKind.PROTOCOL_KINDS` accepts — the Claude bridge kinds a large share of its
 --- tools that way — and kinds no adapter recognises at all. A gear therefore
 --- does *not* imply the "unknown ACP tool call kind" warning fired.
 Glyphs.KIND_DEFAULT = "󰒓"

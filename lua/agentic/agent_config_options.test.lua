@@ -2,17 +2,17 @@ local MiniTest = require("mini.test")
 local assert = require("tests.helpers.assert")
 local spy = require("tests.helpers.spy")
 
-describe("agentic.acp.AgentConfigOptions", function()
-    --- @type agentic.acp.AgentConfigOptions
+describe("agentic.AgentConfigOptions", function()
+    --- @type agentic.AgentConfigOptions
     local AgentConfigOptions
 
-    --- @type agentic.acp.AgentConfigOptions
+    --- @type agentic.AgentConfigOptions
     local config_options
 
     --- @type TestStub
     local multi_keymap_stub
 
-    --- @type agentic.acp.ConfigOption
+    --- @type agentic.ConfigOption
     local mode_option = {
         id = "mode-1",
         category = "mode",
@@ -34,7 +34,7 @@ describe("agentic.acp.AgentConfigOptions", function()
         },
     }
 
-    --- @type agentic.acp.ConfigOption
+    --- @type agentic.ConfigOption
     local model_option = {
         id = "model-1",
         category = "model",
@@ -50,7 +50,7 @@ describe("agentic.acp.AgentConfigOptions", function()
         },
     }
 
-    --- @type agentic.acp.ConfigOption
+    --- @type agentic.ConfigOption
     local thought_option = {
         id = "thought-1",
         category = "thought_level",
@@ -69,7 +69,7 @@ describe("agentic.acp.AgentConfigOptions", function()
         local BufHelpers = require("agentic.utils.buf_helpers")
         multi_keymap_stub = spy.stub(BufHelpers, "multi_keymap_set")
 
-        AgentConfigOptions = require("agentic.acp.agent_config_options")
+        AgentConfigOptions = require("agentic.agent_config_options")
         test_bufnr = vim.api.nvim_create_buf(false, true)
         config_options = AgentConfigOptions:new(
             function() end,
@@ -120,10 +120,10 @@ describe("agentic.acp.AgentConfigOptions", function()
         end)
 
         it("ignores unknown categories", function()
-            --- @type agentic.acp.ConfigOption
+            --- @type agentic.ConfigOption
             local unknown = vim.tbl_extend("force", mode_option, {
                 category = "unknown_cat",
-            }) --[[@as agentic.acp.ConfigOption]]
+            }) --[[@as agentic.ConfigOption]]
 
             config_options:set_options({ unknown })
 
@@ -150,7 +150,7 @@ describe("agentic.acp.AgentConfigOptions", function()
 
                 local empty_mode = vim.tbl_extend("force", mode_option, {
                     options = {},
-                }) --[[@as agentic.acp.ConfigOption]]
+                }) --[[@as agentic.ConfigOption]]
                 config_options:set_options({ empty_mode })
                 assert.is_nil(config_options:get_mode("normal"))
 
@@ -243,7 +243,7 @@ describe("agentic.acp.AgentConfigOptions", function()
             config_options:set_options({
                 vim.tbl_extend("force", thought_option, {
                     currentValue = "ghost",
-                }) --[[@as agentic.acp.ConfigOption]],
+                }) --[[@as agentic.ConfigOption]],
             })
 
             assert.is_nil(config_options:current_thought_level_label())
@@ -252,8 +252,8 @@ describe("agentic.acp.AgentConfigOptions", function()
 
     describe("model_display", function()
         --- Options offering `models`.
-        --- @param models agentic.acp.ConfigOption.Option[]
-        --- @return agentic.acp.AgentConfigOptions
+        --- @param models agentic.ConfigOption.Option[]
+        --- @return agentic.AgentConfigOptions
         local function offering(models)
             local options = AgentConfigOptions:new(
                 function() end,
@@ -261,7 +261,7 @@ describe("agentic.acp.AgentConfigOptions", function()
                 function() end
             )
             options:set_options({
-                vim.tbl_extend("force", model_option, { options = models }) --[[@as agentic.acp.ConfigOption]],
+                vim.tbl_extend("force", model_option, { options = models }) --[[@as agentic.ConfigOption]],
             })
             return options
         end
@@ -354,7 +354,7 @@ describe("agentic.acp.AgentConfigOptions", function()
         --- @type TestStub
         local select_stub
 
-        --- @type agentic.acp.ConfigOption
+        --- @type agentic.ConfigOption
         local effort_option = {
             id = "effort",
             category = "thought_level",
@@ -385,7 +385,7 @@ describe("agentic.acp.AgentConfigOptions", function()
             end)
 
             local shown = config_options:show_thought_level_selector(
-                handler --[[@as fun(value: string, opts: agentic.acp.AgentConfigOptions.ChangeOpts|nil): any]]
+                handler --[[@as fun(value: string, opts: agentic.AgentConfigOptions.ChangeOpts|nil): any]]
             )
 
             assert.is_true(shown)
@@ -400,7 +400,7 @@ describe("agentic.acp.AgentConfigOptions", function()
             end)
 
             config_options:show_thought_level_selector(
-                handler --[[@as fun(value: string, opts: agentic.acp.AgentConfigOptions.ChangeOpts|nil): any]]
+                handler --[[@as fun(value: string, opts: agentic.AgentConfigOptions.ChangeOpts|nil): any]]
             )
 
             assert.spy(handler).was.called(0)
@@ -550,7 +550,7 @@ describe("agentic.acp.AgentConfigOptions", function()
                 end)
 
                 config_options:show_mode_selector(
-                    handler --[[@as agentic.acp.AgentConfigOptions.OnChange]]
+                    handler --[[@as agentic.AgentConfigOptions.OnChange]]
                 )
 
                 assert
@@ -566,14 +566,14 @@ describe("agentic.acp.AgentConfigOptions", function()
                 on_choice(items[1])
             end)
             config_options:show_mode_selector(
-                handler --[[@as agentic.acp.AgentConfigOptions.OnChange]]
+                handler --[[@as agentic.AgentConfigOptions.OnChange]]
             )
 
             select_stub:invokes(function(_items, _opts, on_choice)
                 on_choice(nil)
             end)
             config_options:show_mode_selector(
-                handler --[[@as agentic.acp.AgentConfigOptions.OnChange]]
+                handler --[[@as agentic.AgentConfigOptions.OnChange]]
             )
 
             assert.spy(handler).was.called(0)
@@ -640,7 +640,7 @@ describe("agentic.acp.AgentConfigOptions", function()
                             description = "Smart",
                         },
                     },
-                }) --[[@as agentic.acp.ConfigOption]]
+                }) --[[@as agentic.ConfigOption]]
                 config_options:set_options({ multi_model })
 
                 select_stub:invokes(function(items, _opts, on_choice)
@@ -648,7 +648,7 @@ describe("agentic.acp.AgentConfigOptions", function()
                 end)
 
                 config_options:show_model_selector(
-                    handler --[[@as agentic.acp.AgentConfigOptions.OnChange]]
+                    handler --[[@as agentic.AgentConfigOptions.OnChange]]
                 )
 
                 assert

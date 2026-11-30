@@ -3,13 +3,13 @@ local Json = require("agentic.utils.json")
 --- Finds where one model response ends and the next begins in a stream of
 --- message chunks, from the change of their `messageId`. No end-of-message
 --- event exists, so the verdict lands on the first chunk of the next response.
---- @class agentic.acp.ResponseBoundary
+--- @class agentic.ResponseBoundary
 --- @field _last_id? string Last non-nil messageId seen
 --- @field _stripping boolean Dropping the leading newlines of a response that owes a break
 local ResponseBoundary = {}
 ResponseBoundary.__index = ResponseBoundary
 
---- @return agentic.acp.ResponseBoundary
+--- @return agentic.ResponseBoundary
 function ResponseBoundary:new()
     return setmetatable({ _stripping = false }, self)
 end
@@ -44,25 +44,25 @@ function ResponseBoundary:filter(message_id, text)
     return text, true
 end
 
---- Run a message chunk's text through the boundary. `update` is not modified.
---- @param update agentic.acp.AgentMessageChunk
---- @return agentic.acp.AgentMessageChunk|nil chunk `update` with the filtered text, nil when no text is left
+--- Run a message chunk's text through the boundary. `chunk` is not modified.
+--- @param chunk agentic.MessageChunk
+--- @return agentic.MessageChunk|nil filtered `chunk` with the filtered text, nil when no text is left
 --- @return boolean starts_response The chunk is the first text of a new response
-function ResponseBoundary:filter_chunk(update)
-    local content = update.content
+function ResponseBoundary:filter_chunk(chunk)
+    local content = chunk.content
     if not (content and content.text) then
-        return update, false
+        return chunk, false
     end
-    local message_id = Json.present(update.messageId)
+    local message_id = Json.present(chunk.messageId)
     --- @cast message_id string|nil
     local text, starts_response = self:filter(message_id, content.text)
     if text == "" then
         return nil, false
     end
-    local chunk = vim.tbl_extend("force", update, {
+    local filtered = vim.tbl_extend("force", chunk, {
         content = vim.tbl_extend("force", content, { text = text }),
-    }) --[[@as agentic.acp.AgentMessageChunk]]
-    return chunk, starts_response
+    }) --[[@as agentic.MessageChunk]]
+    return filtered, starts_response
 end
 
 return ResponseBoundary
