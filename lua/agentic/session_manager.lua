@@ -2786,19 +2786,24 @@ local SUBMIT_HOLDS = {
 ---
 --- A local command without `takes_turn` (`LOCAL_COMMANDS`) is never
 --- deferred: it needs no provider round-trip, so it runs mid-turn and
---- before a session exists. This makes `/new` and `/delete` usable to
---- recover a stuck session. `agents_working` holds `/new` and `/clear` while
---- an agent this session spawned works, at any depth: they end the agents.
+--- before a session exists. `/new` and `/clear` end the session's work, so
+--- they wait for a running turn or compaction (`in_flight`, `compacting`)
+--- and for an agent this session spawned, at any depth (`agents_working`).
+--- They do not wait for `loading` or `not_ready`, which can hold forever:
+--- they leave a session that never came up.
 --- @param prompt string
 --- @return agentic.SubmitDeferReason|nil
 function SessionManager:_submit_defer_reason(prompt)
     local word = parse_local_command(prompt)
-    if
-        word
-        and LOCAL_COMMANDS[word].method == "_command_new"
-        and agents_work(self)
-    then
-        return "agents_working"
+    if word and LOCAL_COMMANDS[word].method == "_command_new" then
+        local busy = self:_busy_reason()
+        if busy == "in_flight" or busy == "compacting" then
+            return busy
+        end
+        if agents_work(self) then
+            return "agents_working"
+        end
+        return nil
     end
     if word and not LOCAL_COMMANDS[word].takes_turn then
         return nil
@@ -3064,7 +3069,8 @@ end
 --- content, and report whether to run it.
 ---
 --- A submit's own first block is unambiguous — there the user typed the
---- command *as* the message — and that block never comes through the queue.
+--- command *as* the message — so it runs without a confirm, also when the
+--- session held it in the queue (`InputDispatch:head_is_submitted`).
 --- Behind other content is the signature of pasted data instead: a note or
 --- transcript that quotes `/new` runs it. Declining drops every tag, leaving
 --- all remaining text as draft, because text that turned out to be data wants
@@ -3079,7 +3085,10 @@ end
 function SessionManager:_confirm_queued_command(text)
     local word = parse_local_command(text)
     local spec = word and LOCAL_COMMANDS[word]
-    if not (spec and spec.session_ending) then
+    if
+        not (spec and spec.session_ending)
+        or self.widget.input_dispatch:head_is_submitted()
+    then
         return true
     end
     local count = self.widget.input_dispatch:queued_block_count()

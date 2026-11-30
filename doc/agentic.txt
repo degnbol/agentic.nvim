@@ -1121,8 +1121,12 @@ limit turns it away before the agent writes anything, it goes back into the
 input as the first queued region, with its context, and sends when the limit
 lifts.
 
+`/new` and `/clear` wait while a turn or a compaction runs, and while an
+agent the chat spawned works (|agentic-spawned-agents|). To end a turn now,
+stop it with `<C-c>` first. Without a session, they run at once.
+
 `/new`, `/clear` and `/delete` ask for confirmation when they dispatch from
-the queue rather than as a submit's first block. Declining leaves every
+the queue behind other content, not as a submit's first block. Declining leaves every
 queued block as draft. Once it has deleted the session, `/delete` also
 drops the rest of the queue.
 

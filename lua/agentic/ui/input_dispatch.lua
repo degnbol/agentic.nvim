@@ -14,6 +14,7 @@ local NS_QUEUED = vim.api.nvim_create_namespace("agentic_queued_region")
 --- @field _bufnr integer
 --- @field _on_sent fun() Runs after a submit dispatches
 --- @field _draining? boolean guard so a dispatch's own buffer edits don't self-untag
+--- @field _held_heads table<integer, true> Marks of the regions that hold a submit's own first block, which the session held
 local InputDispatch = {}
 InputDispatch.__index = InputDispatch
 
@@ -58,6 +59,7 @@ function InputDispatch:new(bufnr, on_submit, on_sent)
         on_submit = on_submit,
         _bufnr = bufnr,
         _on_sent = on_sent,
+        _held_heads = {},
     }, self)
 
     _dispatches[bufnr] = self
@@ -190,7 +192,7 @@ function InputDispatch:submit(opts)
 
     local dispatched = self.on_submit(head.text, { from_buffer = true })
     if not dispatched then
-        self:_queue_line_range(range.sr, head.er)
+        self._held_heads[self:_queue_line_range(range.sr, head.er)] = true
         -- The text is held, not sent: it stays modified.
         BufHelpers.sync_modified(self._bufnr)
         return
@@ -549,6 +551,16 @@ function InputDispatch:next_queued_block()
     return head and head.block or nil
 end
 
+--- Whether the next queued block is a submit's own first block that the
+--- session held, so the user typed it as the message, not as data behind
+--- other content.
+--- @return boolean submitted
+function InputDispatch:head_is_submitted()
+    local buf = self:_valid_buf()
+    local head = buf and queue_head(buf)
+    return head ~= nil and self._held_heads[head.mark_id] == true
+end
+
 --- How many blocks the queue still holds, across every region. A wiped input
 --- holds no queue.
 --- @return integer
@@ -591,6 +603,7 @@ function InputDispatch:consume_queued_block()
         return nil
     end
     if head.last then
+        self._held_heads[head.mark_id] = nil
         vim.api.nvim_buf_del_extmark(buf, NS_QUEUED, head.mark_id)
         self:_delete_dispatched_lines(head.sr, head.er)
     else

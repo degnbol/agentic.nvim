@@ -4736,6 +4736,9 @@ describe("agentic.SessionManager", function()
                         next_queued_block = function()
                             return nil
                         end,
+                        head_is_submitted = function()
+                            return false
+                        end,
                         queued_block_count = function()
                             return 0
                         end,
@@ -4880,23 +4883,35 @@ describe("agentic.SessionManager", function()
             assert.equal(0, dispatch_spy.call_count)
         end)
 
-        -- Local commands need no provider round-trip, so the gate must never
-        -- park them: they are how a wedged session gets recovered.
+        -- Local commands need no provider round-trip, so the gate does not
+        -- park them; without a session, nothing would ever clear the hold.
         it("runs local commands mid-turn and before the session", function()
             session._foreground = "running"
-            assert.is_true(session:_handle_input_submit("/new"))
+            assert.is_true(session:_handle_input_submit("/grant"))
 
             session._foreground = "idle"
             session.session_id = nil
             assert.is_true(session:_handle_input_submit("/delete"))
+            assert.is_true(session:_handle_input_submit("/new"))
 
             session.agent.usage_limit.resets_at = os.time() + 600
             assert.is_true(session:_handle_input_submit("/grant root"))
 
             assert.equal(1, new_session_spy.call_count)
             assert.equal(1, delete_spy.call_count)
-            assert.equal(1, grant_spy.call_count)
+            assert.equal(2, grant_spy.call_count)
             assert.equal(0, dispatch_spy.call_count)
+        end)
+
+        it("holds /new while a turn runs", function()
+            local queue_spy = spy.new(function() end)
+            session._queue_input = queue_spy --[[@as function]]
+            session._foreground = "running"
+
+            assert.is_false(session:_handle_input_submit("/new"))
+
+            assert.equal(0, new_session_spy.call_count)
+            assert.equal("/new", queue_spy.calls[1][2])
         end)
 
         it("sends /compact as a compaction, not as a prompt", function()
@@ -6547,6 +6562,9 @@ describe("agentic.SessionManager", function()
                             local text = table.remove(queued, 1)
                             return text and { text = text, sr = 0, er = 0 }
                         end,
+                        head_is_submitted = function()
+                            return false
+                        end,
                         queued_block_count = function()
                             return #queued
                         end,
@@ -6651,6 +6669,20 @@ describe("agentic.SessionManager", function()
             assert.equal(1, new_session_spy.call_count)
             confirm:revert()
         end)
+
+        it(
+            "does not confirm a held /new that was a submit's first block",
+            function()
+                local confirm = spy.stub(vim.fn, "confirm")
+                session.widget.input_dispatch.head_is_submitted = function()
+                    return true
+                end
+
+                assert.is_true(session:_confirm_queued_command("/new"))
+                assert.equal(0, confirm.call_count)
+                confirm:revert()
+            end
+        )
 
         it("holds the next block until /new has a session again", function()
             submit("/new", { "Start on X" })
@@ -6817,6 +6849,9 @@ describe("agentic.SessionManager", function()
                     input_dispatch = {
                         next_queued_block = function()
                             return block
+                        end,
+                        head_is_submitted = function()
+                            return false
                         end,
                         queued_block_count = function()
                             return 1
@@ -7839,6 +7874,7 @@ describe("agentic.SessionManager", function()
 
             it("holds /new and /clear while an agent works", function()
                 local root = make_linked(11, nil)
+                root._busy_reason = function() end
                 local agent = make_linked(12, 11)
                 local hold = function(text)
                     return SessionManager._submit_defer_reason(root, text)
@@ -7850,6 +7886,29 @@ describe("agentic.SessionManager", function()
                 assert.equal("agents_working", hold("/clear"))
                 assert.is_nil(hold("/rename x"))
             end)
+
+            it(
+                "holds /new for a turn or compaction, not without a session",
+                function()
+                    local root = make_linked(11, nil)
+                    local busy
+                    root._busy_reason = function()
+                        return busy
+                    end
+                    local hold = function(text)
+                        return SessionManager._submit_defer_reason(root, text)
+                    end
+
+                    for _, reason in ipairs({ "in_flight", "compacting" }) do
+                        busy = reason
+                        assert.equal(reason, hold("/new"))
+                    end
+                    for _, reason in ipairs({ "loading", "not_ready" }) do
+                        busy = reason
+                        assert.is_nil(hold("/clear"))
+                    end
+                end
+            )
 
             it("runs a held /new once the agent ends", function()
                 local root = make_linked(11, nil)

@@ -252,6 +252,19 @@ describe("agentic.ui.InputDispatch", function()
                 assert.same({ 1, 1 }, { marks[2][2], marks[2][4].end_row })
             end)
 
+            it("marks a held head as submitted, not the rest", function()
+                set_input({ "/new", "/new" })
+                dispatch.on_submit = spy.new(function()
+                    return false
+                end) --[[@as function]]
+
+                dispatch:submit()
+
+                assert.is_true(dispatch:head_is_submitted())
+                dispatch:consume_queued_block()
+                assert.is_false(dispatch:head_is_submitted())
+            end)
+
             it("submits from the write commands like the submit key", function()
                 set_input({ "line1" })
 
