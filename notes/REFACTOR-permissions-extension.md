@@ -295,6 +295,11 @@ and carry the calling agent's `agentId`.
   `FIX-comment-code-conflicts` (item 2), `REFACTOR-acp-kind-normalisation`,
   `FEAT-record-bare-name`, `FEAT-permission-always-allow-wording` (the
   cache scope; the labels stay).
+- Limits carried over from Lua (step 5), not fixed:
+  - `just`: dependencies after `&&` run again per recipe, so a chain of
+    diamond dependencies gives commands of exponential count; the reader
+    has no cap.
+  - A `bash`/`sh` script, `-c` body or recipe is parsed as zsh.
 
 ## Expected outcome
 - Every permission decision runs in the extension, also in the pi TUI and
