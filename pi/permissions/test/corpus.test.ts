@@ -87,7 +87,6 @@ const parser = await loadZsh(join(here, "../../dist"));
 const bundled = JSON.parse(readFileSync(join(here, "../rules.json"), "utf8"));
 const tmpRoots = ["/tmp", tmpdir()].flatMap((p) => [p, realpathSync(p)]);
 
-for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) delete process.env[name];
 const base = mkdtempSync(join(tmpdir(), "corpus-"));
 const realBase = realpathSync(base);
 after(() => rmSync(base, { recursive: true, force: true }));

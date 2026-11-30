@@ -8,8 +8,6 @@ import { type Change, changedSnapshot, checkChanges, type GrantEnv, grantRefusal
 import type { EditRecord } from "./edits.ts";
 import { compileScope } from "./scope.ts";
 
-for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) delete process.env[name];
-
 const base = realpathSync(mkdtempSync(join(tmpdir(), "grant-")));
 after(() => rmSync(base, { recursive: true }));
 const repo = join(base, "repo");

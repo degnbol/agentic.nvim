@@ -6,9 +6,6 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { diffHunks, findGitRoot, isTracked } from "./git.ts";
 
-// A git hook sets GIT_DIR and others, which would point these git calls at the hook's repository.
-for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) delete process.env[name];
-
 const root = realpathSync(mkdtempSync(join(tmpdir(), "git-test-")));
 after(() => rmSync(root, { recursive: true }));
 const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { stdio: "ignore" });

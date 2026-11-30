@@ -1,0 +1,9 @@
+#!/bin/sh
+# Blocks the commit until `make validate` passes. Git runs hooks from the root
+# of the working tree.
+#
+# git exports GIT_DIR, GIT_INDEX_FILE and others to hooks. With them, a test's
+# git call would act on this repository instead of its temporary one.
+# shellcheck disable=SC2046 # word splitting of the names is intended
+unset $(env | grep -o '^GIT_[A-Za-z0-9_]*')
+exec make validate

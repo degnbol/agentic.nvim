@@ -6,9 +6,6 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { compileScope, isBelowAny, resolvePath, resolveScopeInput, scopeContains, wideScopeReason } from "./scope.ts";
 
-// A git hook sets GIT_DIR and others, which would point the git calls at the hook's repository.
-for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) delete process.env[name];
-
 const root = realpathSync(mkdtempSync(join(tmpdir(), "scope-")));
 after(() => rmSync(root, { recursive: true }));
 mkdirSync(join(root, "real/sub"), { recursive: true });
