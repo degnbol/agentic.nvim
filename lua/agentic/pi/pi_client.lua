@@ -18,6 +18,7 @@ local PI_DIR = vim.fs.joinpath(
 local EXTENSIONS = {
     vim.fs.joinpath(PI_DIR, "agentic.ts"),
     vim.fs.joinpath(PI_DIR, "agents.ts"),
+    vim.fs.joinpath(PI_DIR, "bash.ts"),
     vim.fs.joinpath(PI_DIR, "compaction.ts"),
 }
 

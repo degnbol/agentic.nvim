@@ -32,6 +32,15 @@ describe("agentic.pi.PiToolCalls", function()
             }, block)
         end)
 
+        it("keeps a bash call's description", function()
+            local block = PiToolCalls.from_start({
+                toolCallId = "c1",
+                toolName = "bash",
+                args = { command = "ls -la", description = "List files" },
+            }, "/w")
+            assert.equal("List files", block.description)
+        end)
+
         it("resolves a read's path and keeps its line range", function()
             local block = PiToolCalls.from_start({
                 toolCallId = "c2",

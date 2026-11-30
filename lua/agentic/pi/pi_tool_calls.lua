@@ -45,7 +45,7 @@ local function result_lines(result)
 end
 
 --- The block a `tool_execution_start` event opens.
---- @param event table `{ toolCallId, toolName, args }`
+--- @param event table `{ toolCallId, toolName, args }`; a bash call's `args.description` comes from `pi/bash.ts`
 --- @param cwd string Absolute working directory of the session
 --- @return agentic.ui.MessageWriter.ToolCallBlock
 function M.from_start(event, cwd)
@@ -67,7 +67,9 @@ function M.from_start(event, cwd)
         argument = type(argument) == "string" and argument or name,
         status = "pending",
     }
-    if name == "read" and args.offset then
+    if name == "bash" and type(args.description) == "string" then
+        block.description = args.description
+    elseif name == "read" and args.offset then
         block.read_range = { offset = args.offset, limit = args.limit }
     elseif name == "grep" then
         block.search_pattern = args.pattern
