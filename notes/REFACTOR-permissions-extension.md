@@ -28,7 +28,6 @@ Depends:
   `~/dotfiles/agents/docs/pi/claude-bridge.md` (the safeguard event)
 - tree-sitter-zsh, `https://github.com/georgeharker/tree-sitter-zsh`;
   `web-tree-sitter` README (`progressCallback`)
-- Spike results: `/tmp/tszsh/` (WASM build, parity, hang timeout)
 
 ## Background
 `REFACTOR-pi-only.md` step 10 puts every harness decision in TypeScript pi
@@ -78,7 +77,7 @@ Facts that shape the design:
   structured rule in the extension's config.
 - Order with `REFACTOR-pi-only.md`: this plan edits Neovim files that its
   steps 3 and 8 change (`acp/canonical_tool_call.lua`, the load replay);
-  steps 7–9 below land after those.
+  steps 2–4 below land after those.
 
 ## Changes
 
@@ -239,39 +238,29 @@ and carry the calling agent's `agentId`.
    `get_commands`; if not, it reports the error and stops the session.
 
 ### Steps
-1. Corpus, before any Lua changes: a script extracts each `(command or
-   call, expected outcome)` pair from the Lua tests into
-   `pi/permissions/test/corpus.json`.
-2. The existing `pi/package.json` gains dep `web-tree-sitter` and dev
-   `esbuild` and Biome; `make pi-build`; `make validate` gains `ts-lint`
-   besides its `ts-check` and `ts-test`.
-3. `util/git.ts`, `tools.ts`, `shell/parse.ts`, `shell/words.ts`,
-   `shell/redirect.ts`, with tests.
-4. `rules/` and `rules.json`, with tests.
-5. `shell/readers/`, `shell/walk.ts`, with tests.
-6. `grants/`, `automode.ts`, `state.ts`, `decide.ts`, with tests; the
+1. `grants/`, `automode.ts`, `state.ts`, `decide.ts`, with tests; the
    corpus runs against `decide`, and each disagreement is resolved as a
    Required behaviour change or a bug.
-7. One change: `index.ts`; `pi_client.lua` loads `pi/dist/` in place of
+2. One change: `index.ts`; `pi_client.lua` loads `pi/dist/` in place of
    `pi/agentic.ts`, which is deleted; `PiPermission` reads the request
    record and answers with labels; `PermissionManager` keeps the queue,
    the float and the keys and loses `decide`, the caches, grants, edit
    records and `apply_safeguard`; footer, rejection line, fold, search
    highlighting, file activity and `permission_highlight.lua` read the
    records; the loaded check.
-8. `/grant` forwards to pi; `grant_command.lua` goes.
-9. `background_session.lua` starts pi with `--agentic-background`, stops
+3. `/grant` forwards to pi; `grant_command.lua` goes.
+4. `background_session.lua` starts pi with `--agentic-background`, stops
    deciding, and its tripwire becomes Required behaviour 11.
-10. The user's `Bash(...)` `deny`/`ask` rules in `~/.claude/settings.json`
-    that are still wanted become rules in the user config. Then delete
-    the Lua modules and tests in Relevant files that only the decision
-    uses, the decision options in `config_default.lua` (`highlight_unapproved` stays),
-    `CAUSE_TEXT`/`REJECTION_LINES`, and the `GitFiles` parts that
-    `file_activity` does not use. `side_records.lua`'s `leading_path` goes
-    if its hook readers are gone, else it reads the record.
-11. Docs: `doc/agentic.txt` § permissions (config file, `/grant`, auto
-    mode); the `permissions` skill rewritten for the extension (two-step
-    system section removed); `CLAUDE.md` § Client-side auto-approval.
+5. The user's `Bash(...)` `deny`/`ask` rules in `~/.claude/settings.json`
+   that are still wanted become rules in the user config. Then delete
+   the Lua modules and tests in Relevant files that only the decision
+   uses, the decision options in `config_default.lua` (`highlight_unapproved` stays),
+   `CAUSE_TEXT`/`REJECTION_LINES`, and the `GitFiles` parts that
+   `file_activity` does not use. `side_records.lua`'s `leading_path` goes
+   if its hook readers are gone, else it reads the record.
+6. Docs: `doc/agentic.txt` § permissions (config file, `/grant`, auto
+   mode); the `permissions` skill rewritten for the extension (two-step
+   system section removed); `CLAUDE.md` § Client-side auto-approval.
 
 ### Notes
 - Absorbed and deleted when this lands: `BUG-glob-redirect-as-argument`,
@@ -295,7 +284,7 @@ and carry the calling agent's `agentId`.
   `FIX-comment-code-conflicts` (item 2), `REFACTOR-acp-kind-normalisation`,
   `FEAT-record-bare-name`, `FEAT-permission-always-allow-wording` (the
   cache scope; the labels stay).
-- Limits carried over from Lua (step 5), not fixed:
+- Limits carried over from Lua, not fixed:
   - `just`: dependencies after `&&` run again per recipe, so a chain of
     diamond dependencies gives commands of exponential count; the reader
     has no cap.
