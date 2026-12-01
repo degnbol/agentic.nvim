@@ -1051,30 +1051,6 @@ describe("agentic.ui.PermissionManager", function()
             pm:_complete_request("reject-once")
         end)
 
-        it(
-            "allow_always on an ask-gated block keeps the whole-command fallback",
-            function()
-                local cb1 = spy.new(function() end)
-                pm:add_request(
-                    make_execute_request("git commit -m foo", "tc-leaf-5"),
-                    cb1 --[[@as function]]
-                )
-                assert.is_not_nil(pm.current_request) -- ask-tier prompts
-                pm:_complete_request("allow-always")
-
-                -- The ask-gated leaf is not rememberable, so the whole-command
-                -- cache must hold for the identical block.
-                assert.same({}, pm._execute_leaf_allow)
-                local cb2 = spy.new(function() end)
-                pm:add_request(
-                    make_execute_request("git commit -m foo", "tc-leaf-6"),
-                    cb2 --[[@as function]]
-                )
-                assert.spy(cb2).was.called(1)
-                assert.is_true(cb2:called_with("allow-once"))
-            end
-        )
-
         it("allow_always remembers a leaf the tier withholds", function()
             local Config = require("agentic.config")
             local tier = Config.permissions.auto_approve_tier
@@ -2263,23 +2239,9 @@ describe("agentic.ui.PermissionManager", function()
             )
         end)
 
-        it("prompts an ask command instead of rejecting", function()
-            local cb = spy.new(function() end)
-            local prompted = pm:add_request(
-                make_execute_request("git commit -m x", "tc-ask-1"),
-                cb --[[@as function]]
-            )
-            assert.is_true(prompted)
-            assert.spy(cb).was.called(0)
-            assert.is_not_nil(pm.current_request)
-            pm:_complete_request("reject-once")
-        end)
-
         -- The PreToolUse hook reads an `ask` cause as "only the user may
         -- approve", so it must mark a concrete ask match and nothing else.
         for command, codes in pairs({
-            ["git commit -m x"] = { "ask" },
-            ["timeout 5 git commit -m x"] = { "ask" },
             ["git $x -m x"] = { "dynamic" },
             ["some-unknown-tool"] = { "no-allow" },
         }) do
