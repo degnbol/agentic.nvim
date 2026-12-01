@@ -84,7 +84,7 @@ local function create_global_autocmds()
     })
 
     -- Global rather than per buffer, so it covers every session buffer,
-    -- subagent transcripts included.
+    -- transcripts included.
     vim.api.nvim_create_autocmd("BufEnter", {
         group = group,
         callback = function(args)

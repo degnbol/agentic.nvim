@@ -29,9 +29,6 @@ an `IDEA-` note in `notes/`.
   ranges (session size).
 - **Thought noise**: thought runs already collapse to one dimmed row.
   Dimming "noise" sentences needs a definition of noise first.
-- **Subagent ID in its buffer**: `SubagentInfo.agent_id` arrives with the
-  Agent tool's result, about 2 s after launch, usually after the heading.
-  When it arrives, append a line with the ID; do not edit the heading.
 - **opencode placeholders**: hide `pending...` before an edit, and the
   `bash` an execute block shows while the command streams (does opencode
   really use zsh?).

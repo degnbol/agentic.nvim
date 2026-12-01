@@ -25,13 +25,13 @@ describe("agentic.ui.RunClocks", function()
     end)
 
     it("measures from the start", function()
-        clocks:start("a", true)
+        clocks:start("a")
         now_ms = 1234
         assert.equal(1234, clocks:elapsed("a"))
     end)
 
     it("drops the time before a restart", function()
-        clocks:start("a", true)
+        clocks:start("a")
         now_ms = 3000
         clocks:restart("a")
         now_ms = 7500
@@ -45,7 +45,7 @@ describe("agentic.ui.RunClocks", function()
 
     it("keeps a clock that waits before its start waiting", function()
         clocks:wait("a")
-        clocks:start("a", true)
+        clocks:start("a")
         now_ms = 6000
         assert.is_nil(clocks:elapsed("a"))
         clocks:restart("a")
@@ -54,7 +54,7 @@ describe("agentic.ui.RunClocks", function()
     end)
 
     it("gives no time for a waiting clock's finish", function()
-        clocks:start("a", true)
+        clocks:start("a")
         clocks:wait("a")
         now_ms = 9000
         assert.is_nil(clocks:finish("a"))
@@ -62,20 +62,18 @@ describe("agentic.ui.RunClocks", function()
     end)
 
     it("reports a finish at or above the threshold only", function()
-        clocks:start("short", true)
-        clocks:start("long", true)
-        clocks:start("child", false)
+        clocks:start("short")
+        clocks:start("long")
         now_ms = 4999
         clocks:finish("short")
         now_ms = 5000
         clocks:finish("long")
-        clocks:finish("child")
         assert.same({ { id = "long", ms = 5000 } }, clocks:take_reports())
     end)
 
-    it("sets the report flag on a clock that exists", function()
+    it("reports a clock that waited before its start", function()
         clocks:wait("a")
-        clocks:start("a", true)
+        clocks:start("a")
         clocks:restart("a")
         now_ms = 6000
         clocks:finish("a")
@@ -83,7 +81,7 @@ describe("agentic.ui.RunClocks", function()
     end)
 
     it("empties the reports it takes", function()
-        clocks:start("a", true)
+        clocks:start("a")
         now_ms = 6000
         clocks:finish("a")
         clocks:take_reports()
@@ -94,17 +92,17 @@ describe("agentic.ui.RunClocks", function()
         local on_tick = spy.new(function() end)
         clocks:destroy()
         clocks = RunClocks:new(5000, on_tick)
-        clocks:start("long", true)
+        clocks:start("long")
         now_ms = 6000
-        clocks:start("short", true)
-        clocks:start("waiting", true)
+        clocks:start("short")
+        clocks:start("waiting")
         clocks:wait("waiting")
         clocks:_tick()
         assert.same({ { { "long" }, n = 1 } }, on_tick.calls)
     end)
 
     it("stops the tick when no clock runs, and a restart resumes it", function()
-        clocks:start("a", true)
+        clocks:start("a")
         assert.is_true(clocks._timer:is_active())
         clocks:wait("a")
         clocks:_tick()
@@ -114,8 +112,8 @@ describe("agentic.ui.RunClocks", function()
     end)
 
     it("clears every clock and report and stops the tick", function()
-        clocks:start("a", true)
-        clocks:start("b", true)
+        clocks:start("a")
+        clocks:start("b")
         now_ms = 6000
         clocks:finish("b")
         clocks:clear()
@@ -125,7 +123,7 @@ describe("agentic.ui.RunClocks", function()
     end)
 
     it("forgets a dropped clock without a report", function()
-        clocks:start("a", true)
+        clocks:start("a")
         now_ms = 6000
         clocks:drop("a")
         assert.is_nil(clocks:finish("a"))

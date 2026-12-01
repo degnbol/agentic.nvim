@@ -45,7 +45,7 @@ function SessionRegistry.target_win()
     return vim.api.nvim_get_current_win()
 end
 
---- Create and register a new session, and activate it unless it is a spawned
+--- Create and register a new session, and activate it unless it is a child
 --- agent (`opts.parent_id`). Nil with a notify when the pi command is not
 --- executable, else nil when creation fails.
 --- @param opts agentic.SessionManager.Opts|nil
@@ -87,9 +87,9 @@ function SessionRegistry.get_or_create()
     return SessionRegistry.current() or SessionRegistry.create()
 end
 
---- Destroy a session and the agents it spawned, theirs first, and drop them
+--- Destroy a session and its child agents, theirs first, and drop them
 --- from the registry. When it was the last active session, the newest
---- remaining one that is no spawned agent becomes last active. The one
+--- remaining one that is no child agent becomes last active. The one
 --- destroy path. A no-op on a session already destroyed.
 --- @param session agentic.SessionManager
 function SessionRegistry.destroy(session)
@@ -150,7 +150,7 @@ function SessionRegistry.descendants(session)
     return descendants
 end
 
---- The top of the spawner chain of `session`: the first session up the
+--- The top of the parent chain of `session`: the first session up the
 --- chain that no live session spawned.
 --- @param session agentic.SessionManager
 --- @return agentic.SessionManager root

@@ -36,20 +36,12 @@ end
 _G.loaded = function()
     return _G.Registry.session_for_key("sid-saved")
 end
-_G.announce = function(child_id, label)
-    _G.s._subagents:update({
-        sessionId = child_id,
-        description = label,
-        state = { state = "running" },
-    }, "sid-live")
-end
 ]])
         child.flush()
         child.lua([[
 _G.s:new_session()
 _G.Pi.last():answer_setup("sid-live")
 _G.live = "agentic://" .. _G.s.chat_history.chat_id
-_G.c1 = _G.live .. "/subagent/" .. _G.key("c1")
 ]])
         child.flush()
         -- A used session: an unused one closes when its chat leaves the
@@ -198,47 +190,25 @@ vim.cmd("edit " .. _G.live .. "/files")
         assert.same({}, child.lua_get("_G.notes"))
     end)
 
-    it("makes a wiped transcript again", function()
-        child.lua([[
-_G.announce("c1", "finder")
-local old = _G.s._subagents:buf_of("c1")
-vim.cmd.bwipeout({ args = { tostring(old) }, bang = true })
-vim.cmd("tabnew")
-vim.cmd("edit " .. _G.c1)
+    it(
+        "notifies no transcript for a subagent name of a live session",
+        function()
+            child.lua([[
+_G.c9 = _G.live .. "/subagent/" .. _G.key("c9")
+vim.cmd("edit " .. _G.c9)
 ]])
 
-        assert.is_true(
-            child.lua_get(
-                [[vim.api.nvim_get_current_buf() == _G.s._subagents:buf_of("c1")]]
+            assert.equal(
+                child.lua_get("vim.log.levels.ERROR"),
+                child.lua_get("_G.notes[1].level")
             )
-        )
-        assert.is_true(child.lua_get("_G.name(0) == _G.c1"))
-    end)
-
-    it("reloads a transcript :bd! unloaded, keeping its buffer", function()
-        child.lua([[
-_G.announce("c1", "finder")
-_G.t = _G.s._subagents:buf_of("c1")
-vim.cmd("tab sbuffer " .. _G.t)
-vim.cmd("bdelete!")
-vim.cmd("edit " .. _G.c1)
-]])
-
-        assert.is_true(child.lua_get("vim.api.nvim_get_current_buf() == _G.t"))
-        assert.is_true(child.lua_get("vim.api.nvim_buf_is_loaded(_G.t)"))
-        assert.same({}, child.lua_get("_G.notes"))
-    end)
-
-    it("notifies an error for an unknown subagent of a live session", function()
-        child.lua(
-            [[vim.cmd("edit " .. _G.live .. "/subagent/" .. _G.key("c9"))]]
-        )
-
-        assert.equal(
-            child.lua_get("vim.log.levels.ERROR"),
-            child.lua_get("_G.notes[1].level")
-        )
-    end)
+            assert.is_true(
+                child.lua_get(
+                    [[_G.notes[1].message == "No transcript: " .. _G.c9]]
+                )
+            )
+        end
+    )
 
     it("notifies an error for a skeptic transcript no buffer holds", function()
         child.lua([[vim.cmd("edit " .. _G.live .. "/skeptic/" .. _G.key("x"))]])
@@ -250,38 +220,11 @@ vim.cmd("edit " .. _G.c1)
     end)
 
     it("keeps the names when the conversation moves to a new id", function()
-        child.lua([[
-_G.announce("c1", "finder")
-_G.s:_adopt_session("sid-next", {}, true)
-]])
+        child.lua([[_G.s:_adopt_session("sid-next", {}, true)]])
 
-        assert.is_true(
-            child.lua_get([[_G.name(_G.s._subagents:buf_of("c1")) == _G.c1]])
-        )
-        assert.is_true(
-            child.lua_get(
-                [[_G.s._subagents:_agent_block("c1").argument == _G.c1]]
-            )
-        )
         assert.is_true(
             child.lua_get(
                 [[_G.name(_G.s.widget.buf_nrs.files) == _G.live .. "/files"]]
-            )
-        )
-
-        -- `gf` on the block's name line, written before the move, opens
-        -- the live transcript.
-        child.flush()
-        child.lua([[
-vim.api.nvim_set_current_win(_G.s.widget:home_win())
-local row = vim.fn.index(vim.api.nvim_buf_get_lines(0, 0, -1, false), _G.c1)
-vim.api.nvim_win_set_cursor(0, { row + 1, 3 })
-vim.api.nvim_feedkeys("gf", "mx", false)
-]])
-        child.flush()
-        assert.is_true(
-            child.lua_get(
-                [[vim.api.nvim_get_current_buf() == _G.s._subagents:buf_of("c1")]]
             )
         )
     end)

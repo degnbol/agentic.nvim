@@ -170,15 +170,6 @@ describe("agentic.skeptic.Turn", function()
             assert_matches("\n%+new file\n", turn.diffs[1])
         end)
 
-        it("takes a subagent's edit", function()
-            local history = history_of({ prompt("go") })
-            local call = edit("e2", "/src/b.lua", { "a" }, { "b" })
-            call.agent_key = "task-1"
-            history:add_message(call)
-
-            assert.equal(1, #Turn.collect(history, fresh()).diffs)
-        end)
-
         it("takes a background subagent's report on an old row", function()
             local block = spawn("child-1", "in_progress", { "Find the files." })
             local history = history_of({ prompt("go"), block, agent("ok") })
@@ -272,31 +263,6 @@ describe("agentic.skeptic.Turn", function()
             assert_matches("^%-%-%- /b", turn.diffs[1])
             assert.same({}, turn.reports)
         end)
-
-        it(
-            "keeps the edits of a subagent spawned from the message on",
-            function()
-                local current = prompt("now")
-                local old_edit = edit("e1", "/a", { "a" }, { "b" })
-                old_edit.agent_key = "old-child"
-                local new_edit = edit("e2", "/b", { "a" }, { "b" })
-                new_edit.agent_key = "task-new"
-                local history = history_of({
-                    spawn("old-child", "completed", {}),
-                    current,
-                    spawn("new-child", "in_progress", {}),
-                    old_edit,
-                    new_edit,
-                })
-                history.subagents["new-child"] = { task_id = "task-new" }
-
-                local turn =
-                    Turn.collect(history, Turn.seen_before(history, current))
-
-                assert.equal(1, #turn.diffs)
-                assert_matches("^%-%-%- /b", turn.diffs[1])
-            end
-        )
 
         it("counts the whole history without the message", function()
             local history = history_of({ prompt("old"), agent("reply") })

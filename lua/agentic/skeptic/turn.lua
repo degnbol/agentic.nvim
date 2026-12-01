@@ -8,7 +8,7 @@
 --- @class agentic.skeptic.Turn
 --- @field prompts string[] User rows since the mark without `author`; synthetic prompts left out
 --- @field text string Main agent rows since the mark, joined by blank lines; thought rows excluded
---- @field diffs string[] Unified diffs of completed tool calls, main or subagent, not in `seen.ids`
+--- @field diffs string[] Unified diffs of completed tool calls not in `seen.ids`
 --- @field reports string[] Subagent results not in `seen.ids`: the body of a completed subagent block in the main chat, and the text of a `result` message the main agent received
 
 --- @class agentic.skeptic.TurnModule
@@ -87,44 +87,20 @@ function M.collect(history, seen)
         end
     end
 
-    for _, list in ipairs({ history.messages, history.subagent_messages }) do
-        for _, msg in ipairs(list) do
-            if is_completed_call(msg) and msg.diff then
-                --- @cast msg agentic.ui.ChatHistory.ToolCall
-                if not seen.ids[msg.tool_call_id] then
-                    seen.ids[msg.tool_call_id] = true
-                    table.insert(turn.diffs, unified_diff(msg))
-                end
+    for _, msg in ipairs(history.messages) do
+        if is_completed_call(msg) and msg.diff then
+            --- @cast msg agentic.ui.ChatHistory.ToolCall
+            if not seen.ids[msg.tool_call_id] then
+                seen.ids[msg.tool_call_id] = true
+                table.insert(turn.diffs, unified_diff(msg))
             end
         end
     end
     return turn
 end
 
---- Agent keys of the subagents spawned in `messages[from..]`: each spawn
---- block's id and the task id `history` records for it.
---- @param history agentic.ui.ChatHistory
---- @param from integer
---- @return table<string, true>
-local function spawned_from(history, from)
-    local keys = {}
-    for i = from, #history.messages do
-        local msg = history.messages[i]
-        if msg.type == "tool_call" and msg.subagent and msg.tool_call_id then
-            keys[msg.tool_call_id] = true
-            local task_id =
-                vim.tbl_get(history.subagents, msg.tool_call_id, "task_id")
-            if task_id then
-                keys[task_id] = true
-            end
-        end
-    end
-    return keys
-end
-
---- A `Seen` that counts everything before `message` as collected: the rows
---- before it, and the calls and results of subagents not spawned from it
---- on. Without `message` in `history`, everything counts.
+--- A `Seen` that counts the rows before `message` as collected. Without
+--- `message` in `history`, everything counts.
 --- @param history agentic.ui.ChatHistory
 --- @param message agentic.ui.ChatHistory.Message|nil
 --- @return agentic.skeptic.Seen
@@ -144,16 +120,6 @@ function M.seen_before(history, message)
             ids[msg.tool_call_id] = true
         elseif msg.type == "session_message" then
             ids[message_key(msg.message_id)] = true
-        end
-    end
-    local current = spawned_from(history, mark)
-    for _, msg in ipairs(history.subagent_messages) do
-        if
-            msg.type == "tool_call"
-            and msg.tool_call_id
-            and not current[msg.agent_key]
-        then
-            ids[msg.tool_call_id] = true
         end
     end
     return { mark = mark, ids = ids }

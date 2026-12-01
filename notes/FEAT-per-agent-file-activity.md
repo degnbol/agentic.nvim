@@ -25,7 +25,7 @@ Depends:
   one slot per panel name)
 - `lua/agentic/ui/chat_history.lua` — `ChatHistory.Subagent`,
   `set_subagent_task` (replaces the whole record)
-- `doc/agentic.txt` § `agentic-file-activity`, § `agentic-subagents`
+- `doc/agentic.txt` § `agentic-file-activity`, § `agentic-child-agents`
 - `.claude/rules/session-isolation.md`, `.claude/rules/help.md`
 - Skills: `session-lifecycle` (load paths), `provider-system` (subagents are
   child sessions)
@@ -100,7 +100,7 @@ own tables and home.
 - § `agentic-file-activity`: replace "Subagent (Task) edits appear alongside
   the main agent's, unmarked" with: each agent has its own panel, toggled
   from its transcript.
-- § `agentic-subagents`: one line naming the panel.
+- § `agentic-child-agents`: one line naming the panel.
 
 ### Tests
 - `chat_widget.test.lua`: the extracted home keeps the chat's panel

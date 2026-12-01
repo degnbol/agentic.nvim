@@ -209,7 +209,7 @@ row:
   `shell/redirect.ts` treats it as unmodelled.
 
 ### Interface to Neovim
-Each agent is a pi process of its own (`:h agentic-spawned-agents`), so
+Each agent is a pi process of its own (`:h agentic-child-agents`), so
 records go to the agent's own session, the one Neovim reads for that
 agent's chat.
 

@@ -632,18 +632,15 @@ function PiClient:_on_event(session_id, process, event)
             handler({
                 content = { type = "text", text = delta.delta },
                 messageId = session_id .. ":" .. session.message_count,
-            }, session_id)
+            })
         end
     elseif event.parentToolCallId then
         -- A nested call (`codemode`): no block of its own.
         return
     elseif event.type == "tool_execution_start" then
-        subscriber.on_tool_call(
-            PiToolCalls.from_start(event, session.cwd),
-            session_id
-        )
+        subscriber.on_tool_call(PiToolCalls.from_start(event, session.cwd))
     elseif event.type == "tool_execution_end" then
-        subscriber.on_tool_call_update(PiToolCalls.from_end(event), session_id)
+        subscriber.on_tool_call_update(PiToolCalls.from_end(event))
     elseif
         event.type == "message_end"
         and event.message.role == "custom"
@@ -660,10 +657,7 @@ function PiClient:_on_event(session_id, process, event)
     elseif event.type == "thinking_level_changed" then
         session.options.level = event.level
         if subscriber.on_config_options then
-            subscriber.on_config_options(
-                config_options(session.options),
-                session_id
-            )
+            subscriber.on_config_options(config_options(session.options))
         end
     elseif event.type == "compaction_start" then
         if subscriber.on_compaction then
@@ -747,7 +741,7 @@ function PiClient:_on_ui_request(session_id, process, request, shown_notices)
                 tool_call_id = call.toolCallId,
                 status = "pending",
                 diff = diff,
-            }, session_id)
+            })
         end
     end
     subscriber.on_request_permission(
@@ -759,7 +753,7 @@ function PiClient:_on_ui_request(session_id, process, request, shown_notices)
                 subscriber.on_tool_call_update({
                     tool_call_id = call.toolCallId,
                     status = "in_progress",
-                }, session_id)
+                })
             end
         end
     )

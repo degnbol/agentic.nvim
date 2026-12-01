@@ -19,7 +19,7 @@ local WidgetLayout = require("agentic.ui.widget_layout")
 --- @field context? string Dynamic info (managed internally)
 --- @field session_name? string Custom session name (set by /rename or first message)
 --- @field running? boolean The agent works
---- @field waiting? boolean The agent has no run, and agents it spawned work
+--- @field waiting? boolean The agent has no run, and its child agents work
 --- @field idle? boolean A turn ended unseen
 
 --- @alias agentic.ui.ChatWidget.BufNrs table<agentic.ui.ChatWidget.PanelNames, integer>
@@ -823,12 +823,12 @@ end
 --- The name of one of the session's buffers.
 --- @param sub_id string|nil The session id of a `kind` session, for its transcript
 --- @param part string|nil See `agentic.BufferNames.Parts`
---- @param kind agentic.BufferNames.Kind|nil Of the `sub_id` session, default `subagent`
+--- @param kind agentic.BufferNames.Kind|nil Of the `sub_id` session; set with `sub_id`
 --- @return string
 function ChatWidget:buffer_name(sub_id, part, kind)
     return BufferNames.format({
         key = self._name_key,
-        kind = sub_id and (kind or "subagent"),
+        kind = kind,
         sub_id = sub_id and BufferNames.short_key(sub_id),
         part = part,
     })
@@ -911,7 +911,7 @@ function ChatWidget:set_idle(idle)
     set_header_fact(self.buf_nrs.agent, "idle", idle)
 end
 
---- Mark the chat's header as waiting for agents it spawned, or clear it.
+--- Mark the chat's header as waiting for its child agents, or clear it.
 --- @param waiting boolean
 function ChatWidget:set_waiting(waiting)
     set_header_fact(self.buf_nrs.agent, "waiting", waiting)

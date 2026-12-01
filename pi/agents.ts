@@ -2,10 +2,10 @@
 // message and stop agents. Each agent is a chat session in agentic.nvim on
 // its own pi process, and its id is that process's pi session id. The tools
 // ask agentic.nvim to run each operation (./agents/host.ts), so they work
-// only when agentic.nvim hosts pi. A spawned agent gets the cwd, model and
-// thinking level of its spawner, and `--agent-parent <spawner id>`.
-// agentic.nvim sends the final reply of each run of a spawned agent to its
-// spawner. It delivers notes to an agent as the command
+// only when agentic.nvim hosts pi. A child agent gets the cwd, model and
+// thinking level of its parent, and `--agent-parent <parent id>`.
+// agentic.nvim sends the final reply of each run of a child agent to its
+// parent. It delivers notes to an agent as the command
 // `/agent-message <JSON of a Note>`.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";

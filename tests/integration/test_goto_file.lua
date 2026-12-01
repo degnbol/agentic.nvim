@@ -169,25 +169,4 @@ vim.api.nvim_win_set_cursor(0, { vim.api.nvim_buf_line_count(chat), 0 })
             child.api.nvim_get_current_buf()
         )
     end)
-
-    it("is mapped on a subagent transcript", function()
-        child.lua([[
-_G.s._subagents:update({
-    sessionId = "c1",
-    title = "n",
-    state = { state = "running" },
-}, "root")
-]])
-        local sub = child.lua_get("_G.s._subagents._agents.c1.transcript.bufnr")
-        for _, lhs in ipairs({ "gf", "<C-W>f", "<C-W><C-F>", "<C-W>gf" }) do
-            local is_buffer_local = child.lua_get(
-                string.format(
-                    [[vim.api.nvim_buf_call(%d, function() return vim.fn.maparg(%q, "n", false, true).buffer end)]],
-                    sub,
-                    lhs
-                )
-            )
-            assert.equal(1, is_buffer_local)
-        end
-    end)
 end)

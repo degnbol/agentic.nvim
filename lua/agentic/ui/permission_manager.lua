@@ -74,14 +74,13 @@ local CAUSE_TEXT = vim.tbl_extend("error", PermissionRules.REASON_TEXT, {
 --- @field on_decided? fun(tool_call_id: string, causes: agentic.PermissionCause[]) Called on a later event loop tick after causes are recorded for a tool call
 
 --- @class agentic.ui.PermissionManager
---- @field message_writer agentic.ui.MessageWriter The chat's writer: the float's fallback host and the holder of proxy tool calls
+--- @field message_writer agentic.ui.MessageWriter The chat's writer: the float's fallback host
 --- @field owner agentic.ui.PermissionManager.Owner The owner of a request added without one: the session of `message_writer`
 --- @field queue { [1]: string, [2]: agentic.RequestPermission, [3]: fun(option_id: string|nil), [4]: agentic.ui.PermissionManager.Owner }[] Pending requests: tool call id, request, callback, owner
 --- @field current_request? agentic.ui.PermissionManager.PermissionRequest Currently displayed request
 --- @field _keymap_restores fun()[] One per option or open key bound on a buffer, in binding order. Each unbinds its key and puts back the map it shadowed
 --- @field _layout_autocmd? integer Autocmd re-placing the float and its keys on layout changes while a request is shown
 --- @field permission_float agentic.ui.PermissionFloat
---- @field proxy_tool_call? fun(anchor_bufnr: integer): string|nil The id of the tool call in the chat that stands for the owner of `anchor_bufnr`, or nil when there is none
 --- @field _causes table<string, agentic.PermissionCause[]> Recorded causes not yet taken, keyed by tool call id
 --- @field _always_cache table<string, "allow"|"reject"> Client-side cache for allow_always/reject_always decisions
 --- @field _execute_leaf_allow table<string, boolean> Session-remembered execute leaves vouched for via allow_always
@@ -1068,7 +1067,6 @@ function PermissionManager:_process_next()
     ---@class agentic.ui.PermissionManager.PermissionRequest
     ---@field writer agentic.ui.MessageWriter The writer of the tool call's buffer
     ---@field owner agentic.ui.PermissionManager.Owner
-    ---@field proxy_held boolean Whether the chat holds the tool call that stands for the owner of the tool call's buffer (see `proxy_tool_call`)
     self.current_request = {
         toolCallId = toolCallId,
         request = request,
@@ -1076,37 +1074,11 @@ function PermissionManager:_process_next()
         option_mapping = option_mapping,
         writer = writer,
         owner = owner,
-        proxy_held = false,
     }
 
     writer:hold_tool_call(toolCallId, true)
-    self:_sync_proxy_hold()
     self:_watch_layout()
     self:_sync_keymaps()
-end
-
---- Make the chat hold the tool call standing for the current request's
---- anchor owner (see `proxy_tool_call`) while the float shows on the chat in
---- place of the anchor, and release it once it does not.
-function PermissionManager:_sync_proxy_hold()
-    local request = self.current_request
-    if not request then
-        return
-    end
-    local on_chat = self.permission_float:get_host() == "chat"
-    if on_chat and not request.proxy_held then
-        local id = self.proxy_tool_call
-            and self.proxy_tool_call(request.writer.bufnr)
-        if id then
-            -- The proxy's body is the subagent's prompt, not what the
-            -- request asks about.
-            self.message_writer:hold_tool_call(id, false)
-            request.proxy_held = true
-        end
-    elseif not on_chat and request.proxy_held then
-        self.message_writer:release_hold()
-        request.proxy_held = false
-    end
 end
 
 --- Open the current request's anchor buffer with its owner's `open_anchor`,
@@ -1128,9 +1100,8 @@ function PermissionManager:_open_anchor(how)
     end
 end
 
---- Move the current request to the writer that owns its tool call now: a
---- transcript the user wiped comes back as a new buffer with a new writer.
---- The hold and the float's anchor move with it. A no-op while the writer is
+--- Move the current request to the writer `owner.writer_for` gives for its
+--- tool call now. The hold and the float's anchor move with it. A no-op while the writer is
 --- the same.
 function PermissionManager:_sync_anchor()
     local request = self.current_request --[[@as agentic.ui.PermissionManager.PermissionRequest]]
@@ -1505,16 +1476,14 @@ function PermissionManager:_remove_keymaps()
     self._keymap_restores = {}
 end
 
---- Place the current request's float for the current layout, update the
---- chat's proxy hold (see `_sync_proxy_hold`), and bind its keys to match. A
---- no-op with no request shown.
+--- Place the current request's float for the current layout, and bind its
+--- keys to match. A no-op with no request shown.
 function PermissionManager:refresh_float()
     if not self.current_request then
         return
     end
     self:_sync_anchor()
     self.permission_float:place()
-    self:_sync_proxy_hold()
     self:_sync_keymaps()
 end
 
@@ -1552,9 +1521,6 @@ function PermissionManager:_release_request()
         return
     end
     request.writer:release_hold()
-    if request.proxy_held then
-        self.message_writer:release_hold()
-    end
 end
 
 return PermissionManager

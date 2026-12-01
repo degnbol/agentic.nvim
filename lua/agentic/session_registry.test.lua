@@ -105,7 +105,7 @@ describe("agentic.SessionRegistry", function()
             assert.equal(session.id, SessionRegistry.last_active_id)
         end)
 
-        it("passes its opts and does not activate a spawned agent", function()
+        it("passes its opts and does not activate a child agent", function()
             local parent = SessionRegistry.create()
             --- @type table|nil
             local given
@@ -325,7 +325,7 @@ describe("agentic.SessionRegistry", function()
             assert.same({}, SessionRegistry.by_id)
         end)
 
-        it("tells the spawner of a destroyed agent", function()
+        it("tells the parent of a destroyed agent", function()
             local parent = install()
             parent.on_child_changed = spy.new(function() end)
             local child = install()
@@ -336,7 +336,7 @@ describe("agentic.SessionRegistry", function()
             assert.spy(parent.on_child_changed).was.called(1)
         end)
 
-        it("never makes a spawned agent the last active", function()
+        it("never makes a child agent the last active", function()
             local main = install()
             local child = install()
             child.parent_id = main.id

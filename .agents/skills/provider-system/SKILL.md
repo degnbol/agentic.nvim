@@ -22,8 +22,7 @@ client for attended sessions and one for unattended sessions. Only
 `on_prompt_taken` reports that a prompt was taken in, and only
 `on_turn_state` that a turn ended.
 
-`AgentClient` methods that only return a default (`subagent_record`,
-`drain_side_records`, `budget_windows`, …) have no pi implementation yet:
+`AgentClient` methods that only return a default (`drain_side_records`, `budget_windows`, …) have no pi implementation yet:
 the code they feed waits for a pi source.
 
 ## Event pipeline (top to bottom)
@@ -82,7 +81,7 @@ skips an optional handler that is absent.
 | `on_usage` | `get_session_stats` after each turn | `_on_usage` |
 | `on_compaction` | `compaction_start`, `compaction_end` | `_on_compaction` |
 | `on_turn_state`, `on_prompt_taken` | `PiTurns` | turn state |
-| `on_plan`, `on_subagent_update`, `on_session_message` | none yet | todo list, `Subagents` (`subagents` skill) |
+| `on_plan` | none yet | todo list |
 
 A chunk's `messageId` is `<session id>:<assistant message count>`, so
 `ResponseBoundary` sees each model response start.

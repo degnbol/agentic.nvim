@@ -108,8 +108,7 @@ describe("agentic.ui.AgentView", function()
             return view:write_tool_call(
                 history,
                 call --[[@as agentic.ui.MessageWriter.ToolCallBlock]],
-                call_causes,
-                nil
+                call_causes
             )
         end
 
@@ -121,18 +120,6 @@ describe("agentic.ui.AgentView", function()
             assert.same(causes, view.writer.tool_call_blocks.t1.causes)
             assert.equal("pending", history:tool_call("t1").status)
             assert.same(causes, history:tool_call("t1").causes)
-        end)
-
-        it("records a call under its agent key", function()
-            view:write_tool_call(history, {
-                tool_call_id = "t1",
-                kind = "read",
-                argument = "/a.lua",
-                status = "completed",
-            }, nil, "child")
-
-            assert.equal(0, #history.messages)
-            assert.equal("child", history:tool_call("t1").agent_key)
         end)
 
         it("normalises a read's line range out of its argument", function()

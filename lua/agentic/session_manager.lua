@@ -38,7 +38,6 @@ local ShellParse = require("agentic.utils.shell_parse")
 local SideRecords = require("agentic.ui.side_records")
 local SlashCommands = require("agentic.slash_commands")
 local States = require("agentic.states")
-local Subagents = require("agentic.subagents")
 local ToolTimings = require("agentic.tool_timings")
 local WidgetLayout = require("agentic.ui.widget_layout")
 
@@ -94,13 +93,13 @@ end
 --- @field model? string Model of the first session, `<provider>/<id>`
 --- @field thinking? string Thinking level of the first session
 --- @field parent_id? integer `SessionManager.id` of the session whose agent spawned this one
---- @field parent_session_id? string The spawner's pi session id, which the agent's pi gets
+--- @field parent_session_id? string The parent's pi session id, which the agent's pi gets
 --- @field on_ready? fun(err: string|nil) Called once: when the first session is created, or with why it was not
 
 --- @class agentic.SessionManager
 --- @field id integer Monotonic identity, unique for the editor's lifetime. Names the session's buffers
 --- @field parent_id? integer `SessionManager.id` of the session whose agent spawned this one. Set from creation until `/new`, `/clear` or a load in this session
---- @field _agent_opts? agentic.AgentClient.CreateOpts What a spawned agent was spawned with. Read only while `parent_id` is set
+--- @field _agent_opts? agentic.AgentClient.CreateOpts What a child agent was spawned with. Read only while `parent_id` is set
 --- @field _on_ready? fun(err: string|nil) `Opts.on_ready` until the first `new_session` takes it
 --- @field _held_notes? agentic.pi.PiAgents.Note[] Notes for the agent, held while the session has no pi session or loads
 --- @field _permission_owner agentic.ui.PermissionManager.Owner This session as the owner of its permission requests
@@ -114,10 +113,9 @@ end
 --- @field permission_manager agentic.ui.PermissionManager
 --- @field _grant_command agentic.GrantCommand
 --- @field tail_lines agentic.ui.TailLines `main_view.tail_lines`
---- @field _subagents agentic.Subagents
 --- @field _run_clocks? agentic.ui.RunClocks How long each live tool call runs. Nil when `tool_call_display.elapsed_threshold_ms` is false
 --- @field _output_tails table<string, agentic.utils.FileTail> toolCallId -> tail of the output file of a command still running
---- @field _held_tool_call_updates table<string, { update: agentic.ui.MessageWriter.ToolCallBase, child_id?: string }> toolCallId -> fields a side record gave a call the chat does not show yet, and the subagent whose records gave them. Dropped at the turn's end for the main agent, at the subagent's end for a subagent
+--- @field _held_tool_call_updates table<string, agentic.ui.MessageWriter.ToolCallBase> toolCallId -> fields a side record gave a call the chat does not show yet. Dropped at the turn's end
 --- @field file_list agentic.ui.FileList
 --- @field file_activity agentic.ui.FileActivity
 --- @field code_selection agentic.ui.CodeSelection
@@ -143,7 +141,7 @@ end
 --- @field _untaken agentic.SessionManager.SentPrompt[] Prompts sent and not yet taken in, oldest first
 --- @field _taken agentic.SessionManager.SentPrompt[] Prompts taken in whose turn has not ended, oldest first
 --- @field _was_waiting boolean The header's waiting fact, as last set
---- @field _report_due boolean A report of an agent this session spawned is on its way to the agent: sent, and its turn not started
+--- @field _report_due boolean A report of a child agent of this session is on its way to the agent: sent, and its turn not started
 --- @field _continue_mark? integer Queued-region tag of the automatic "continue"
 --- @field _checktime_scheduled boolean Coalesces rapid checktime calls into one deferred check
 --- @field extensions table<string, any> Per-session state of extensions, keyed by extension name
@@ -160,7 +158,7 @@ function SessionManager._ring_bell()
 end
 
 --- The permission manager that decides the session's requests: its root
---- session's while it is a spawned agent, else its own. Takes the session as
+--- session's while it is a child agent, else its own. Takes the session as
 --- an argument, not as a method, so a partial session table works too.
 --- @param session agentic.SessionManager
 --- @return agentic.ui.PermissionManager manager
@@ -187,7 +185,7 @@ local function agents_work(session)
     end)
 end
 
---- Tell the spawner of `session` that it changed, when it has one.
+--- Tell the parent of `session` that it changed, when it has one.
 --- @param session agentic.SessionManager
 local function notify_parent(session)
     local parent = parent_of(session)
@@ -197,8 +195,8 @@ local function notify_parent(session)
 end
 
 --- Make `session` an ordinary chat: cancel its permission requests and
---- those of the agents it spawned on its root's manager, forget its spawner,
---- and tell the spawner. No-op for a session no agent spawned.
+--- those of its child agents on its root's manager, forget its parent,
+--- and tell the parent. No-op for a session with no parent.
 --- @param session agentic.SessionManager
 local function cut_parent_link(session)
     if not session.parent_id then
@@ -222,7 +220,7 @@ local function nonempty(value)
     return value ~= "" and value or nil
 end
 
---- What a pi session of a spawned agent starts with: its spawner's pi id
+--- What a pi session of a child agent starts with: its parent's pi id
 --- and its current model and thinking level, else the ones it was spawned
 --- with.
 --- @param spawned agentic.AgentClient.CreateOpts What the agent was spawned with
@@ -250,8 +248,8 @@ end
 
 --- Notify the user that the agent needs attention: bell when the chat window
 --- is unfocused, and with `mark_idle`, the idle state in the chat header when
---- no chat window follows. A spawned agent rings no bell on idle, as its
---- spawner gets its reply; for its permission request it rings unless the
+--- no chat window follows. A child agent rings no bell on idle, as its
+--- parent gets its reply; for its permission request it rings unless the
 --- current window hosts the permission float. With `mark_idle` while own
 --- work is pending or a report is due, nothing: the agent waits, and the
 --- turn a report starts gives the signal at its end.
@@ -282,13 +280,10 @@ function SessionManager:_notify_attention(mark_idle)
     end
 end
 
---- The session title and the label of the subagent whose transcript is
---- `bufnr`, joined by " · ", or the one of them that is set. A spawned
---- agent's chat with no title is titled `agent <short pi id>`, or `agent`
---- before it has a pi session.
---- @param bufnr integer
---- @return string|nil title Nil when neither is set
-function SessionManager:_buf_title(bufnr)
+--- The session title. A child agent's chat with no title is titled
+--- `agent <short pi id>`, or `agent` before it has a pi session.
+--- @return string|nil title Nil for a chat with no title and no parent
+function SessionManager:_chat_title()
     local title = self.chat_history.title ~= "" and self.chat_history.title
     if not title and self.parent_id then
         title = "agent"
@@ -298,12 +293,7 @@ function SessionManager:_buf_title(bufnr)
                 or ""
             )
     end
-    local child_id = self._subagents:child_of_buf(bufnr)
-    local label = child_id and self._subagents:agent_label(child_id)
-    if title and label then
-        return title .. " · " .. label
-    end
-    return title or label or nil
+    return title or nil
 end
 
 --- Generate the welcome header for a new session
@@ -357,13 +347,12 @@ function SessionManager:_persist_history(history)
     self:_sync_modified(history)
 end
 
---- Set the `modified` flag of the chat and the transcripts, their only owner.
---- Each is true while `history` is unsaved; the chat's also while a turn, a
---- subagent or an agent it spawned (at any depth) works. Running work counts
---- even once written: quitting would cut it off, so `:qa`, `:wqa` and `:bd`
---- refuse until it ends. A history without a prompt from the user has
---- nothing to save. A no-op for any history but
---- the current one, so a callback holding a replaced history cannot touch the
+--- Set the chat's `modified` flag. This function is its only owner. It is
+--- true while `history` is unsaved, and while a turn or a child agent
+--- (at any depth) works. Running work counts even once written: quitting
+--- would cut it off, so `:qa`, `:wqa` and `:bd` refuse until it ends. A
+--- history without a prompt from the user has nothing to save. A no-op for
+--- any history but the current one, so a callback holding a replaced history cannot touch the
 --- flags.
 --- @param history agentic.ui.ChatHistory
 function SessionManager:_sync_modified(history)
@@ -376,10 +365,8 @@ function SessionManager:_sync_modified(history)
     if chat and vim.api.nvim_buf_is_valid(chat) then
         vim.bo[chat].modified = unsaved
             or self:_in_flight()
-            or self._subagents:any_open()
             or agents_work(self)
     end
-    self._subagents:set_modified(unsaved)
 end
 
 --- Whether the agent works in the foreground or holds a prompt sent and not
@@ -414,7 +401,7 @@ end
 --- Show `_waiting()` in the chat header. When waiting ends with no turn
 --- next (not in flight, no report due), as when the last agent is
 --- interrupted, mark the chat idle if no chat window follows. Give no bell:
---- no turn ended. A spawner that
+--- no turn ended. A parent that
 --- `SessionRegistry` destroys after its agents can get the idle fact as its
 --- widget closes.
 function SessionManager:_sync_waiting()
@@ -559,26 +546,24 @@ function SessionManager:new(create_opts)
     if threshold_ms then
         self._run_clocks = RunClocks:new(threshold_ms, function(ids)
             for _, id in ipairs(ids) do
-                self:_refresh_status(id)
+                self.message_writer:refresh_status(id)
             end
         end)
     end
     self.main_view = AgentView:new(self.widget.buf_nrs.agent, self._run_clocks)
     self.tail_lines = self.main_view.tail_lines
     self.message_writer = self.main_view.writer
-    self._subagents =
-        Subagents:new(self.widget, self.main_view, self:_subagents_host())
 
     self._permission_owner = {
         buf_nrs = self.widget.buf_nrs,
-        writer_for = function(tool_call_id)
-            return self:_view_for(tool_call_id).writer
+        writer_for = function()
+            return self.message_writer
         end,
         open_anchor = function(bufnr, how)
             return WidgetLayout.open_buf(bufnr, how, self.widget:target_win())
         end,
-        title_for = function(anchor)
-            return self:_buf_title(anchor)
+        title_for = function()
+            return self:_chat_title()
         end,
         on_decided = function(tool_call_id, causes)
             self:_on_permission_decided(tool_call_id, causes)
@@ -603,9 +588,6 @@ function SessionManager:new(create_opts)
             return self:_turn_open()
         end
     )
-    self.permission_manager.proxy_tool_call = function(anchor)
-        return self._subagents:child_of_buf(anchor)
-    end
 
     self.config_options = AgentConfigOptions:new(function(mode_id, opts)
         self:_handle_mode_change(mode_id, opts)
@@ -895,78 +877,39 @@ function SessionManager:_tagfunc(pattern, flags)
     if not name then
         return vim.lsp.tagfunc(pattern, flags)
     end
-    local tags = {}
-    --- @type agentic.ui.MessageWriter|nil
-    local first_other
-    --- @param writer agentic.ui.MessageWriter
-    --- @param row integer 0-indexed
-    local function add_tag(writer, row)
-        local tag = {
+    local writer = self.message_writer
+    local row = writer:notice_row(name)
+    if not row then
+        local record = self:_background_job_record(name)
+        row = record and writer:tool_call_row(record.tool_call_id)
+    end
+    if not row then
+        return vim.lsp.tagfunc(pattern, flags)
+    end
+    if at_cursor and writer.bufnr ~= current then
+        -- The jump shows the buffer before it places the cursor, which
+        -- following would move.
+        writer:hand_next_window_to_user()
+    end
+    return {
+        {
             name = name,
             filename = vim.api.nvim_buf_get_name(writer.bufnr),
             cmd = tostring(row + 1),
-        }
-        if writer.bufnr == current then
-            table.insert(tags, tag)
-        else
-            table.insert(tags, 1, tag)
-            first_other = writer
-        end
-    end
-    for _, writer in ipairs(self:_writers_of_message(name)) do
-        local row = writer:notice_row(name)
-        if row then
-            add_tag(writer, row)
-        end
-    end
-    if #tags == 0 then
-        local record = self:_background_job_record(name)
-        local target = record and self._subagents:record_writer(record, true)
-        if record and target then
-            local row = target:tool_call_row(record.tool_call_id)
-            if row then
-                add_tag(target, row)
-            end
-        end
-    end
-    if first_other and at_cursor then
-        -- The jump shows the buffer before it places the cursor, which
-        -- following would move.
-        first_other:hand_next_window_to_user()
-    end
-    return #tags > 0 and tags or vim.lsp.tagfunc(pattern, flags)
+        },
+    }
 end
 
---- The writers of the buffers that can hold a row of a message: the chat's,
---- and the transcript's of each subagent whose history holds one. Such a
---- transcript is loaded and rendered, or made again, first.
---- @param message_id string
---- @return agentic.ui.MessageWriter[]
-function SessionManager:_writers_of_message(message_id)
-    local writers = { self.message_writer }
-    for _, msg in ipairs(self.chat_history.subagent_messages) do
-        if msg.type == "session_message" and msg.message_id == message_id then
-            local transcript = self._subagents:transcript_of_key(msg.agent_key)
-            if transcript then
-                table.insert(writers, transcript.view.writer)
-            end
-        end
-    end
-    return writers
-end
-
---- The history record of the tool call that went to the background as
---- `job_id`: the main agent's newest, else the subagents' newest.
+--- The newest history record of the tool call that went to the background
+--- as `job_id`.
 --- @param job_id string
 --- @return agentic.ui.ChatHistory.ToolCall|nil
 function SessionManager:_background_job_record(job_id)
-    local history = self.chat_history
-    for _, list in ipairs({ history.messages, history.subagent_messages }) do
-        for i = #list, 1, -1 do
-            local msg = list[i]
-            if msg.type == "tool_call" and msg.background_job_id == job_id then
-                return msg
-            end
+    local messages = self.chat_history.messages
+    for i = #messages, 1, -1 do
+        local msg = messages[i]
+        if msg.type == "tool_call" and msg.background_job_id == job_id then
+            return msg
         end
     end
     return nil
@@ -979,7 +922,7 @@ end
 --- history.
 --- @param tool_call_id string
 function SessionManager:_sync_job_stop(tool_call_id)
-    local writer = self:_view_for(tool_call_id).writer
+    local writer = self.message_writer
     local tracker = writer.tool_call_blocks[tool_call_id]
     local job_id = tracker and tracker.stopped_job_id
     local record = job_id and self:_background_job_record(job_id)
@@ -1005,16 +948,10 @@ function SessionManager:_sync_job_stop(tool_call_id)
     end
 
     if tracker.status == "completed" and not record.stopped_by then
-        -- A transcript that is not loaded renders the field from the history
-        -- when it loads.
-        AgentView.merge_tool_call_fields(
-            self._subagents:record_writer(record, false),
-            self.chat_history,
-            {
-                tool_call_id = record.tool_call_id,
-                stopped_by = tool_call_id,
-            }
-        )
+        AgentView.merge_tool_call_fields(writer, self.chat_history, {
+            tool_call_id = record.tool_call_id,
+            stopped_by = tool_call_id,
+        })
     end
 end
 
@@ -1062,9 +999,9 @@ function SessionManager:_write_session()
     self:_persist_history(self.chat_history)
     -- Vim gives no reason when `:wqa` stops on a buffer its write left
     -- modified.
-    if self:_in_flight() or self._subagents:any_open() or agents_work(self) then
+    if self:_in_flight() or agents_work(self) then
         Logger.notify(
-            "History written; the chat stays modified while a turn, a subagent or an agent it spawned runs",
+            "History written; the chat stays modified while a turn or a child agent runs",
             vim.log.levels.WARN
         )
     end
@@ -1101,7 +1038,7 @@ function SessionManager:_setup_buffer_lifecycle()
                 local input = buf_nrs.input
                 if
                     not self.destroyed
-                    -- A spawned agent lives until its chat is deleted.
+                    -- A child agent lives until its chat is deleted.
                     and not self.parent_id
                     and not self.chat_history:has_prompt()
                     -- A wiped input holds no draft.
@@ -1133,148 +1070,33 @@ function SessionManager:_reload_chat()
         self.message_writer,
         self:_rendered_messages(),
         function(id)
-            return self._subagents:peer_detail(id)
+            return self.chat_history:session_label(id)
         end
     )
     self.tail_lines:reposition()
     self:_sync_modified(self.chat_history)
 end
 
---- The writer rendering a buffer of this session, if it is the chat or a
---- transcript.
+--- The writer rendering a buffer of this session, if it is the chat.
 --- @param bufnr integer
 --- @return agentic.ui.MessageWriter|nil
 function SessionManager:_writer_of_buf(bufnr)
     if bufnr == self.widget.buf_nrs.agent then
         return self.message_writer
     end
-    local child_id = self._subagents:child_of_buf(bufnr)
-    return child_id and self._subagents:transcript(child_id).view.writer
+    return nil
 end
 
---- The view of the agent that owns a tool call: its subagent's transcript,
---- else the chat. The owner is the one recorded at the initial `tool_call`,
---- as later notifications do not reliably carry the wire tag.
---- @param tool_call_id string
---- @return agentic.ui.AgentView
-function SessionManager:_view_for(tool_call_id)
-    local child_id = self._subagents:owner_of(tool_call_id)
-    if child_id then
-        return self._subagents:transcript(child_id).view
-    end
-    return self.main_view
-end
-
---- Rewrite a tool call's status footer, where its buffer is loaded. Loads
---- no transcript: one loaded later renders the call from the history.
---- @param tool_call_id string
-function SessionManager:_refresh_status(tool_call_id)
-    local writer = self._subagents:loaded_writer_of(tool_call_id)
-    if writer then
-        writer:refresh_status(tool_call_id)
-    end
-end
-
---- The id of the main chat's block for a tool call: the id itself when the
---- call has a block of its own, else the child id of the subagent the id
---- delegated to, else the id itself.
---- @param tool_call_id string|nil
---- @return string|nil block_id
-function SessionManager:_block_id(tool_call_id)
-    if
-        not tool_call_id
-        or self.message_writer.tool_call_blocks[tool_call_id]
-    then
-        return tool_call_id
-    end
-    return self._subagents:agent_of(nil, tool_call_id) or tool_call_id
-end
-
---- Drop the held tool call fields an agent's side records gave.
---- @param held table<string, { child_id?: string }> Held fields by tool call id, edited in place
---- @param child_id string|nil The subagent, nil for the main agent
-local function drop_held(held, child_id)
-    for id, entry in pairs(held) do
-        if entry.child_id == child_id then
-            held[id] = nil
-        end
-    end
-end
-
---- Write a session message row to the main chat and add it to the history.
---- While a turn runs, the row leaves it open; otherwise the row ends the turn.
---- @param row agentic.ui.ChatHistory.SessionMessage
-function SessionManager:_write_chat_row(row)
-    local mid_turn = self:_turn_open()
-    SessionResume.write_row(self.message_writer, row, mid_turn, function(id)
-        return self._subagents:peer_detail(id)
-    end)
-    self.tail_lines:reposition()
-    self.chat_history:add_message(row)
-    self:_history_changed(self.chat_history)
-end
-
---- What this session gives its subagents.
---- @return agentic.Subagents.Host
-function SessionManager:_subagents_host()
-    --- @type agentic.Subagents.Host
-    local host = {
-        agent = function()
-            return self.agent
-        end,
-        history = function()
-            return self.chat_history
-        end,
-        session_id = function()
-            return self.session_id
-        end,
-        config_options = function()
-            return self.config_options
-        end,
-        history_changed = function()
-            self:_history_changed(self.chat_history)
-        end,
-        sync_modified = function()
-            self:_sync_modified(self.chat_history)
-        end,
-        setup_buf = function(bufnr, writer)
-            self:_setup_session_buf(bufnr, writer)
-        end,
-        write_chat_row = function(row)
-            self:_write_chat_row(row)
-        end,
-        write = function()
-            self:_write_session()
-        end,
-        end_side_records = function(child_id)
-            self:_drain_subagent_side_records(child_id)
-            drop_held(self._held_tool_call_updates, child_id)
-        end,
-        agents_changed = function()
-            -- A transcript reports a listing change on the next tick.
-            if not self.destroyed then
-                self:render_agents()
-            end
-        end,
-        run_clocks = self._run_clocks,
-    }
-    return host
-end
-
---- Write an agent's message or thought chunk to the chat, or to the
---- transcript of the subagent that sent it, and append its text to the
---- history. While that agent still runs, a message chunk shows the prose
+--- Write an agent's message or thought chunk to the chat, and append its
+--- text to the history. While a turn runs, a message chunk shows the prose
 --- cursor. A message chunk that opens a new response loses its leading
 --- newlines, and is dropped if no text is left. A thought chunk is written
 --- as sent.
 --- @param chunk agentic.MessageChunk
 --- @param role "agent"|"thought" A message chunk, or a thought chunk
---- @param source_session_id string|nil The session that sent it: the root, or a subagent's child session
-function SessionManager:_on_agent_chunk(chunk, role, source_session_id)
+function SessionManager:_on_agent_chunk(chunk, role)
     local is_message = role == "agent"
-    local child_id, transcript =
-        self._subagents:agent_of_chunk(chunk, source_session_id)
-    local view = transcript and transcript.view or self.main_view
+    local view = self.main_view
     local starts_response
     if is_message then
         local filtered
@@ -1284,31 +1106,26 @@ function SessionManager:_on_agent_chunk(chunk, role, source_session_id)
         end
         chunk = filtered
     end
-    if not transcript then
-        -- Records already recorded go above a new response, so a reply to
-        -- Stop hook feedback reads under that feedback. Work no prompt
-        -- started, such as a turn a received message started, can open with
-        -- thinking, which marks no response start; such work has no prompt
-        -- taken in.
-        local starts_thinking = false
-        if not is_message then
-            local message_id = Json.present(chunk.messageId)
-            starts_thinking = message_id ~= self._thought_response_id
-            self._thought_response_id = message_id
-        end
-        if starts_response or (starts_thinking and #self._taken == 0) then
-            self:_drain_side_records()
-        end
+    -- Records already recorded go above a new response, so a reply to
+    -- Stop hook feedback reads under that feedback. Work no prompt
+    -- started, such as a turn an agent note started, can open with
+    -- thinking, which marks no response start; such work has no prompt
+    -- taken in.
+    local starts_thinking = false
+    if not is_message then
+        local message_id = Json.present(chunk.messageId)
+        starts_thinking = message_id ~= self._thought_response_id
+        self._thought_response_id = message_id
     end
-    local live
-    if transcript then
-        -- Late chunks of an ended subagent are not live.
-        live = self._subagents:is_open(child_id --[[@as string]])
-    else
-        live = self:_turn_open()
+    if starts_response or (starts_thinking and #self._taken == 0) then
+        self:_drain_side_records()
     end
     if is_message then
-        view.writer:write_message_chunk(chunk, starts_response, live)
+        view.writer:write_message_chunk(
+            chunk,
+            starts_response,
+            self:_turn_open()
+        )
     else
         view.writer:write_thought_chunk(chunk)
     end
@@ -1318,27 +1135,8 @@ function SessionManager:_on_agent_chunk(chunk, role, source_session_id)
             type = role,
             text = chunk.content.text,
             provider_name = self.agent.provider_config.name,
-            agent_key = child_id and self._subagents:agent_key(child_id),
         }, starts_response)
-        -- Subagent text is never written per chunk, even outside a turn
-        -- (see `_on_tool_call_update`).
-        if child_id then
-            self:_sync_modified(self.chat_history)
-        else
-            self:_history_changed(self.chat_history)
-        end
-    end
-end
-
---- Apply a session's config options: a subagent's to its transcript, the
---- root session's to the chat.
---- @param options agentic.ConfigOption[]
---- @param source_session_id string|nil The session they belong to
-function SessionManager:_on_config_options(options, source_session_id)
-    if source_session_id and source_session_id ~= self.session_id then
-        self._subagents:set_config_options(source_session_id, options)
-    else
-        self:_handle_new_config_options(options)
+        self:_history_changed(self.chat_history)
     end
 end
 
@@ -1431,13 +1229,10 @@ function SessionManager:_refresh()
     -- function is for. A load is left alone: its callback always runs.
     self._report_due = false
     self:_reset_turn_state()
-    -- A subagent the provider never reports as ended holds the chat modified.
-    self._subagents:close_all({ state = "unknown" })
 
     -- Clear per-turn MessageWriter flags that can desynchronise the display.
     -- Cosmetic-only effect mid-turn; essential for recovering from a stuck
-    -- state between turns. Subagents run outside turns, and their own ends
-    -- reset their writers.
+    -- state between turns.
     self.message_writer:reset_turn_state()
 end
 
@@ -1563,20 +1358,20 @@ end
 function SessionManager:_build_handlers()
     --- @type agentic.AgentClient.ClientHandlers
     return {
-        on_message_chunk = function(chunk, source_session_id)
-            self:_on_agent_chunk(chunk, "agent", source_session_id)
+        on_message_chunk = function(chunk)
+            self:_on_agent_chunk(chunk, "agent")
         end,
 
-        on_thought_chunk = function(chunk, source_session_id)
-            self:_on_agent_chunk(chunk, "thought", source_session_id)
+        on_thought_chunk = function(chunk)
+            self:_on_agent_chunk(chunk, "thought")
         end,
 
         on_commands = function(commands)
             self:_set_available_commands(commands)
         end,
 
-        on_config_options = function(options, source_session_id)
-            self:_on_config_options(options, source_session_id)
+        on_config_options = function(options)
+            self:_handle_new_config_options(options)
         end,
 
         on_usage = function(usage)
@@ -1593,16 +1388,8 @@ function SessionManager:_build_handlers()
             end
         end,
 
-        on_subagent_update = function(update, source_session_id)
-            self._subagents:update(update, source_session_id)
-        end,
-
-        on_session_message = function(message, source_session_id)
-            self._subagents:message(message, source_session_id)
-        end,
-
-        on_tool_call = function(tool_call, source_session_id)
-            self:_on_tool_call(tool_call, source_session_id)
+        on_tool_call = function(tool_call)
+            self:_on_tool_call(tool_call)
         end,
 
         on_tool_call_update = function(tool_call_update)
@@ -1615,7 +1402,6 @@ function SessionManager:_build_handlers()
 
         on_disconnect = function()
             if not self.destroyed then
-                self._subagents:close_all({ state = "idle" })
                 -- No command end can arrive any more.
                 self:_stop_output_tails(true)
             end
@@ -1664,19 +1450,9 @@ end
 
 --- Handle initial tool_call: write to UI, store in history.
 --- @param tool_call agentic.ui.MessageWriter.ToolCallBlock
---- @param source_session_id string|nil The session that sent it: the root, or a subagent's child session
-function SessionManager:_on_tool_call(tool_call, source_session_id)
+function SessionManager:_on_tool_call(tool_call)
     local id = tool_call.tool_call_id
-    local task_id = tool_call.task_id
-    local child_id =
-        self._subagents:claim_tool_call(id, source_session_id, task_id)
-    --- @type string|nil
-    local agent_key
-    if child_id then
-        self._subagents:note_task(child_id, task_id)
-        self._subagents:read_record(child_id)
-        agent_key = self._subagents:agent_key(child_id)
-    elseif not self:_turn_open() then
+    if not self:_turn_open() then
         -- Records already recorded go above a turn no prompt started, which
         -- can open with a tool call. Drain before taking the held fields:
         -- the drain can add to them.
@@ -1686,30 +1462,25 @@ function SessionManager:_on_tool_call(tool_call, source_session_id)
     local held = self._held_tool_call_updates[id]
     if held then
         self._held_tool_call_updates[id] = nil
-        tool_call = vim.tbl_extend("force", tool_call, held.update) --[[@as agentic.ui.MessageWriter.ToolCallBlock]]
+        tool_call = vim.tbl_extend("force", tool_call, held) --[[@as agentic.ui.MessageWriter.ToolCallBlock]]
     end
-    tool_call = self:_view_for(id):write_tool_call(
+    tool_call = self.main_view:write_tool_call(
         self.chat_history,
         tool_call,
-        permissions(self):take_causes(id),
-        agent_key
+        permissions(self):take_causes(id)
     )
     if self._run_clocks and not has_ended(tool_call.status) then
-        self._run_clocks:start(id, child_id == nil)
+        self._run_clocks:start(id)
     end
     self:_sync_job_stop(id)
-    if agent_key then
-        self:_sync_modified(self.chat_history)
-    else
-        self:_history_changed(self.chat_history)
-    end
+    self:_history_changed(self.chat_history)
 
     self:_try_record_edit_range(tool_call.tool_call_id)
     self:_record_file_op(tool_call.tool_call_id)
 
     -- A call can be first reported already ended; see `_on_tool_call_update`.
     if has_ended(tool_call.status) then
-        self:_drain_side_records_of(child_id)
+        self:_drain_side_records()
     end
 end
 
@@ -1722,8 +1493,7 @@ function SessionManager:_on_permission_decided(tool_call_id, causes)
     if self.destroyed then
         return
     end
-    local view = self:_view_for(tool_call_id)
-    if view:show_causes(self.chat_history, tool_call_id, causes) then
+    if self.main_view:show_causes(self.chat_history, tool_call_id, causes) then
         permissions(self):take_causes(tool_call_id)
         self:_history_changed(self.chat_history)
     end
@@ -1748,8 +1518,7 @@ function SessionManager:_try_record_edit_range(tool_call_id)
     if permissions(self):has_edit_range(tool_call_id) then
         return
     end
-    local tracker =
-        self:_view_for(tool_call_id).writer.tool_call_blocks[tool_call_id]
+    local tracker = self.message_writer.tool_call_blocks[tool_call_id]
     if not tracker or ToolKind.normalise(tracker.kind) ~= "edit" then
         return
     end
@@ -1814,8 +1583,7 @@ function SessionManager:_record_file_op(tool_call_id)
     if not tool_call_id or not Config.windows.activity.display then
         return
     end
-    local tracker =
-        self:_view_for(tool_call_id).writer.tool_call_blocks[tool_call_id]
+    local tracker = self.message_writer.tool_call_blocks[tool_call_id]
     if not tracker then
         return
     end
@@ -1979,22 +1747,22 @@ local function agent_entries(session)
                 or agent:_waiting() and "waiting"
                 or "idle",
             name = agent.widget:buffer_name(),
-            title = agent:_buf_title(agent.widget.buf_nrs.agent) or "",
+            title = agent:_chat_title() or "",
         }
         return entry
     end, SessionRegistry.children(session))
 end
 
---- Render the agents panel from the agents this session spawned, and fit it
+--- Render the agents panel from the child agents of this session, and fit it
 --- when open.
 function SessionManager:render_agents()
     self.agents_panel:render(agent_entries(self))
     self.widget:resize_panel("agents")
 end
 
---- Show the change of an agent this session spawned, at any depth: its row
+--- Show the change of a child agent of this session, at any depth: its row
 --- in the agents panel, and the `modified` flag and waiting state of this
---- chat and of each spawner up the chain.
+--- chat and of each parent up the chain.
 function SessionManager:on_child_changed()
     if self.destroyed then
         return
@@ -2026,12 +1794,7 @@ local PLAN_IMPLEMENT_ID = "__plan_implement__"
 --- @param callback fun(option_id: string|nil)
 function SessionManager:_on_request_permission(request, callback)
     local tool_call_id = request.toolCall.toolCallId
-    -- A subagent's request can come before its call, which is then the
-    -- agent's too.
-    self._subagents:claim_tool_call(tool_call_id, request.sessionId, nil)
-
-    local tracker =
-        self:_view_for(tool_call_id).writer.tool_call_blocks[tool_call_id]
+    local tracker = self.message_writer.tool_call_blocks[tool_call_id]
     if tracker and tracker.exits_plan then
         -- Sorts first (priority 0 in PermissionManager).
         table.insert(request.options, {
@@ -2099,7 +1862,7 @@ function SessionManager:_on_request_permission(request, callback)
     if prompted then
         if self._run_clocks then
             self._run_clocks:wait(tool_call_id)
-            self:_refresh_status(tool_call_id)
+            self.message_writer:refresh_status(tool_call_id)
         end
 
         -- Notifications and hooks are non-essential UI; a throw here must not
@@ -2123,88 +1886,41 @@ function SessionManager:_on_request_permission(request, callback)
 end
 
 --- Handle the side records recorded since the last drain, in order: add tool
---- call fields to their calls, write received messages, and write the other
---- records to the chat buffer. Each run of the other records between two
---- received messages is kept in the history as one message. A record naming
---- a call that delegated to a subagent goes under the subagent's block.
+--- call fields to their calls, and write the other records to the chat
+--- buffer, kept in the history as one message.
 function SessionManager:_drain_side_records()
     if self.destroyed or not self.session_id then
         return
     end
-    -- A subagent's record links its call to it, and may not have existed when
-    -- the subagent was announced.
-    self._subagents:read_records()
     --- @type agentic.SideRecord[]
     local placed = {}
-    local stored = false
-    local function store_placed()
-        if #placed == 0 then
-            return
-        end
-        SideRecords.write(self.message_writer, placed)
-        self.chat_history:add_message({
-            type = "side_records",
-            records = placed,
-        })
-        placed = {}
-        stored = true
-    end
     for _, side in ipairs(self.agent:drain_side_records(self.session_id)) do
         if side.kind == "tool_call" then
             self:_apply_side_tool_call(side.tool_call)
-        elseif side.kind == "received_message" then
-            -- A replay writes history messages in order, so the records
-            -- before the message are stored before its row.
-            store_placed()
-            self._subagents:write_received_message(side.received_message)
         else
-            local anchor = side[side.kind] --[[@as agentic.Anchor]]
-            anchor.tool_call_id = self:_block_id(anchor.tool_call_id)
             table.insert(placed, side)
         end
     end
-    store_placed()
-    if stored then
-        self:_history_changed(self.chat_history)
-    end
-end
-
---- Add the tool call fields a subagent's side records give to its calls.
---- Its hook activity and loaded files are not shown.
---- @param child_id string
-function SessionManager:_drain_subagent_side_records(child_id)
-    if self.destroyed or not self.session_id then
+    if #placed == 0 then
         return
     end
-    local sides = self.agent:drain_side_records(self.session_id, child_id)
-    for _, side in ipairs(sides) do
-        if side.kind == "tool_call" then
-            self:_apply_side_tool_call(side.tool_call, child_id)
-        end
-    end
-end
-
---- Drain an agent's side records.
---- @param child_id string|nil The subagent, nil for the main agent
-function SessionManager:_drain_side_records_of(child_id)
-    if child_id then
-        self:_drain_subagent_side_records(child_id)
-    else
-        self:_drain_side_records()
-    end
+    SideRecords.write(self.message_writer, placed)
+    self.chat_history:add_message({
+        type = "side_records",
+        records = placed,
+    })
+    self:_history_changed(self.chat_history)
 end
 
 --- Add fields a side record gave a tool call to its block and its history
 --- record, or hold them until the call is reported: a provider can record a
 --- call before reporting it.
 --- @param update agentic.ui.MessageWriter.ToolCallBase
---- @param child_id string|nil The subagent whose records gave the fields, nil for the main agent's
-function SessionManager:_apply_side_tool_call(update, child_id)
+function SessionManager:_apply_side_tool_call(update)
     local id = update.tool_call_id
-    local writer = self:_view_for(id).writer
+    local writer = self.message_writer
     if not writer.tool_call_blocks[id] then
-        self._held_tool_call_updates[id] =
-            { update = update, child_id = child_id }
+        self._held_tool_call_updates[id] = update
         return
     end
     AgentView.merge_tool_call_fields(writer, self.chat_history, update)
@@ -2212,8 +1928,7 @@ function SessionManager:_apply_side_tool_call(update, child_id)
 end
 
 --- End every tool call in the chat left open by a turn that ended unfinished
---- `failed`, with the turn's end word. A subagent's calls are left alone: the
---- subagent can outlive the turn that started it.
+--- `failed`, with the turn's end word.
 ---
 --- Whether the provider sends a late update for a call it abandoned is
 --- provider-dependent, so without this sweep such a block keeps its pending
@@ -2242,7 +1957,7 @@ function SessionManager:_finalize_turn(usage)
     -- brackets the run it ends.
     self:_drain_side_records()
     -- A call not reported by the turn's end never will be.
-    drop_held(self._held_tool_call_updates, nil)
+    self._held_tool_call_updates = {}
 end
 
 --- Apply a tool call update to its chat block, the chat history and the
@@ -2251,25 +1966,13 @@ end
 --- @param tool_call_update agentic.ui.MessageWriter.ToolCallBase
 function SessionManager:_on_tool_call_update(tool_call_update)
     local id = tool_call_update.tool_call_id
-    local child_id = self._subagents:owner_of(id)
-    local is_subagent = child_id ~= nil
-    if child_id then
-        self._subagents:read_record(child_id)
-    end
-    local view = self:_view_for(id)
-    local writer = view.writer
+    local writer = self.message_writer
     tool_call_update =
-        view:update_tool_call(self.chat_history, tool_call_update)
+        self.main_view:update_tool_call(self.chat_history, tool_call_update)
     self:_try_record_edit_range(id)
     self:_record_file_op(id)
     self:_sync_job_stop(id)
-    -- A subagent can outlive its turn, so outside a turn its output is written
-    -- as each of its calls ends, not per update.
-    if is_subagent and not has_ended(tool_call_update.status) then
-        self:_sync_modified(self.chat_history)
-    else
-        self:_history_changed(self.chat_history)
-    end
+    self:_history_changed(self.chat_history)
 
     -- Remove the permission request if the tool call failed before user granted it
     if tool_call_update.status == "failed" then
@@ -2319,7 +2022,7 @@ function SessionManager:_on_tool_call_update(tool_call_update)
     -- waiting for the turn-end drain — where they land is settled by the
     -- anchor each record carries, not by when the drain runs.
     if has_ended(tool_call_update.status) then
-        self:_drain_side_records_of(child_id)
+        self:_drain_side_records()
     end
 
     self:_sync_output_tail(id)
@@ -2330,7 +2033,7 @@ end
 --- without an output file.
 --- @param tool_call_id string
 function SessionManager:_sync_output_tail(tool_call_id)
-    local writer = self:_view_for(tool_call_id).writer
+    local writer = self.message_writer
     local block = writer.tool_call_blocks[tool_call_id]
     local path = block and block.output_file
     if not path then
@@ -2358,7 +2061,7 @@ function SessionManager:_sync_output_tail(tool_call_id)
         path,
         Config.tool_call_display.background_tail_lines,
         function(rows)
-            -- A wiped or unloaded transcript keeps its writer's trackers.
+            -- A wiped or unloaded chat keeps its writer's trackers.
             if
                 not self.destroyed
                 and vim.api.nvim_buf_is_loaded(writer.bufnr)
@@ -2380,7 +2083,7 @@ end
 --- missing file gives no rows and no warning: the provider may have removed it.
 --- @param tool_call_id string
 function SessionManager:_show_final_tail(tool_call_id)
-    local writer = self:_view_for(tool_call_id).writer
+    local writer = self.message_writer
     local block = writer.tool_call_blocks[tool_call_id]
     if not (block and block.output_file) then
         return
@@ -2829,7 +2532,7 @@ local SUBMIT_HOLDS = {
     loading = "the session is still loading",
     not_ready = "no session yet",
     compacting = "the conversation is being compacted",
-    agents_working = "agents it spawned are working",
+    agents_working = "its child agents are working",
 }
 
 --- Why `prompt` cannot go out as a turn of its own right now, or nil if it can.
@@ -2843,7 +2546,7 @@ local SUBMIT_HOLDS = {
 --- deferred: it needs no provider round-trip, so it runs mid-turn and
 --- before a session exists. `/new` and `/clear` end the session's work, so
 --- they wait for a running turn or compaction (`in_flight`, `compacting`)
---- and for an agent this session spawned, at any depth (`agents_working`).
+--- and for a child agent of this session, at any depth (`agents_working`).
 --- They do not wait for `loading` or `not_ready`, which can hold forever:
 --- they leave a session that never came up.
 --- @param prompt string
@@ -3038,7 +2741,6 @@ end
 function SessionManager:_advance_session_epoch()
     self._session_epoch = self._session_epoch + 1
     self.tail_lines:clear_step()
-    self._subagents:forget()
     -- Its turn would start in the outgoing session.
     self._report_due = false
     self:_reset_turn_state()
@@ -3065,9 +2767,8 @@ function SessionManager:_reset_turn_state()
 end
 
 --- Stop the running turn without ending the session. Safe when nothing is
---- running. The open calls of the main agent and of each working subagent not
---- running in the background, which the turn's cancel also stops, are marked
---- `interrupted`, for when they fail.
+--- running. The open calls of the agent, which the turn's cancel also
+--- stops, are marked `interrupted`, for when they fail.
 ---
 --- Leaves the turn state alone: the cancelled turn still ends `idle`, and
 --- each prompt not taken in still fails. Clearing it here would report the
@@ -3080,7 +2781,6 @@ function SessionManager:stop_generation()
     self.chat_history:update_tool_calls(
         self.message_writer:stamp_open_calls("interrupted")
     )
-    self._subagents:mark_foreground_stopped()
     self.agent:stop_generation(self.session_id)
     permissions(self):cancel_requests(self._permission_owner)
     self:_set_generating(false)
@@ -3472,8 +3172,8 @@ function SessionManager:_send_user_prompt(
 end
 
 --- History rows a turn holds that are not the agent's reply: hook records,
---- loaded files and skills, and messages received during the turn.
-local NOT_REPLIES = { side_records = true, session_message = true }
+--- loaded files and skills.
+local NOT_REPLIES = { side_records = true }
 
 --- Whether the agent's reply to `prompt` is only agent messages whose joined
 --- text, trimmed, is part of `text`. Rows in `NOT_REPLIES` are skipped; any
@@ -3602,7 +3302,7 @@ end
 --- running, if one runs; an `idle` while idle is a snapshot and ends nothing.
 --- A turn start clears a due report: the report starts that turn.
 --- `notify_parent` runs after `_end_turn`, so the report that `_end_turn`
---- sends is already due when the spawner reads `_own_work_pending`.
+--- sends is already due when the parent reads `_own_work_pending`.
 --- @param state agentic.AgentClient.TurnState
 function SessionManager:_on_turn_state(state)
     local was = self._foreground
@@ -3625,7 +3325,7 @@ end
 
 --- End the turn `state` reports `idle`: per-turn state reset, error
 --- dispatch, finalization, attention notification, the report to the
---- spawner of a spawned agent, hooks and queue drain. The
+--- parent of a child agent, hooks and queue drain. The
 --- turn's prompt is the oldest taken in; work no prompt started has none.
 ---
 --- The turn returns its prompt when the usage limit turns it away before any
@@ -3791,7 +3491,7 @@ end
 --- conversation into the new session: it becomes the session's history under
 --- the new session id, and its messages are prepended to the next submit.
 --- The agent's session is empty, so that is the only way they reach the
---- agent. A spawned agent keeps its cwd, and its model and thinking level go
+--- agent. A child agent keeps its cwd, and its model and thinking level go
 --- on the pi command line. The first create answers `Opts.on_ready`.
 --- @param opts {history?: agentic.ui.ChatHistory, keep_cwd?: boolean, quiet_welcome?: boolean, on_created?: fun(), mode?: string}|nil `keep_cwd` keeps the session's working directory instead of taking the editor cwd. `history` implies it. `mode` is the mode to switch the new session to
 function SessionManager:new_session(opts)
@@ -3809,7 +3509,7 @@ function SessionManager:new_session(opts)
     -- otherwise revert the model to the provider default.
     local preserved_model
     if not history then
-        -- A spawned agent's model goes on the pi command line.
+        -- A child agent's model goes on the pi command line.
         if not self.parent_id then
             preserved_model = self.config_options:current_model_id()
         end
@@ -3955,36 +3655,26 @@ function SessionManager:_name_buffers()
     self.widget:rename_buffers(self:chat_id())
 end
 
---- The live buffer of this session for the parts of its name: the chat, a
---- panel, or a subagent's transcript. Makes nothing.
---- @param sub_id string|nil A subagent's short key (`agentic.BufferNames.Parts`)
+--- The live buffer of this session for the part of its name: the chat or a
+--- panel. Makes nothing.
 --- @param part string|nil
 --- @return integer|nil bufnr Nil while that buffer does not exist
-function SessionManager:buf_of(sub_id, part)
-    if sub_id then
-        local child_id = self._subagents:child_for_key(sub_id)
-        return child_id and self._subagents:buf_of(child_id)
-    end
+function SessionManager:buf_of(part)
     local bufnr = self.widget.buf_nrs[part or "agent"]
     return bufnr and vim.api.nvim_buf_is_valid(bufnr) and bufnr or nil
 end
 
---- Like `buf_of`, but makes the buffer when it does not exist: a wiped panel
---- or transcript.
---- @param sub_id string|nil A subagent's short key (`agentic.BufferNames.Parts`)
+--- Like `buf_of`, but makes the buffer when it does not exist: a wiped
+--- panel.
 --- @param part string|nil
---- @return integer|nil bufnr Nil for a subagent the session does not have
-function SessionManager:open_buf(sub_id, part)
-    if sub_id then
-        local child_id = self._subagents:child_for_key(sub_id)
-        return child_id and self._subagents:open_buf(child_id)
-    end
+--- @return integer|nil bufnr Nil once the widget is destroyed
+function SessionManager:open_buf(part)
     if part then
         return self.widget:panel_buf(
             part --[[@as agentic.ui.ChatWidget.StackPanel]]
         )
     end
-    return self:buf_of(nil, nil)
+    return self:buf_of()
 end
 
 --- Internal: render the saved chat and start the agent on its session, once
@@ -4020,9 +3710,6 @@ function SessionManager:_do_load_acp_session(chat_id, cwd, model)
     self:_session_changed(session_id, false)
 
     if saved_history then
-        -- No later message to an agent the file shows delegated to is its
-        -- first delegation.
-        self._subagents:seed_message_infos(saved_history)
         self:_install_history(saved_history)
         self:_render_history()
     else
@@ -4133,7 +3820,6 @@ function SessionManager:clear_chat()
     self:_stop_output_tails(false)
     self.widget:clear()
     self.message_writer:reset()
-    self._subagents:reset()
     self._held_tool_call_updates = {}
     if self._run_clocks then
         self._run_clocks:clear()
@@ -4176,7 +3862,6 @@ function SessionManager:_reset_conversation()
     end
     self:_set_available_commands({})
     self._last_edited_md = nil
-    self._subagents:reset()
     self._held_tool_call_updates = {}
 
     if used then
@@ -4264,7 +3949,7 @@ end
 function SessionManager:destroy()
     self:_emit("destroy", {})
     self.destroyed = true
-    -- A destroy before the first create runs leaves the spawner waiting.
+    -- A destroy before the first create runs leaves the parent waiting.
     if self._on_ready then
         self._on_ready("The session was closed.")
         self._on_ready = nil
@@ -4283,7 +3968,7 @@ end
 ---   prompt from `agent`. Replies with its pi session id once sent.
 --- - `send`: give `text` as a message to the session whose pi id is `to`.
 ---   Replies `{}`.
---- - `stop`: stop the run of an agent this session spawned. Replies
+--- - `stop`: stop the run of a child agent of this session. Replies
 ---   `{ id }`.
 --- @param op agentic.pi.PiAgents.Op
 --- @param respond fun(reply: table|nil, err: string|nil)
@@ -4321,7 +4006,7 @@ function SessionManager:_on_agent_request(op, respond)
     respond({ id = op.id }, nil)
 end
 
---- Spawn an agent on `prompt`, see `_on_agent_request`. A spawned agent whose
+--- Spawn an agent on `prompt`, see `_on_agent_request`. A child agent whose
 --- task cannot be sent is destroyed.
 --- @param prompt string
 --- @param respond fun(reply: table|nil, err: string|nil)
@@ -4358,7 +4043,7 @@ function SessionManager:_spawn_agent(prompt, respond)
     end
 end
 
---- Show a spawned agent's chat in a new window right of this session's chat
+--- Show a child agent's chat in a new window right of this session's chat
 --- in the current tabpage, else of the current window. Keeps the focus.
 --- @param agent agentic.SessionManager
 function SessionManager:_show_agent(agent)
@@ -4396,7 +4081,7 @@ function SessionManager:receive_note(note, on_sent)
     end)
 end
 
---- Give `note`, the report of an agent this session spawned, to this
+--- Give `note`, the report of a child agent of this session, to this
 --- session's agent, as `receive_note` does. The report is due until the
 --- next turn starts or pi refuses it.
 --- @param note agentic.pi.PiAgents.Note
@@ -4413,8 +4098,8 @@ function SessionManager:receive_report(note)
     end)
 end
 
---- Send `text` to the spawner of this session's agent as its report. No-op
---- without a spawner, a pi session or a text.
+--- Send `text` to the parent of this session's agent as its report. No-op
+--- without a parent, a pi session or a text.
 --- @param text string|nil
 function SessionManager:_report_to_parent(text)
     local parent = parent_of(self)
@@ -4474,17 +4159,13 @@ function SessionManager:_install_history(history)
     end
 end
 
---- Render `self.chat_history`: the subagent transcripts, then the messages
---- the chat shows.
+--- Render the messages of `self.chat_history` the chat shows.
 function SessionManager:_render_history()
-    -- The history's own messages, not `_history_to_send`: adding the
-    -- transcripts points the blocks at their new names in the history.
-    self._subagents:add_history_transcripts()
     SessionResume.replay_messages(
         self.message_writer,
         self:_rendered_messages(),
         function(id)
-            return self._subagents:peer_detail(id)
+            return self.chat_history:session_label(id)
         end
     )
     self.tail_lines:reposition()

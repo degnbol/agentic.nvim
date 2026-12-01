@@ -61,7 +61,7 @@ end
 --- @class agentic.AgentClient.CreateOpts
 --- @field model? string The model, as the `model` config option's value
 --- @field thinking? string The thinking level, as the `thought_level` config option's value
---- @field parent_session_id? string The session id of the agent that spawned this one
+--- @field parent_session_id? string The session id of the parent agent
 
 --- Start a session in `cwd` and subscribe `handlers` to it.
 --- @param _cwd string Working directory of the session
@@ -138,7 +138,7 @@ function AgentClient:compact(_session_id, _instructions, _callback)
 end
 
 --- Stop the session's current work.
---- @param _session_id string A main session, or a subagent
+--- @param _session_id string
 function AgentClient:stop_generation(_session_id)
     not_implemented("stop_generation")
 end
@@ -172,22 +172,18 @@ function AgentClient:session_roots(_session_id)
 end
 
 --- Handlers for a specific session, one per event. Each session subscribes
---- with its own handlers. `source_session_id` is the session an event came
---- from: the root, or a subagent's child session. A client skips an
---- optional handler that is absent.
+--- with its own handlers. A client skips an optional handler that is absent.
 --- @class agentic.AgentClient.ClientHandlers
---- @field on_message_chunk fun(chunk: agentic.MessageChunk, source_session_id: string|nil): nil A part of the agent's answer
---- @field on_thought_chunk fun(chunk: agentic.MessageChunk, source_session_id: string|nil): nil A part of the agent's thinking
+--- @field on_message_chunk fun(chunk: agentic.MessageChunk): nil A part of the agent's answer
+--- @field on_thought_chunk fun(chunk: agentic.MessageChunk): nil A part of the agent's thinking
 --- @field on_commands? fun(commands: agentic.AvailableCommand[]): nil The commands the session offers
---- @field on_config_options? fun(options: agentic.ConfigOption[], source_session_id: string|nil): nil The session's config options changed
+--- @field on_config_options? fun(options: agentic.ConfigOption[]): nil The session's config options changed
 --- @field on_usage? fun(usage: agentic.Usage): nil The session's context use and cost
 --- @field on_compaction? fun(compaction: agentic.Compaction): nil A compaction started or ended
 --- @field on_plan? fun(entries: agentic.PlanEntry[]): nil The agent's todo list changed
---- @field on_subagent_update? fun(update: agentic.SubagentUpdate, source_session_id: string): nil A subagent of the source session was announced or changed
---- @field on_session_message? fun(message: agentic.SessionMessage, source_session_id: string): nil A message between two sessions, seen from the source session
 --- @field on_request_permission fun(request: agentic.RequestPermission, callback: fun(option_id: string|nil)): nil
---- @field on_tool_call fun(tool_call: agentic.ui.MessageWriter.ToolCallBlock, source_session_id: string|nil): nil
---- @field on_tool_call_update fun(tool_call: agentic.ui.MessageWriter.ToolCallBase, source_session_id: string|nil): nil
+--- @field on_tool_call fun(tool_call: agentic.ui.MessageWriter.ToolCallBlock): nil
+--- @field on_tool_call_update fun(tool_call: agentic.ui.MessageWriter.ToolCallBase): nil
 --- @field on_disconnect? fun(): nil The provider process died or failed
 --- @field on_usage_lifted? fun(): nil The provider account's usage limit lifted
 --- @field on_turn_state? fun(state: agentic.AgentClient.TurnState): nil The root session's foreground work changed state
@@ -206,21 +202,6 @@ AgentClient.ERROR_CODES = {
     TRANSPORT_ERROR = -1,
     PROTOCOL_ERROR = -2,
 }
-
---- What a provider recorded about a subagent's spawn.
---- @class agentic.SubagentRecord
---- @field agent_type string Subagent type the agent was spawned as
---- @field background boolean The agent runs in the background rather than blocking its spawner
---- @field task_id string Id of the tool call that spawned the agent
-
---- What the provider recorded about a subagent's spawn. Adapters for
---- providers that keep such a record override this.
---- @param _session_id string The root session
---- @param _child_id string The subagent's child session id
---- @return agentic.SubagentRecord|nil record Nil while there is none
-function AgentClient:subagent_record(_session_id, _child_id)
-    return nil
-end
 
 --- The provider's name for the session. Adapters for providers that name
 --- sessions override this.
@@ -271,13 +252,6 @@ end
 --- @field title string The row announcing the skills
 --- @field body string[] One row per skill
 
---- A message the session received from another session or a subagent.
---- @class agentic.ReceivedMessage
---- @field message_id string
---- @field text string
---- @field sender_id? string The sending subagent's id, as the provider names it
---- @field sender_name? string The display name the provider gave the sender
-
 --- `tool_call` carries fields of a tool call that the event feed left out.
 ---
 --- Stored in the chat history as drained, so renaming a field needs a
@@ -287,42 +261,14 @@ end
 --- | { kind: "loaded_file", loaded_file: agentic.LoadedFile }
 --- | { kind: "discovered_skills", discovered_skills: agentic.DiscoveredSkills }
 --- | { kind: "tool_call", tool_call: agentic.ui.MessageWriter.ToolCallBase }
---- | { kind: "received_message", received_message: agentic.ReceivedMessage }
 
---- Records the provider wrote outside the event feed since the last call, for
---- the session or for one of its subagents. Adapters for providers that keep
---- such records override this.
---- @param _session_id string The root session
---- @param _child_id string|nil A subagent's child session id
+--- Records the provider wrote outside the event feed for the session since
+--- the last call. Adapters for providers that keep such records override
+--- this.
+--- @param _session_id string
 --- @return agentic.SideRecord[]
-function AgentClient:drain_side_records(_session_id, _child_id)
+function AgentClient:drain_side_records(_session_id)
     return {}
-end
-
---- The subagent that sent a received message.
---- @param sender_id string The sender's id, as the provider names it
---- @param child_ids string[] Child session ids of the session's subagents
---- @return string|nil child_id nil when none of them sent it
-function AgentClient:sender_session(sender_id, child_ids)
-    return vim.tbl_contains(child_ids, sender_id) and sender_id or nil
-end
-
---- The task id an update is tagged with: the id of the tool call that gave
---- its subagent its current work, the one that spawned it or one that
---- resumed it. Adapters for providers that tag subagent updates override this.
---- @param _update agentic.MessageChunk
---- @return string|nil task_id Nil for an update that is not a subagent's
-function AgentClient:subagent_task_id(_update)
-    return nil
-end
-
---- The task id of the launch a session message replies to. Nil by default: a
---- launch's reply and a subagent's hand-back both go from child to parent,
---- and only a provider's message ids can tell them apart.
---- @param _update agentic.SessionMessage
---- @return string|nil task_id Nil when it is not a launch's reply
-function AgentClient:launch_reply_task(_update)
-    return nil
 end
 
 --- The shell the provider's execute tool runs commands in, when the client
@@ -378,14 +324,6 @@ end
 --- @return string|nil path Absolute path; nil when the request names none
 function AgentClient:plan_file(_request)
     return nil
-end
-
---- The mode a subagent is expected to run in until the provider's record of
---- its spawn confirms one. Adapters for providers that can force a mode
---- override this.
---- @return "background"|"blocking"
-function AgentClient:subagent_predicted_mode()
-    return "blocking"
 end
 
 return AgentClient

@@ -1142,15 +1142,11 @@ describe("agentic.ui.ChatWidget", function()
             )
         end)
 
-        it("names a subagent's buffers by its short key", function()
+        it("names a transcript's buffers by its kind and short key", function()
             local sub = BufferNames.short_key("toolu_01abc")
             assert.equal(
-                "agentic://c"
-                    .. last_owner_id
-                    .. "/subagent/"
-                    .. sub
-                    .. "/input",
-                widget:buffer_name("toolu_01abc", "input")
+                "agentic://c" .. last_owner_id .. "/skeptic/" .. sub .. "/input",
+                widget:buffer_name("toolu_01abc", "input", "skeptic")
             )
         end)
 

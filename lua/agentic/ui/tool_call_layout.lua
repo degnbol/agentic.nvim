@@ -191,14 +191,10 @@ function M.subagent_mode_text(subagent)
 end
 
 --- Heading text of a subagent: `<mode text> <agent type> · <label>`, without
---- the type while it is unknown, with the label `Agent` when it has none, and
---- `Agent` alone when nothing is known.
---- @param subagent agentic.ui.MessageWriter.SubagentInfo|nil
+--- the type while it is unknown, and with the label `Agent` when it has none.
+--- @param subagent agentic.ui.MessageWriter.SubagentInfo
 --- @return string
 function M.subagent_heading(subagent)
-    if not subagent then
-        return "Agent"
-    end
     return string.format(
         "%s %s%s",
         M.subagent_mode_text(subagent),
@@ -538,8 +534,8 @@ local HEADS = {
     end,
 
     -- A `SubAgent` block without `subagent` gets the default head. With it,
-    -- the argument is the name of the agent's transcript buffer, on a row of
-    -- its own so `gf` on it opens the transcript.
+    -- the argument, the name of the agent's old transcript buffer, is on a
+    -- row of its own.
     subagent = function(call)
         local subagent = call.block.subagent
         if not subagent then

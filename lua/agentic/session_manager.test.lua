@@ -16,7 +16,6 @@ local Listeners = require("agentic.utils.listeners")
 local Logger = require("agentic.utils.logger")
 local MiniTest = require("mini.test")
 local SessionManager = require("agentic.session_manager")
-local Subagents = require("agentic.subagents")
 local UsageLimit = require("agentic.usage_limit")
 
 local last_id = 0
@@ -39,13 +38,11 @@ local function fake_main_view(session)
     }, { __index = AgentView }) --[[@as agentic.ui.AgentView]]
 end
 
---- Give a fake session a real `Subagents` with no subagents, reaching the
---- session through its host, a step line that does nothing and a main view
---- of its writer and step line unless it has them, and no agents panel to
---- render.
+--- Give a fake session a step line that does nothing and a main view of its
+--- writer and step line unless it has them, and no agents panel to render.
 --- @param session agentic.SessionManager
 --- @return agentic.SessionManager session
-local function with_subagents(session)
+local function with_main_view(session)
     local noop = function() end
     session.tail_lines = session.tail_lines
         or {
@@ -56,11 +53,6 @@ local function with_subagents(session)
         }
     session.main_view = session.main_view or fake_main_view(session)
     session.render_agents = function() end
-    session._subagents = Subagents:new(
-        session.widget,
-        session.main_view,
-        SessionManager._subagents_host(session)
-    )
     return session
 end
 
@@ -195,7 +187,7 @@ local function with_commands(session)
 end
 
 describe("agentic.SessionManager", function()
-    describe("_on_config_options", function()
+    describe("_handle_new_config_options", function()
         --- @type TestSpy
         local render_header_spy
         --- @type agentic.SessionManager
@@ -217,14 +209,13 @@ describe("agentic.SessionManager", function()
 
             keymap_stub:revert()
 
-            session = with_subagents({
+            session = with_main_view({
                 id = fresh_id(),
                 config_options = config_opts,
                 widget = {
                     render_header = render_header_spy,
                     buf_nrs = { agent = test_bufnr },
                 },
-                _on_config_options = SessionManager._on_config_options,
                 render_info = function() end,
                 _update_chat_header = SessionManager._update_chat_header,
                 _handle_new_config_options = SessionManager._handle_new_config_options,
@@ -254,7 +245,7 @@ describe("agentic.SessionManager", function()
                 },
             }
 
-            session:_on_config_options(options)
+            session:_handle_new_config_options(options)
 
             assert.is_not_nil(session.config_options.mode)
             assert.equal("plan", session.config_options.mode.currentValue)
@@ -416,7 +407,7 @@ describe("agentic.SessionManager", function()
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
             } --[[@as agentic.SessionManager]]
-            with_names(with_subagents(session))
+            with_names(with_main_view(session))
 
             session:_cancel_session()
 
@@ -450,7 +441,7 @@ describe("agentic.SessionManager", function()
         --- @param update_chat_header fun(self: agentic.SessionManager)|nil
         --- @return agentic.SessionManager
         local function make_session(update_chat_header)
-            return with_names(with_subagents({
+            return with_names(with_main_view({
                 session_id = "old-sid",
                 permission_manager = { clear = noop },
                 todo_list = { clear = noop },
@@ -692,7 +683,7 @@ describe("agentic.SessionManager", function()
                 _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
             } --[[@as agentic.SessionManager]]
-            with_names(with_turn_state(with_subagents(session)))
+            with_names(with_turn_state(with_main_view(session)))
 
             -- As `new_session` runs them.
             session:_cancel_session()
@@ -725,7 +716,7 @@ describe("agentic.SessionManager", function()
         local function make_load_session()
             local noop = function() end
             captured_load_cb = nil
-            return with_turn_state(with_names(with_events(with_subagents({
+            return with_turn_state(with_names(with_events(with_main_view({
                 session_id = nil,
                 _session_epoch = 0,
                 _is_first_message = true,
@@ -763,7 +754,6 @@ describe("agentic.SessionManager", function()
                     session_id = nil,
                     timestamp = nil,
                     messages = {},
-                    subagents = {},
                     has_prompt = ChatHistory.has_prompt,
                 },
                 widget = {
@@ -1790,7 +1780,7 @@ describe("agentic.SessionManager", function()
             children_stub:revert()
         end)
 
-        --- A spawned agent with id `id`, chat name `n` and title `t`, in
+        --- A child agent with id `id`, chat name `n` and title `t`, in
         --- flight and waiting as given.
         --- @param id integer
         --- @param in_flight boolean
@@ -1811,7 +1801,7 @@ describe("agentic.SessionManager", function()
                 _waiting = function()
                     return waiting
                 end,
-                _buf_title = function()
+                _chat_title = function()
                     return "t"
                 end,
             }
@@ -1845,7 +1835,7 @@ describe("agentic.SessionManager", function()
             return session
         end
 
-        it("renders the spawned agents and fits the panel", function()
+        it("renders the child agents and fits the panel", function()
             local session = make_session({ child }, true)
 
             session:render_agents()
@@ -2263,9 +2253,9 @@ describe("agentic.SessionManager", function()
 
         --- @param tool_call_blocks table<string, table>
         --- @return agentic.SessionManager
-        --- @return { n: integer, subagents: string[] } drains counted, and the subagents drained
+        --- @return { n: integer } drains counted
         local function make_session(tool_call_blocks)
-            local drains = { n = 0, subagents = {} }
+            local drains = { n = 0 }
             --- @type agentic.SessionManager
             local session = {
                 message_writer = {
@@ -2287,30 +2277,13 @@ describe("agentic.SessionManager", function()
                 tail_lines = { reposition = function() end },
                 chat_history = { update_tool_call = function() end },
                 _history_changed = function() end,
-                _view_for = SessionManager._view_for,
                 _drain_side_records = function()
                     drains.n = drains.n + 1
                 end,
-                _drain_subagent_side_records = function(_self, child_id)
-                    table.insert(drains.subagents, child_id)
-                end,
-                _drain_side_records_of = SessionManager._drain_side_records_of,
                 _sync_output_tail = SessionManager._sync_output_tail,
                 _sync_job_stop = SessionManager._sync_job_stop,
             } --[[@as agentic.SessionManager]]
-            with_subagents(session)
-            session._subagents.read_record = function() end
-            session._subagents.transcript = function()
-                return {
-                    view = setmetatable({
-                        writer = {
-                            update_tool_call_block = function() end,
-                            tool_call_blocks = tool_call_blocks,
-                        },
-                        tail_lines = { reposition = function() end },
-                    }, { __index = AgentView }),
-                }
-            end
+            with_main_view(session)
             return session, drains
         end
 
@@ -2414,20 +2387,6 @@ describe("agentic.SessionManager", function()
 
             assert.equal(0, drains.n)
         end)
-
-        it("drains the subagent's records for its tool call", function()
-            local session, drains =
-                make_session({ ["tc-1"] = { kind = "read" } })
-            session._subagents._tool_call_owner["tc-1"] = "task-1"
-
-            SessionManager._on_tool_call_update(
-                session,
-                { tool_call_id = "tc-1", status = "completed" }
-            )
-
-            assert.equal(0, drains.n)
-            assert.same({ "task-1" }, drains.subagents)
-        end)
     end)
 
     describe("plan exit", function()
@@ -2456,7 +2415,6 @@ describe("agentic.SessionManager", function()
                     end,
                 },
                 _last_edited_md = "/project/plan.md",
-                _view_for = SessionManager._view_for,
                 _handle_input_submit = spy.new(function() end),
                 new_session = new_session,
                 permission_manager = {
@@ -2467,7 +2425,7 @@ describe("agentic.SessionManager", function()
                     end,
                 },
             } --[[@as agentic.SessionManager]]
-            with_subagents(session)
+            with_main_view(session)
 
             SessionManager._on_request_permission(session, {
                 sessionId = "s-1",
@@ -2555,60 +2513,6 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("_drain_subagent_side_records", function()
-        it("applies only tool call fields, to the subagent's call", function()
-            local drained_with
-            local child_writer = {
-                tool_call_blocks = { ["toolu_send"] = { status = "completed" } },
-                update_tool_call_block = spy.new(function() end),
-            }
-            --- @type agentic.SessionManager
-            local session = {
-                destroyed = false,
-                session_id = "s-1",
-                _held_tool_call_updates = {},
-                _drain_subagent_side_records = SessionManager._drain_subagent_side_records,
-                _apply_side_tool_call = SessionManager._apply_side_tool_call,
-                _view_for = function()
-                    return { writer = child_writer }
-                end,
-                _history_changed = function() end,
-                chat_history = { update_tool_call = function() end },
-                agent = {
-                    drain_side_records = function(_self, session_id, child_id)
-                        drained_with = { session_id, child_id }
-                        return {
-                            {
-                                kind = "tool_call",
-                                tool_call = {
-                                    tool_call_id = "toolu_send",
-                                    argument = "main",
-                                },
-                            },
-                            {
-                                kind = "hook",
-                                hook = { group = "context", body = { "x" } },
-                            },
-                        }
-                    end,
-                },
-                -- A write here would put the subagent's record in the main chat.
-                message_writer = {},
-            } --[[@as agentic.SessionManager]]
-            with_subagents(session)
-            session._subagents._tool_call_owner["toolu_send"] = "a1"
-
-            session:_drain_subagent_side_records("a1")
-
-            assert.same({ "s-1", "a1" }, drained_with)
-            assert.equal(1, child_writer.update_tool_call_block.call_count)
-            assert.equal(
-                "main",
-                child_writer.update_tool_call_block.calls[1][2].argument
-            )
-        end)
-    end)
-
     describe("_drain_side_records", function()
         --- @param records table[] hook records, or side records as they are
         --- @return agentic.SessionManager
@@ -2637,7 +2541,6 @@ describe("agentic.SessionManager", function()
                 destroyed = false,
                 session_id = "s-1",
                 _drain_side_records = SessionManager._drain_side_records,
-                _block_id = SessionManager._block_id,
                 _apply_side_tool_call = function()
                     table.insert(calls, "_apply_side_tool_call")
                 end,
@@ -2664,15 +2567,7 @@ describe("agentic.SessionManager", function()
                     ),
                 },
             } --[[@as agentic.SessionManager]]
-            with_subagents(session)
-            session._subagents.read_record = function() end
-            session._subagents.write_received_message = function(_self, message)
-                table.insert(calls, "write_received_message")
-                session.chat_history:add_message({
-                    type = "session_message",
-                    message_id = message.message_id,
-                })
-            end
+            with_main_view(session)
             return session, written, loaded, rows, calls, skills
         end
 
@@ -2704,39 +2599,6 @@ describe("agentic.SessionManager", function()
             }, calls)
         end)
 
-        it("keeps the records around a received message in order", function()
-            local before = { path = "/r/before.md" }
-            local after = { path = "/r/after.md" }
-            local session, _, _, _, calls = make_session({
-                { kind = "loaded_file", loaded_file = before },
-                {
-                    kind = "received_message",
-                    received_message = { message_id = "m1", text = "hi" },
-                },
-                { kind = "loaded_file", loaded_file = after },
-            })
-
-            session:_drain_side_records()
-
-            assert.same({
-                {
-                    type = "side_records",
-                    records = { { kind = "loaded_file", loaded_file = before } },
-                },
-                { type = "session_message", message_id = "m1" },
-                {
-                    type = "side_records",
-                    records = { { kind = "loaded_file", loaded_file = after } },
-                },
-            }, session.chat_history.messages)
-            assert.same({
-                "write_loaded_file",
-                "write_received_message",
-                "write_loaded_file",
-                "_history_changed",
-            }, calls)
-        end)
-
         it("keeps nothing without a written record", function()
             local session, _, _, _, calls = make_session({
                 { kind = "tool_call", tool_call = { tool_call_id = "t1" } },
@@ -2747,152 +2609,6 @@ describe("agentic.SessionManager", function()
             assert.same({}, session.chat_history.messages)
             assert.same({ "_apply_side_tool_call" }, calls)
         end)
-
-        it("keeps the subagent block a record was mapped to", function()
-            local session = make_session({
-                {
-                    group = "context",
-                    body = { "ctx" },
-                    tool_call_id = "toolu_1",
-                },
-            })
-            session._subagents._agent_by_task.toolu_1 = "child-1"
-
-            session:_drain_side_records()
-
-            local stored = session.chat_history.messages[1].records[1]
-            assert.equal("child-1", stored.hook.tool_call_id)
-        end)
-
-        describe(
-            "a record naming a call that delegated to a subagent",
-            function()
-                --- A context record, a pass, a loaded file and discovered
-                --- skills, all naming `id`.
-                --- @param id string
-                --- @return table[]
-                local function records_naming(id)
-                    return {
-                        {
-                            group = "context",
-                            body = { "ctx" },
-                            tool_call_id = id,
-                        },
-                        { group = "passed", body = {}, tool_call_id = id },
-                        {
-                            kind = "loaded_file",
-                            loaded_file = {
-                                path = "/r/a.md",
-                                tool_call_id = id,
-                            },
-                        },
-                        {
-                            kind = "discovered_skills",
-                            discovered_skills = {
-                                title = "New skills",
-                                body = { "- foo" },
-                                tool_call_id = id,
-                            },
-                        },
-                    }
-                end
-
-                it("goes under the subagent's block", function()
-                    local session, written, loaded, rows, _, skills =
-                        make_session(records_naming("toolu_1"))
-                    session._subagents._agent_by_task.toolu_1 = "child-1"
-
-                    session:_drain_side_records()
-
-                    assert.equal("child-1", written[1].tool_call_id)
-                    assert.equal("child-1", loaded[1].tool_call_id)
-                    assert.equal("child-1", rows[1].tool_call_id)
-                    assert.equal("child-1", skills[1].tool_call_id)
-                end)
-
-                it(
-                    "keeps its id when the call has a block of its own",
-                    function()
-                        local session, written, loaded, rows, _, skills =
-                            make_session(records_naming("toolu_1"))
-                        session._subagents._agent_by_task.toolu_1 = "child-1"
-                        session.message_writer.tool_call_blocks.toolu_1 = {}
-
-                        session:_drain_side_records()
-
-                        assert.equal("toolu_1", written[1].tool_call_id)
-                        assert.equal("toolu_1", loaded[1].tool_call_id)
-                        assert.equal("toolu_1", rows[1].tool_call_id)
-                        assert.equal("toolu_1", skills[1].tool_call_id)
-                    end
-                )
-
-                it("keeps an id no subagent is linked to", function()
-                    local session, written, loaded, rows =
-                        make_session(records_naming("toolu_1"))
-
-                    session:_drain_side_records()
-
-                    assert.equal("toolu_1", written[1].tool_call_id)
-                    assert.equal("toolu_1", loaded[1].tool_call_id)
-                    assert.equal("toolu_1", rows[1].tool_call_id)
-                end)
-
-                it("reads every subagent's record before mapping", function()
-                    local session, written =
-                        make_session(records_naming("toolu_1"))
-                    session._subagents._agents =
-                        { ["child-1"] = {}, ["child-2"] = {} }
-                    local read = {}
-                    session._subagents.read_record = function(self, child_id)
-                        table.insert(read, child_id)
-                        if child_id == "child-1" then
-                            self._agent_by_task.toolu_1 = child_id
-                        end
-                    end
-
-                    session:_drain_side_records()
-
-                    table.sort(read)
-                    assert.same({ "child-1", "child-2" }, read)
-                    assert.equal("child-1", written[1].tool_call_id)
-                end)
-
-                --- How many subagent records a drain reads once `change` is
-                --- applied to the session.
-                --- @param change fun(session: agentic.SessionManager)
-                --- @return integer
-                local function reads_after(change)
-                    local session = make_session(records_naming("toolu_1"))
-                    session._subagents._agents = { ["child-1"] = {} }
-                    change(session)
-                    local reads = 0
-                    session._subagents.read_record = function()
-                        reads = reads + 1
-                    end
-                    session:_drain_side_records()
-                    return reads
-                end
-
-                it("reads no record once the session is destroyed", function()
-                    assert.equal(
-                        0,
-                        reads_after(function(session)
-                            session.destroyed = true
-                        end)
-                    )
-                end)
-
-                it("reads no record without a session", function()
-                    assert.equal(
-                        0,
-                        reads_after(function(session)
-                            session.session_id = nil
-                        end)
-                    )
-                end)
-            end
-        )
 
         it("writes nothing once the session is destroyed", function()
             local session, written =
@@ -2933,11 +2649,10 @@ describe("agentic.SessionManager", function()
                         return true
                     end,
                 },
-                _view_for = SessionManager._view_for,
                 _record_file_op = SessionManager._record_file_op,
                 _record_shell_ops = SessionManager._record_shell_ops,
             } --[[@as agentic.SessionManager]]
-            with_subagents(session)
+            with_main_view(session)
             return session, recorded
         end
 
@@ -3233,11 +2948,10 @@ describe("agentic.SessionManager", function()
                         table.insert(recorded, { id, start_line })
                     end,
                 },
-                _view_for = SessionManager._view_for,
                 _try_record_edit_range = SessionManager._try_record_edit_range,
                 _turn_open = SessionManager._turn_open,
             } --[[@as agentic.SessionManager]]
-            with_subagents(session)
+            with_main_view(session)
             return session, recorded
         end
 
@@ -3279,7 +2993,7 @@ describe("agentic.SessionManager", function()
             local empty = function()
                 return true
             end
-            return with_turns(with_events(with_subagents({
+            return with_turns(with_events(with_main_view({
                 session_id = "s-1",
                 id = 1,
                 is_generating = false,
@@ -3391,8 +3105,8 @@ describe("agentic.SessionManager", function()
             assert.spy(bell_stub).was.called(1)
         end)
 
-        describe("of a spawned agent", function()
-            --- A spawned agent whose reply so far is `reply`, its reports
+        describe("of a child agent", function()
+            --- A child agent whose reply so far is `reply`, its reports
             --- recorded by `_report_to_parent`.
             --- @param reply string|nil
             --- @return agentic.SessionManager
@@ -3416,9 +3130,9 @@ describe("agentic.SessionManager", function()
                     .called_with(session, "done")
             end)
 
-            -- The spawner reads the due report when it hears of the change,
+            -- The parent reads the due report when it hears of the change,
             -- so it does not mark itself idle before the report's turn.
-            it("reports before it tells its spawner it stopped", function()
+            it("reports before it tells its parent it stopped", function()
                 local SessionRegistry = require("agentic.session_registry")
                 local log = {}
                 local session = make_agent("done")
@@ -3569,7 +3283,7 @@ describe("agentic.SessionManager", function()
                 end
             end
 
-            local session = with_subagents({
+            local session = with_main_view({
                 session_id = "s-1",
                 id = 1,
                 is_generating = false,
@@ -3690,22 +3404,6 @@ describe("agentic.SessionManager", function()
             with_turns(with_events(session))
             setmetatable(session.agent, { __index = AgentClient })
             session.agent.usage_limit = UsageLimit:new(function() end)
-            -- A running subagent.
-            session._subagents._agents.c1 = {
-                open = true,
-                record_read = true,
-                transcript = {
-                    view = {
-                        writer = {
-                            tool_call_blocks = {},
-                            nonfinal_tool_call_ids = MessageWriter.nonfinal_tool_call_ids,
-                            stamp_open_calls = MessageWriter.stamp_open_calls,
-                            update_tool_call_block = record_stamp("subagent"),
-                        },
-                    },
-                    set_modified = noop,
-                },
-            }
             return session
         end
 
@@ -3719,19 +3417,6 @@ describe("agentic.SessionManager", function()
                 end_turn(session)
 
                 assert.is_nil(session:_busy_reason())
-            end)
-
-            -- A subagent's tool calls resolve their writer through this table
-            -- for as long as it runs, so a turn dispatched over it leaves it.
-            it("leaves the running subagents' tool state alone", function()
-                local session = make_session(nil, {})
-
-                session:_handle_input_submit("first")
-                session._subagents._tool_call_owner["tc-1"] = "c1"
-                session:_handle_input_submit("second")
-
-                assert.equal("c1", session._subagents._tool_call_owner["tc-1"])
-                assert.is_true(session._subagents._agents.c1.open)
             end)
 
             it(
@@ -3784,8 +3469,7 @@ describe("agentic.SessionManager", function()
 
         describe("unfinished turn's tool call sweep", function()
             --- Run one turn that ends with `fields`, over a session holding
-            --- one non-final and one completed call in the chat and in a
-            --- running subagent's transcript.
+            --- one non-final and one completed call in the chat.
             --- @param fields table As `end_turn`'s
             --- @return table sink
             local function turn_over_pending_calls(fields)
@@ -3795,39 +3479,27 @@ describe("agentic.SessionManager", function()
                     ["main-pending"] = { status = "pending" },
                     ["main-done"] = { status = "completed" },
                 }
-                session._subagents._agents.c1.transcript.view.writer.tool_call_blocks =
-                    {
-                        ["sub-running"] = { status = "in_progress" },
-                        ["sub-done"] = { status = "completed" },
-                    }
                 session:_handle_input_submit("hello")
                 run_turn(session, fields)
                 return sink
             end
 
-            -- A running subagent can outlive the turn, so its own end stamps
-            -- its calls.
             for reason, word in pairs({
                 cancelled = "interrupted",
                 max_tokens = "max_tokens",
             }) do
-                it(
-                    "stamps the chat's non-final calls, not a subagent's, at "
-                        .. reason,
-                    function()
-                        local sink =
-                            turn_over_pending_calls({ stop_reason = reason })
+                it("stamps the chat's non-final calls at " .. reason, function()
+                    local sink =
+                        turn_over_pending_calls({ stop_reason = reason })
 
-                        assert.same({
-                            {
-                                tool_call_id = "main-pending",
-                                status = "failed",
-                                ended_as = word,
-                            },
-                        }, sink.stamped.main)
-                        assert.same({}, sink.stamped.subagent)
-                    end
-                )
+                    assert.same({
+                        {
+                            tool_call_id = "main-pending",
+                            status = "failed",
+                            ended_as = word,
+                        },
+                    }, sink.stamped.main)
+                end)
             end
 
             it("ends the chat's non-final calls failed at an error", function()
@@ -3873,7 +3545,6 @@ describe("agentic.SessionManager", function()
                     turn_over_pending_calls({ stop_reason = "end_turn" })
 
                 assert.same({}, sink.stamped.main)
-                assert.same({}, sink.stamped.subagent)
                 assert.same({}, sink.history_updates)
             end)
         end)
@@ -4147,26 +3818,8 @@ describe("agentic.SessionManager", function()
             )
 
             for name, replies in pairs({
-                ["subagent output"] = {
-                    agent_msg(NOTICE),
-                    vim.tbl_extend(
-                        "force",
-                        agent_msg("sub"),
-                        { agent_key = "t1" }
-                    ),
-                },
                 ["a hook record before the notice"] = {
                     { type = "side_records", records = {} },
-                    agent_msg(NOTICE),
-                },
-                ["a received message"] = {
-                    {
-                        type = "session_message",
-                        message_id = "m",
-                        view = "received",
-                        kind = "message",
-                        text = "hi",
-                    },
                     agent_msg(NOTICE),
                 },
                 ["no agent row"] = {},
@@ -4387,7 +4040,7 @@ describe("agentic.SessionManager", function()
                 end
             )
 
-            describe("while an agent it spawned works", function()
+            describe("while a child agent works", function()
                 local SessionRegistry = require("agentic.session_registry")
 
                 before_each(function()
@@ -4521,7 +4174,7 @@ describe("agentic.SessionManager", function()
                 session:_on_agent_chunk({
                     content = { type = "text", text = "done" },
                     messageId = "m",
-                }, "agent", "s-1")
+                }, "agent")
                 session:_on_turn_state({
                     state = "idle",
                     stop_reason = "end_turn",
@@ -4675,9 +4328,11 @@ describe("agentic.SessionManager", function()
             "falls back to vim.lsp.tagfunc when no message or job has the tag",
             function()
                 local session = setmetatable({
-                    _writers_of_message = function()
-                        return {}
-                    end,
+                    message_writer = {
+                        notice_row = function()
+                            return nil
+                        end,
+                    },
                     _background_job_record = function()
                         return nil
                     end,
@@ -4777,7 +4432,6 @@ describe("agentic.SessionManager", function()
                     reposition = noop,
                 },
                 message_writer = { tool_call_blocks = {} },
-                _view_for = SessionManager._view_for,
                 -- chat not current => unfocused => bell would ring if notified
                 widget = {
                     buf_nrs = { agent = -1 },
@@ -4790,7 +4444,7 @@ describe("agentic.SessionManager", function()
                 _notify_attention = SessionManager._notify_attention,
                 _on_request_permission = SessionManager._on_request_permission,
             } --[[@as agentic.SessionManager]]
-            with_subagents(session)
+            with_main_view(session)
             return session, hook_calls
         end
 
@@ -5212,7 +4866,7 @@ describe("agentic.SessionManager", function()
                 _busy_reason = SessionManager._busy_reason,
                 _turn_open = SessionManager._turn_open,
             } --[[@as agentic.SessionManager]]
-            with_turn_state(with_subagents(session))
+            with_turn_state(with_main_view(session))
 
             session:_advance_session_epoch()
 
@@ -5236,7 +4890,7 @@ describe("agentic.SessionManager", function()
                 _set_generating = SessionManager._set_generating,
                 _sync_modified = function() end,
             } --[[@as agentic.SessionManager]]
-            with_turn_state(with_subagents(session))
+            with_turn_state(with_main_view(session))
 
             session:_advance_session_epoch()
 
@@ -5258,7 +4912,7 @@ describe("agentic.SessionManager", function()
                 _set_generating = SessionManager._set_generating,
                 _sync_modified = function() end,
             } --[[@as agentic.SessionManager]]
-            with_turn_state(with_subagents(session))
+            with_turn_state(with_main_view(session))
 
             session:_advance_session_epoch()
 
@@ -5282,7 +4936,7 @@ describe("agentic.SessionManager", function()
                 _set_generating = SessionManager._set_generating,
                 _sync_modified = function() end,
             } --[[@as agentic.SessionManager]]
-            with_turn_state(with_subagents(session))
+            with_turn_state(with_main_view(session))
 
             session:_advance_session_epoch()
 
@@ -5305,7 +4959,7 @@ describe("agentic.SessionManager", function()
                 _set_generating = SessionManager._set_generating,
                 _sync_modified = function() end,
             } --[[@as agentic.SessionManager]]
-            with_turn_state(with_subagents(session))
+            with_turn_state(with_main_view(session))
 
             session:_advance_session_epoch()
 
@@ -5318,7 +4972,7 @@ describe("agentic.SessionManager", function()
         --- @return agentic.SessionManager
         local function make_session(loading)
             local noop = function() end
-            local session = with_turn_state(with_subagents({
+            local session = with_turn_state(with_main_view({
                 is_generating = false,
                 _loading = loading,
                 widget = {},
@@ -5491,7 +5145,7 @@ describe("agentic.SessionManager", function()
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
             } --[[@as agentic.SessionManager]]
-            with_names(with_subagents(session))
+            with_names(with_main_view(session))
 
             request_edit("tc-1")
             pm:_complete_request("allow-always")
@@ -5546,10 +5200,7 @@ describe("agentic.SessionManager", function()
                 tail_lines = { reposition = noop },
                 _held_tool_call_updates = {},
                 _drain_side_records = noop,
-                _drain_subagent_side_records = noop,
-                _drain_side_records_of = SessionManager._drain_side_records_of,
                 _sync_output_tail = SessionManager._sync_output_tail,
-                _view_for = SessionManager._view_for,
                 _history_changed = spy.new(noop),
                 _try_record_edit_range = noop,
                 _record_file_op = noop,
@@ -5563,7 +5214,7 @@ describe("agentic.SessionManager", function()
                 _sync_job_stop = SessionManager._sync_job_stop,
                 _background_job_record = SessionManager._background_job_record,
             } --[[@as agentic.SessionManager]]
-            with_subagents(session)
+            with_main_view(session)
             pm.owner.on_decided = function(id, causes)
                 session:_on_permission_decided(id, causes)
             end
@@ -5862,20 +5513,6 @@ describe("agentic.SessionManager", function()
                 end
             )
 
-            it("keeps a subagent's held updates past the turn's end", function()
-                record_tool_call(UPDATE)
-                session._drain_subagent_side_records =
-                    SessionManager._drain_subagent_side_records
-                session:_drain_subagent_side_records("a1")
-                session._finalize_turn = SessionManager._finalize_turn
-                session:_finalize_turn(nil)
-
-                assert.equal(
-                    "a1",
-                    session._held_tool_call_updates["tc-msg"].child_id
-                )
-            end)
-
             it("drops held updates at the turn's end", function()
                 drain_tool_call(UPDATE)
                 session._finalize_turn = SessionManager._finalize_turn
@@ -5948,10 +5585,9 @@ describe("agentic.SessionManager", function()
             end
 
             --- @param id string
-            --- @param writer? agentic.ui.MessageWriter default the main writer
             --- @return string|nil
-            local function word(id, writer)
-                local tracker = (writer or session.message_writer).tool_call_blocks[id]
+            local function word(id)
+                local tracker = session.message_writer.tool_call_blocks[id]
                 return CanonicalToolCall.status_word(tracker)
             end
 
@@ -6074,166 +5710,6 @@ describe("agentic.SessionManager", function()
                     { { code = "prompt-cancel" } },
                     session.chat_history.messages[1].causes
                 )
-            end)
-
-            describe("of a subagent", function()
-                local child_buf
-                --- @type agentic.ui.MessageWriter
-                local child_writer
-                --- @type agentic.ui.MessageWriter
-                local other_writer
-                --- @type agentic.Subagents
-                local subagents
-
-                before_each(function()
-                    local noop = function() end
-                    child_buf = vim.api.nvim_create_buf(false, true)
-                    child_writer = MessageWriter:new(child_buf)
-                    other_writer = MessageWriter:new(child_buf)
-                    subagents = session._subagents
-                    for child_id, writer in pairs({
-                        c1 = child_writer,
-                        c2 = other_writer,
-                    }) do
-                        subagents._agents[child_id] = {
-                            open = true,
-                            record_read = true,
-                            transcript = {
-                                bufnr = child_buf,
-                                view = setmetatable({
-                                    writer = writer,
-                                    tail_lines = {
-                                        reposition = noop,
-                                    },
-                                }, {
-                                    __index = AgentView,
-                                }),
-                                set_running = noop,
-                                set_context = noop,
-                                is_loaded = function()
-                                    return true
-                                end,
-                            },
-                        } --[[@as agentic.Subagents.Agent]]
-                    end
-                    subagents._agent_block = function()
-                        return { subagent = { mode = "blocking" } }
-                    end
-                    subagents._write_row = noop
-                    subagents._host.sync_modified = noop
-                    subagents._host.end_side_records = noop
-                    subagents._tool_call_owner["sub-1"] = "c1"
-                    subagents._tool_call_owner["sub-2"] = "c2"
-                    child_writer:write_tool_call_block({
-                        tool_call_id = "sub-1",
-                        kind = "execute",
-                        argument = "sleep 10",
-                        status = "in_progress",
-                    })
-                    other_writer:write_tool_call_block({
-                        tool_call_id = "sub-2",
-                        kind = "execute",
-                        argument = "sleep 20",
-                        status = "in_progress",
-                    })
-                end)
-
-                after_each(function()
-                    vim.api.nvim_buf_delete(child_buf, { force = true })
-                end)
-
-                it(
-                    "reads a foreground call failed at the main cancel as interrupted",
-                    function()
-                        session:stop_generation()
-                        fail("sub-1")
-                        assert.equal("interrupted", word("sub-1", child_writer))
-                    end
-                )
-
-                it(
-                    "leaves a background subagent's calls out of a main cancel",
-                    function()
-                        subagents._agent_block = function()
-                            return { subagent = { mode = "background" } }
-                        end
-                        session:stop_generation()
-                        fail("sub-1")
-                        assert.equal("failed", word("sub-1", child_writer))
-                    end
-                )
-
-                it("marks only the stopped subagent's calls", function()
-                    subagents:stop("c1")
-
-                    assert.equal(
-                        "interrupted",
-                        child_writer.tool_call_blocks["sub-1"].ended_as
-                    )
-                    assert.is_nil(
-                        other_writer.tool_call_blocks["sub-2"].ended_as
-                    )
-                    assert
-                        .spy(session.agent.stop_generation).was
-                        .called_with(session.agent, "c1")
-                end)
-
-                for _, case in ipairs({
-                    {
-                        state = { state = "idle", stopReason = "max_tokens" },
-                        word = "max_tokens",
-                    },
-                    { state = { state = "idle" }, word = "ended" },
-                    { state = { state = "failed" }, word = "failed" },
-                }) do
-                    it("ends its open calls " .. case.word, function()
-                        subagents:end_agent("c1", case.state)
-                        assert.equal(case.word, word("sub-1", child_writer))
-                    end)
-                end
-
-                it("leaves its open calls open at an unknown end", function()
-                    subagents:end_agent("c1", { state = "unknown" })
-                    assert.equal("in_progress", word("sub-1", child_writer))
-                end)
-
-                describe("ended by the cancel", function()
-                    local CANCELLED =
-                        { state = "idle", stopReason = "cancelled" }
-
-                    before_each(function()
-                        session:stop_generation()
-                    end)
-
-                    it(
-                        "reads interrupted when the close comes first",
-                        function()
-                            fail("sub-1")
-                            subagents:end_agent("c1", CANCELLED)
-                            assert.equal(
-                                "interrupted",
-                                word("sub-1", child_writer)
-                            )
-                        end
-                    )
-
-                    it("reads interrupted when the end comes first", function()
-                        subagents:end_agent("c1", CANCELLED)
-                        fail("sub-1")
-                        assert.equal("interrupted", word("sub-1", child_writer))
-                    end)
-
-                    it(
-                        "keeps a stopped call interrupted at another end",
-                        function()
-                            subagents:end_agent("c1", { state = "idle" })
-                            assert.equal(
-                                "interrupted",
-                                word("sub-1", child_writer)
-                            )
-                        end
-                    )
-                end)
             end)
 
             it(
@@ -6445,7 +5921,6 @@ describe("agentic.SessionManager", function()
                 session.message_writer.run_clocks = clocks
                 session._on_request_permission =
                     SessionManager._on_request_permission
-                session._refresh_status = SessionManager._refresh_status
                 answer = function(_)
                     error("not prompted")
                 end
@@ -7292,7 +6767,7 @@ describe("agentic.SessionManager", function()
         --- @param saves table Collects each history that reached `save`
         --- @return agentic.SessionManager
         local function make_session(saves)
-            return with_subagents({
+            return with_main_view({
                 chat_history = {
                     session_id = "current",
                     save = function(this)
@@ -7365,36 +6840,21 @@ describe("agentic.SessionManager", function()
         --- @type TestSpy
         local main_write
         --- @type TestSpy
-        local subagent_write
-        --- @type TestSpy
         local drain
         --- `"drain"` per hook record drain and the text of each main-writer
         --- write, in call order.
         --- @type string[]
         local main_calls
-        --- The task id each update is tagged with.
-        --- @type table<agentic.MessageChunk, string>
-        local tags = {}
 
         before_each(function()
             main_calls = {}
             main_write = spy.new(function(_, update)
                 table.insert(main_calls, update.content.text)
             end)
-            subagent_write = spy.new(function() end)
             drain = spy.new(function()
                 table.insert(main_calls, "drain")
             end)
             local noop = function() end
-            -- A running subagent with task id `task`.
-            local transcript = {
-                view = setmetatable({
-                    writer = { write_message_chunk = subagent_write },
-                    tail_lines = { reposition = noop },
-                    response_boundary = ResponseBoundary:new(),
-                }, { __index = AgentView }),
-                set_modified = noop,
-            }
             session = setmetatable({
                 main_view = setmetatable({
                     writer = { write_message_chunk = main_write },
@@ -7402,12 +6862,7 @@ describe("agentic.SessionManager", function()
                     response_boundary = ResponseBoundary:new(),
                 }, { __index = AgentView }),
                 chat_history = ChatHistory:new(),
-                agent = {
-                    provider_config = { name = "test-provider" },
-                    subagent_task_id = function(_, update)
-                        return tags[update]
-                    end,
-                },
+                agent = { provider_config = { name = "test-provider" } },
                 widget = { buf_nrs = {} },
                 -- A prompt's turn.
                 _foreground = "running",
@@ -7415,26 +6870,18 @@ describe("agentic.SessionManager", function()
                 _taken = { { user_msg = {} } },
                 _drain_side_records = drain,
             }, { __index = SessionManager }) --[[@as agentic.SessionManager]]
-            with_subagents(session)
-            session._subagents._agents.c1 =
-                { transcript = transcript, open = true, record_read = true }
-            session._subagents._agent_by_task = { task = "c1" }
-            session._subagents.transcript = function()
-                return transcript
-            end
+            with_main_view(session)
         end)
 
         --- @param message_id string|vim.NIL
         --- @param text string
-        --- @param task_id string|nil Tags the chunk as subagent content
         --- @return agentic.MessageChunk
-        local function chunk(message_id, text, task_id)
+        local function chunk(message_id, text)
             --- @type agentic.MessageChunk
             local update = {
                 content = { type = "text", text = text },
                 messageId = message_id,
             }
-            tags[update] = task_id
             return update
         end
 
@@ -7475,31 +6922,11 @@ describe("agentic.SessionManager", function()
             assert.equal("\nb", update.content.text)
         end)
 
-        it("tracks subagent responses apart from the main agent's", function()
-            session:_on_agent_chunk(chunk("X", "main"), "agent")
-            session:_on_agent_chunk(chunk("S1", "sub", "task"), "agent")
-            session:_on_agent_chunk(chunk("S2", "next", "task"), "agent")
-
-            assert.same({ { "main", false } }, writes(main_write))
-            assert.same(
-                { { "sub", false }, { "next", true } },
-                writes(subagent_write)
-            )
-            assert.equal(1, #session.chat_history.messages)
-        end)
-
         it("drains hook records before a new response's text", function()
             session:_on_agent_chunk(chunk("X", "first"), "agent")
             session:_on_agent_chunk(chunk("Y", "reply"), "agent")
 
             assert.same({ "first", "drain", "reply" }, main_calls)
-        end)
-
-        it("does not drain at a subagent's new response", function()
-            session:_on_agent_chunk(chunk("S1", "sub", "task"), "agent")
-            session:_on_agent_chunk(chunk("S2", "next", "task"), "agent")
-
-            assert.equal(0, drain.call_count)
         end)
 
         it("writes a thought chunk unfiltered", function()
@@ -7529,14 +6956,6 @@ describe("agentic.SessionManager", function()
             session:_on_agent_chunk(chunk("X", "b"), "agent")
 
             assert.same({ true, false }, live(main_write))
-        end)
-
-        it("writes a subagent's chunks live while it is open", function()
-            session:_on_agent_chunk(chunk("S1", "a", "task"), "agent")
-            session._subagents._agents.c1.open = false
-            session:_on_agent_chunk(chunk("S1", "b", "task"), "agent")
-
-            assert.same({ true, false }, live(subagent_write))
         end)
     end)
 
@@ -7580,13 +6999,12 @@ describe("agentic.SessionManager", function()
                 },
                 widget = { clear = function() end },
                 _sync_modified = function() end,
-                _view_for = SessionManager._view_for,
                 _sync_output_tail = SessionManager._sync_output_tail,
                 _show_final_tail = SessionManager._show_final_tail,
                 _stop_output_tails = SessionManager._stop_output_tails,
                 clear_chat = SessionManager.clear_chat,
             } --[[@as agentic.SessionManager]]
-            with_subagents(session)
+            with_main_view(session)
             session.message_writer.reset = function() end
         end)
 
@@ -7756,7 +7174,7 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("spawned agents", function()
+    describe("child agents", function()
         local SessionRegistry = require("agentic.session_registry")
 
         --- @type TestStub
@@ -7778,7 +7196,7 @@ describe("agentic.SessionManager", function()
 
         --- A session that runs agents: id 1, pi id `p-1`.
         --- @return agentic.SessionManager
-        local function make_spawner()
+        local function make_parent()
             local session = {
                 id = 1,
                 session_id = "p-1",
@@ -7828,12 +7246,9 @@ describe("agentic.SessionManager", function()
             SessionRegistry.by_id[2] = nil
         end)
 
-        it("spawns with the spawner's cwd, model and thinking level", function()
-            local spawner = make_spawner()
-            spawner:_on_agent_request(
-                { op = "spawn", prompt = "task" },
-                respond
-            )
+        it("spawns with the parent's cwd, model and thinking level", function()
+            local parent = make_parent()
+            parent:_on_agent_request({ op = "spawn", prompt = "task" }, respond)
 
             local opts = spawn_opts --[[@as agentic.SessionManager.Opts]]
             assert.equal("/work", opts.cwd)
@@ -7841,7 +7256,7 @@ describe("agentic.SessionManager", function()
             assert.equal("high", opts.thinking)
             assert.equal(1, opts.parent_id)
             assert.equal("p-1", opts.parent_session_id)
-            assert.spy(spawner.on_child_changed).was.called(1)
+            assert.spy(parent.on_child_changed).was.called(1)
             assert.same({}, replies)
 
             opts.on_ready(nil)
@@ -7853,7 +7268,7 @@ describe("agentic.SessionManager", function()
         it(
             "answers an error and destroys an agent that did not start",
             function()
-                make_spawner():_on_agent_request(
+                make_parent():_on_agent_request(
                     { op = "spawn", prompt = "t" },
                     respond
                 )
@@ -7870,7 +7285,7 @@ describe("agentic.SessionManager", function()
             child.send_from = spy.new(function()
                 return "the usage limit holds"
             end)
-            make_spawner():_on_agent_request(
+            make_parent():_on_agent_request(
                 { op = "spawn", prompt = "t" },
                 respond
             )
@@ -7880,8 +7295,8 @@ describe("agentic.SessionManager", function()
             assert.spy(destroy_stub).was.called_with(child)
         end)
 
-        it("stops an agent it spawned", function()
-            make_spawner():_on_agent_request(
+        it("stops a child agent", function()
+            make_parent():_on_agent_request(
                 { op = "stop", id = "p-2" },
                 respond
             )
@@ -7891,7 +7306,7 @@ describe("agentic.SessionManager", function()
 
         it("refuses to stop an agent another session spawned", function()
             child.parent_id = 5
-            make_spawner():_on_agent_request(
+            make_parent():_on_agent_request(
                 { op = "stop", id = "p-2" },
                 respond
             )
@@ -7901,7 +7316,7 @@ describe("agentic.SessionManager", function()
         end)
 
         it("sends a message as a note from the sender", function()
-            make_spawner():_on_agent_request(
+            make_parent():_on_agent_request(
                 { op = "send", to = "p-2", text = "hi" },
                 respond
             )
@@ -7914,7 +7329,7 @@ describe("agentic.SessionManager", function()
         end)
 
         it("answers an error for a message to no agent", function()
-            make_spawner():_on_agent_request(
+            make_parent():_on_agent_request(
                 { op = "send", to = "p-9", text = "hi" },
                 respond
             )
@@ -8001,12 +7416,6 @@ describe("agentic.SessionManager", function()
                             return false
                         end,
                     },
-                    _subagents = {
-                        any_open = function()
-                            return false
-                        end,
-                        set_modified = function() end,
-                    },
                     _sync_modified = SessionManager._sync_modified,
                     render_agents = spy.new(function() end),
                     on_child_changed = SessionManager.on_child_changed,
@@ -8060,7 +7469,7 @@ describe("agentic.SessionManager", function()
                 end
             )
 
-            it("shows every spawner waiting while an agent works", function()
+            it("shows every parent waiting while an agent works", function()
                 local root = make_linked(11, nil)
                 local middle = make_linked(12, 11)
                 local grandchild = make_linked(13, 12)
@@ -8074,7 +7483,7 @@ describe("agentic.SessionManager", function()
             end)
 
             it(
-                "marks a spawner idle, with no bell, when its last agent stops unreported",
+                "marks a parent idle, with no bell, when its last agent stops unreported",
                 function()
                     local bell = spy.stub(SessionManager, "_ring_bell")
                     MiniTest.finally(function()
@@ -8098,7 +7507,7 @@ describe("agentic.SessionManager", function()
             )
 
             it(
-                "marks no spawner idle while a report to an agent is due",
+                "marks no parent idle while a report to an agent is due",
                 function()
                     local root = make_linked(11, nil)
                     local middle = make_linked(12, 11)
@@ -8117,7 +7526,7 @@ describe("agentic.SessionManager", function()
                 end
             )
 
-            it("/new cuts the link to the spawner", function()
+            it("/new cuts the link to the parent", function()
                 local parent = make_linked(11, nil)
                 local agent = make_linked(12, 11)
 
@@ -8192,7 +7601,7 @@ describe("agentic.SessionManager", function()
         end)
 
         describe("_report_to_parent", function()
-            it("sends the text to the spawner as a report", function()
+            it("sends the text to the parent as a report", function()
                 local parent = { receive_report = spy.new(function() end) }
                 SessionRegistry.by_id[1] = parent --[[@as agentic.SessionManager]]
                 local session = {

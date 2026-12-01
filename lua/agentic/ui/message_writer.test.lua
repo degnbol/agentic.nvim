@@ -4000,7 +4000,7 @@ describe("agentic.ui.MessageWriter", function()
         end
 
         it("shows no time below the threshold", function()
-            clocks:start("t", true)
+            clocks:start("t")
             writer:write_tool_call_block(make_tool_call_block("t", "pending"))
             now_ms = 4999
             writer:refresh_status("t")
@@ -4010,7 +4010,7 @@ describe("agentic.ui.MessageWriter", function()
         it(
             "shows whole seconds at and above the threshold while running",
             function()
-                clocks:start("t", true)
+                clocks:start("t")
                 writer:write_tool_call_block(
                     make_tool_call_block("t", "pending")
                 )
@@ -4021,7 +4021,7 @@ describe("agentic.ui.MessageWriter", function()
         )
 
         it("follows the causes", function()
-            clocks:start("t", true)
+            clocks:start("t")
             writer:write_tool_call_block(make_tool_call_block("t", "pending"))
             now_ms = 6000
             writer:update_tool_call_block({
@@ -4033,7 +4033,7 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it("shows tenths once the call ends", function()
-            clocks:start("t", true)
+            clocks:start("t")
             writer:write_tool_call_block(make_tool_call_block("t", "pending"))
             now_ms = 6340
             writer:update_tool_call_block({
@@ -4044,7 +4044,7 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it("stamps duration_ms on the ending update and keeps it", function()
-            clocks:start("t", true)
+            clocks:start("t")
             writer:write_tool_call_block(make_tool_call_block("t", "pending"))
             now_ms = 192500
             --- @type agentic.ui.MessageWriter.ToolCallBase
@@ -4061,7 +4061,7 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it("stamps the calls stamp_open_calls ends", function()
-            clocks:start("t", true)
+            clocks:start("t")
             writer:write_tool_call_block(make_tool_call_block("t", "pending"))
             now_ms = 8000
             local updates = writer:stamp_open_calls("interrupted", "failed")

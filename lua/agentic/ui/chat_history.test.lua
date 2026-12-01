@@ -674,7 +674,7 @@ describe("ChatHistory", function()
         --- @return agentic.ui.ChatHistory
         local function history()
             local h = ChatHistory:new()
-            for id, key in pairs({ ["child-1"] = false, ["child-2"] = "t1" }) do
+            for _, id in ipairs({ "child-1", "child-2" }) do
                 h:add_message({
                     type = "tool_call",
                     tool_call_id = id,
@@ -685,13 +685,12 @@ describe("ChatHistory", function()
                         mode = "blocking",
                         confirmed = true,
                     },
-                    agent_key = key or nil,
                 })
             end
             return h
         end
 
-        it("gives a subagent's block label, in either list", function()
+        it("gives a subagent's block label", function()
             assert.equal("map child-1", history():session_label("child-1"))
             assert.equal("map child-2", history():session_label("child-2"))
         end)
@@ -703,7 +702,7 @@ describe("ChatHistory", function()
     end)
 
     describe("from_data", function()
-        it("drops subagent_event rows", function()
+        it("drops subagent_event rows and the subagent fields", function()
             -- A file from before the row type was replaced.
             local data = vim.json.decode([[{
                 "session_id": "s", "title": "", "timestamp": 0,
@@ -712,8 +711,9 @@ describe("ChatHistory", function()
                     { "type": "user", "text": "hi", "timestamp": 0, "provider_name": "p" }
                 ],
                 "subagent_messages": [
-                    { "type": "subagent_event", "kind": "end", "title": "completed" }
-                ]
+                    { "type": "agent", "text": "sub", "provider_name": "p", "agent_key": "t1" }
+                ],
+                "subagents": { "child-1": { "task_id": "t1" } }
             }]])
             local history = ChatHistory.from_data(data, "s")
 
@@ -723,7 +723,8 @@ describe("ChatHistory", function()
                     return m.type
                 end, history.messages)
             )
-            assert.same({}, history.subagent_messages)
+            assert.is_nil(rawget(history, "subagent_messages"))
+            assert.is_nil(rawget(history, "subagents"))
         end)
 
         it("takes the chat id given and the file's ACP id", function()
@@ -921,105 +922,6 @@ describe("ChatHistory", function()
     end)
 
     describe("message operations", function()
-        it("marks the history dirty when a subagent's task is set", function()
-            local history = ChatHistory:new()
-
-            history:set_subagent_task("child-1", "toolu_1")
-
-            assert.same({ task_id = "toolu_1" }, history.subagents["child-1"])
-            assert.is_true(history.dirty)
-        end)
-
-        it("moves a subagent's messages to its task id once known", function()
-            local history = ChatHistory:new()
-            history:add_message({
-                type = "agent",
-                text = "early",
-                provider_name = "p",
-                agent_key = "child-1",
-            })
-
-            history:set_subagent_task("child-1", "toolu_1")
-
-            assert.equal("toolu_1", history.subagent_messages[1].agent_key)
-        end)
-
-        it("moves a subagent's messages from its earlier task id", function()
-            local history = ChatHistory:new()
-            history:set_subagent_task("child-1", "child-1:prompt:1")
-            history:add_message({
-                type = "agent",
-                text = "early",
-                provider_name = "p",
-                agent_key = "child-1:prompt:1",
-            })
-
-            history:set_subagent_task("child-1", "toolu_1")
-
-            assert.equal("toolu_1", history.subagent_messages[1].agent_key)
-        end)
-
-        it("leaves a message with no agent_key unowned", function()
-            local history = ChatHistory:new()
-            history.subagent_messages = {
-                { type = "agent", text = "old", provider_name = "p" },
-            }
-
-            history:set_subagent_task("c1", "t1")
-
-            assert.is_nil(history.subagent_messages[1].agent_key)
-        end)
-
-        it("keeps a subagent end with the subagent's messages", function()
-            local history = ChatHistory:new()
-
-            history:add_message({
-                type = "subagent_end",
-                state = "completed",
-                agent_key = "toolu_1",
-            })
-
-            assert.equal(0, #history.messages)
-            assert.same(
-                { "completed" },
-                vim.tbl_map(function(m)
-                    return m.state
-                end, history:messages_for_agent("toolu_1"))
-            )
-        end)
-
-        it("messages_for_agent keeps one agent's messages, in order", function()
-            local history = ChatHistory:new()
-            history.subagent_messages = {
-                {
-                    type = "agent",
-                    text = "a1",
-                    provider_name = "p",
-                    agent_key = "a",
-                },
-                {
-                    type = "agent",
-                    text = "b1",
-                    provider_name = "p",
-                    agent_key = "b",
-                },
-                {
-                    type = "tool_call",
-                    tool_call_id = "a-tool",
-                    kind = "read",
-                    status = "completed",
-                    agent_key = "a",
-                },
-            }
-
-            assert.same(
-                { "a1", "a-tool" },
-                vim.tbl_map(function(msg)
-                    return msg.text or msg.tool_call_id
-                end, history:messages_for_agent("a"))
-            )
-        end)
-
         it("add_message preserves insertion order", function()
             local history = ChatHistory:new()
 
@@ -1128,83 +1030,10 @@ describe("ChatHistory", function()
                 assert.equal("one.\n\nTwo", merged("one.\n\n", "Two", true))
                 assert.equal("one.\n  \nTwo", merged("one.\n  \n", "Two", true))
             end)
-
-            it("merges by agent across another agent's messages", function()
-                local history = ChatHistory:new()
-                --- @param agent_key string
-                --- @param text string
-                --- @param starts_response boolean|nil
-                local function append(agent_key, text, starts_response)
-                    history:append_agent_text({
-                        type = "agent",
-                        text = text,
-                        provider_name = "test-provider",
-                        agent_key = agent_key,
-                    }, starts_response)
-                end
-
-                append("task-a", "a1")
-                append("task-b", "b1")
-                append("task-a", "a2")
-                append("task-a", "A", true)
-
-                assert.same({}, history.messages)
-                assert.equal(2, #history.subagent_messages)
-                assert.equal("a1a2\n\nA", history.subagent_messages[1].text)
-                assert.equal("b1", history.subagent_messages[2].text)
-                assert.is_true(history.dirty)
-            end)
-
-            it("merges across another agent's tool call", function()
-                local history = ChatHistory:new()
-                --- @param text string
-                local function append_a(text)
-                    history:append_agent_text({
-                        type = "agent",
-                        text = text,
-                        provider_name = "test-provider",
-                        agent_key = "task-a",
-                    })
-                end
-
-                append_a("a1")
-                history:add_message({
-                    type = "tool_call",
-                    tool_call_id = "tc-b",
-                    status = "pending",
-                    kind = "read",
-                    agent_key = "task-b",
-                })
-                append_a("a2")
-
-                assert.same(
-                    { "agent", "tool_call" },
-                    vim.tbl_map(function(msg)
-                        return msg.type
-                    end, history.subagent_messages)
-                )
-                assert.equal("a1a2", history.subagent_messages[1].text)
-            end)
-        end)
-
-        it("add_message puts a tagged message in subagent_messages", function()
-            local history = ChatHistory:new()
-
-            history:add_message({
-                type = "tool_call",
-                tool_call_id = "tc-sub",
-                status = "pending",
-                kind = "read",
-                agent_key = "task-1",
-            })
-
-            assert.same({}, history.messages)
-            assert.equal(1, #history.subagent_messages)
-            assert.is_true(history.dirty)
         end)
 
         describe("tool_call", function()
-            it("finds a record in either list", function()
+            it("finds a record by id", function()
                 local history = ChatHistory:new()
                 history:add_message({
                     type = "tool_call",
@@ -1212,19 +1041,8 @@ describe("ChatHistory", function()
                     status = "pending",
                     kind = "read",
                 })
-                history:add_message({
-                    type = "tool_call",
-                    tool_call_id = "tc-sub",
-                    status = "pending",
-                    kind = "read",
-                    agent_key = "task-1",
-                })
 
                 assert.equal(history.messages[1], history:tool_call("tc-main"))
-                assert.equal(
-                    history.subagent_messages[1],
-                    history:tool_call("tc-sub")
-                )
                 assert.is_nil(history:tool_call("tc-none"))
             end)
         end)
@@ -1249,26 +1067,6 @@ describe("ChatHistory", function()
 
                 assert.equal("completed", history.messages[1].status)
                 assert.is_not_nil(history.messages[1].body)
-            end)
-
-            it("finds a subagent tool_call", function()
-                local history = ChatHistory:new()
-                history:add_message({
-                    type = "tool_call",
-                    tool_call_id = "tc-sub",
-                    status = "pending",
-                    kind = "read",
-                    agent_key = "task-1",
-                })
-
-                history:update_tool_call("tc-sub", {
-                    tool_call_id = "tc-sub",
-                    status = "completed",
-                    type = "tool_call",
-                })
-
-                assert.equal("completed", history.subagent_messages[1].status)
-                assert.equal("task-1", history.subagent_messages[1].agent_key)
             end)
 
             it("merges into the record a lookup returned", function()
@@ -1311,7 +1109,7 @@ describe("ChatHistory", function()
         end)
 
         describe("update_tool_calls", function()
-            it("updates a main and a subagent tool call", function()
+            it("updates each tool call", function()
                 local history = ChatHistory:new()
                 history:add_message({
                     type = "tool_call",
@@ -1324,7 +1122,6 @@ describe("ChatHistory", function()
                     tool_call_id = "tc-sub",
                     status = "in_progress",
                     kind = "read",
-                    agent_key = "task-1",
                 })
 
                 history:update_tool_calls({
@@ -1339,7 +1136,7 @@ describe("ChatHistory", function()
                 assert.equal("failed", history.messages[1].status)
                 assert.equal("interrupted", history.messages[1].ended_as)
                 assert.equal("read", history.messages[1].kind)
-                assert.equal("failed", history.subagent_messages[1].status)
+                assert.equal("failed", history.messages[2].status)
             end)
         end)
     end)
@@ -1426,11 +1223,8 @@ describe("ChatHistory", function()
         end)
 
         it("turns a record back into the block it was made from", function()
-            local record = vim.tbl_extend(
-                "force",
-                fields,
-                { type = "tool_call", agent_key = "task-1" }
-            ) --[[@as agentic.ui.ChatHistory.ToolCall]]
+            local record =
+                vim.tbl_extend("force", fields, { type = "tool_call" }) --[[@as agentic.ui.ChatHistory.ToolCall]]
 
             assert.same(fields, ChatHistory.to_tool_call_block(record))
         end)
@@ -1531,23 +1325,6 @@ describe("ChatHistory", function()
             assert.is_false(loaded.dirty)
         end)
 
-        it("round-trips subagent_messages", function()
-            local original = ChatHistory:new()
-            original.chat_id = "subagent-roundtrip"
-            original:add_message({
-                type = "agent",
-                text = "Found it",
-                provider_name = "test-provider",
-                agent_key = "task-1",
-            })
-            assert.is_nil(original:save(TEST_CWD))
-
-            local loaded = read(original.chat_id)
-
-            --- @cast loaded agentic.ui.ChatHistory
-            assert.same(original.subagent_messages, loaded.subagent_messages)
-        end)
-
         it("round-trips side records", function()
             local original = ChatHistory:new()
             original.chat_id = "side-records-roundtrip"
@@ -1595,49 +1372,31 @@ describe("ChatHistory", function()
             assert.is_true(loaded.messages[1].is_compaction)
         end)
 
-        it("round-trips subagents", function()
-            local original = ChatHistory:new()
-            original.chat_id = "subagents-roundtrip"
-            original:set_subagent_task("child-1", "toolu_1")
-            assert.is_nil(original:save(TEST_CWD))
-
-            local loaded = read(original.chat_id)
-
-            --- @cast loaded agentic.ui.ChatHistory
-            assert.same(
-                { ["child-1"] = { task_id = "toolu_1" } },
-                loaded.subagents
-            )
-        end)
-
-        it("loads a file without subagents as empty", function()
-            local path = ChatHistory.get_file_path("older-agents", TEST_CWD)
+        it("writes a file read with subagent fields without them", function()
+            local path = ChatHistory.get_file_path("acp-chat", TEST_CWD)
             mock_files[path] = vim.json.encode({
-                session_id = "older-agents",
+                session_id = "acp-chat",
                 title = "",
                 timestamp = 0,
                 messages = {},
+                subagent_messages = {
+                    {
+                        type = "agent",
+                        text = "sub",
+                        provider_name = "p",
+                        agent_key = "t1",
+                    },
+                },
+                subagents = { ["child-1"] = { task_id = "t1" } },
             })
 
-            local loaded = read("older-agents")
-
+            local loaded = read("acp-chat")
             --- @cast loaded agentic.ui.ChatHistory
-            assert.same({}, loaded.subagents)
-        end)
+            assert.is_nil(loaded:save(TEST_CWD))
 
-        it("loads a file without subagent_messages as empty", function()
-            local path = ChatHistory.get_file_path("older", TEST_CWD)
-            mock_files[path] = vim.json.encode({
-                session_id = "older",
-                title = "",
-                timestamp = 0,
-                messages = {},
-            })
-
-            local loaded = read("older")
-
-            --- @cast loaded agentic.ui.ChatHistory
-            assert.same({}, loaded.subagent_messages)
+            local parsed = vim.json.decode(mock_files[path])
+            assert.is_nil(parsed.subagent_messages)
+            assert.is_nil(parsed.subagents)
         end)
 
         it("returns error for missing or corrupted files", function()
@@ -1824,13 +1583,6 @@ describe("ChatHistory", function()
                     agent("a1"),
                     user("q2"),
                 })
-                source:add_message({
-                    type = "agent",
-                    text = "child",
-                    provider_name = "p",
-                    agent_key = "task",
-                })
-                source.subagents = { child = { task_id = "task" } }
                 source.title = "Title"
                 source.provider = "pi"
                 source.model = "m"
@@ -1843,8 +1595,6 @@ describe("ChatHistory", function()
 
                 assert.same({ user("q1"), agent("a1") }, copy.messages)
                 assert.is_false(rawequal(source.messages[1], copy.messages[1]))
-                assert.same({}, copy.subagent_messages)
-                assert.same({}, copy.subagents)
                 assert.is_nil(copy.file_activity)
                 assert.equal("", copy.title)
                 assert.is_not_nil(copy.chat_id)
@@ -1855,7 +1605,6 @@ describe("ChatHistory", function()
                 assert.equal("1.0", copy.provider_version)
                 assert.is_true(copy.dirty)
                 assert.equal(4, #source.messages)
-                assert.equal(1, #source.subagent_messages)
             end)
 
             it("of none is empty", function()

@@ -170,7 +170,7 @@ local ConfigDefault = {
 
     --- Agents that `spawn_agent` starts: each is a chat session of its own.
     --- @class agentic.UserConfig.Agents
-    --- @field show_on_spawn boolean Show a spawned agent's chat in a new window next to its spawner's chat
+    --- @field show_on_spawn boolean Show a child agent's chat in a new window next to its parent's chat
     --- @type agentic.UserConfig.Agents
     agents = {
         show_on_spawn = false,
@@ -261,7 +261,7 @@ local ConfigDefault = {
             paste_image = "",
         },
 
-        --- Keys for the chat and subagent transcripts
+        --- Keys for the chat and transcripts
         agent = {
             prev_prompt = "[[",
             next_prompt = "]]",
@@ -290,8 +290,8 @@ local ConfigDefault = {
             plan_implement = "<localLeader>i",
         },
 
-        --- Each key opens the prompting subagent's transcript, only while its
-        --- prompt is shown on the chat. `false` disables a key.
+        --- Each key opens the prompting child agent's chat, only while its
+        --- prompt is shown on another chat. `false` disables a key.
         permission_open = {
             edit = "<localLeader>e",
             split = "<localLeader>s",

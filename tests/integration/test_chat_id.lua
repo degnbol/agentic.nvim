@@ -30,14 +30,6 @@ _G.s.chat_history.timestamp = 1000
 _G.s.chat_history:add_message({
     type = "user", text = "go", timestamp = 0, provider_name = "p",
 })
-_G.s._subagents:update({
-    sessionId = "c1",
-    description = "finder",
-    state = { state = "running" },
-}, "sid-first")
-_G.transcript = _G.s._subagents:buf_of("c1")
-_G.c1 = "agentic://" .. _G.cid .. "/subagent/"
-    .. require("agentic.utils.buffer_names").short_key("c1")
 vim.cmd("tabnew")
 ]])
     end)
@@ -57,7 +49,6 @@ vim.cmd("tabnew")
                 [[_G.name(_G.s.widget.buf_nrs.agent) == "agentic://" .. _G.cid]]
             )
         )
-        assert.is_true(child.lua_get("_G.name(_G.transcript) == _G.c1"))
         child.lua("_G.s:_write_session()")
         assert.equal(
             "sid-next",
@@ -106,25 +97,6 @@ vim.cmd("tabnew")
 
     it("keeps the id it got at creation once the agent is ready", function()
         assert.is_true(child.lua_get("_G.first_cid == _G.cid"))
-    end)
-
-    it("gf on a name written before the move opens the live buffer", function()
-        child.lua([[require("agentic.session_recovery").renew_session(_G.s)]])
-        child.flush()
-        child.lua([[_G.Pi.last():answer_setup("sid-next")]])
-        child.flush()
-        child.lua([[
-vim.api.nvim_set_current_win(_G.s.widget:home_win())
-local row = vim.fn.index(vim.api.nvim_buf_get_lines(0, 0, -1, false), _G.c1)
-vim.api.nvim_win_set_cursor(0, { row + 1, 3 })
-vim.api.nvim_feedkeys("gf", "mx", false)
-]])
-        child.flush()
-
-        assert.is_true(
-            child.lua_get("vim.api.nvim_get_current_buf() == _G.transcript")
-        )
-        assert.equal(1, child.lua_get("vim.tbl_count(_G.Registry.by_id)"))
     end)
 
     it("/delete while the new session is created removes the file", function()

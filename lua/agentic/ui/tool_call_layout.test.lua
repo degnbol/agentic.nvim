@@ -377,7 +377,6 @@ describe("agentic.ui.ToolCallLayout", function()
                         confirmed = true,
                     })
                 )
-                assert.equal("Agent", Layout.subagent_heading(nil))
             end)
 
             it("keeps the transcript row Comment on a failed block", function()

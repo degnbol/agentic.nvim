@@ -219,13 +219,13 @@ local function drop_placeholder(bufnr)
 end
 
 --- Whether `bufnr` is the live buffer of the name `parts` stand for. A
---- skeptic transcript is the only buffer under its name with a buffer-local
+--- transcript is the only buffer under its name with a buffer-local
 --- `BufReadCmd`.
 --- @param parts agentic.BufferNames.Parts
 --- @param bufnr integer
 --- @return boolean
 local function holds_name(parts, bufnr)
-    if parts.kind == "skeptic" then
+    if parts.sub_id then
         local readers = vim.api.nvim_get_autocmds({
             event = "BufReadCmd",
             buffer = bufnr,
@@ -233,12 +233,12 @@ local function holds_name(parts, bufnr)
         return #readers > 0
     end
     local session = SessionRegistry.session_for_key(parts.key)
-    return session ~= nil and session:buf_of(parts.sub_id, parts.part) == bufnr
+    return session ~= nil and session:buf_of(parts.part) == bufnr
 end
 
 --- `BufReadCmd` of `agentic://*` names (`agentic.BufferNames`): show the
 --- buffer the name stands for in the window reading it. A live session shows
---- its buffer, made again when wiped, except a skeptic transcript; a closed
+--- its buffer, made again when wiped, except a transcript; a closed
 --- one is resumed when the name is its chat's. Notifies an error for a name
 --- that stands for no such buffer. Does nothing for a session buffer
 --- reloading after an unload (its own `BufReadCmd` refills it), and for a
@@ -254,20 +254,17 @@ function SessionResume.open_name(args)
     if winid == -1 or vim.fn.win_gettype(winid) == "autocmd" then
         return
     end
-    if parts.kind == "skeptic" then
-        Logger.notify(
-            "No skeptic transcript: " .. args.match,
-            vim.log.levels.ERROR
-        )
+    if parts.sub_id then
+        Logger.notify("No transcript: " .. args.match, vim.log.levels.ERROR)
         return
     end
 
     local session = SessionRegistry.session_for_key(parts.key)
     if session then
-        local bufnr = session:open_buf(parts.sub_id, parts.part)
+        local bufnr = session:open_buf(parts.part)
         if not bufnr then
             Logger.notify(
-                "No such subagent: " .. args.match,
+                "No Agentic buffer to open: " .. args.match,
                 vim.log.levels.ERROR
             )
             return
@@ -282,9 +279,7 @@ function SessionResume.open_name(args)
         return
     end
 
-    local saved = not parts.sub_id
-        and not parts.part
-        and ChatHistory.read_saved(parts.key)
+    local saved = not parts.part and ChatHistory.read_saved(parts.key)
     if not saved then
         Logger.notify(
             "No Agentic session to open: " .. args.match,
@@ -478,12 +473,12 @@ end
 
 --- Write a session message or a subagent end as a notice. A message shows
 --- `peer_detail` of the other end, else the sender's name, under its
---- heading. A launch's reply is instead one closed folded row.
+--- heading. A launch's reply is instead one closed folded row. The row
+--- leaves the writer's turn open.
 --- @param writer agentic.ui.MessageWriter
 --- @param row agentic.ui.ChatHistory.SessionMessage|agentic.ui.ChatHistory.SubagentEnd
---- @param mid_turn boolean The writer's turn is still running, so the row must not finalize it
---- @param peer_detail fun(session_id: string): string|nil Who a session is, then the name of its buffer; nil shows the sender's name
-function SessionResume.write_row(writer, row, mid_turn, peer_detail)
+--- @param peer_detail fun(session_id: string): string|nil Who a session is; nil shows the sender's name
+function SessionResume.write_row(writer, row, peer_detail)
     if row.type == "subagent_end" then
         local state = SessionResume.end_state(row)
         local icon = (Config.status_icons or {})[state]
@@ -495,7 +490,7 @@ function SessionResume.write_row(writer, row, mid_turn, peer_detail)
             glyph_hl = Theme.HL_GROUPS.GLYPH_AGENT,
             title = state,
             body = row.error and vim.split(row.error, "\n", { plain = true }),
-            mid_turn = mid_turn,
+            mid_turn = true,
         })
         return
     end
@@ -507,9 +502,6 @@ function SessionResume.write_row(writer, row, mid_turn, peer_detail)
     local glyph = Glyphs.MESSAGE[row.kind == "message" and row.view or row.kind]
     if row.launch_reply then
         writer:write_folded_row(title, vim.list_extend({ detail }, rest), glyph)
-        if not mid_turn then
-            writer:finalize_turn()
-        end
         return
     end
     writer:write_notice({
@@ -518,7 +510,7 @@ function SessionResume.write_row(writer, row, mid_turn, peer_detail)
         title = title,
         detail = detail,
         fold_body = rest,
-        mid_turn = mid_turn,
+        mid_turn = true,
         id = row.message_id,
     })
 end
@@ -542,7 +534,7 @@ function SessionResume.replay_messages(writer, messages, peer_detail)
             local record = CanonicalToolCall.split_read_range(msg, msg.kind)
             writer:write_tool_call_block(ChatHistory.to_tool_call_block(record))
         elseif msg.type == "session_message" or msg.type == "subagent_end" then
-            SessionResume.write_row(writer, msg, true, peer_detail)
+            SessionResume.write_row(writer, msg, peer_detail)
         elseif msg.type == "side_records" then
             SideRecords.write(writer, msg.records)
         elseif msg.type == "fork_link" then

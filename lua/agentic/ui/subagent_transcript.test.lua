@@ -1,6 +1,5 @@
 local assert = require("tests.helpers.assert")
 local Config = require("agentic.config")
-local Deferred = require("tests.helpers.deferred")
 local Glyphs = require("agentic.glyphs")
 
 describe("agentic.ui.SubagentTranscript", function()
@@ -33,7 +32,6 @@ describe("agentic.ui.SubagentTranscript", function()
             on_reload = 0,
             on_write = 0,
             on_wipeout = 0,
-            on_listed_change = 0,
         }
     end)
 
@@ -50,7 +48,7 @@ describe("agentic.ui.SubagentTranscript", function()
         --- @type agentic.ui.SubagentTranscript
         local transcript
         transcript = SubagentTranscript:new(
-            widget:buffer_name(session_id),
+            widget:buffer_name(session_id, nil, "skeptic"),
             info,
             widget,
             {
@@ -66,9 +64,6 @@ describe("agentic.ui.SubagentTranscript", function()
                 end,
                 on_wipeout = function()
                     calls.on_wipeout = calls.on_wipeout + 1
-                end,
-                on_listed_change = function()
-                    calls.on_listed_change = calls.on_listed_change + 1
                 end,
             }
         )
@@ -101,7 +96,7 @@ describe("agentic.ui.SubagentTranscript", function()
     end
 
     it("takes the name it is given from a plain buffer holding it", function()
-        local name = widget:buffer_name("aa11bb22cc33dd44")
+        local name = widget:buffer_name("aa11bb22cc33dd44", nil, "skeptic")
         local stray = vim.api.nvim_create_buf(true, false)
         vim.api.nvim_buf_set_name(stray, name)
 
@@ -146,77 +141,6 @@ describe("agentic.ui.SubagentTranscript", function()
         assert.is_true(view.writer ~= main_view.writer)
         assert.is_true(view.tail_lines ~= main_view.tail_lines)
         assert.is_true(view.response_boundary ~= main_view.response_boundary)
-    end)
-
-    describe("on_listed_change", function()
-        --- @type tests.helpers.Deferred
-        local deferred
-
-        before_each(function()
-            deferred = Deferred.capture()
-        end)
-
-        after_each(function()
-            deferred.revert()
-        end)
-
-        it("runs on the next tick after it is made", function()
-            new_transcript("aa11bb22cc33dd44")
-            assert.equal(0, calls.on_listed_change)
-
-            deferred.drain()
-
-            assert.equal(1, calls.on_listed_change)
-        end)
-
-        it("runs on the next tick after :bd, once unlisted", function()
-            local transcript = new_transcript("aa11bb22cc33dd44")
-            deferred.drain()
-            local listed_then = nil
-            calls.on_listed_change = 0
-
-            vim.cmd.bdelete({ args = { transcript.bufnr }, bang = true })
-            assert.equal(0, calls.on_listed_change)
-            vim.schedule(function()
-                listed_then = vim.bo[transcript.bufnr].buflisted
-            end)
-            deferred.drain()
-
-            assert.equal(1, calls.on_listed_change)
-            assert.is_false(listed_then)
-        end)
-
-        it("runs when the buffer is listed again", function()
-            local transcript = new_transcript("aa11bb22cc33dd44")
-            vim.cmd.bdelete({ args = { transcript.bufnr }, bang = true })
-            deferred.drain()
-
-            vim.bo[transcript.bufnr].buflisted = true
-            deferred.drain()
-
-            assert.equal(3, calls.on_listed_change)
-        end)
-
-        it("runs after the user wipes it", function()
-            local transcript = new_transcript("aa11bb22cc33dd44")
-            deferred.drain()
-            calls.on_listed_change = 0
-
-            vim.cmd.bwipeout({ args = { transcript.bufnr }, bang = true })
-            deferred.drain()
-
-            assert.equal(1, calls.on_wipeout)
-            assert.equal(1, calls.on_listed_change)
-        end)
-
-        it("does not run when destroyed", function()
-            local transcript = new_transcript("aa11bb22cc33dd44")
-
-            transcript:destroy()
-            deferred.drain()
-
-            assert.equal(0, calls.on_listed_change)
-        end)
     end)
 
     it("writes its heading again on :e", function()
@@ -314,28 +238,6 @@ describe("agentic.ui.SubagentTranscript", function()
     end)
 
     it(
-        "shows the heading and context in its header, each kept by the other",
-        function()
-            local transcript = new_transcript("aa11bb22cc33dd44")
-            transcript:set_context("completed")
-            transcript:set_header(info)
-
-            local header = vim.b[transcript.bufnr].agentic_header
-            assert.is_true(
-                header.title:find("Background? map the UI", 1, true) ~= nil
-            )
-            assert.equal("completed", header.context)
-
-            transcript:set_context(nil)
-            header = vim.b[transcript.bufnr].agentic_header
-            assert.is_nil(header.context)
-            assert.is_true(
-                header.title:find("Background? map the UI", 1, true) ~= nil
-            )
-        end
-    )
-
-    it(
         "heads its header with the robot and the session id breadcrumb",
         function()
             local ToolCallLayout = require("agentic.ui.tool_call_layout")
@@ -359,17 +261,7 @@ describe("agentic.ui.SubagentTranscript", function()
         vim.cmd.bdelete({ args = { transcript.bufnr }, bang = true })
 
         transcript:set_header(info)
-        transcript:set_running(true)
-        transcript:set_context("completed")
 
         assert.is_nil(vim.b[transcript.bufnr].agentic_header)
-    end)
-
-    it("shows running in its header until set otherwise", function()
-        local transcript = new_transcript("aa11bb22cc33dd44")
-        transcript:set_running(true)
-        assert.is_true(vim.b[transcript.bufnr].agentic_header.running)
-        transcript:set_running(false)
-        assert.is_nil(vim.b[transcript.bufnr].agentic_header.running)
     end)
 end)

@@ -1,6 +1,5 @@
 --- @class agentic.ui.RunClocks.Clock
 --- @field started? number `vim.uv.hrtime()` the run started at; nil while it waits
---- @field report? boolean A finish at or above the threshold is queued for `take_reports`
 
 --- @class agentic.ui.RunClocks.Report
 --- @field id string Tool call id
@@ -67,17 +66,13 @@ function RunClocks:_tick()
     self._on_tick(ids)
 end
 
---- Create a running clock. An existing clock keeps its state and only
---- takes `report`.
+--- Create a running clock. An existing clock keeps its state.
 --- @param id string Tool call id
---- @param report boolean Queue the finish for `take_reports`
-function RunClocks:start(id, report)
-    local clock = self._clocks[id]
-    if clock then
-        clock.report = report
+function RunClocks:start(id)
+    if self._clocks[id] then
         return
     end
-    self._clocks[id] = { started = vim.uv.hrtime(), report = report }
+    self._clocks[id] = { started = vim.uv.hrtime() }
     self:_tick_while_running()
 end
 
@@ -111,15 +106,14 @@ function RunClocks:elapsed(id)
     return math.floor((vim.uv.hrtime() - clock.started) / 1e6)
 end
 
---- Remove a clock. A reporting one at or above the threshold is queued for
+--- Remove a clock. One at or above the threshold is queued for
 --- `take_reports`.
 --- @param id string
 --- @return integer|nil ms How long it ran; nil for an unknown or waiting clock
 function RunClocks:finish(id)
     local ms = self:elapsed(id)
-    local clock = self._clocks[id]
     self._clocks[id] = nil
-    if ms and clock.report and ms >= self.threshold_ms then
+    if ms and ms >= self.threshold_ms then
         table.insert(self._reports, { id = id, ms = ms })
     end
     return ms

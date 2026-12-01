@@ -73,7 +73,7 @@ end
 --- @field taken? boolean The provider has taken the turn's prompt in
 
 --- An agent session the plugin drives unattended, with a transcript the user
---- can open like a subagent's. It never prompts: a call its policy does not
+--- can open. It never prompts: a call its policy does not
 --- approve is rejected, and the agent is told why at the turn's end.
 --- @class agentic.BackgroundSession
 --- @field bufnr integer|nil Transcript buffer, nil until the session exists
@@ -380,8 +380,7 @@ function BackgroundSession:_on_tool_call(tool_call)
     self._transcript.view:write_tool_call(
         self._history,
         tool_call,
-        self._permissions:take_causes(id),
-        nil
+        self._permissions:take_causes(id)
     )
     self:_check_tripwire(id)
 end

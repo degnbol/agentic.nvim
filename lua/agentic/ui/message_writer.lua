@@ -212,7 +212,6 @@ end
 --- @field extmark_id? integer Range extmark spanning the block
 --- @field decoration_extmark_ids? integer[] IDs of decoration extmarks from ExtmarkBlock
 --- @field cached_diff_blocks? agentic.ui.ToolCallDiff.DiffBlock[] Captured at render time so navigation (diff_jump) survives a later file refresh that breaks OLD-based matching
---- @field task_id? string Task id the call is tagged with (`AgentClient:subagent_task_id`); nil for main-agent calls
 --- @field placed? agentic.ui.MessageWriter.Placed What was placed beneath the block after it was written
 --- @field folds? agentic.ui.MessageWriter.BlockFold[] The block's folds, outermost first.
 --- @field output_tail? string[] Last rows of `output_file`, as last read

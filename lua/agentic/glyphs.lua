@@ -149,7 +149,7 @@ Glyphs.PROMPT = "❯"
 --- @type table<string, string>
 Glyphs.AUTHOR = {
     skeptic = "󰗑", -- nf-md-scale_balance
-    -- The task of a spawned agent, from its spawner.
+    -- The task of a child agent, from its parent.
     agent = Glyphs.AGENT,
 }
 

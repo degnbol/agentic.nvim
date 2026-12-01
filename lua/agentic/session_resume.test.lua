@@ -1019,25 +1019,6 @@ describe("SessionResume", function()
                 }, { unpack(folded.calls[1], 2, 4) })
             end)
 
-            it("ends the turn only between turns", function()
-                for _, mid_turn in ipairs({ true, false }) do
-                    local finalize = spy.new(function() end)
-                    local writer = {
-                        write_folded_row = function() end,
-                        finalize_turn = finalize,
-                    }
-
-                    SessionResume.write_row(
-                        writer --[[@as agentic.ui.MessageWriter]],
-                        reply("Found it."),
-                        mid_turn,
-                        no_buffer
-                    )
-
-                    assert.equal(mid_turn and 0 or 1, finalize.call_count)
-                end
-            end)
-
             it("leaves a result without the flag a notice", function()
                 local row = reply("Report: done.")
                 row.launch_reply = nil

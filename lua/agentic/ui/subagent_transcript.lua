@@ -11,7 +11,6 @@ local WindowDecoration = require("agentic.ui.window_decoration")
 --- @field on_reload fun() Render the buffer again after `:e`, starting with `restart`
 --- @field on_write fun() Write the buffer on `:w`
 --- @field on_wipeout fun() The buffer is gone, wiped by the user
---- @field on_listed_change? fun() The buffer was made, listed or unlisted, called on the next tick: during `BufDelete` it is still listed
 
 --- One subagent's transcript: a listed, chat-style buffer with its own view.
 --- @class agentic.ui.SubagentTranscript
@@ -23,7 +22,7 @@ SubagentTranscript.__index = SubagentTranscript
 
 --- A transcript buffer holding the subagent's heading.
 --- @param name string The buffer name, taken with `BufHelpers.claim_name`
---- @param subagent agentic.ui.MessageWriter.SubagentInfo|nil Nil for output saved without a block, headed `Agent`
+--- @param subagent agentic.ui.MessageWriter.SubagentInfo
 --- @param widget agentic.ui.ChatWidget
 --- @param handlers agentic.ui.SubagentTranscript.Handlers
 --- @param run_clocks agentic.ui.RunClocks|nil nil shows no run times
@@ -82,30 +81,11 @@ function SubagentTranscript:new(name, subagent, widget, handlers, run_clocks)
             end
         end,
     })
-    local on_listed_change = handlers.on_listed_change
-    if on_listed_change then
-        -- The buffer was made listed.
-        vim.schedule(function()
-            if not self._destroyed then
-                on_listed_change()
-            end
-        end)
-        -- A wipe of a listed buffer fires `BufDelete` too.
-        vim.api.nvim_create_autocmd({ "BufAdd", "BufDelete" }, {
-            buffer = bufnr,
-            callback = function()
-                if not self._destroyed then
-                    vim.schedule(on_listed_change)
-                end
-            end,
-        })
-    end
-
     return self
 end
 
 --- Empty the transcript and open it again with its heading.
---- @param subagent agentic.ui.MessageWriter.SubagentInfo|nil
+--- @param subagent agentic.ui.MessageWriter.SubagentInfo
 function SubagentTranscript:restart(subagent)
     self.view:restart()
     BufHelpers.with_modifiable(self.bufnr, function()
@@ -126,7 +106,7 @@ end
 --- Show the subagent's heading in the header, after its session's id. A
 --- no-op while the buffer is unloaded: it has no b-vars, so no header, and
 --- its next load writes it whole.
---- @param subagent agentic.ui.MessageWriter.SubagentInfo|nil
+--- @param subagent agentic.ui.MessageWriter.SubagentInfo
 function SubagentTranscript:set_header(subagent)
     if not self:is_loaded() then
         return
@@ -140,39 +120,12 @@ function SubagentTranscript:set_header(subagent)
     WindowDecoration.set_header(self.bufnr, header)
 end
 
---- Show in the header whether the subagent works. A no-op while the buffer
---- is unloaded.
---- @param running boolean
-function SubagentTranscript:set_running(running)
-    if self:is_loaded() then
-        WindowDecoration.set_header_fact(self.bufnr, "running", running)
-    end
-end
-
---- Set the header's context text, or clear it with nil. A no-op while the
---- buffer is unloaded.
---- @param context string|nil
-function SubagentTranscript:set_context(context)
-    if not self:is_loaded() then
-        return
-    end
-    local header = WindowDecoration.get_header(self.bufnr)
-    header.context = context
-    WindowDecoration.set_header(self.bufnr, header)
-end
-
 --- Set 'modified', unless the buffer is unloaded or gone.
 --- @param modified boolean
 function SubagentTranscript:set_modified(modified)
     if self:is_loaded() then
         vim.bo[self.bufnr].modified = modified
     end
-end
-
---- Unload the buffer, so it renders afresh, through `on_reload`, when next
---- loaded.
-function SubagentTranscript:unload()
-    vim.cmd.bunload({ args = { tostring(self.bufnr) }, bang = true })
 end
 
 --- Wipe the buffer, unless it is already destroyed or being wiped. Its

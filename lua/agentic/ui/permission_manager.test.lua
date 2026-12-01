@@ -367,56 +367,6 @@ describe("agentic.ui.PermissionManager", function()
     end)
 
     describe("tool call holds", function()
-        it("reveals the request's own block, not the proxy's", function()
-            local anchor_buf = vim.api.nvim_create_buf(false, true)
-            local anchor_writer = MessageWriter:new(anchor_buf)
-            pm.owner.writer_for = function()
-                return anchor_writer
-            end
-            pm.proxy_tool_call = function()
-                return "tc-task"
-            end
-            local host_stub = spy.stub(pm.permission_float, "get_host")
-            host_stub:returns("chat")
-            local own_hold = spy.stub(anchor_writer, "hold_tool_call")
-            local proxy_hold = spy.stub(writer, "hold_tool_call")
-            local release = spy.on(writer, "release_hold")
-            require("mini.test").finally(function()
-                own_hold:revert()
-                proxy_hold:revert()
-                release:revert()
-                host_stub:revert()
-                vim.api.nvim_buf_delete(anchor_buf, { force = true })
-            end)
-
-            pm:add_request({
-                sessionId = "test-session",
-                toolCall = { toolCallId = "tc-sub-edit", kind = "edit" },
-                options = {
-                    {
-                        optionId = "allow-once",
-                        name = "Allow",
-                        kind = "allow_once",
-                    },
-                },
-            }, function() end)
-
-            assert.same({ "tc-sub-edit", true }, {
-                own_hold.calls[1][2],
-                own_hold.calls[1][3],
-            })
-            assert.same(
-                { "tc-task", false },
-                { proxy_hold.calls[1][2], proxy_hold.calls[1][3] }
-            )
-
-            -- On the tab's first window, the chat holds nothing.
-            host_stub:returns("tab")
-            pm:refresh_float()
-            assert.equal(1, release.call_count)
-            pm:_complete_request("allow-once")
-        end)
-
         it("moves the revealing hold to the request's new writer", function()
             local new_buf = vim.api.nvim_create_buf(false, true)
             local new_writer = MessageWriter:new(new_buf)

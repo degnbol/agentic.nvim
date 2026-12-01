@@ -44,7 +44,7 @@ CONTENTS                                                    *agentic-contents*
        9.4 Message queue ..................................... |agentic-queue|
        9.5 File activity ............................. |agentic-file-activity|
        9.6 Session info ................................ |agentic-info-panel|
-       9.7 Subagents ..................................... |agentic-subagents|
+       9.7 Child agents .............................. |agentic-child-agents|
        9.8 Tags ............................................... |agentic-tags|
        9.9 Skeptic ......................................... |agentic-skeptic|
    10. Highlight groups ................................. |agentic-highlights|
@@ -355,8 +355,8 @@ All options with defaults are in `lua/agentic/config_default.lua`.
 `agents` table
     `show_on_spawn`    boolean (default: false)
         Show the chat of an agent that `spawn_agent` starts in a new window
-        right of its spawner's chat in the current tabpage, else right of
-        the current window. See |agentic-spawned-agents|.
+        right of its parent's chat in the current tabpage, else right of
+        the current window. See |agentic-child-agents|.
 
                                                  *agentic-config-file_picker*
 `file_picker` table
@@ -382,9 +382,9 @@ All options with defaults are in `lua/agentic/config_default.lua`.
 `status_icons` table
     Tool call state icons: `pending`, `in_progress`, `completed`, `failed`,
     `rejected` for a call rejected before it ran, `interrupted` for a call
-    open when its turn or subagent was stopped, `background` for a background
+    open when its turn was stopped, `background` for a background
     command still running, and `stopped` for one the agent stopped. A call
-    open when its turn or subagent ended otherwise shows how it ended, such
+    open when its turn ended otherwise shows how it ended, such
     as `max_tokens` or `ended`, without an icon.
 
                                              *agentic-config-diagnostic_icons*
@@ -599,7 +599,7 @@ What the queue bindings dispatch, and when, is in |agentic-queue|.
     `a A i I o O gi gI p P`
              n       Run in the input (`to_input`)
 
-`[[` and `]]` also move between the rows of a subagent transcript.
+`[[` and `]]` also move between the rows of a transcript.
 
                                                                 *agentic-fork*
 `fork` opens a new chat that changes the turn at the cursor: it holds the
@@ -757,13 +757,12 @@ notices as well as prompts (|agentic-keymaps-agent|).
 
 A tool call the agent is not cleared to make raises a prompt in a float
 (|agentic-config-permission_float|) in the current tabpage, on the window
-showing that tool call's buffer: the chat, or the subagent's transcript.
-While no window there shows it, the float shows on the chat's window, else
-on the first window, titled with the session and subagent, and the open keys
-(|agentic-keymaps-permission|) open the tool call's buffer.
+showing that tool call's chat. While no window there shows it, the float
+shows on the first window, titled with the session, and the open keys
+(|agentic-keymaps-permission|) open the chat.
 
-A spawned agent's requests (|agentic-spawned-agents|) queue with those of
-the chat at the top of its spawner chain. While no window shows the agent's
+A child agent's requests (|agentic-child-agents|) queue with those of
+the chat at the top of its parent chain. While no window shows the agent's
 chat, the float shows on that chat's window. "Reject all" and a stop cancel
 only the requests of their own chat.
 
@@ -993,13 +992,7 @@ lives as long as its chat buffer, which is listed.
     `:bw` on a transcript  Wipes it; its agent's output makes it again.
 
 The chat is 'modified' while its history is not yet written, and while a turn
-or a subagent works. With no turn running, the session writes its history as
-it changes, except a subagent's text, which is written when one of its tool
-calls ends, at the next turn's end, or on `:w`.
-
-Each subagent transcript (|agentic-subagents|) is a listed buffer saved with
-the session. It is 'modified' while the session's history is not yet
-written, and `:w` on it writes the session file.
+works. With no turn running, the session writes its history as it changes.
 
 Notices, errors and the session-start line are not saved: `:e` and a
 resume do not render them again.
@@ -1010,13 +1003,11 @@ chat.
                                                        *agentic-buffer-names*
 Buffers are named after the chat id, `<cid>`, the name of the chat's
 session file, kept across a restart.
-`<agent key>` and `<skeptic key>` are 8 hex digits standing for the
-subagent's or the skeptic's ACP session:
+`<skeptic key>` is 8 hex digits standing for the skeptic's session:
 
     Buffer                    Name ~
     Chat                      `agentic://<cid>`
     Panel                     `agentic://<cid>/<panel>`
-    Subagent transcript       `agentic://<cid>/subagent/<agent key>`
     Skeptic transcript        `agentic://<cid>/skeptic/<skeptic key>`
 
 |:edit|, |:split|, |:tabedit|, |gf|, |CTRL-W_f| and |CTRL-W_gf| on a name
@@ -1067,12 +1058,13 @@ jump that opens it lands on the tag's row, in user control.
 
 While a permission prompt is active, a following window shows the prompting
 tool call instead: centred once, then up to its heading at the top as output
-grows. With the prompt on the chat in place of a transcript, that is the
-subagent's block. When the prompt ends, following goes back to the trailing
+grows. When the prompt ends, following goes back to the trailing
 edge.
 
 ------------------------------------------------------------------------------
 9.3 ATTENTION                                              *agentic-attention*
+
+The chat header reads `#<id> <title>`, with 󰔟 while a turn runs.
 
 When a turn ends, the terminal bell rings if the chat window is not the
 current window (`notifications.bell`), and the chat header shows 󰂞 after
@@ -1082,11 +1074,11 @@ next submit. While a later turn runs, the header shows 󰔟 in its place.
 When a permission float is shown, the bell rings if the chat window is not
 the current window.
 
-A spawned agent (|agentic-spawned-agents|) does not ring the bell when its
-turn ends: its spawner gets its reply. For its permission float, the bell
+A child agent (|agentic-child-agents|) does not ring the bell when its
+turn ends: its parent gets its reply. For its permission float, the bell
 rings unless the current window is the one the float is on.
 
-While an agent the chat spawned, at any depth, works, a turn end gives no
+While a child agent of the chat, at any depth, works, a turn end gives no
 bell and no 󰂞. The header shows 󰭗 until the agents stop, and the end of
 the turn that their report starts gives the signals. When the last agent
 stops with no report, as when it is interrupted, the header shows 󰂞 if no
@@ -1128,7 +1120,7 @@ input as the first queued region, with its context, and sends when the limit
 lifts.
 
 `/new` and `/clear` wait while a turn or a compaction runs, and while an
-agent the chat spawned works (|agentic-spawned-agents|). To end a turn now,
+child agent of the chat works (|agentic-child-agents|). To end a turn now,
 stop it with `<C-c>` first. Without a session, they run at once.
 
 `/new`, `/clear` and `/delete` ask for confirmation when they dispatch from
@@ -1142,8 +1134,7 @@ drops the rest of the queue.
 A toggled panel listing the files the agent has changed over the session,
 one row per file however many times it was touched. Files a shell command
 changes are listed when the command text names them (a redirect target, an
-`rm` operand), marked `shell`. Subagent (Task) edits appear alongside the
-main agent's, unmarked.
+`rm` operand), marked `shell`.
 
     Row      Meaning ~
     `+ path`   File created
@@ -1178,73 +1169,20 @@ A toggled panel with the session's agent, name, account, context and usage
 limits.
 
 ------------------------------------------------------------------------------
-9.7 SUBAGENTS                                              *agentic-subagents*
+9.7 CHILD AGENTS                                      *agentic-child-agents*
 
-Each subagent has its own transcript: a listed buffer
-(|agentic-buffer-names|) holding its prose,
-thinking and tool calls under a `##` heading like its block's. A transcript
-shows its subagent as working while it works, and the model of a running
-subagent in a `Loaded` line. It also has a row for each end
-of a run, titled `completed`, `interrupted`, `failed`, `ended`, `unknown` or
-the provider's stop reason, and signed with that status's icon
-(|agentic-config-status_icons|), else 󰈼. The header reads
-`#<id> › <heading>`, shows 󰔟 while the subagent works, and how the last run
-ended. A resumed subagent continues in the same transcript. The chat's
-header reads `#<id> <title>`, with 󰔟 while a turn runs.
-
-A message between agents, the launch prompt included, has a row in the chat
-or transcript of each agent it joins. A message from another session, or a
-subagent's message to its parent, has a received row in the chat only. Each
-row holds the message: a heading, the other end's name and buffer name
-under it, else the sender's name, and the rest folded closed. The provider's reply to a
-launch is one closed fold instead, led by its first sentence. The launch
-prompt is headed by the subagent's description when it has one, any other
-message by its first sentence. The sign gives the kind:
-
-    Sign  Kind ~
-    󰙓     Task: the first message to a subagent, or the first since its last
-          run ended
-    󰌑     Result: from a subagent to the agent that started it
-    󰒊     Any other message, sent
-    󰇮     Any other message, received
-
-Each subagent also has a block in the chat, or in the transcript of the
-subagent that launched it, which records its launch:
-
-    Line             Content ~
-    Heading          `<mode> <type> · <name>`
-    Name             The transcript's buffer name
-    Footer           `pending`, then `completed` once the provider replies to
-                     the launch or the subagent ends
-
-The mode is `Background` or `Blocking`, with a `?` until the SDK's record
-of the spawn confirms it; the type shows once that record is read.
-
-A provider crash and a session switch end every running subagent. A cancel
-ends the subagents that the provider then reports ended.
-
-A permission prompt from a subagent whose transcript has no window in the
-current tabpage shows on the chat (|agentic-permissions-prompt|).
-
-`<C-c>` in a subagent's transcript sends the interrupt to
-that subagent; the main agent's turn goes on.
-
-Transcripts are saved with the session (|agentic-buffers|) and come back on a
-resume and a re-create from history.
-
-                                                      *agentic-spawned-agents*
 The pi tools `spawn_agent`, `send_message` and `stop_agent` work only when
-agentic.nvim hosts pi. `spawn_agent` starts a chat session of its own on a
-new pi process, with the spawner's working directory, model and thinking
-level, and returns its pi session id once the task is sent. The task is the
-agent's first prompt, marked with 󰚩. The chat streams, takes input,
-prompts for permissions, is saved and resumes like any chat; it does not
-show in a window unless `agents.show_on_spawn` (|agentic-config-agents|).
-An untitled agent chat is titled `agent <id>`, where `<id>` is the last 8
+agentic.nvim hosts pi. `spawn_agent` starts a child agent: a chat session of
+its own on a new pi process, with the parent's working directory, model and
+thinking level, and returns its pi session id once the task is sent. The task
+is the agent's first prompt, marked with 󰚩. The chat streams, takes input,
+prompts for permissions, is saved and resumes like any chat; it does not show
+in a window unless `agents.show_on_spawn` (|agentic-config-agents|). An
+untitled agent chat is titled `agent <id>`, where `<id>` is the last 8
 characters of its pi session id.
 
 When a run of the agent ends, not interrupted, its last reply, or the error
-text of a failed run, goes to the spawner as a report. A run the user
+text of a failed run, goes to the parent as a report. A run the user
 prompted in the agent's chat reports too. `send_message` gives a message to
 any agent by its pi session id. A report or message starts a turn in an
 agent with no run; a busy agent gets it when its run ends, also when the run
@@ -1253,18 +1191,18 @@ It shows as a row headed `Report from agent <id>` (󰌑) or `Message from
 agent <id>` (󰇮), with the text folded. `stop_agent` interrupts a run of an
 agent the caller spawned, and fails for any other agent.
 
-A spawner with no run while an agent it spawned, at any depth, works is
-waiting: its header shows 󰭗 (|agentic-attention|).
+A parent with no run while a descendant agent works is waiting: its header
+shows 󰭗 (|agentic-attention|).
 
-The spawner's chat stays modified while any agent it spawned, at any depth,
-works, so |:bdelete| refuses it; `:bdelete!` ends it and all its agents.
-Closing the window of an agent's chat does not end the agent. `/new` and
-`/clear` wait while an agent the chat spawned works, at any depth, and then
-end its agents. `/new` or a load in an agent's chat also makes it an
-ordinary chat: its reports stop. A fork of it, and a resumed agent chat,
-are ordinary chats too. An agent uses the grants
-(|agentic-permissions-grant|), always-decisions and edit records of the chat
-at the top of its spawner chain; `/grant` in it changes those.
+The parent's chat stays modified while any descendant agent works, so
+|:bdelete| refuses it; `:bdelete!` ends it and all its agents. Closing the
+window of an agent's chat does not end the agent. `/new` and `/clear` wait
+while a child agent of the chat works, at any depth, and then end its agents.
+`/new` or a load in an agent's chat also makes it an ordinary chat: its
+reports stop. A fork of it, and a resumed agent chat, are ordinary chats too.
+An agent uses the grants (|agentic-permissions-grant|), always-decisions and
+edit records of the chat at the top of its parent chain; `/grant` in it
+changes those.
 
                                                         *agentic-agents-panel*
 The agents panel has a row for each agent the session spawned, in aligned
@@ -1284,12 +1222,12 @@ and shows an error.
 ------------------------------------------------------------------------------
 9.8 TAGS                                                        *agentic-tags*
 
-Some rows of the chat and the subagent transcripts are tags. Tags come back
+Some rows of the chat are tags. Tags come back
 with a resumed session.
 
     Tag                  Defined at ~
     Message id           Each row of a message between agents, except the
-                         reply to a launch (|agentic-subagents|)
+                         reply to a launch
     Background job id    The block of the command the agent sent to the
                          background
 
@@ -1306,7 +1244,8 @@ unless another skeptic shows with evidence that the refutation is wrong. A
 skeptic's prompt is not checked again. A stopped or failed turn is checked
 with the next turn that ends normally.
 
-Each skeptic has a transcript, opened like a subagent's (|agentic-subagents|).
+Each skeptic has a transcript (|agentic-buffer-names|) holding its prose,
+thinking and tool calls.
 A skeptic agent whose provider disconnects is started again; one that fails
 to start is dropped, with a notify. With no skeptic agent left, the skeptic
 turns off.
@@ -1457,7 +1396,7 @@ User AgenticBudgetChanged
 
 SNACKS.NVIM                                      *agentic-integrations-snacks*
 
-A snacks picker can open its choice in the window of the chat or a subagent
+A snacks picker can open its choice in the window of the chat or a
 transcript.
 
 WARNING: after a snacks picker previews the chat or a transcript, the next
