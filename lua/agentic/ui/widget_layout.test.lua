@@ -355,6 +355,22 @@ describe("WidgetLayout", function()
             assert.equal("yes:1", vim.wo[winid].signcolumn)
         end)
 
+        it("announces the buffer with AgenticHeadersChanged", function()
+            panel_buf("agents")
+            local seen
+            local id = vim.api.nvim_create_autocmd("User", {
+                pattern = "AgenticHeadersChanged",
+                callback = function(ev)
+                    seen = ev.data.buf
+                end,
+            })
+
+            WidgetLayout.open_panel({}, buf_nrs, home, "agents")
+
+            vim.api.nvim_del_autocmd(id)
+            assert.equal(buf_nrs.agents, seen)
+        end)
+
         it("returns the open window instead of a second one", function()
             panel_buf("code", { "x" })
             local win_nrs = {}

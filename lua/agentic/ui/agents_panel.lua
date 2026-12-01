@@ -23,8 +23,6 @@ local Logger = require("agentic.utils.logger")
 local AgentsPanel = {}
 AgentsPanel.__index = AgentsPanel
 
-local PLACEHOLDER = "No agents spawned yet"
-
 --- @param get_buf fun(): integer|nil The buffer to render to, nil while there is none
 --- @param actions agentic.ui.AgentsPanel.Actions
 --- @return agentic.ui.AgentsPanel
@@ -57,9 +55,14 @@ function AgentsPanel:render(entries)
     if not bufnr then
         return
     end
-    local lines = #entries > 0 and AgentsPanel.lines(entries) or { PLACEHOLDER }
     BufHelpers.with_modifiable(bufnr, function(buf)
-        vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+        vim.api.nvim_buf_set_lines(
+            buf,
+            0,
+            -1,
+            false,
+            AgentsPanel.lines(entries)
+        )
     end)
 end
 

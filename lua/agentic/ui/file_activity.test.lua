@@ -213,14 +213,10 @@ describe("agentic.ui.FileActivity", function()
     end)
 
     describe("render", function()
-        it(
-            "writes a placeholder rather than leaving the buffer empty",
-            function()
-                make_activity()
-                assert.equal(1, #buffer_lines())
-                assert.truthy(buffer_lines()[1]:match("%S"))
-            end
-        )
+        it("leaves the buffer empty without rows", function()
+            make_activity()
+            assert.same({ "" }, buffer_lines())
+        end)
 
         it("prefixes each row with its op marker", function()
             local activity = make_activity()

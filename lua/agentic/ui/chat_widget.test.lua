@@ -626,7 +626,10 @@ describe("agentic.ui.ChatWidget", function()
                 end
             )
 
-            for panel, title in pairs({ activity = "Files", info = "Session" }) do
+            for panel, title in pairs({
+                activity = "File Activity",
+                info = "Session",
+            }) do
                 it(
                     panel .. ": notifies and opens nothing without a home",
                     function()

@@ -26,8 +26,6 @@ local OP_HL = {
     read = Theme.HL_GROUPS.ACTIVITY_READ,
 }
 
-local PLACEHOLDER = "No files changed yet"
-
 --- Marks a row whose newest op the user has not seen. Drawn in the sign column,
 --- immediately left of the op marker: a fixed-width gutter cannot shift the row
 --- text depending on whether the mark is there, which padded buffer text or
@@ -479,12 +477,6 @@ function FileActivity:render()
                 FileSystem.to_smart_path(row.path)
             )
         )
-    end
-
-    -- A blank buffer would make the panel look broken while it is open, and
-    -- reads as an empty window to any code that sizes on line count.
-    if #lines == 0 then
-        lines = { PLACEHOLDER }
     end
 
     local rendered = BufHelpers.with_modifiable(target, function(bufnr)

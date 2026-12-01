@@ -170,17 +170,11 @@ describe("agentic.ui.AgentsPanel", function()
             )
 
             panel:render({})
-            assert.same(
-                { "No agents spawned yet" },
-                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-            )
+            assert.same({ "" }, vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
 
             target = nil
             panel:render({ entry(1, "working") })
-            assert.same(
-                { "No agents spawned yet" },
-                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-            )
+            assert.same({ "" }, vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
             vim.api.nvim_buf_delete(bufnr, { force = true })
         end)
     end)

@@ -1373,7 +1373,9 @@ User AgenticSessionChanged
 <
                                                       *AgenticHeadersChanged*
 User AgenticHeadersChanged
-    Fired when an Agentic buffer's header state changes. The `data` table
+    Fired when an Agentic buffer's header state changes, and when the chat
+    widget opens a window on the buffer: it opens panel windows without
+    autocmds, so |WinNew| and |BufWinEnter| do not fire. The `data` table
     contains `buf`. Read the state, `header`, with
     `require("agentic.ui.window_decoration").get_header(buf)`, which falls
     back to the panel's default: a table with a `title` string, optional

@@ -270,7 +270,9 @@ function WidgetLayout.open_panel(win_nrs, buf_nrs, home, panel)
         return nil
     end
     track_window(win_nrs, panel, result)
-    WindowDecoration.render_header(bufnr)
+    -- `open_win` fires no window autocmds, so header renderers outside the
+    -- plugin learn of the window from this announcement only.
+    WindowDecoration.show_header(bufnr)
     return result
 end
 
@@ -324,7 +326,7 @@ function WidgetLayout.open_input_below(input_buf)
         split = "below",
         height = Config.windows.input.height,
     }, "input", INPUT_WIN_OPTS)
-    WindowDecoration.render_header(input_buf)
+    WindowDecoration.show_header(input_buf)
     return winid
 end
 

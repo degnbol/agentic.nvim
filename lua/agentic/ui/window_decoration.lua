@@ -16,11 +16,11 @@ local WINDOW_HEADERS = {
     subagent = { icon = Glyphs.AGENT, title = "Agent" },
     input = { icon = "󰦨", title = "Prompt" },
     code = { icon = "󰪸", title = "Selected Code Snippets" },
-    files = { icon = "", title = "File Injections" },
-    diagnostics = { icon = "", title = "Diagnostics" },
-    activity = { icon = "", title = "Files" },
+    files = { icon = "󰏢", title = "File Injections" }, -- nf-md-paperclip
+    diagnostics = { icon = "󰀪", title = "Diagnostics" }, -- nf-md-alert_outline
+    activity = { icon = "󱀲", title = "File Activity" }, -- nf-md-file_multiple_outline
     info = { icon = Glyphs.INFO, title = "Session" },
-    todos = { icon = "", title = "Tasks list" },
+    todos = { icon = "󰄵", title = "Tasks list" }, -- nf-md-checkbox_marked_outline
     agents = { icon = Glyphs.COMMAND.agents, title = "Agents" },
 }
 
@@ -93,17 +93,23 @@ function WindowDecoration.get_header(bufnr)
         or WindowDecoration.default_header(vim.b[bufnr].agentic_window)
 end
 
---- Store an Agentic buffer's header state, announce it with the
---- `AgenticHeadersChanged` User autocmd, and render it.
+--- Announce an Agentic buffer's header with the `AgenticHeadersChanged` User
+--- autocmd, and render it.
 --- @param bufnr integer
---- @param header agentic.ui.ChatWidget.HeaderParts
-function WindowDecoration.set_header(bufnr, header)
-    vim.b[bufnr].agentic_header = header
+function WindowDecoration.show_header(bufnr)
     vim.api.nvim_exec_autocmds("User", {
         pattern = "AgenticHeadersChanged",
         data = { buf = bufnr },
     })
     WindowDecoration.render_header(bufnr)
+end
+
+--- Store an Agentic buffer's header state and show it (`show_header`).
+--- @param bufnr integer
+--- @param header agentic.ui.ChatWidget.HeaderParts
+function WindowDecoration.set_header(bufnr, header)
+    vim.b[bufnr].agentic_header = header
+    WindowDecoration.show_header(bufnr)
 end
 
 --- Set one state fact of an Agentic buffer's header, as `set_header` does.
