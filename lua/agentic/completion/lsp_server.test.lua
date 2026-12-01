@@ -56,7 +56,7 @@ describe("agentic.completion.LspServer", function()
             assert.is_not_nil(result.capabilities.completionProvider)
 
             local provider = result.capabilities.completionProvider
-            assert.are.same({ "/", "@" }, provider.triggerCharacters)
+            assert.are.same({ "/", "@", ":" }, provider.triggerCharacters)
             assert.is_false(provider.resolveProvider)
         end)
     end)
@@ -225,6 +225,105 @@ describe("agentic.completion.LspServer", function()
             end, result.items)
             assert.is_true(vim.tbl_contains(labels, "context"))
             assert.is_true(vim.tbl_contains(labels, "plan"))
+        end)
+    end)
+
+    describe("namespaced slash command completion", function()
+        before_each(function()
+            local SlashCommands = require("agentic.slash_commands")
+            --- @type agentic.AvailableCommand[]
+            local commands = {
+                { name = "skill:review", description = "Review" },
+                { name = "skill:implement", description = "Implement" },
+                { name = "mcp:srv:tool", description = "Tool" },
+                { name = "plan", description = "Create a plan" },
+            }
+            SlashCommands.setCommands(bufnr, commands)
+        end)
+
+        --- @param result table
+        --- @return table<string, table> items by label
+        local function by_label(result)
+            local items = {}
+            for _, item in ipairs(result.items) do
+                items[item.label] = item
+            end
+            return items
+        end
+
+        it("offers the namespace once, not its commands", function()
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "/sk" })
+            local items = by_label(complete(handlers, bufnr, 0, 3, nil))
+
+            assert.is_not_nil(items["skill:"])
+            assert.equal("/skill:", items["skill:"].textEdit.newText)
+            assert.equal("2 commands", items["skill:"].detail)
+            assert.equal(9, items["skill:"].kind) -- Module
+            assert.is_nil(items["skill:review"])
+            assert.is_not_nil(items["plan"])
+            assert.equal(14, items["plan"].kind) -- Keyword
+        end)
+
+        it("offers nested namespaces one level at a time", function()
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "/mcp:" })
+            local items = by_label(complete(handlers, bufnr, 0, 5, ":"))
+
+            assert.are.same({ "srv:" }, vim.tbl_keys(items))
+            assert.equal("1 command", items["srv:"].detail)
+            assert.equal("/mcp:srv:", items["srv:"].textEdit.newText)
+        end)
+
+        it("replaces the whole name when a segment is partly typed", function()
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "/skill:re" })
+            local items = by_label(complete(handlers, bufnr, 0, 9, nil))
+
+            local review = items["review"]
+            assert.equal(0, review.textEdit.range.start.character)
+            assert.equal(9, review.textEdit.range["end"].character)
+            assert.equal("/skill:review", review.textEdit.newText)
+        end)
+
+        it("offers bare words one level at a time", function()
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "use sk" })
+            local items = by_label(complete(handlers, bufnr, 0, 6, nil))
+            assert.equal("skill:", items["skill:"].textEdit.newText)
+            assert.is_nil(items["skill:review"])
+
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "use skill:" })
+            items = by_label(complete(handlers, bufnr, 0, 10, ":"))
+            local review = items["review"]
+            assert.equal(4, review.textEdit.range.start.character)
+            assert.equal("skill:review", review.textEdit.newText)
+        end)
+
+        it("lists no files when : follows an @ path", function()
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "@lua:" })
+            local result = complete(handlers, bufnr, 0, 5, ":")
+
+            assert.equal(0, #result.items)
+        end)
+
+        it("offers nothing when : ends a prose word", function()
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "Note:" })
+            local result = complete(handlers, bufnr, 0, 5, ":")
+
+            assert.equal(0, #result.items)
+        end)
+
+        it("offers the commands in a typed namespace", function()
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "/skill:" })
+            local items = by_label(complete(handlers, bufnr, 0, 7, ":"))
+
+            assert.are.same(
+                { "implement", "review" },
+                vim.fn.sort(vim.tbl_keys(items))
+            )
+            local review = items["review"]
+            assert.equal("review", review.filterText)
+            assert.equal("Review", review.detail)
+            assert.equal(0, review.textEdit.range.start.character)
+            assert.equal(7, review.textEdit.range["end"].character)
+            assert.equal("/skill:review", review.textEdit.newText)
         end)
     end)
 

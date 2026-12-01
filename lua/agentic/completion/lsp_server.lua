@@ -4,8 +4,9 @@ local States = require("agentic.states")
 local Logger = require("agentic.utils.logger")
 
 --- In-process LSP server providing completion for the AgenticInput buffer.
---- Declares `/` and `@` as trigger characters so any LSP-aware completion
+--- Declares `/`, `@` and `:` as trigger characters so any LSP-aware completion
 --- framework (blink.cmp, nvim-cmp, built-in) picks them up automatically.
+--- `:` only completes inside a command name.
 --- @class agentic.completion.LspServer
 local M = {}
 
@@ -14,10 +15,84 @@ local CompletionItemKind = {
     Text = 1,
     Function = 3,
     Field = 5,
+    Module = 9,
     Keyword = 14,
     File = 17,
     Folder = 19,
 }
+
+--- Commands one `:`-separated level below `namespace`. Commands with a
+--- further `:` collapse into one entry per sub-namespace, e.g. `skill:` for
+--- all `skill:*` commands.
+--- @param commands agentic.SlashCommand[]
+--- @param namespace string prefix ending in `:`, or "" for the top level
+--- @return agentic.SlashCommand[] candidates `word` is a full command name, or a sub-namespace ending in `:` whose `menu` is its command count
+local function segment_candidates(commands, namespace)
+    --- @type agentic.SlashCommand[]
+    local candidates = {}
+    --- @type table<string, { entry: agentic.SlashCommand, n: integer }>
+    local groups = {}
+    for _, cmd in ipairs(commands) do
+        if vim.startswith(cmd.word, namespace) then
+            local segment = cmd.word:sub(#namespace + 1):match("^[^:]*:")
+            if not segment then
+                table.insert(candidates, cmd)
+            else
+                local group = groups[segment]
+                if not group then
+                    group = {
+                        entry = {
+                            word = namespace .. segment,
+                            menu = "",
+                            info = "",
+                        },
+                        n = 0,
+                    }
+                    groups[segment] = group
+                    table.insert(candidates, group.entry)
+                end
+                group.n = group.n + 1
+                group.entry.menu = group.n
+                    .. (group.n == 1 and " command" or " commands")
+            end
+        end
+    end
+    return candidates
+end
+
+--- Completion items for the commands one level below the namespace in
+--- `typed` (see `segment_candidates`). Each item replaces `range` with
+--- `insert_prefix` and the full name.
+--- @param commands agentic.SlashCommand[]
+--- @param typed string command name text before the cursor
+--- @param range table LSP range the item replaces
+--- @param insert_prefix string text inserted before the name
+--- @param score_offset integer|nil blink.cmp score adjustment
+--- @return table[]
+local function command_items(
+    commands,
+    typed,
+    range,
+    insert_prefix,
+    score_offset
+)
+    local namespace = typed:match("^(.*:)") or ""
+    --- @type table[]
+    local items = {}
+    for _, cmd in ipairs(segment_candidates(commands, namespace)) do
+        local name = cmd.word:sub(#namespace + 1)
+        table.insert(items, {
+            label = name,
+            kind = vim.endswith(name, ":") and CompletionItemKind.Module
+                or CompletionItemKind.Keyword,
+            detail = cmd.menu,
+            filterText = name,
+            score_offset = score_offset,
+            textEdit = { range = range, newText = insert_prefix .. cmd.word },
+        })
+    end
+    return items
+end
 
 --- Build slash command completion items from the stored commands.
 --- @param bufnr integer
@@ -43,32 +118,20 @@ local function get_slash_completions(bufnr, line_text, cursor_col, cursor_line)
     local slash_col = cursor_col - slash_byte_pos
 
     -- Read from specific buffer, not vim.b[0], to be robust in LSP context
-    local commands = States.getSlashCommands(bufnr)
-
-    --- @type table[]
-    local items = {}
-    for _, cmd in ipairs(commands) do
-        table.insert(items, {
-            label = cmd.word,
-            kind = CompletionItemKind.Keyword,
-            detail = cmd.menu,
-            filterText = cmd.word,
-            score_offset = 5,
-            textEdit = {
-                range = {
-                    start = { line = cursor_line, character = slash_col },
-                    ["end"] = { line = cursor_line, character = cursor_col },
-                },
-                newText = "/" .. cmd.word,
-            },
-        })
-    end
-
-    return items
+    return command_items(
+        States.getSlashCommands(bufnr),
+        before_cursor:sub(slash_col + 2),
+        {
+            start = { line = cursor_line, character = slash_col },
+            ["end"] = { line = cursor_line, character = cursor_col },
+        },
+        "/",
+        5
+    )
 end
 
 --- Build slash command items matched by bare word (no `/` prefix).
---- Lets users type "py" and see "pymol" in the menu, inserting "/pymol".
+--- Lets users type "py" and see "pymol" in the menu, inserting "pymol".
 --- @param bufnr integer
 --- @param line_text string
 --- @param cursor_col integer 0-indexed column
@@ -90,29 +153,10 @@ local function get_slash_word_completions(
         return {}
     end
 
-    local word_col = cursor_col - #word
-
-    local commands = States.getSlashCommands(bufnr)
-
-    --- @type table[]
-    local items = {}
-    for _, cmd in ipairs(commands) do
-        table.insert(items, {
-            label = cmd.word,
-            kind = CompletionItemKind.Keyword,
-            detail = cmd.menu,
-            filterText = cmd.word,
-            textEdit = {
-                range = {
-                    start = { line = cursor_line, character = word_col },
-                    ["end"] = { line = cursor_line, character = cursor_col },
-                },
-                newText = cmd.word,
-            },
-        })
-    end
-
-    return items
+    return command_items(States.getSlashCommands(bufnr), word, {
+        start = { line = cursor_line, character = cursor_col - #word },
+        ["end"] = { line = cursor_line, character = cursor_col },
+    }, "")
 end
 
 --- Entries to hide from @ directory listings.
@@ -294,7 +338,8 @@ function M._make_handlers()
                         -- Columns are Lua string (byte) offsets throughout.
                         positionEncoding = "utf-8",
                         completionProvider = {
-                            triggerCharacters = { "/", "@" },
+                            -- `:` shows the next level when a namespace is typed or accepted.
+                            triggerCharacters = { "/", "@", ":" },
                             resolveProvider = false,
                         },
                     },
@@ -338,8 +383,11 @@ function M._make_handlers()
                             get_slash_completions(bufnr, line_text, col, line)
                     end
 
+                    -- `:` triggers only command names: in `@path:` it would
+                    -- list the directory again.
                     if
                         #items == 0
+                        and trigger ~= ":"
                         and (trigger == "@" or before_cursor:find("@"))
                     then
                         items =
