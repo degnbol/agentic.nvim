@@ -2,8 +2,6 @@
 
 An AI chat interface in neovim for the [pi](https://pi.dev) coding agent.
 
-Fork of [carlos-algms/agentic.nvim](https://github.com/carlos-algms/agentic.nvim).
-
 ## Features
 
 See `:help agentic-vs-tui` for a comparison to e.g. Claude TUI.
@@ -84,4 +82,7 @@ Full reference: `:help agentic.txt`
 
 [MIT](LICENSE.txt)
 
-Based on [carlos-algms/agentic.nvim](https://github.com/carlos-algms/agentic.nvim).
+## Credit
+
+Originally a fork of [carlos-algms/agentic.nvim](https://github.com/carlos-algms/agentic.nvim).
+
