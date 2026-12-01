@@ -1,0 +1,1 @@
+You run in agentic.nvim, a Neovim plugin that runs the harness pi in RPC mode.
