@@ -190,6 +190,16 @@ end
 --- @field on_prompt_taken? fun(): nil The agent took in the oldest prompt sent to the root session and not yet taken
 --- @field on_agent_note? fun(note: agentic.pi.PiAgents.Note): nil The agent took in a note from another agent
 --- @field on_agent_request? fun(op: agentic.pi.PiAgents.Op, respond: fun(reply: table|nil, err: string|nil)): nil The agent asks to spawn, message or stop an agent; `respond` answers it once, with `{ id? }` or the error
+--- @field on_system_message? fun(message: agentic.SystemMessage): nil The model got its system prompt, a change to it, or a change of tools
+
+--- A system message the model got: its system prompt, a change to it, or a
+--- change of its tools.
+--- @class agentic.SystemMessage
+--- @field text string The prompt, or the change, as the model gets it, with each copy of a file replaced by the file's path. Empty when only tools change
+--- @field update boolean A change to the prompt, not the session's first prompt
+--- @field preset? string Name of a preset prompt the provider puts before `text`, which the client cannot read. Set on the session's first prompt
+--- @field tools_added string[] Names of the tools the model got
+--- @field tools_removed string[] Names of the tools taken from the model
 
 --- Error codes: JSON-RPC's, and the client's own
 AgentClient.ERROR_CODES = {
@@ -269,6 +279,15 @@ end
 --- @return agentic.SideRecord[]
 function AgentClient:drain_side_records(_session_id)
     return {}
+end
+
+--- The name of a preset system prompt that the provider of `model_id` puts
+--- before the agent's own, which the client cannot read. Clients whose
+--- providers add one override this.
+--- @param _model_id string|nil
+--- @return string|nil
+function AgentClient:system_prompt_preset(_model_id)
+    return nil
 end
 
 --- The shell the provider's execute tool runs commands in, when the client

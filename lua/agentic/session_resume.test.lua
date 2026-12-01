@@ -687,6 +687,30 @@ describe("SessionResume", function()
             assert.same({ writer, note, true, n = 3 }, write_note_spy.calls[1])
         end)
 
+        it("writes a system message", function()
+            local write_system_spy = spy.new(function() end)
+            local writer = {
+                write_system_message = write_system_spy,
+                flush_thought_run = function() end,
+            }
+            --- @type agentic.ui.ChatHistory.SystemMessage
+            local message = {
+                type = "system_message",
+                text = "Host.",
+                update = false,
+                tools_added = {},
+                tools_removed = {},
+            }
+
+            SessionResume.replay_messages(
+                writer --[[@as agentic.ui.MessageWriter]],
+                { message },
+                no_buffer
+            )
+
+            assert.same({ writer, message, n = 2 }, write_system_spy.calls[1])
+        end)
+
         it("writes links and gives each prompt its message", function()
             local write_prompt_spy = spy.new(function() end)
             local write_link_spy = spy.new(function() end)

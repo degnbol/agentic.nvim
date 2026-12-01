@@ -121,6 +121,9 @@ describe("agentic.pi.PiClient", function()
             on_agent_request = function(op, respond)
                 table.insert(log, { "agent_request", op, respond })
             end,
+            on_system_message = function(message)
+                table.insert(log, { "system_message", message })
+            end,
         }
         return handlers, log
     end
@@ -264,6 +267,104 @@ describe("agentic.pi.PiClient", function()
         end)
         deferred.drain()
         assert.equal(AgentClient.ERROR_CODES.TRANSPORT_ERROR, errs[2].code)
+    end)
+
+    --- A raw `message_end` line of a system message, with its sections in
+    --- the order given.
+    --- @param sections string JSON members of `sections`, in order
+    --- @param tools string|nil JSON members after `sections`
+    --- @return string
+    local function system_line(sections, tools)
+        return '{"type":"message_end","message":{"role":"system",'
+            .. '"content":"","sections":{'
+            .. sections
+            .. "}"
+            .. (tools and ("," .. tools) or "")
+            .. ',"timestamp":1}}'
+    end
+
+    local SOURCES = {
+        type = "entry_appended",
+        entry = {
+            type = "custom",
+            customType = "agentic-file-copies",
+            data = { files = { { path = "/pi/SYSTEM.md", text = "Host." } } },
+        },
+    }
+
+    it("reports system messages in pi's order, files as paths", function()
+        local process, log = created()
+        process:emit({
+            SOURCES,
+            system_line(
+                '"preamble":"Host.","rules":"<rules>\\n- a\\n</rules>","cwd":"<cwd>\\n/w\\n</cwd>"',
+                '"toolsAdded":[{"name":"read"},{"name":"bash"}]'
+            ),
+            system_line('"rules":null', '"toolsRemoved":[{"name":"bash"}]'),
+        })
+        assert.same({
+            {
+                "system_message",
+                {
+                    text = "`/pi/SYSTEM.md`\n\n<rules>\n- a\n</rules>\n\n<cwd>\n/w\n</cwd>",
+                    update = false,
+                    tools_added = { "read", "bash" },
+                    tools_removed = {},
+                },
+            },
+            {
+                "system_message",
+                {
+                    text = 'Removed system prompt section "rules".',
+                    update = true,
+                    tools_added = {},
+                    tools_removed = { "bash" },
+                },
+            },
+        }, named(log, "system_message"))
+    end)
+
+    it(
+        "reports the first system message of a loaded session as a change",
+        function()
+            local handlers, log = recording()
+            client:load_session("s1", "/w", nil, handlers, function() end)
+            local process = processes[#processes]
+            answer_setup(process, "s1")
+            process:emit({ system_line('"skills":"x"') })
+            assert.same({
+                text = 'Updated system prompt section "skills":\n\nx',
+                update = true,
+                tools_added = {},
+                tools_removed = {},
+            }, named(log, "system_message")[1][2])
+        end
+    )
+
+    it("names Claude Code's part before the bridge's first prompt", function()
+        local handlers, log = recording()
+        client:create_session("/w", handlers, function() end)
+        local process = processes[#processes]
+        process:answer_setup("s1", {
+            state = { model = { provider = "claude-bridge", id = "opus" } },
+            models = { { provider = "claude-bridge", id = "opus" } },
+        })
+        process:emit({
+            system_line('"preamble":"Host."'),
+            system_line('"skills":"x"'),
+        })
+        local messages = named(log, "system_message")
+        assert.equal("Claude Code", messages[1][2].preset)
+        assert.is_nil(messages[2][2].preset)
+    end)
+
+    it("names Claude Code's preset of a bridge model", function()
+        assert.equal(
+            "Claude Code",
+            client:system_prompt_preset("claude-bridge/opus")
+        )
+        assert.is_nil(client:system_prompt_preset("litellm/glm-5.3"))
+        assert.is_nil(client:system_prompt_preset(nil))
     end)
 
     it("reports a note the agent took in", function()

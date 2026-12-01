@@ -84,8 +84,8 @@ describe("agentic.pi.PiProcess", function()
             args = {},
             env = {},
             cwd = "/w",
-            on_event = function(event)
-                table.insert(log, { "event", event })
+            on_event = function(event, line)
+                table.insert(log, { "event", event, line })
             end,
             on_ui_request = function(request)
                 table.insert(log, { "ui", request })
@@ -100,7 +100,7 @@ describe("agentic.pi.PiProcess", function()
     --- Deliver a record from the process.
     --- @param record table
     local function deliver(record)
-        transport.callbacks.on_message(record)
+        transport.callbacks.on_message(record, vim.json.encode(record))
         deferred.drain()
     end
 
@@ -140,6 +140,7 @@ describe("agentic.pi.PiProcess", function()
         deliver({ type = "agent_start" })
         deliver({ type = "extension_ui_request", id = "u1", method = "select" })
         assert.equal("event", log[1][1])
+        assert.equal('{"type":"agent_start"}', log[1][3])
         assert.equal("ui", log[2][1])
     end)
 

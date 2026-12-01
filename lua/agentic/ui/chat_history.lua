@@ -72,6 +72,11 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- @field from string The sending agent's pi session id
 --- @field text string
 
+--- A system message the model got. Kept because a loaded session's process
+--- sends only later changes.
+--- @class agentic.ui.ChatHistory.SystemMessage : agentic.SystemMessage
+--- @field type "system_message"
+
 --- @alias agentic.ui.ChatHistory.Message
 --- | agentic.ui.ChatHistory.UserMessage
 --- | agentic.ui.ChatHistory.AgentMessage
@@ -82,6 +87,7 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- | agentic.ui.ChatHistory.SideRecordsMessage
 --- | agentic.ui.ChatHistory.ForkLink
 --- | agentic.ui.ChatHistory.AgentNoteMessage
+--- | agentic.ui.ChatHistory.SystemMessage
 
 --- The working directory, provider and model of a session.
 --- @class agentic.ui.ChatHistory.SessionContext

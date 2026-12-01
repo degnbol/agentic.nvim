@@ -81,6 +81,7 @@ skips an optional handler that is absent.
 | `on_usage` | `get_session_stats` after each turn | `_on_usage` |
 | `on_compaction` | `compaction_start`, `compaction_end` | `_on_compaction` |
 | `on_turn_state`, `on_prompt_taken` | `PiTurns` | turn state |
+| `on_system_message` | `message_end` of role `system`; `PiClient` on a switch that adds or removes Claude Code's prompt | `_on_system_message` |
 | `on_plan` | none yet | todo list |
 
 A chunk's `messageId` is `<session id>:<assistant message count>`, so

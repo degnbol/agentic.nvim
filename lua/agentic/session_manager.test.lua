@@ -293,6 +293,39 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
+    describe("_on_system_message", function()
+        it("writes the message and adds it to the history", function()
+            local written = {}
+            local changed = spy.new(function() end)
+            local session = {
+                message_writer = {
+                    write_system_message = function(_self, message)
+                        table.insert(written, message)
+                    end,
+                },
+                tail_lines = { reposition = function() end },
+                chat_history = ChatHistory:new(),
+                _history_changed = changed,
+                _on_system_message = SessionManager._on_system_message,
+            } --[[@as agentic.SessionManager]]
+            --- @type agentic.SystemMessage
+            local message = {
+                text = "Host.",
+                update = false,
+                tools_added = {},
+                tools_removed = {},
+            }
+
+            session:_on_system_message(message)
+
+            local record =
+                vim.tbl_extend("force", { type = "system_message" }, message)
+            assert.same({ record }, written)
+            assert.same({ record }, session.chat_history.messages)
+            assert.spy(changed).was.called(1)
+        end)
+    end)
+
     describe("_on_compaction", function()
         --- @type agentic.ui.MessageWriter.Notice[]
         local notices
@@ -1379,8 +1412,15 @@ describe("agentic.SessionManager", function()
                     write_message = write_spy,
                     write_notice = notice_spy,
                 },
+                agent = {
+                    agent_info = { name = "pi", version = "" },
+                    system_prompt_preset = function(_, model_id)
+                        return model_id == "b" and "Claude Code" or nil
+                    end,
+                },
                 announce_model_loaded = SessionManager.announce_model_loaded,
                 _notice_model_switched = SessionManager._notice_model_switched,
+                _model_note_of = SessionManager._model_note_of,
                 _foreground = "idle",
                 _untaken = {},
                 _taken = {},
@@ -1454,6 +1494,38 @@ describe("agentic.SessionManager", function()
 
             assert.is_true(notice_spy.calls[1][2].mid_turn)
         end)
+
+        it(
+            "notes the model and its system prompt on the next turn's footer",
+            function()
+                local session = make_session({
+                    ["m"] = { value = "m", name = "M" },
+                    ["b"] = { value = "b", name = "B" },
+                })
+                local usage_spy = spy.new(function() end)
+                session.message_writer.finalize_turn = function() end
+                session.message_writer.set_turn_usage = usage_spy
+                session._finalize_turn = SessionManager._finalize_turn
+                session._drain_side_records = function() end
+
+                session:_notice_model_switched("b")
+                session:_finalize_turn(nil)
+                session:_finalize_turn(nil)
+                session:_notice_model_switched("m")
+                session:_finalize_turn(nil)
+
+                assert.same(
+                    {
+                        "B · Claude Code's system prompt, then pi's",
+                        vim.NIL,
+                        "M · pi's system prompt",
+                    },
+                    vim.tbl_map(function(call)
+                        return call[3] == nil and vim.NIL or call[3]
+                    end, usage_spy.calls)
+                )
+            end
+        )
     end)
 
     describe("_reapply_model", function()

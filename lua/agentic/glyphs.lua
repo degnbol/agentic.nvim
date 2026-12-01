@@ -108,6 +108,10 @@ Glyphs.HOOK = "󰛢"
 --- an error (`MessageWriter:write_hook_block`).
 Glyphs.HOOK_FAILED = "󰛣" -- nf-md-hook_off, U+F06E3
 
+--- Identity of a system message: the system prompt, a change to it, or a
+--- change of the model's tools (`MessageWriter:write_system_message`).
+Glyphs.SYSTEM_PROMPT = "󰯂" -- nf-md-script_text, U+F0BC2
+
 --- Identity of a received `message` row. A letter against
 --- `KIND.sendmessage`'s send arrow, which marks a sent one.
 Glyphs.MESSAGE_RECEIVED = "󰇮"

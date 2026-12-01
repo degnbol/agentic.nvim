@@ -448,9 +448,16 @@ describe("ChatHistory", function()
             return prompt[1].text
         end
 
-        it("skips a synthetic prompt", function()
+        it("skips a synthetic prompt and a system message", function()
             local prompt = {}
             history_of({
+                {
+                    type = "system_message",
+                    text = "Host.",
+                    update = false,
+                    tools_added = {},
+                    tools_removed = {},
+                },
                 {
                     type = "user",
                     text = "go",

@@ -148,8 +148,10 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 - [IDEA-blame.md](notes/IDEA-blame.md): Git blame, but for agents
 - [IDEA-budget-sessions-left.md](notes/IDEA-budget-sessions-left.md): estimate how many sessions the budget has left
 - [IDEA-demo.md](notes/IDEA-demo.md): README demos
+- [IDEA-log-vs-context-panel.md](notes/IDEA-log-vs-context-panel.md): Log panel vs context panel
 - [IDEA-lsp-rename-tooling.md](notes/IDEA-lsp-rename-tooling.md): LSP rename and lookup tools for the agent
 - [IDEA-permission-arity.md](notes/IDEA-permission-arity.md): permission rules with arity
+- [IDEA-plan-mode-grant.md](notes/IDEA-plan-mode-grant.md): plan mode as a grant state
 - [IDEA-queue-overlooked-question.md](notes/IDEA-queue-overlooked-question.md): a queued message answers a question that was never seen
 - [IDEA-session-retention.md](notes/IDEA-session-retention.md): session retention
 - [IDEA-session-stats-logging.md](notes/IDEA-session-stats-logging.md): a usage panel, and session logging

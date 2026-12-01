@@ -260,11 +260,17 @@ function PiProcessMock:resumed_session()
     return nil
 end
 
---- Send session events, in order.
---- @param events table[] pi session events
+--- Send session events, in order. An event given as its JSON line goes
+--- with that line, as pi's stdout gives it; one given as a table goes with
+--- its encoding, whose key order is arbitrary.
+--- @param events (table|string)[] pi session events
 function PiProcessMock:emit(events)
     for _, event in ipairs(events) do
-        self.opts.on_event(event)
+        if type(event) == "string" then
+            self.opts.on_event(vim.json.decode(event), event)
+        else
+            self.opts.on_event(event, vim.json.encode(event))
+        end
     end
 end
 

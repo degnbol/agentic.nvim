@@ -1632,6 +1632,65 @@ describe("agentic.ui.MessageWriter", function()
         end)
     end)
 
+    describe("write_system_message", function()
+        local SIGN = Glyphs.SYSTEM_PROMPT .. " "
+
+        it(
+            "folds the prompt closed under its title, after the unreadable part",
+            function()
+                writer:write_system_message({
+                    text = "Host.\n\n<cwd>\n/w\n</cwd>",
+                    update = false,
+                    preset = "Claude Code",
+                    tools_added = {},
+                    tools_removed = {},
+                })
+
+                local first = row_of("System prompt")
+                assert.same(
+                    {
+                        "System prompt",
+                        "(Claude Code system prompt, not readable)",
+                        "",
+                        "Host.",
+                        "",
+                        "<cwd>",
+                        "/w",
+                        "</cwd>",
+                    },
+                    vim.api.nvim_buf_get_lines(
+                        bufnr,
+                        first - 1,
+                        first + 7,
+                        false
+                    )
+                )
+                local ops = writer._pending_fold_ops
+                assert.is_false(ops[#ops].open)
+                assert.same({ first - 1, SIGN }, rail()[1])
+            end
+        )
+
+        it(
+            "titles a change as an update and lists tool changes on a row",
+            function()
+                writer:write_system_message({
+                    text = 'Removed system prompt section "rules".',
+                    update = true,
+                    tools_added = { "read", "web_fetch" },
+                    tools_removed = { "bash" },
+                })
+
+                assert.is_not_nil(row_of("System prompt update"))
+                assert.is_not_nil(
+                    row_of(
+                        "  Tools added: `read`, `web_fetch`; removed: `bash`"
+                    )
+                )
+            end
+        )
+    end)
+
     describe("loaded files and anchors", function()
         local function buffer_lines()
             return vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
@@ -3655,6 +3714,27 @@ describe("agentic.ui.MessageWriter", function()
             -- Below a thousand the k-suffix would render the output as "0.4k",
             -- which reads as "about none".
             assert.equal(text, "1.2k in · 420 out")
+        end)
+
+        it("leads the footer with a note", function()
+            writer:finalize_turn()
+            writer:set_turn_usage(
+                { inputTokens = 1234, outputTokens = 420 },
+                "Opus · pi's system prompt"
+            )
+            assert.equal(
+                "Opus · pi's system prompt · 1.2k in · 420 out",
+                usage_extmarks()[1][4].virt_text[1][1]
+            )
+        end)
+
+        it("stamps a note alone for an all-zero turn", function()
+            writer:finalize_turn()
+            writer:set_turn_usage(nil, "Opus · pi's system prompt")
+            assert.equal(
+                "Opus · pi's system prompt",
+                usage_extmarks()[1][4].virt_text[1][1]
+            )
         end)
 
         it("renders nothing for an all-zero turn", function()

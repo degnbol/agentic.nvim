@@ -1718,6 +1718,72 @@ function MessageWriter:write_folded_row(title, body, glyph)
     })
 end
 
+--- Write a system message at the end, signed with `Glyphs.SYSTEM_PROMPT`:
+--- its text folded closed under a title, led by a row naming its preset,
+--- and a dimmed row for a change of the tools. No heading: it is an input the model
+--- received, and can arrive between tool calls.
+--- @param message agentic.SystemMessage
+function MessageWriter:write_system_message(message)
+    if message.text ~= "" then
+        local body = {}
+        if message.preset then
+            body = {
+                string.format(
+                    "(%s system prompt, not readable)",
+                    message.preset
+                ),
+                "",
+            }
+        end
+        vim.list_extend(body, vim.split(message.text, "\n", { plain = true }))
+        self:write_folded_row(
+            message.update and "System prompt update" or "System prompt",
+            body,
+            Glyphs.SYSTEM_PROMPT
+        )
+    end
+
+    --- @param names string[]
+    --- @return string
+    local function code_spans(names)
+        return table.concat(
+            vim.tbl_map(function(name)
+                return MarkdownGuard.whole_within(name, math.huge)
+            end, names),
+            ", "
+        )
+    end
+    local changes = {}
+    if #message.tools_added > 0 then
+        table.insert(changes, "added: " .. code_spans(message.tools_added))
+    end
+    if #message.tools_removed > 0 then
+        table.insert(changes, "removed: " .. code_spans(message.tools_removed))
+    end
+    if #changes > 0 then
+        self:_place_dim_row(
+            {},
+            "Tools " .. table.concat(changes, "; "),
+            Glyphs.SYSTEM_PROMPT
+        )
+    end
+end
+
+--- Write `text` as a dimmed row signed with `glyph`, right after `anchor`,
+--- or at the end when that is not in the buffer (`_place_row`).
+--- @param anchor agentic.Anchor
+--- @param text string
+--- @param glyph string
+function MessageWriter:_place_dim_row(anchor, text, glyph)
+    self:_place_row(anchor, text, function(bufnr, at)
+        vim.api.nvim_buf_set_extmark(bufnr, Renderer.NS_DECORATIONS, at, 0, {
+            sign_text = glyph .. " ",
+            sign_hl_group = Theme.HL_GROUPS.GLYPH_AGENT,
+        })
+        Renderer.set_dim_range(bufnr, at, at)
+    end)
+end
+
 --- @class agentic.ui.MessageWriter.HookRow : agentic.Anchor
 --- @field text string The row, never wrapped
 --- @field failed? boolean Signed with Glyphs.HOOK_FAILED
@@ -1727,14 +1793,11 @@ end
 --- at the end when that is not in the buffer (`_place_row`).
 --- @param hook agentic.ui.MessageWriter.HookRow
 function MessageWriter:write_hook_row(hook)
-    local glyph = hook.failed and Glyphs.HOOK_FAILED or Glyphs.HOOK
-    self:_place_row(hook, hook.text, function(bufnr, at)
-        vim.api.nvim_buf_set_extmark(bufnr, Renderer.NS_DECORATIONS, at, 0, {
-            sign_text = glyph .. " ",
-            sign_hl_group = Theme.HL_GROUPS.GLYPH_AGENT,
-        })
-        Renderer.set_dim_range(bufnr, at, at)
-    end)
+    self:_place_dim_row(
+        hook,
+        hook.text,
+        hook.failed and Glyphs.HOOK_FAILED or Glyphs.HOOK
+    )
 end
 
 --- Write one file the provider loaded into context as a row right after what
@@ -2528,29 +2591,31 @@ function MessageWriter:tool_call_row(tool_call_id)
     return block and (self:_block_rows(block))
 end
 
---- Stamp the per-turn token-usage footer on the buffer's last row: dim, right-aligned virt_text like
---- `1.2k in · 0.4k out`. No-ops on missing or all-zero usage (stalls, cancels,
---- and silent upstream auth failures emit zeros — a "0" would mislead).
+--- Stamp the per-turn footer on the buffer's last row: dim, right-aligned
+--- virt_text like `<note> · 1.2k in · 0.4k out`. Missing or all-zero usage
+--- (stalls, cancels, and silent upstream auth failures emit zeros — a "0"
+--- would mislead) is left out; with no note either, nothing is stamped.
 --- @param usage { inputTokens?: number, outputTokens?: number }|nil
-function MessageWriter:set_turn_usage(usage)
-    if type(usage) ~= "table" then
-        return
+--- @param note string|nil Model-side metadata of the turn, before the usage
+function MessageWriter:set_turn_usage(usage, note)
+    local parts = { note }
+    local input = type(usage) == "table" and usage.inputTokens or 0
+    local output = type(usage) == "table" and usage.outputTokens or 0
+    if input ~= 0 or output ~= 0 then
+        table.insert(
+            parts,
+            string.format(
+                "%s in · %s out",
+                TextWrap.abbreviate_count(input),
+                TextWrap.abbreviate_count(output)
+            )
+        )
     end
-    local input = usage.inputTokens or 0
-    local output = usage.outputTokens or 0
-    if input == 0 and output == 0 then
+    if #parts == 0 or not vim.api.nvim_buf_is_valid(self.bufnr) then
         return
     end
 
-    if not vim.api.nvim_buf_is_valid(self.bufnr) then
-        return
-    end
-
-    local text = string.format(
-        "%s in · %s out",
-        TextWrap.abbreviate_count(input),
-        TextWrap.abbreviate_count(output)
-    )
+    local text = table.concat(parts, " · ")
     local last_row = vim.api.nvim_buf_line_count(self.bufnr) - 1
     vim.api.nvim_buf_set_extmark(self.bufnr, NS_TURN_USAGE, last_row, 0, {
         virt_text = { { text, Theme.HL_GROUPS.TURN_USAGE } },

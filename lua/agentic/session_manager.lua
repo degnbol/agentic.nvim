@@ -102,6 +102,7 @@ end
 --- @field _agent_opts? agentic.AgentClient.CreateOpts What a child agent was spawned with. Read only while `parent_id` is set
 --- @field _on_ready? fun(err: string|nil) `Opts.on_ready` until the first `new_session` takes it
 --- @field _held_notes? agentic.pi.PiAgents.Note[] Notes for the agent, held while the session has no pi session or loads
+--- @field _model_note? string The note on the next turn footer after a model switch (`_model_note_of`)
 --- @field _permission_owner agentic.ui.PermissionManager.Owner This session as the owner of its permission requests
 --- @field session_id? string
 --- @field _is_first_message boolean Whether this is the first message in the session, used to add system info only once
@@ -1176,6 +1177,16 @@ function SessionManager:_on_agent_note(received)
     self:_history_changed(self.chat_history)
 end
 
+--- Write a system message in the chat, and add it to the history.
+--- @param message agentic.SystemMessage
+function SessionManager:_on_system_message(message)
+    local record = vim.tbl_extend("force", { type = "system_message" }, message) --[[@as agentic.ui.ChatHistory.SystemMessage]]
+    self.message_writer:write_system_message(record)
+    self.tail_lines:reposition()
+    self.chat_history:add_message(record)
+    self:_history_changed(self.chat_history)
+end
+
 --- The notice titles of a compaction's end, by status.
 --- @type table<string, string>
 local COMPACTION_ENDS = {
@@ -1428,6 +1439,12 @@ function SessionManager:_build_handlers()
         on_agent_note = function(note)
             if not self.destroyed then
                 self:_on_agent_note(note)
+            end
+        end,
+
+        on_system_message = function(message)
+            if not self.destroyed then
+                self:_on_system_message(message)
             end
         end,
 
@@ -1949,7 +1966,8 @@ end
 --- @param usage { inputTokens?: number, outputTokens?: number }|nil
 function SessionManager:_finalize_turn(usage)
     self.message_writer:finalize_turn()
-    self.message_writer:set_turn_usage(usage)
+    self.message_writer:set_turn_usage(usage, self._model_note)
+    self._model_note = nil
     -- Last of the three: a region appended before the footer would move the row
     -- the footer is stamped on, and this drain still appends the remaining
     -- records that have no anchor in the buffer. Where an appended region falls
@@ -2253,6 +2271,26 @@ function SessionManager:_reapply_model(model_id)
     options:set_pending_initial_model(model_id)
 end
 
+--- The note on the footer of the first turn after a switch to `model_id`:
+--- the model, and the system prompt its requests start with. The switch
+--- notice is a user action; this tells what the model got.
+--- @param name string The model's display name
+--- @param model_id string
+--- @return string
+function SessionManager:_model_note_of(name, model_id)
+    local agent = self.agent.agent_info.name
+    local preset = self.agent:system_prompt_preset(model_id)
+    if preset then
+        return string.format(
+            "%s · %s's system prompt, then %s's",
+            name,
+            preset,
+            agent
+        )
+    end
+    return string.format("%s · %s's system prompt", name, agent)
+end
+
 --- Announce a model the user just switched to, as a command notice.
 --- @param model_id string|nil
 function SessionManager:_notice_model_switched(model_id)
@@ -2262,6 +2300,7 @@ function SessionManager:_notice_model_switched(model_id)
 
     local options = self.config_options
     local name, description = options:model_display(model_id)
+    self._model_note = self:_model_note_of(name, model_id)
 
     --- @type string[]|nil
     local body

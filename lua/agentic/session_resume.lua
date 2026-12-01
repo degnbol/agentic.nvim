@@ -541,6 +541,8 @@ function SessionResume.replay_messages(writer, messages, peer_detail)
             writer:write_fork_link(msg)
         elseif msg.type == "agent_note" then
             writer:write_agent_note(msg, true)
+        elseif msg.type == "system_message" then
+            writer:write_system_message(msg)
         end
     end
     -- Neither caller finalizes the turn, so a history ending on a thought would

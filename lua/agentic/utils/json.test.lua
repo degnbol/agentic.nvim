@@ -15,4 +15,26 @@ describe("agentic.utils.json", function()
             assert.equal(t, Json.present(t))
         end)
     end)
+
+    describe("object_keys", function()
+        it("gives the keys of the object at a path in text order", function()
+            local text = [[ {"type":"message_end","message":{"content":"a,}\"{",]]
+                .. [["sections": {"z":"1", "preamble" : {"x":[1,{"y":2}]},]]
+                .. [[ "a\"b":null, "m":["]"], "n":-1.5e3}},"z":true}]]
+            assert.same(
+                { "z", "preamble", 'a"b', "m", "n" },
+                Json.object_keys(text, { "message", "sections" })
+            )
+            assert.same({ "type", "message", "z" }, Json.object_keys(text, {}))
+        end)
+
+        it("gives an empty list for an empty object", function()
+            assert.same({}, Json.object_keys('{"a": { }}', { "a" }))
+        end)
+
+        it("gives nil when the path names no object", function()
+            assert.is_nil(Json.object_keys('{"a":[1]}', { "a" }))
+            assert.is_nil(Json.object_keys('{"a":{}}', { "b" }))
+        end)
+    end)
 end)

@@ -7,7 +7,7 @@ local PiTransport = require("agentic.pi.pi_transport")
 --- @field args string[]
 --- @field env table<string, string|nil>
 --- @field cwd string
---- @field on_event fun(event: table) A session event
+--- @field on_event fun(event: table, line: string) A session event and its JSON line
 --- @field on_ui_request fun(request: table) An `extension_ui_request`
 --- @field on_exit fun(code: integer|nil) The process ended; called once
 
@@ -57,9 +57,9 @@ function PiProcess:_start(opts)
                 end)
             end
         end,
-        on_message = function(message)
+        on_message = function(message, line)
             vim.schedule(function()
-                self:_on_record(message, opts)
+                self:_on_record(message, line, opts)
             end)
         end,
         on_stdout_line = function(line)
@@ -86,8 +86,9 @@ end
 --- `extension_ui_request` to `opts.on_ui_request`, any other record to
 --- `opts.on_event`.
 --- @param record table
+--- @param line string The record's JSON line
 --- @param opts agentic.pi.PiProcess.Opts
-function PiProcess:_on_record(record, opts)
+function PiProcess:_on_record(record, line, opts)
     if record.type == "response" then
         local callback = record.id and self._pending[record.id]
         if not callback then
@@ -107,7 +108,7 @@ function PiProcess:_on_record(record, opts)
     elseif record.type == "extension_ui_request" then
         opts.on_ui_request(record)
     else
-        opts.on_event(record)
+        opts.on_event(record, line)
     end
 end
 

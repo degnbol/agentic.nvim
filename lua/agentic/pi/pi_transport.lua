@@ -8,7 +8,7 @@ local M = {}
 
 --- @class agentic.pi.PiTransport.Callbacks
 --- @field on_state_change fun(state: agentic.pi.PiTransport.State): nil
---- @field on_message fun(message: table): nil
+--- @field on_message fun(message: table, line: string): nil A decoded record and its JSON line, trimmed
 --- @field on_stdout_line fun(line: string): nil A non-blank stdout line that is not JSON, untrimmed. Called in the luv read callback.
 --- @field on_stderr_line fun(line: string): nil A non-blank stderr line, untrimmed. Called in the luv read callback.
 
@@ -165,7 +165,7 @@ function M.create_stdio_transport(config, callbacks)
             -- A decode error means the line is not JSON.
             local ok, message = pcall(vim.json.decode, trimmed)
             if ok then
-                callbacks.on_message(message)
+                callbacks.on_message(message, trimmed)
             else
                 callbacks.on_stdout_line(line)
             end

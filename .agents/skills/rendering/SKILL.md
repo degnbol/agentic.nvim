@@ -40,6 +40,14 @@ Buffer-wide rules:
   of a fork, the link goes above the prompt the fork changes, where the
   fork starts (`SessionManager:add_fork_link`). Only content whose item is
   not in the buffer goes at the end.
+- Every turn row is either a user action (such as a prompt or the `##`
+  rows below) or model input or output (a system message, a response, a tool
+  call), never both. A user action that changes model input (a model or mode
+  switch, `/grant`) takes effect at the next request, so the change shows
+  there, on the model side: after a model switch, the turn that ends next
+  names the model and the system prompts its requests start with in its
+  footer, virt_text on the turn's last row (`SessionManager:_model_note_of`,
+  `MessageWriter:set_turn_usage`).
 
 ## Heading levels
 

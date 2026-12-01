@@ -5,6 +5,7 @@
 // entry and its events. When the summary request fails, pi writes the
 // summary.
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   type AssistantMessage,
   getCurrentSystemMessage,
@@ -23,7 +24,7 @@ import {
 
 // Claude Code 2.1.332's summary prompt, the variant that tells the model the
 // summarization request is not a user message.
-const PROMPT = readFileSync(new URL("./compaction/prompt.md", import.meta.url), "utf8").trimEnd();
+const PROMPT = readFileSync(join(import.meta.dirname, "compaction", "prompt.md"), "utf8").trimEnd();
 const CLOSING = "REMINDER: Do NOT call any tools.";
 
 // Claude Code 2.1.332 adds this paragraph to its summary prompt and sends the

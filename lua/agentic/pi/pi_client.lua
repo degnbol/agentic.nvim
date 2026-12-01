@@ -5,6 +5,7 @@ local PiAgents = require("agentic.pi.pi_agents")
 local PiDialogs = require("agentic.pi.pi_dialogs")
 local PiPermission = require("agentic.pi.pi_permission")
 local PiProcess = require("agentic.pi.pi_process")
+local PiSystemPrompt = require("agentic.pi.pi_system_prompt")
 local PiToolCalls = require("agentic.pi.pi_tool_calls")
 local PiTurns = require("agentic.pi.pi_turns")
 local UsageLimit = require("agentic.usage_limit")
@@ -30,6 +31,33 @@ local LOAD_TIMEOUT_MS = 10000
 --- @type table<string, true>
 local NOTE_TYPES = { ["agent-message"] = true, ["agent-report"] = true }
 
+--- The custom entry type in which `prompt.ts` lists the file copies in the
+--- system prompt.
+local FILE_COPIES_ENTRY = "agentic-file-copies"
+
+--- The pi provider of pi-claude-bridge, which puts Claude Code's system
+--- prompt before pi's.
+local CLAUDE_BRIDGE = "claude-bridge"
+
+--- The name of the part of the system prompt that pi-claude-bridge adds.
+local CLAUDE_CODE = "Claude Code"
+
+--- Whether the model `<provider>/<id>` runs through pi-claude-bridge.
+--- @param model string|nil
+--- @return boolean
+local function on_bridge(model)
+    return model ~= nil and vim.startswith(model, CLAUDE_BRIDGE .. "/")
+end
+
+--- The names of pi tools or tool references.
+--- @param tools table[]|nil
+--- @return string[]
+local function tool_names(tools)
+    return vim.tbl_map(function(tool)
+        return tool.name
+    end, tools or {})
+end
+
 --- A prompt sent and not yet taken in.
 --- @class agentic.pi.PiClient.Prompt
 --- @field callback fun(result: table|nil, err: agentic.AgentClient.Error|nil)
@@ -50,6 +78,8 @@ local NOTE_TYPES = { ["agent-message"] = true, ["agent-report"] = true }
 --- @field turns agentic.pi.PiTurns
 --- @field message_count integer Assistant messages started
 --- @field options agentic.pi.PiClient.Options
+--- @field file_copies agentic.pi.PiSystemPrompt.FileCopy[] The file copies in the system prompt, as `prompt.ts` last listed them
+--- @field leading_prompt_due? boolean The session's first system message is still to come: the session is new
 
 --- The client of pi in RPC mode (`pi --mode rpc`). Every session runs its own
 --- pi process, so `unsubscribe` stops that process.
@@ -227,9 +257,9 @@ function PiClient:_open(cwd, extra_args, timeout_ms, callback)
         args = args,
         env = config.env or {},
         cwd = cwd,
-        on_event = function(event)
+        on_event = function(event, line)
             if session_id then
-                self:_on_event(session_id, process, event)
+                self:_on_event(session_id, process, event, line)
             end
         end,
         on_ui_request = function(request)
@@ -287,6 +317,7 @@ function PiClient:_open(cwd, extra_args, timeout_ms, callback)
             turns = PiTurns:new(),
             message_count = 0,
             options = setup.options,
+            file_copies = {},
         }
         callback(session_id, setup, nil)
     end)
@@ -351,6 +382,7 @@ function PiClient:create_session(cwd, handlers, callback, opts)
             return
         end
         self.subscribers[session_id] = handlers
+        self._sessions[session_id].leading_prompt_due = true
         self:_finish_setup(session_id, setup --[[@as table]], callback)
     end)
 end
@@ -605,11 +637,37 @@ local function compaction_end(event)
     return compaction
 end
 
+--- A pi system message as the client reports it. The session's first one
+--- names Claude Code's part when the model runs through pi-claude-bridge.
+--- @param session agentic.pi.PiClient.Session
+--- @param message table A pi `SystemMessage`
+--- @param line string The JSON line of the `message_end` event of `message`
+--- @return agentic.SystemMessage
+local function system_message(session, message, line)
+    local keys = Json.object_keys(line, { "message", "sections" }) or {}
+    local leading = session.leading_prompt_due == true
+    --- @type agentic.SystemMessage
+    local system = {
+        text = PiSystemPrompt.mark_files(
+            PiSystemPrompt.text(message, keys, leading),
+            session.file_copies
+        ),
+        update = not leading,
+        tools_added = tool_names(message.toolsAdded),
+        tools_removed = tool_names(message.toolsRemoved),
+    }
+    if leading then
+        system.preset = PiClient:system_prompt_preset(session.options.model)
+    end
+    return system
+end
+
 --- Send a pi session event to the subscriber's handler for it. Events from a replaced process are dropped.
 --- @param session_id string
 --- @param process agentic.pi.PiProcess
 --- @param event table
-function PiClient:_on_event(session_id, process, event)
+--- @param line string The event's JSON line
+function PiClient:_on_event(session_id, process, event, line)
     local session = self._sessions[session_id]
     if not session or session.process ~= process then
         return
@@ -642,6 +700,18 @@ function PiClient:_on_event(session_id, process, event)
         subscriber.on_tool_call(PiToolCalls.from_start(event, session.cwd))
     elseif event.type == "tool_execution_end" then
         subscriber.on_tool_call_update(PiToolCalls.from_end(event))
+    elseif
+        event.type == "entry_appended"
+        and event.entry.customType == FILE_COPIES_ENTRY
+    then
+        session.file_copies = event.entry.data.files
+    elseif event.type == "message_end" and event.message.role == "system" then
+        if subscriber.on_system_message then
+            subscriber.on_system_message(
+                system_message(session, event.message, line)
+            )
+        end
+        session.leading_prompt_due = nil
     elseif
         event.type == "message_end"
         and event.message.role == "custom"
@@ -918,6 +988,13 @@ function PiClient:set_config_option(session_id, config_id, value, callback)
             )
         end
     )
+end
+
+--- Claude Code's, for a model of pi-claude-bridge.
+--- @param model_id string|nil `<provider>/<id>`
+--- @return string|nil
+function PiClient:system_prompt_preset(model_id)
+    return on_bridge(model_id) and CLAUDE_CODE or nil
 end
 
 --- @param _env table<string, string|nil>
