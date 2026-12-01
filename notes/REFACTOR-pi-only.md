@@ -6,7 +6,7 @@ Depends:
 ## Relevant files
 - `lua/agentic/agent_client.lua`, `lua/agentic/pi/`, `pi/agentic.ts`
 - `lua/agentic/session_manager.lua` — `_build_handlers`, `fork_at_cursor`
-- `lua/agentic/subagents.lua`, `ui/subagent_transcript.lua`
+- `lua/agentic/error_report.lua`, `session_recovery.lua`, `goto_file.lua`
 - Skills: `provider-system`, `session-lifecycle`, `subagents`, `permissions`
 - `pi-claude-bridge` (`https://github.com/elidickinson/pi-claude-bridge`): README § Session history, § Provider options, § Hooks written for Claude Code; `src/index.ts` (the provider query options), `src/cc-child.ts` (`CLAUDE_MD_EXCLUDES`, `CC_CHILD_ENV`), `src/rate-limit.ts`
 - pi 1.6.1 docs: `compaction.md`, `configuration.md` (context files, `SYSTEM.md`), `mcp.md`, `extensions.md` § `after_provider_response`, § Custom UI, `rpc-extension-ui.md`; source `src/core/system-prompt.ts` (`buildSystemPromptSections`)
@@ -28,14 +28,13 @@ supplies today is therefore absent, or comes from somewhere else (step 9).
 ## Changes
 
 ### Code with no pi user
-7. Each item waits for its step-9 row: the subagent
-   updates and `AgentClient` subagent methods (Subagents), side records
-   (Claude Code hooks), `plan` updates (Todo list), `plan_file` (Plan
-   mode), `budget_windows`, `auto_continue_on_usage_limit` and the
-   usage-limit error path with `renew_session` (Plan usage limits),
-   `session_roots` (Project skills). With no row: `exec_shell` and `name`,
-   which `PiClient` could answer, and `ErrorReport`'s text heuristics,
-   written for claude-agent-acp's error text.
+7. Remove `AgentClient:plan_file` and its use in `SessionManager` (Plan
+   mode: drop). Each other item waits for its step-9 row: side records
+   (Claude Code hooks), `budget_windows`, `auto_continue_on_usage_limit`
+   and the usage-limit error path with `renew_session` (Plan usage
+   limits). With no row: `session_roots`, `exec_shell` and `name`, which
+   `PiClient` could answer, and `ErrorReport`'s text heuristics, written
+   for claude-agent-acp's error text.
 
 ### Capabilities that came from Claude Code
 9. Each row gets one choice: a bridge option, a pi package, our own pi
@@ -45,24 +44,20 @@ supplies today is therefore absent, or comes from somewhere else (step 9).
 
    | Capability | Under the bridge | Choices |
    |---|---|---|
-   | Subagents (`Agent` tool, transcript views) | Absent | Own extension (`pi/agents.ts`); the views are a UI plan |
-   | Plan mode | Absent | `@narumitw/pi-plan-mode`; own extension; drop. A toggle changes pi's prompt, which costs a full history import |
-   | Background commands with an output tail | Absent | `pi-background-tasks`; own extension; drop |
-   | Todo list | Absent | A pi package that saves the list to history (`pi-todo-rail` adds it per request and breaks the prompt cache); own extension; drop |
+   | Plan mode | Absent | Drop. A toggle changes pi's prompt, which costs a full history import; a `/grant` state instead: `IDEA-plan-mode-grant.md` |
+   | Background commands with an output tail | Absent | Own extension: plan `background-commands` (package survey there) |
+   | Todo list | Absent | Own extension with Claude Code's `TodoWrite` schema, the list in the tool result `details`, shown by the Lua todo list: plan `todo-tool`. Packages with a TUI overlay are out |
    | Questions to the user | Absent | `FEAT-ask-tool.md` |
-   | WebFetch, WebSearch | Absent | A pi package; own extension; drop |
-   | Path-triggered rules (`.claude/rules/*.md`) | Not loaded: the bridge excludes them, and pi has no rules | Own extension that adds a rule when a tool call's path matches; move into skills; drop |
-   | Project skills (`.claude/skills/`) | Not loaded: pi's `skills` setting has the user skills folder only | A second pi `skills` path |
-   | User instructions and skills (dotfiles `config/pi/AGENTS.md`, `agents/skills/`) | Loaded, but written for Claude Code: skills named as slash commands (`/implement`), and `debug`, `lit`, `review` and `plan` spawn subagents | Rewrite for pi (`/skill:name`); the subagent steps follow the Subagents row. No Claude Code form is kept |
+   | Path-triggered rules (`.claude/rules/*.md`) | Not loaded: the bridge excludes them, and pi has no rules | Rules move to `.agents/rules/`, with `.claude/rules` a symlink to it so Claude Code still loads them; in pi, `doc-hints` injects a rule on a read of a matching path (project-relative `paths`). Separate plan, in the dotfiles repo |
+   | User instructions and skills (dotfiles `config/pi/AGENTS.md`, `agents/skills/`) | Loaded, but written for Claude Code: skills named as slash commands (`/implement`), and `debug`, `lit`, `review` and `plan` spawn subagents | Rewrite for pi (`/skill:name`); the subagent steps use `spawn_agent` (`pi/agents.ts`). No Claude Code form is kept |
    | Claude Code's permission check (settings.json allow/deny/ask for every tool, the working-directory sandbox, path safety, the auto mode classifier for calls the rules leave undecided) | Off: `bypassPermissions`. The plugin's own checks still decide every call through the pi extension; an undecided call prompts | `FEAT-claude-auto-mode.md` (Claude models: Claude Code's server-side verdict through the bridge); `FEAT-auto-mode-classifier.md` (any model) |
    | Claude Code hooks (`~/.claude/settings.json`) | Off: the user's hooks exit at once in a bridge turn | Per hook, `AUDIT-hooks-pi.md` |
    | MCP servers | Blocked (`strictMcpConfig` defaults to true) | pi's own MCP support; `strictMcpConfig: false` |
    | Auto-memory | Off | `autoMemoryEnabled: true`; a pi package; drop |
    | Plan usage limits | The bridge reports them as `anthropic-ratelimit-unified-*` headers on `after_provider_response` | Own extension that forwards them with `setStatus` to `PiClient.usage_limit`; drop |
    | Tool names and schemas | pi's tools, named `mcp__custom-tools__<name>` | pi's built-in tools; own extension tools with Claude Code's names and schemas (the prefix stays) |
-   | System prompt | Claude Code's preset, then pi's prompt | Both; pi's only (`systemPromptPreset: false`); pi's base part replaced by `SYSTEM.md` |
+   | Claude Code's reminders | List Claude Code's own skills, plugins and slash commands from its user settings (`/commit`, `/slack:*`); none run under pi | A bridge option that loads none of them; accept |
    | Session data the chat does not show | Claude Code's session file keeps the system prompt (`prompt_snapshot`) and the context it adds to each turn (`environment`, `date`, `total_tokens_reminder`, `thinking_drop` attachments). pi's session file keeps pi's prompt sections and each thinking block's `thinkingSignature` (the encrypted full reasoning, which no client can decrypt; its size measures the hidden reasoning) | Harness (step 10) |
-   | Compaction that reads earlier reasoning | pi compacts by default: `serializeConversation` (`src/core/compaction/utils.ts`) sends the history to the summarizing model as plain text with thinking left out, so the summary cannot use earlier reasoning. Claude Code sends the conversation itself plus a summary instruction, so the summarizing model reads the replayed reasoning | `pi/compaction.ts`: Claude Code's summary request over the conversation itself |
    | Thinking across an instruction change | Measured through the bridge (pi 1.6.1, Haiku 5.5, one `pi -p` process per prompt): with an unchanged pi prompt, the bridge forks its Claude Code session each turn and every earlier thinking block is sent and kept. A changed pi prompt (context file, skill, tool set) makes the bridge import the history into a new Claude Code session; the API drops every earlier thinking block (`prefix_binding_mismatch`) and the turn misses the cache. Claude Code today keeps the session's first prompt (`prompt_snapshot` in the session file), so edits wait for a new chat | Own extension that freezes pi's prompt per session (`before_agent_start`, the first prompt kept with `pi.appendEntry`); accept the import |
 
 ### Harness and UI
