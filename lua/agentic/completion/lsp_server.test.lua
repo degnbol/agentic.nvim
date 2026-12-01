@@ -236,6 +236,7 @@ describe("agentic.completion.LspServer", function()
                 { name = "skill:review", description = "Review" },
                 { name = "skill:implement", description = "Implement" },
                 { name = "mcp:srv:tool", description = "Tool" },
+                { name = "skill:plan", description = "Plan skill" },
                 { name = "plan", description = "Create a plan" },
             }
             SlashCommands.setCommands(bufnr, commands)
@@ -252,16 +253,57 @@ describe("agentic.completion.LspServer", function()
         end
 
         it("offers the namespace once, not its commands", function()
-            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "/sk" })
-            local items = by_label(complete(handlers, bufnr, 0, 3, nil))
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "/" })
+            local items = by_label(complete(handlers, bufnr, 0, 1, "/"))
 
             assert.is_not_nil(items["skill:"])
             assert.equal("/skill:", items["skill:"].textEdit.newText)
-            assert.equal("2 commands", items["skill:"].detail)
+            assert.equal("3 commands", items["skill:"].detail)
             assert.equal(9, items["skill:"].kind) -- Module
             assert.is_nil(items["skill:review"])
             assert.is_not_nil(items["plan"])
             assert.equal(14, items["plan"].kind) -- Keyword
+        end)
+
+        it("matches deeper commands at /sk by last segment only", function()
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "/sk" })
+            local items = by_label(complete(handlers, bufnr, 0, 3, nil))
+
+            assert.is_not_nil(items["skill:"])
+            assert.equal("review", items["skill:review"].filterText)
+        end)
+
+        it("offers a word once when a deeper command ends in it", function()
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "use pl" })
+            local result = complete(handlers, bufnr, 0, 6, nil)
+
+            local n_plan = 0
+            for _, item in ipairs(result.items) do
+                if item.textEdit.newText == "plan" then
+                    n_plan = n_plan + 1
+                end
+            end
+            assert.equal(1, n_plan)
+        end)
+
+        it("offers deeper commands by last segment, scored lower", function()
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "/impl" })
+            local items = by_label(complete(handlers, bufnr, 0, 5, nil))
+
+            local implement = items["skill:implement"]
+            assert.equal("implement", implement.filterText)
+            assert.equal("/skill:implement", implement.textEdit.newText)
+            assert.is_true(implement.score_offset < items["plan"].score_offset)
+            assert.equal("tool", items["mcp:srv:tool"].filterText)
+        end)
+
+        it("offers deeper commands below a typed namespace", function()
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "/mcp:to" })
+            local items = by_label(complete(handlers, bufnr, 0, 7, nil))
+
+            assert.equal("tool", items["srv:tool"].filterText)
+            assert.equal("/mcp:srv:tool", items["srv:tool"].textEdit.newText)
+            assert.is_nil(items["skill:implement"])
         end)
 
         it("offers nested namespaces one level at a time", function()
@@ -287,6 +329,7 @@ describe("agentic.completion.LspServer", function()
             vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "use sk" })
             local items = by_label(complete(handlers, bufnr, 0, 6, nil))
             assert.equal("skill:", items["skill:"].textEdit.newText)
+            assert.equal("review", items["review"].textEdit.newText)
             assert.is_nil(items["skill:review"])
 
             vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "use skill:" })
@@ -315,7 +358,7 @@ describe("agentic.completion.LspServer", function()
             local items = by_label(complete(handlers, bufnr, 0, 7, ":"))
 
             assert.are.same(
-                { "implement", "review" },
+                { "implement", "plan", "review" },
                 vim.fn.sort(vim.tbl_keys(items))
             )
             local review = items["review"]

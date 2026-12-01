@@ -60,22 +60,25 @@ local function segment_candidates(commands, namespace)
     return candidates
 end
 
+--- blink.cmp score offset for a deeper command matched by its last
+--- segment, so that it ranks below the commands one level down on an equal
+--- match.
+local DEEP_COMMAND_SCORE_OFFSET = -3
+
 --- Completion items for the commands one level below the namespace in
---- `typed` (see `segment_candidates`). Each item replaces `range` with
---- `insert_prefix` and the full name.
+--- `typed`. Once a segment is partly typed, the deeper commands are also
+--- offered, matched by their last segment and scored lower: `impl` finds
+--- `skill:implement`. Each item replaces `range`: as a command, with `/` and
+--- the full name; as a word, with the full name, or for a deeper command its
+--- last segment (`implement`).
 --- @param commands agentic.SlashCommand[]
 --- @param typed string command name text before the cursor
 --- @param range table LSP range the item replaces
---- @param insert_prefix string text inserted before the name
+--- @param as_command boolean insert a `/command`, not a word
 --- @param score_offset integer|nil blink.cmp score adjustment
 --- @return table[]
-local function command_items(
-    commands,
-    typed,
-    range,
-    insert_prefix,
-    score_offset
-)
+local function command_items(commands, typed, range, as_command, score_offset)
+    local insert_prefix = as_command and "/" or ""
     local namespace = typed:match("^(.*:)") or ""
     --- @type table[]
     local items = {}
@@ -90,6 +93,35 @@ local function command_items(
             score_offset = score_offset,
             textEdit = { range = range, newText = insert_prefix .. cmd.word },
         })
+    end
+    if #typed == #namespace then
+        return items
+    end
+    -- As words, a deeper `skill:plan` and a top-level `plan` insert the same.
+    --- @type table<string, boolean>
+    local inserted = {}
+    for _, item in ipairs(items) do
+        inserted[item.textEdit.newText] = true
+    end
+    for _, cmd in ipairs(commands) do
+        local name = cmd.word:sub(#namespace + 1)
+        local segment = name:match("[^:]*$")
+        local new_text = as_command and "/" .. cmd.word or segment
+        if
+            vim.startswith(cmd.word, namespace)
+            and name:find(":")
+            and not inserted[new_text]
+        then
+            inserted[new_text] = true
+            table.insert(items, {
+                label = as_command and name or segment,
+                kind = CompletionItemKind.Keyword,
+                detail = cmd.menu,
+                filterText = segment,
+                score_offset = (score_offset or 0) + DEEP_COMMAND_SCORE_OFFSET,
+                textEdit = { range = range, newText = new_text },
+            })
+        end
     end
     return items
 end
@@ -125,7 +157,7 @@ local function get_slash_completions(bufnr, line_text, cursor_col, cursor_line)
             start = { line = cursor_line, character = slash_col },
             ["end"] = { line = cursor_line, character = cursor_col },
         },
-        "/",
+        true,
         5
     )
 end
@@ -156,7 +188,7 @@ local function get_slash_word_completions(
     return command_items(States.getSlashCommands(bufnr), word, {
         start = { line = cursor_line, character = cursor_col - #word },
         ["end"] = { line = cursor_line, character = cursor_col },
-    }, "")
+    }, false)
 end
 
 --- Entries to hide from @ directory listings.
