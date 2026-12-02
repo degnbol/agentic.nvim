@@ -1,110 +1,113 @@
-local PiPermission = require("agentic.pi.pi_permission")
 local assert = require("tests.helpers.assert")
-
---- @param call table
-local function select_request(call)
-    return {
-        type = "extension_ui_request",
-        id = "u1",
-        method = "select",
-        title = PiPermission.TITLE_PREFIX .. vim.json.encode(call),
-        options = PiPermission.OPTION_IDS,
-    }
-end
+local PiPermission = require("agentic.pi.pi_permission")
 
 describe("agentic.pi.PiPermission", function()
-    describe("parse", function()
-        it("reads the call from the extension's select", function()
-            local call = PiPermission.parse(select_request({
-                toolCallId = "c1",
-                toolName = "bash",
-                input = { command = "ls" },
-                cwd = "/w",
-            }))
-            assert.same({
-                toolCallId = "c1",
-                toolName = "bash",
-                input = { command = "ls" },
-                cwd = "/w",
-            }, call)
+    --- @type agentic.pi.PiPermission.Request
+    local record = {
+        toolCallId = "call-1",
+        toolName = "edit",
+        input = { path = "src/a.lua", edits = {} },
+        cwd = "/repo",
+        causes = { { code = "grant", text = "the grant check", subject = "x" } },
+    }
+
+    --- The prompt the extension opens after a request record.
+    --- @param options string[]|nil
+    --- @return table request An `extension_ui_request`
+    local function prompt(options)
+        return {
+            type = "extension_ui_request",
+            id = "ui-1",
+            method = "select",
+            title = "Allow edit: src/a.lua",
+            options = options or {
+                "Allow once",
+                "Allow always",
+                "Reject once",
+                "Reject always",
+            },
+        }
+    end
+
+    describe("is_prompt", function()
+        it("pairs a select with the labels and a request record", function()
+            assert.is_true(PiPermission.is_prompt(prompt(), record))
         end)
 
-        it("drops a cwd that is not a string", function()
-            local call = PiPermission.parse(select_request({
-                toolCallId = "c1",
-                toolName = "bash",
-                input = { command = "ls" },
-                cwd = 1,
-            }))
-            assert.is_nil(call and call.cwd)
+        it("is false without a request record", function()
+            assert.is_false(PiPermission.is_prompt(prompt(), nil))
         end)
 
-        it("is nil for another extension's dialogs", function()
-            assert.is_nil(PiPermission.parse({
-                method = "select",
-                title = "Allow dangerous command?",
-                options = { "Allow", "Block" },
-            }))
-            assert.is_nil(PiPermission.parse({
-                method = "confirm",
-                title = PiPermission.TITLE_PREFIX .. "{}",
-            }))
+        it("is false for another extension's select", function()
+            assert.is_false(
+                PiPermission.is_prompt(prompt({ "Yes", "No" }), record)
+            )
         end)
     end)
 
     describe("to_request", function()
         it("resolves the path and offers the four options", function()
-            local request = PiPermission.to_request("s1", {
-                toolCallId = "c1",
-                toolName = "edit",
-                input = { path = "a.lua", edits = {} },
-            }, "/w")
+            local request = PiPermission.to_request("s1", record)
+
             assert.equal("s1", request.sessionId)
             assert.same({
-                toolCallId = "c1",
+                toolCallId = "call-1",
                 kind = "edit",
-                rawInput = { path = "/w/a.lua", edits = {} },
+                rawInput = { path = "/repo/src/a.lua", edits = {} },
             }, request.toolCall)
             assert.same(
-                PiPermission.OPTION_IDS,
-                vim.tbl_map(function(o)
-                    return o.kind
+                { "allow_once", "allow_always", "reject_once", "reject_always" },
+                vim.tbl_map(function(option)
+                    return option.kind
                 end, request.options)
             )
-            assert.is_nil(request.safeguard)
-            assert.equal("/w", request.cwd)
-        end)
-
-        it("takes the call's cwd over the session's", function()
-            local request = PiPermission.to_request("s1", {
-                toolCallId = "c1",
-                toolName = "edit",
-                input = { path = "a.lua", edits = {} },
-                cwd = "/call",
-            }, "/w")
-            assert.equal("/call", request.cwd)
-            assert.equal("/call/a.lua", request.toolCall.rawInput.path)
-        end)
-
-        it("carries the call's auto mode verdict", function()
-            local call = PiPermission.parse(select_request({
-                toolCallId = "c1",
-                toolName = "bash",
-                input = { command = "ls" },
-                safeguard = { outcome = "not_flagged" },
-            })) --[[@as agentic.pi.PiPermission.Call]]
-            local request = PiPermission.to_request("s1", call, "/w")
-            assert.same({ outcome = "not_flagged" }, request.safeguard)
+            assert.same(record.causes, request.causes)
+            assert.equal("/repo", request.cwd)
+            assert.equal("src/a.lua", record.input.path)
         end)
     end)
 
     describe("to_response", function()
-        it("answers the option, or cancels", function()
+        it("answers with the option's label, or cancels", function()
             assert.same(
-                { value = "reject_once" },
-                PiPermission.to_response("reject_once")
+                { value = "Allow always" },
+                PiPermission.to_response("allow_always")
             )
             assert.same({ cancelled = true }, PiPermission.to_response(nil))
+            assert.same(
+                { cancelled = true },
+                PiPermission.to_response("plan_implement")
+            )
+        end)
+    end)
+
+    describe("shell_facts", function()
+        --- @param input table
+        --- @return agentic.pi.PiPermission.Decision
+        local function decision(input)
+            return {
+                toolCallId = "c",
+                allow = true,
+                causes = {},
+                input = input,
+                readOnly = true,
+                leaves = { { name = "ls", argv = {}, argvDynamic = {} } },
+                effects = {},
+            }
+        end
+
+        it("gives what the decision found in a shell call", function()
+            assert.same({
+                read_only = true,
+                leaves = { { name = "ls", argv = {}, argvDynamic = {} } },
+                effects = {},
+            }, PiPermission.shell_facts(
+                decision({ command = "ls" })
+            ))
+        end)
+
+        it("is nil for a call that is not a shell call", function()
+            assert.is_nil(PiPermission.shell_facts(decision({ path = "a" })))
         end)
     end)
 end)

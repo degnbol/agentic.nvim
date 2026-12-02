@@ -103,12 +103,15 @@ describe("agentic.ui.AgentView", function()
         --- @param call_causes agentic.PermissionCause[]|nil
         --- @return agentic.ui.MessageWriter.ToolCallBlock written
         local function write(kind, argument, call_causes)
-            local call =
-                { tool_call_id = "t1", kind = kind, argument = argument }
+            local call = {
+                tool_call_id = "t1",
+                kind = kind,
+                argument = argument,
+                causes = call_causes,
+            }
             return view:write_tool_call(
                 history,
-                call --[[@as agentic.ui.MessageWriter.ToolCallBlock]],
-                call_causes
+                call --[[@as agentic.ui.MessageWriter.ToolCallBlock]]
             )
         end
 

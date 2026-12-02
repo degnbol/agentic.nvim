@@ -53,36 +53,14 @@ function M.split_read_range(message, kind)
     return split
 end
 
---- The line of each rejecting cause code.
---- @type table<agentic.PermissionCauseCode, string>
-local REJECTION_LINES = {
-    ["prompt-reject"] = "Rejected at the prompt",
-    ["session-reject"] = "Rejected for this session",
-    deny = "Rejected by a permission rule",
-    ["glob-deny"] = "Rejected by a permission rule",
-    ["prompt-cancel"] = "Cancelled at the prompt",
-}
-
---- The line saying why the plugin rejected a call: that of the first
---- rejecting cause in `causes`.
---- @param causes agentic.PermissionCause[]|nil
---- @return string|nil line nil when no cause rejected the call
-function M.causes_line(causes)
-    for _, cause in ipairs(causes or {}) do
-        local line = REJECTION_LINES[cause.code]
-        if line then
-            return line
-        end
-    end
-    return nil
-end
-
---- The line saying why a call was rejected before it ran: the plugin's, from
---- `causes`, else the provider's `rejection`.
+--- The line saying why a call was rejected before it ran: the first line
+--- of the provider's reason. For a call the permission extension rejected,
+--- that is the line `rejectReason` (`pi/permissions/records.ts`) gives its
+--- first cause.
 --- @param call agentic.ui.MessageWriter.ToolCallBase
 --- @return string|nil line nil when the call was not rejected
 function M.rejection_line(call)
-    return M.causes_line(call.causes) or call.rejection
+    return call.rejection
 end
 
 --- Whether a call ran: it is `completed`, or `failed` with no rejection line.

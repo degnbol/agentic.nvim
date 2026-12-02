@@ -3,7 +3,6 @@ local SessionRegistry = require("agentic.session_registry")
 local SessionResume = require("agentic.session_resume")
 local Object = require("agentic.utils.object")
 local WidgetLayout = require("agentic.ui.widget_layout")
-local PermissionStructured = require("agentic.utils.permission_structured")
 local Logger = require("agentic.utils.logger")
 
 --- @class agentic.Agentic
@@ -228,7 +227,6 @@ function Agentic.setup(opts)
             { title = "Agentic: user config merge error" }
         )
     end
-    PermissionStructured.validate_auto_approve_tier()
     WidgetLayout.validate_stack()
 end
 

@@ -74,34 +74,6 @@ describe("agentic.Theme", function()
             assert.equal("Normal", link_of(Theme.HL_GROUPS.GLYPH_USER))
         end)
 
-        it("strikes the off-glyph in the user glyph's foreground", function()
-            vim.api.nvim_set_hl(0, "Prompt", { fg = "#abcdef" })
-
-            Theme.setup()
-
-            local off =
-                vim.api.nvim_get_hl(0, { name = Theme.HL_GROUPS.GLYPH_OFF })
-            assert.equal(tonumber("abcdef", 16), off.fg)
-            assert.is_true(off.strikethrough)
-        end)
-
-        it(
-            "trades the strikethrough for a colour the source cannot give",
-            function()
-                -- A colorscheme leaving Normal to the terminal resolves to no
-                -- foreground, and an attribute-only group would fall through to
-                -- SignColumn — dimmer than the glyph this one pairs with.
-                vim.api.nvim_set_hl(0, "Normal", {})
-
-                Theme.setup()
-
-                assert.equal(
-                    Theme.HL_GROUPS.GLYPH_USER,
-                    link_of(Theme.HL_GROUPS.GLYPH_OFF)
-                )
-            end
-        )
-
         -- The colorscheme need not have cleared for the second setup to take
         -- effect: `default = true` is a no-op on a group that still exists, so
         -- a group resolved before the scheme loaded would otherwise keep that

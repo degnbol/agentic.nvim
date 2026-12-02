@@ -179,23 +179,13 @@ describe("SideRecords.write", function()
             )
         end)
 
-        it("is the leading path, the outcome, then the duration", function()
+        it("is the command, the outcome, then the duration", function()
             assert.equal(
-                "`/tmp/h/allow.sh` · allowed · 179 ms",
+                "`/tmp/h/allow.sh --quiet` · allowed · 179 ms",
                 title_of({
                     command = "/tmp/h/allow.sh --quiet",
                     outcome = "allowed",
                     duration_ms = 179,
-                })
-            )
-        end)
-
-        it("shortens a path under the home directory", function()
-            assert.equal(
-                "`~/hooks/guard.sh` · blocked",
-                title_of({
-                    command = vim.env.HOME .. "/hooks/guard.sh",
-                    outcome = "blocked",
                 })
             )
         end)
@@ -270,7 +260,7 @@ describe("SideRecords.write", function()
         assert.same({ "ctx" }, written[1].body)
         assert.same({
             {
-                text = "`/hooks/a guard.sh` · 61 ms",
+                text = "`'/hooks/a guard.sh'` · 61 ms",
                 tool_call_id = "toolu_1",
                 failed = false,
             },

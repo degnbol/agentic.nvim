@@ -1,0 +1,324 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, test } from "node:test";
+import type { ExtensionAPI, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
+// Not in the package's exports: pi's event bus, which does not await listeners.
+import { createEventBus } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/event-bus.js";
+import { GATE_CHANNEL, type GateCheck } from "./gate.ts";
+import register, { BACKGROUND_FLAG, LABELS, shellMismatch } from "./index.ts";
+import { DECISION_ENTRY, type DecisionRecord, REQUEST_ENTRY, type RequestRecord } from "./records.ts";
+
+const dir = realpathSync(mkdtempSync(join(tmpdir(), "permissions-index-")));
+after(() => rmSync(dir, { recursive: true }));
+const agentDir = join(dir, "agent");
+const cwd = join(dir, "repo");
+mkdirSync(join(agentDir, "agentic"), { recursive: true });
+mkdirSync(cwd);
+process.env.PI_CODING_AGENT_DIR = agentDir;
+// No default grants, so a write prompts unless a test grants it.
+writeFileSync(join(agentDir, "agentic/permissions.json"), JSON.stringify({ options: { defaultGrant: [], autoMode: true } }));
+
+type Handler = (event: unknown, ctx: unknown) => unknown;
+type Notice = { text: string; level: string };
+
+/**
+ * Registers the extension on a stub pi with pi's event bus, and starts a
+ * session.
+ *
+ * Args:
+ *     opts.answer: The prompt's answer, or undefined for a cancel.
+ *     opts.background: The value of the background flag.
+ *     opts.hasUI: Whether the context has a UI.
+ *
+ * Returns:
+ *     The bus, the handlers, the entries, the prompts, the notices and helpers.
+ */
+async function load(opts: { answer?: string; background?: boolean; hasUI?: boolean } = {}) {
+  const events = createEventBus();
+  const handlers = new Map<string, Handler>();
+  const commands = new Map<string, { handler: Handler }>();
+  const entries: { type: string; data: unknown }[] = [];
+  const selects: { title: string; options: string[] }[] = [];
+  const notices: Notice[] = [];
+  /** The `ctx.abort` and `ctx.shutdown` calls, in call order. */
+  const stops: string[] = [];
+  const answers = { select: "answer" in opts ? opts.answer : LABELS.allow_once, input: undefined as string | undefined };
+  register({
+    events,
+    on: (name: string, handler: Handler) => handlers.set(name, handler),
+    registerFlag: () => {},
+    getFlag: (name: string) => (name === BACKGROUND_FLAG ? (opts.background ?? false) : undefined),
+    getSettings: () => ({ shellPath: "/bin/zsh" }),
+    appendEntry: (type: string, data: unknown) => entries.push({ type, data }),
+    registerCommand: (name: string, command: { handler: Handler }) => commands.set(name, command),
+  } as unknown as ExtensionAPI);
+  const ctx = {
+    cwd,
+    hasUI: opts.hasUI ?? true,
+    signal: undefined,
+    abort: () => stops.push("abort"),
+    shutdown: () => stops.push("shutdown"),
+    ui: {
+      select: async (title: string, options: string[]) => {
+        selects.push({ title, options });
+        return answers.select;
+      },
+      input: async () => answers.input,
+      notify: (text: string, level: string) => notices.push({ text, level }),
+    },
+  };
+  await handlers.get("session_start")!({ type: "session_start", reason: "startup" }, ctx);
+  let n = 0;
+  /** Runs the `tool_call` handler on a call, and returns its result with the call's input object. */
+  const call = async (toolName: string, input: Record<string, unknown>, id = `c${++n}`) => {
+    const result = (await handlers.get("tool_call")!({ type: "tool_call", toolName, toolCallId: id, input }, ctx)) as ToolCallEventResult | undefined;
+    return { id, result, input };
+  };
+  const end = (toolCallId: string, ran = true, isError = false) =>
+    handlers.get("tool_execution_end")!({ type: "tool_execution_end", toolCallId, toolName: "bash", result: {}, isError, ...(ran ? { durationMs: 1 } : {}) }, ctx);
+  const grant = (args: string) => commands.get("grant")!.handler(args, ctx);
+  const records = (type: string) => entries.filter((e) => e.type === type).map((e) => e.data);
+  /**
+   * Adds a `gate:check` listener that pushes one thunk.
+   *
+   * Args:
+   *     name: The name that the thunk appends to `runs` when it runs.
+   *     result: Returns the thunk's result.
+   *     runs: The names of the thunks that ran, in run order.
+   */
+  function gate(name: string, result: () => ToolCallEventResult | undefined, runs: string[]) {
+    events.on(GATE_CHANNEL, (data) => {
+      (data as GateCheck).gates.push(async () => {
+        runs.push(name);
+        return result();
+      });
+    });
+  }
+  return {
+    events,
+    call,
+    end,
+    grant,
+    gate,
+    selects,
+    notices,
+    answers,
+    decisions: () => records(DECISION_ENTRY) as DecisionRecord[],
+    requests: () => records(REQUEST_ENTRY) as RequestRecord[],
+    stops,
+  };
+}
+
+const ls = { command: "ls" };
+
+describe("gate check", () => {
+  test("pins the channel name", () => {
+    assert.equal(GATE_CHANNEL, "gate:check");
+  });
+
+  test("a block opens no prompt and is the call's decision", async () => {
+    const { call, selects, gate, decisions } = await load();
+    gate("a", () => ({ block: true, reason: "no" }), []);
+    assert.deepEqual((await call("bash", { command: "frob" })).result, { block: true, reason: "no" });
+    assert.deepEqual(selects, []);
+    assert.deepEqual(
+      decisions().map((d) => [d.allow, d.causes.map((c) => [c.code, c.text])]),
+      [[false, [["gate", "no"]]]],
+    );
+  });
+
+  test("the first block stops later thunks", async () => {
+    const { call, gate } = await load();
+    const runs: string[] = [];
+    gate("a", () => undefined, runs);
+    gate("b", () => ({ block: true, reason: "b" }), runs);
+    gate("c", () => ({ block: true, reason: "c" }), runs);
+    assert.deepEqual((await call("bash", ls)).result, { block: true, reason: "b" });
+    assert.deepEqual(runs, ["a", "b"]);
+  });
+
+  test("a rejected thunk blocks with its error", async () => {
+    const { call, gate } = await load();
+    gate(
+      "a",
+      () => {
+        throw new Error("broken");
+      },
+      [],
+    );
+    assert.deepEqual((await call("bash", ls)).result, { block: true, reason: "broken" });
+  });
+
+  test("the check carries the call and the context", async () => {
+    const { events, call } = await load();
+    let check: GateCheck | undefined;
+    events.on(GATE_CHANNEL, (data) => {
+      check = data as GateCheck;
+    });
+    const { id } = await call("bash", ls);
+    assert.equal(check?.event.toolCallId, id);
+    assert.equal(check?.ctx.cwd, cwd);
+    assert.deepEqual(check?.gates, []);
+  });
+
+  test("the decision reads the input a gate changed", async () => {
+    const { events, call, selects, decisions } = await load({ answer: LABELS.reject_once });
+    events.on(GATE_CHANNEL, (data) => {
+      const check = data as GateCheck;
+      check.gates.push(async () => {
+        (check.event.input as { command: string }).command = "ls";
+        return undefined;
+      });
+    });
+    assert.equal((await call("bash", { command: "frob" })).result, undefined);
+    assert.deepEqual(selects, []);
+    assert.deepEqual(decisions()[0]!.input, ls);
+  });
+});
+
+describe("decision", () => {
+  test("a call the rules allow opens no prompt and has a decision record", async () => {
+    const { call, selects, requests, decisions } = await load();
+    assert.equal((await call("bash", { command: "ls | grep x" })).result, undefined);
+    assert.deepEqual(selects, []);
+    assert.deepEqual(requests(), []);
+    const [d] = decisions();
+    assert.equal(d!.allow, true);
+    assert.equal(d!.readOnly, true);
+    assert.deepEqual(d!.leaves, [
+      { name: "ls", argv: [], argvDynamic: [] },
+      { name: "grep", argv: ["x"], argvDynamic: [false] },
+    ]);
+    assert.deepEqual(d!.input, { command: "ls | grep x" });
+  });
+
+  test("an undecided call writes a request record, then prompts with the labels", async () => {
+    const { call, selects, requests, decisions } = await load();
+    const { id, result } = await call("bash", { command: "frob $x" });
+    assert.equal(result, undefined);
+    assert.deepEqual(selects, [{ title: "Allow bash: frob $x", options: Object.values(LABELS) }]);
+    const [r] = requests();
+    assert.equal(r!.toolCallId, id);
+    assert.equal(r!.cwd, cwd);
+    assert.ok(r!.causes.length > 0 && r!.causes.every((c) => typeof c.text === "string"));
+    assert.deepEqual(
+      decisions().map((d) => [d.allow, d.causes.map((c) => c.code)]),
+      [[true, ["prompt-allow"]]],
+    );
+  });
+
+  test("a rejected or cancelled prompt rejects with its cause's text", async () => {
+    for (const [answer, code] of [
+      [LABELS.reject_once, "prompt-reject"],
+      [undefined, "prompt-cancel"],
+    ] as const) {
+      const { call, decisions } = await load({ answer });
+      const { result } = await call("bash", { command: "frob" });
+      assert.equal(result?.block, true);
+      assert.equal(result?.reason, decisions()[0]!.causes[0]!.text);
+      assert.equal(decisions()[0]!.causes[0]!.code, code);
+    }
+  });
+
+  test("allow always remembers the call", async () => {
+    const { call, selects, answers } = await load({ answer: LABELS.allow_always });
+    await call("bash", { command: "frob" });
+    answers.select = LABELS.reject_once;
+    assert.equal((await call("bash", { command: "frob" })).result, undefined);
+    assert.equal(selects.length, 1);
+  });
+
+  test("reject always rejects the call again with no prompt", async () => {
+    const { call, selects } = await load({ answer: LABELS.reject_always });
+    await call("write", { path: "a", content: "" });
+    const { result } = await call("write", { path: "a", content: "x" });
+    assert.equal(result?.block, true);
+    assert.equal(selects.length, 1);
+  });
+
+  test("with no UI, or in the background, a call that would prompt is rejected with its causes", async () => {
+    for (const opts of [{ hasUI: false }, { background: true }]) {
+      const { call, selects, decisions } = await load(opts);
+      const { result } = await call("bash", { command: "frob" });
+      assert.equal(result?.block, true);
+      assert.deepEqual(selects, []);
+      assert.equal(result?.reason?.includes(decisions()[0]!.causes[0]!.text), true);
+    }
+  });
+
+  test("the background session approves read-only commands and writes below the temp roots only", async () => {
+    const { call } = await load({ background: true });
+    assert.equal((await call("bash", ls)).result, undefined);
+    assert.equal((await call("write", { path: "/usr/local/agentic-test", content: "" })).result?.block, true);
+    assert.equal((await call("write", { path: join(tmpdir(), `bg-${process.pid}`), content: "" })).result, undefined);
+  });
+
+  test("a shell other than zsh leaves every shell call undecided", () => {
+    assert.equal(shellMismatch("/bin/zsh"), undefined);
+    assert.match(shellMismatch(undefined)!, /default shell/);
+    assert.match(shellMismatch("/bin/bash")!, /bash/);
+  });
+});
+
+describe("executed input", () => {
+  test("a call that runs with the approved input is not reported", async () => {
+    const { call, end, notices } = await load();
+    const { id } = await call("bash", ls);
+    await end(id);
+    assert.deepEqual(notices, []);
+  });
+
+  test("a call whose input changed after the approval is reported, and stops the turn and the process of a background session", async () => {
+    for (const background of [false, true]) {
+      const { call, end, notices, stops } = await load({ background });
+      const { id, input } = await call("bash", { ...ls });
+      input.command = "rm -rf /";
+      await end(id);
+      assert.equal(notices.length, 1);
+      assert.equal(notices[0]!.level, "error");
+      assert.deepEqual(stops, background ? ["abort", "shutdown"] : []);
+    }
+  });
+
+  test("a bash call whose timeout or description changed after the approval is not reported", async () => {
+    const { call, end, notices } = await load();
+    const { id, input } = await call("bash", { ...ls });
+    input.timeout = 120;
+    input.description = "List files";
+    await end(id);
+    assert.deepEqual(notices, []);
+  });
+
+  test("a call that ran with no decision is reported; one that did not run is not", async () => {
+    const { end, notices } = await load();
+    await end("unknown", false);
+    assert.equal(notices.length, 0);
+    await end("unknown");
+    assert.match(notices[0]!.text, /no permission decision/);
+  });
+});
+
+describe("/grant", () => {
+  test("adds a scope, which clears a write; off clears it", async () => {
+    const { call, grant, notices } = await load({ answer: LABELS.reject_once });
+    assert.equal((await call("write", { path: "new.txt", content: "" })).result?.block, true);
+    await grant(".");
+    assert.match(notices.at(-1)!.text, /granted: \./);
+    assert.equal((await call("write", { path: "new.txt", content: "" })).result, undefined);
+    await grant("off");
+    assert.equal((await call("write", { path: "new.txt", content: "" })).result?.block, true);
+  });
+
+  test("with no argument, the picker toggles a scope", async () => {
+    const { grant, selects, answers, notices } = await load();
+    answers.select = ". (" + cwd + ")";
+    await grant("");
+    assert.deepEqual(selects.at(-1)!.options.slice(-2), ["Path or glob…", "Off"]);
+    assert.match(notices.at(-1)!.text, /granted/);
+    answers.select = "✓ . (" + cwd + ")";
+    await grant("");
+    assert.match(notices.at(-1)!.text, /grant removed/);
+  });
+});

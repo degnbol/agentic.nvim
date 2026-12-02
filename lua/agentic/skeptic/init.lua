@@ -198,9 +198,6 @@ function Skeptic:_start(spec)
         kind = "skeptic",
         cwd = session:cwd(),
         widget = session.widget,
-        get_config_dir = function()
-            return session.agent:claude_config_dir()
-        end,
         turn_timeout_ms = cfg.turn_timeout_ms,
         max_refusals = cfg.max_refusals,
         refusal_text = Prompts.text("refusal"),

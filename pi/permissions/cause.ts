@@ -23,6 +23,7 @@ export type CauseCode =
   | "unparsed"
   | "tier"
   | "opaque-write"
+  | "gate"
   | "error";
 
 /** Text for the agent, per code, for a cause with no `detail`. */
@@ -51,6 +52,7 @@ const CAUSE_TEXT: Record<CauseCode, string> = {
   unparsed: "the command, or code it runs, does not parse",
   tier: "the auto-approval tier does not cover commands of its kind",
   "opaque-write": "it writes a file whose path the check cannot name",
+  gate: "a gate of another extension blocked it",
   error: "the permission check failed",
 };
 

@@ -16,6 +16,7 @@ checks=(
 	ts_check ts-check
 	ts_test ts-test
 	ts_lint ts-lint
+	pi_dist pi-dist-check
 	plans plan-index-check
 )
 

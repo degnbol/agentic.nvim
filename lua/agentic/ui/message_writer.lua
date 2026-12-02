@@ -195,6 +195,7 @@ end
 --- @field skill_path? string Absolute path to the SKILL.md a Skill call loaded, verified to exist when it was resolved. Absent when no root held the skill.
 --- @field subagent? agentic.ui.MessageWriter.SubagentInfo Set on a subagent's block in its parent's view
 --- @field causes? agentic.PermissionCause[] What let the call run or stopped it; nil when the provider decided
+--- @field shell_facts? agentic.ShellFacts What the permission decision of a shell call found in it
 --- @field rejection? string One line from the provider saying why the call was rejected before it ran
 --- @field ended_as? string How the run holding the call ended while the call was open: `interrupted` for a stop, else a `CanonicalToolCall.stop_reason_word`. Shown when the call fails
 --- @field background_job_id? string Id the provider gave the command when it went to the background
@@ -2008,8 +2009,8 @@ end
 --- @return agentic.ui.MessageWriter.NoticeLayout
 function MessageWriter:_notice_layout(notice)
     -- Never wrapped or truncated: an ATX heading has to stay on one row, and
-    -- the title is the notice's whole record of the command — for `/grant` the
-    -- part that would be cut is the scope path it exists to report. Under
+    -- the title is the notice's whole record of the command, and the part
+    -- that would be cut can be the path it exists to report. Under
     -- `nowrap`, a title wider than the chat window runs past its edge and is
     -- reached by scrolling horizontally.
     local lines = { "## " .. notice.title, notice.detail }
@@ -2481,8 +2482,7 @@ end
 --- While the last error is the last thing written in its turn, the line is a
 --- response to it (when queued prompts send, a returned prompt) and goes dimmed,
 --- with no sign, directly under the error and any responses already there.
---- Otherwise it is a standalone notice (a rejected `/grant` scope, a
---- truncated queue): its own block, in the error style, with no region.
+--- Otherwise it is a standalone notice (a truncated queue): its own block, in the error style, with no region.
 --- @param text string The action hint text (e.g. "Prompt returned to the input.")
 function MessageWriter:write_error_action(text)
     self:flush_thought_run()

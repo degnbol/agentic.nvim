@@ -42,26 +42,26 @@ describe("agentic.AgentInstance", function()
             local Logger = require("agentic.utils.logger")
 
             --- @type TestStub
-            local env_stub
+            local args_stub
             --- @type TestStub
             local notify_stub
 
             before_each(function()
-                env_stub = spy.stub(PiClient, "unattended_env")
-                env_stub:returns({ FOO = "1" })
+                args_stub = spy.stub(PiClient, "unattended_args")
+                args_stub:returns({ "--background" })
                 notify_stub = spy.stub(Logger, "notify")
             end)
 
             after_each(function()
                 notify_stub:revert()
-                env_stub:revert()
+                args_stub:revert()
             end)
 
-            it("gets its own client with the merged env", function()
-                local saved_env = Config.pi.env
-                Config.pi.env = { BAR = "2" }
+            it("gets its own client with the added arguments", function()
+                local saved_args = Config.pi.args
+                Config.pi.args = { "--bar" }
                 MiniTest.finally(function()
-                    Config.pi.env = saved_env
+                    Config.pi.args = saved_args
                 end)
                 local before = vim.deepcopy(Config.pi)
                 local plain = AgentInstance.get_instance()
@@ -71,31 +71,34 @@ describe("agentic.AgentInstance", function()
                 assert.equal("pi", unattended.provider_name)
                 assert.is_true(rawequal(plain, AgentInstance.get_instance()))
                 local config = new_stub.calls[2][2]
-                assert.same({ BAR = "2", FOO = "1" }, config.env)
+                assert.same({ "--bar", "--background" }, config.args)
                 assert.same(before, Config.pi)
             end)
 
-            it("asks for the env once", function()
+            it("asks for the arguments once", function()
                 local first = AgentInstance.get_instance(nil, true)
                 local second = AgentInstance.get_instance(nil, true)
 
                 assert.is_true(rawequal(first, second))
-                assert.spy(env_stub).was.called(1)
+                assert.spy(args_stub).was.called(1)
             end)
 
-            it("notifies and returns nil when the env fails", function()
-                env_stub:invokes(function()
-                    return nil, "no extension"
-                end)
-                local on_ready = spy.new(function() end)
+            it(
+                "notifies and returns nil when there are no arguments",
+                function()
+                    args_stub:invokes(function()
+                        return nil, "no extension"
+                    end)
+                    local on_ready = spy.new(function() end)
 
-                local client = AgentInstance.get_instance(on_ready, true)
+                    local client = AgentInstance.get_instance(on_ready, true)
 
-                assert.is_nil(client)
-                assert.spy(on_ready).was.called(0)
-                assert.spy(notify_stub).was.called(1)
-                assert.spy(new_stub).was.called(0)
-            end)
+                    assert.is_nil(client)
+                    assert.spy(on_ready).was.called(0)
+                    assert.spy(notify_stub).was.called(1)
+                    assert.spy(new_stub).was.called(0)
+                end
+            )
         end)
 
         it("hands a cached client the callback to wait", function()
@@ -122,10 +125,10 @@ describe("agentic.AgentInstance", function()
                     stop = function() end,
                 }
             end)
-            local env_stub = spy.stub(PiClient, "unattended_env")
-            env_stub:returns({})
+            local args_stub = spy.stub(PiClient, "unattended_args")
+            args_stub:returns({})
             MiniTest.finally(function()
-                env_stub:revert()
+                args_stub:revert()
             end)
             local clients = {
                 AgentInstance.get_instance(),

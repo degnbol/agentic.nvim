@@ -1326,6 +1326,9 @@ describe("agentic.ui.ToolCallLayout", function()
             return rows
         end
 
+        --- The commands the permission extension reports read-only.
+        local READ_ONLY = { ["rg foo"] = true, ["rg foo | head"] = true }
+
         --- Layout of a zsh execute or a search block.
         --- @param kind "execute"|"search"
         --- @param command string
@@ -1341,6 +1344,13 @@ describe("agentic.ui.ToolCallLayout", function()
                 shell = "zsh",
                 body = body,
                 failure_reason = status == "failed" and body or nil,
+                shell_facts = kind == "execute"
+                        and {
+                            read_only = READ_ONLY[command] == true,
+                            leaves = {},
+                            effects = {},
+                        }
+                    or nil,
             }, 0, strwidth)
         end
 
@@ -1456,7 +1466,7 @@ describe("agentic.ui.ToolCallLayout", function()
     end)
 
     describe("rejected call", function()
-        local REJECTED = { { code = "prompt-reject" } }
+        local REJECTED = "Rejected at the prompt"
 
         it("folds a one-row command closed through the reason", function()
             local layout = Layout.build({
@@ -1465,7 +1475,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 argument = "rm -rf build",
                 status = "failed",
                 shell = "zsh",
-                causes = REJECTED,
+                rejection = REJECTED,
                 failure_reason = { "The user doesn't want to proceed." },
             }, 0)
 
@@ -1495,7 +1505,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 argument = "a\nb\nc",
                 status = "failed",
                 shell = "zsh",
-                causes = REJECTED,
+                rejection = REJECTED,
             }, 0)
 
             assert.equal("```zsh-foldnext", layout.lines[2])
@@ -1508,7 +1518,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = "execute",
                 argument = "rm x",
                 status = "pending",
-                causes = REJECTED,
+                rejection = REJECTED,
             }, 0)
 
             assert.same({
@@ -1565,7 +1575,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 argument = "/tmp/rej.lua",
                 status = "failed",
                 diff = { old = { "old" }, new = { "new" } },
-                causes = REJECTED,
+                rejection = REJECTED,
                 failure_reason = { "Denied." },
             }, 0)
 
@@ -1586,7 +1596,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = "fetch",
                 argument = "https://example.com",
                 status = "pending",
-                causes = { { code = "prompt-cancel" } },
+                rejection = "Cancelled at the prompt",
             }, 0)
 
             assert.same({
@@ -1808,6 +1818,65 @@ describe("agentic.ui.ToolCallLayout", function()
             return texts
         end
 
+        --- The simple commands of a test command line, as the permission
+        --- extension reports them: split at unquoted `|`, `;` and `&&`,
+        --- words split at unquoted blanks with quotes removed, and an
+        --- `xargs` replaced by the command it runs. Enough for these cases,
+        --- not a shell parser.
+        --- @param command string
+        --- @return agentic.ShellLeaf[]
+        local function leaves_of(command)
+            local leaves, words, word, quote = {}, {}, nil, nil
+            local function end_word()
+                if word then
+                    table.insert(words, word)
+                    word = nil
+                end
+            end
+            local function end_command()
+                end_word()
+                while words[1] == "xargs" do
+                    table.remove(words, 1)
+                end
+                if #words > 0 then
+                    local name = table.remove(words, 1)
+                    table.insert(leaves, {
+                        name = name,
+                        argv = words,
+                        argvDynamic = vim.tbl_map(function()
+                            return false
+                        end, words),
+                    })
+                end
+                words = {}
+            end
+            local i = 1
+            while i <= #command do
+                local c = command:sub(i, i)
+                if quote then
+                    if c == quote then
+                        quote = nil
+                    else
+                        word = word .. c
+                    end
+                elseif c == "'" or c == '"' then
+                    quote, word = c, word or ""
+                elseif c == "|" or c == ";" then
+                    end_command()
+                elseif command:sub(i, i + 1) == "&&" then
+                    end_command()
+                    i = i + 1
+                elseif c:match("%s") then
+                    end_word()
+                else
+                    word = (word or "") .. c
+                end
+                i = i + 1
+            end
+            end_command()
+            return leaves
+        end
+
         --- @param argument string
         --- @param body string[]
         --- @return { terms: string[], grep_parts: string[] }
@@ -1818,6 +1887,11 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = "execute",
                 argument = argument,
                 body = body,
+                shell_facts = {
+                    read_only = true,
+                    leaves = leaves_of(argument),
+                    effects = {},
+                },
             })
         end
 
@@ -1934,12 +2008,11 @@ describe("agentic.ui.ToolCallLayout", function()
         end)
 
         it("keeps a dollar before the closing quote of a pattern", function()
-            local ShellParse = require("agentic.utils.shell_parse")
             local GrepArgs = require("agentic.utils.grep_args")
-            local rec = ShellParse.extract_commands([[rg -v "^$"]])[1]
+            local leaf = leaves_of([[rg -v "^$"]])[1]
             assert.same(
                 { "^$" },
-                GrepArgs.parse(rec.name, rec.argv, rec.argv_dynamic).patterns
+                GrepArgs.parse(leaf.name, leaf.argv, leaf.argvDynamic).patterns
             )
             assert.same({}, execute_texts([[rg -v "^$"]], { "", "a" }).terms)
         end)

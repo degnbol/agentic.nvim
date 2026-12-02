@@ -9,7 +9,6 @@ local GrepOutput = require("agentic.utils.grep_output")
 local GrepRegex = require("agentic.utils.grep_regex")
 local JsonDisplay = require("agentic.utils.json_display")
 local MarkdownGuard = require("agentic.utils.markdown_guard")
-local PermissionRules = require("agentic.utils.permission_rules")
 local ShellFormat = require("agentic.utils.shell_format")
 local TextWrap = require("agentic.utils.text_wrap")
 local ToolCallDiff = require("agentic.ui.tool_call_diff")
@@ -491,7 +490,7 @@ local HEADS = {
                 lang = shell_fence_lang(call.argument, block.shell or "bash"),
                 fold = command_fold_state(
                     call,
-                    PermissionRules.is_read_only(call.argument)
+                    block.shell_facts ~= nil and block.shell_facts.read_only
                 ),
                 fold_next = true,
             },
@@ -679,8 +678,11 @@ local BODIES = {
         end
         local section =
             output_section(rows, Config.tool_call_display.execute_max_lines)
-        section.matches =
-            GrepHighlights.for_command(section.rows, call.argument)
+        local facts = call.block.shell_facts
+        section.matches = GrepHighlights.for_command(
+            section.rows,
+            facts and facts.leaves or {}
+        )
         return { section }
     end,
 

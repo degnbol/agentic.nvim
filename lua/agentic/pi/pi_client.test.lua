@@ -2,6 +2,7 @@
 local assert = require("tests.helpers.assert")
 local deferred_helper = require("tests.helpers.deferred")
 local spy = require("tests.helpers.spy")
+local MiniTest = require("mini.test")
 
 describe("agentic.pi.PiClient", function()
     local AgentClient = require("agentic.agent_client")
@@ -106,6 +107,9 @@ describe("agentic.pi.PiClient", function()
             on_request_permission = function(request, callback)
                 table.insert(log, { "permission", request, callback })
             end,
+            on_permission_decided = function(decision)
+                table.insert(log, { "decided", decision })
+            end,
             on_turn_state = function(state)
                 table.insert(log, { "turn", state })
             end,
@@ -162,7 +166,7 @@ describe("agentic.pi.PiClient", function()
         local args = process.opts.args
         assert.equal("/w", process.opts.cwd)
         assert.same({ "--mode", "rpc", "--extension" }, { unpack(args, 1, 3) })
-        assert.is_true(args[4]:match("/pi/agentic%.ts$") ~= nil)
+        assert.is_true(args[4]:match("/pi/dist/permissions%.js$") ~= nil)
         assert.equal("--extension", args[5])
         assert.is_true(args[6]:match("/pi/agents%.ts$") ~= nil)
         assert.equal("--extension", args[7])
@@ -181,7 +185,7 @@ describe("agentic.pi.PiClient", function()
         local _, log = created()
         local commands = named(log, "commands")[1][2]
         assert.same(
-            { "skill:review" },
+            { "skill:review", "grant" },
             vim.tbl_map(function(command)
                 return command.name
             end, commands)
@@ -566,6 +570,7 @@ describe("agentic.pi.PiClient", function()
             process:ask_permission("u1", {
                 toolCallId = "c1",
                 toolName = "edit",
+                cwd = dir,
                 input = {
                     path = "f.txt",
                     edits = {
@@ -585,12 +590,116 @@ describe("agentic.pi.PiClient", function()
             assert.equal(dir .. "/f.txt", permission[2].toolCall.rawInput.path)
             permission[3]("reject_once")
             assert.same(
-                { { id = "u1", response = { value = "reject_once" } } },
+                { { id = "u1", response = { value = "Reject once" } } },
                 process.ui_responses
             )
             assert.equal(1, #named(log, "tool_call_update"))
         end
     )
+
+    describe("permission records", function()
+        it("fails a session whose pi has no permission extension", function()
+            local err
+            client:create_session("/w", recording(), function(_, e)
+                err = e
+            end)
+            local process = processes[1]
+            process:answer("get_state", { sessionId = "s1" })
+            process:answer("get_available_models", { models = {} })
+            process:answer("get_available_thinking_levels", { levels = {} })
+            process:answer("get_commands", { commands = {} })
+
+            assert.is_true(err.message:find("permission extension") ~= nil)
+            assert.is_true(process.stopped)
+        end)
+
+        it("gives a decision record to the subscriber", function()
+            local process, log = created()
+            process:decide({
+                toolCallId = "c1",
+                allow = false,
+                causes = { { code = "deny", text = "a deny rule matches it" } },
+                input = { command = "rm -f x" },
+                leaves = { { name = "rm", argv = { "-f", "x" } } },
+            })
+
+            assert.same({
+                tool_call_id = "c1",
+                allow = false,
+                causes = { { code = "deny", text = "a deny rule matches it" } },
+                shell = {
+                    read_only = false,
+                    leaves = { { name = "rm", argv = { "-f", "x" } } },
+                    effects = {},
+                },
+            }, named(log, "decided")[1][2])
+        end)
+
+        it("shows a select with no request record as a dialog", function()
+            local process, log = created()
+            local show = spy.stub(require("agentic.pi.pi_dialogs"), "show")
+            MiniTest.finally(function()
+                show:revert()
+            end)
+            process:ui_request({
+                id = "u1",
+                method = "select",
+                title = "Pick",
+                options = {
+                    "Allow once",
+                    "Allow always",
+                    "Reject once",
+                    "Reject always",
+                },
+            })
+
+            assert.equal(1, show.call_count)
+            assert.same({}, named(log, "permission"))
+        end)
+
+        it("pairs a prompt with its request record once", function()
+            local process, log = created()
+            process:ask_permission("u1", {
+                toolCallId = "c1",
+                toolName = "bash",
+                cwd = "/w",
+                input = { command = "frob" },
+                causes = {
+                    {
+                        code = "no-allow",
+                        text = "no allow rule",
+                        range = { 0, 4 },
+                    },
+                },
+            })
+            local show = spy.stub(require("agentic.pi.pi_dialogs"), "show")
+            MiniTest.finally(function()
+                show:revert()
+            end)
+            process:ui_request({
+                id = "u2",
+                method = "select",
+                title = "Again",
+                options = {
+                    "Allow once",
+                    "Allow always",
+                    "Reject once",
+                    "Reject always",
+                },
+            })
+
+            local permissions = named(log, "permission")
+            assert.equal(1, #permissions)
+            assert.same({
+                {
+                    code = "no-allow",
+                    text = "no allow rule",
+                    range = { 0, 4 },
+                },
+            }, permissions[1][2].causes)
+            assert.equal(1, show.call_count)
+        end)
+    end)
 
     it("takes a handled prompt in a turn of its own", function()
         local process, log = created()

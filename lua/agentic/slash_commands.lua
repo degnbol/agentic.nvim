@@ -43,11 +43,6 @@ local builtins = {
         menu = "Delete current session",
         info = "Delete the current session from disk and clear the UI",
     },
-    grant = {
-        word = "grant",
-        menu = "Grant edits under a path",
-        info = "Auto-approve recoverable edits under a path or glob. `.` is the cwd, `root` its git root, `off` clears every grant; no argument opens a picker",
-    },
 }
 
 --- Add a builtin to every command list set from now on.

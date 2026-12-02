@@ -229,7 +229,9 @@ end
 
 --- Answer `get_state`, `get_available_models`,
 --- `get_available_thinking_levels` and `get_commands`, in this order, and
---- set `session_id`. Raises when one of them is not unanswered.
+--- set `session_id`. The commands end with the permission extension's, as
+--- every pi process the plugin starts has it. Raises when one of them is not
+--- unanswered.
 --- @param session_id string
 --- @param setup tests.mocks.PiProcessMock.Setup|nil Overrides of the empty defaults
 function PiProcessMock:answer_setup(session_id, setup)
@@ -244,7 +246,12 @@ function PiProcessMock:answer_setup(session_id, setup)
         "get_available_thinking_levels",
         { levels = setup.levels or {} }
     )
-    self:answer("get_commands", { commands = setup.commands or {} })
+    local commands = vim.list_extend({}, setup.commands or {})
+    table.insert(
+        commands,
+        { name = PiPermission.COMMAND, source = "extension" }
+    )
+    self:answer("get_commands", { commands = commands })
 end
 
 --- The value of the `--session` argument the process started with: the
@@ -282,15 +289,50 @@ function PiProcessMock:ui_request(request)
     )
 end
 
---- Ask permission for a tool call, as the `agentic.ts` extension does.
---- @param id string The request's id
---- @param call agentic.pi.PiPermission.Call
-function PiProcessMock:ask_permission(id, call)
+--- Ask permission for a tool call, as the permission extension does: a
+--- request record, then the prompt.
+--- @param id string The prompt's id
+--- @param record table An `agentic.pi.PiPermission.Request`; `causes` defaults to none
+function PiProcessMock:ask_permission(id, record)
+    self:emit({
+        {
+            type = "entry_appended",
+            entry = {
+                type = "custom",
+                customType = PiPermission.REQUEST_ENTRY,
+                data = vim.tbl_extend("keep", record, { causes = {} }),
+            },
+        },
+    })
     self:ui_request({
         id = id,
         method = "select",
-        title = PiPermission.TITLE_PREFIX .. vim.json.encode(call),
-        options = PiPermission.OPTION_IDS,
+        title = "Allow " .. tostring(record.toolName),
+        options = vim.tbl_map(function(option_id)
+            return PiPermission.LABELS[option_id]
+        end, PiPermission.OPTION_IDS),
+    })
+end
+
+--- Send a tool call's decision record, as the permission extension does.
+--- @param record table An `agentic.pi.PiPermission.Decision`; fields left out default to an allowed call with no causes
+function PiProcessMock:decide(record)
+    self:emit({
+        {
+            type = "entry_appended",
+            entry = {
+                type = "custom",
+                customType = PiPermission.DECISION_ENTRY,
+                data = vim.tbl_extend("keep", record, {
+                    allow = true,
+                    causes = {},
+                    input = {},
+                    readOnly = false,
+                    leaves = {},
+                    effects = {},
+                }),
+            },
+        },
     })
 end
 

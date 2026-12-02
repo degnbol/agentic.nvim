@@ -109,14 +109,14 @@ commands, the session-ending confirm — is in docstrings on
 `PromptBlocks.command`, `_handle_input_submit_inner`, `LOCAL_COMMANDS` and
 `_confirm_queued_command`.
 
-## Client-side auto-approval
+## Permission decision
 
-See the `permissions` project skill for the two-tier model
-(SDK-internal + ACP-bridge), the four auto-approval mechanisms
-(read-only tools, compound Bash matching, allow/reject-always cache,
-`/grant` scopes) and the safety properties layered on top of grants.
-Implementation lives in `PermissionManager`, `PermissionRules`,
-`GrantSafety`, `GitFiles`, and `PermissionFloat`.
+Every tool call's permission is decided by the pi extension in
+`pi/permissions/` (TypeScript, bundled into `pi/dist/` by `make pi-build`);
+Neovim only shows its prompts and records. See the `permissions` project
+skill for the check order, the shell walk, the rules, `/grant` and the
+records. Neovim's side: `PiPermission`, `PermissionManager` (queue, float,
+keys) and `PermissionFloat`.
 
 ## Provider client
 

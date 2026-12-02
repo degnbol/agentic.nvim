@@ -1,237 +1,169 @@
 ---
 name: permissions
 description:
-  Permission flow and client-side auto-approval — read-only tools, parse-tree
-  shell command matching, allow/reject-always cache, /grant path scopes, the
-  Claude Code auto mode verdict for undecided calls. Use
-  when editing PermissionManager, PermissionRules, GrantSafety, GitFiles,
-  PermissionFloat, the permission keymaps, or anything in the
-  request-permission code path. Per-function rationale lives in docstrings on
-  those modules — read them first; this skill is the cross-file overview, the
-  four-mechanism rationale, and the safety-property index for /grant.
+  The permission decision of tool calls — the pi extension in `pi/permissions/`
+  (index.ts, decide.ts, state.ts, records.ts, config.ts, grants/, rules/,
+  shell/) and Neovim's side of it (PiPermission, PermissionManager,
+  PermissionFloat, PermissionHighlight). Use when editing any of these, the
+  permission keymaps, `/grant`, the bundled rules (`pi/permissions/rules.json`),
+  or a reader of a permission record (footer causes, `shell_facts`, rejection
+  lines). Per-function rationale lives in docstrings — read them first; this
+  skill is the cross-file overview and the index of guarantees.
 ---
 
 # Permissions
 
-The permission system decides which agent tool calls run without a prompt.
-The agent picks the commands; the user only answers prompts.
+## Where it runs
 
-## Two-step system
+The decision is a pi extension: `pi/permissions/index.ts`, bundled with its
+dependencies, the zsh grammar and the tree-sitter runtime into `pi/dist/`
+(`make pi-build`). `pi/dist/` is committed; `make validate` fails when it is
+stale (`pi-dist-check`). `PiClient` starts every pi process with
+`--extension pi/dist/permissions.js` and fails a session whose
+`get_commands` has no `grant` (the extension did not load). Neovim decides
+nothing: it shows the extension's prompts and records.
 
-pi runs the tools, and `pi-claude-bridge` starts Claude Code with
-`permissionMode: "bypassPermissions"`, so Claude Code's own check
-(settings.json allow/deny/ask, the working-directory sandbox, path safety)
-is off. `pi/agentic.ts` asks about every tool call on pi's `tool_call`
-event through an extension `select` dialog; `PiPermission` turns that
-dialog into a request for `PermissionManager`. The plugin therefore decides
-every call that the gates (below) do not block. Every layer below reduces prompt fatigue; the one exception that
-*grants* new authorisation is `/grant`, which compensates with
-git-recoverability gates. Claude Code's auto mode classifier still gives a
-verdict through the bridge (§ Auto mode verdict).
-
-Before the dialog, `agentic.ts` emits `gate:check` on `pi.events`. A gate
-(a `tool_call` check in another pi extension) that listens to it can block
-the call before the dialog opens. A gate that does not listen blocks only
-after the user answers (contract: header of `pi/agentic.ts`).
-
-In the plugin, our `deny` rules are the only block: no settings.json rule applies.
-
-State is per-session: it clears when the session ends or a saved session
-loads, and survives a stop, a renewal and a provider switch.
-
-## Permission flow
+## Flow
 
 ```
-agentic.ts asks through a select dialog -> PiPermission -> PiClient
-  -> PermissionManager.add_request(request, callback)
-     -> _try_auto_approve -> decide() runs the checks in § Four auto-approval
-        mechanisms, then apply_safeguard() (§ Auto mode verdict)
-        -> approved/rejected: callback fires immediately, skip UI
-        -> otherwise: fall through to interactive prompt
-     -> Queue request (sequential — one prompt at a time)
-     -> PermissionFloat.open shows the prompt (§ Permission float)
-     -> Bind buffer-local option keys (§ Permission float)
-  -> User presses permission key (PermissionManager:_complete_request)
-     -> Cache an allow/reject-always decision
-     -> Close float
-     -> Send the answer back to the dialog via callback
-     -> Dequeue next
+pi tool_call
+  -> gate:check on pi.events (other extensions' gates; first block wins)
+  -> decide(toolName, event.input, state, ctx)            decide.ts
+  -> undecided, with a UI: appendEntry("agentic-permission-request")
+                           ctx.ui.select(title, LABELS)
+  -> appendEntry("agentic-permission")                     one per call
+  -> allow: state.recordPendingEdit; reject: block with rejectReason(causes)
+pi tool_execution_end
+  -> state.endEdit (an edit's lines count once it applied)
+  -> its approved input (`approvedInput`: a bash call's command) changed, or
+     it ran with no decision:
+     notify; a background session shuts down
 ```
 
-## Four auto-approval mechanisms
+The gate contract (`GateCheck`, `GATE_CHANNEL`) is in the header of
+`index.ts`; a test on each side pins it. A gate may change `event.input`,
+so the decision reads it after the gates.
 
-The check order is in the `PermissionManager:decide` docstring; the first
-decision wins.
+Neovim: `PiClient` keeps a request record on the session until the next
+`select` whose options are the four labels (`PiPermission.is_prompt`). The
+pair becomes an `agentic.RequestPermission` for
+`PermissionManager:add_request`; the answer goes back as its label. A
+decision record goes to `on_permission_decided`;
+`SessionManager:_on_permission_decided` stores `causes` and `shell_facts`
+on the block and in the history, held until the block exists.
 
-### 1. Approved kinds (`Config.permissions.auto_approve_kinds`)
+## Check order
 
-Listed kinds (default `read`, `search`, `skill`) approve whatever the path,
-with a `kind` cause. Bypasses the provider's directory sandbox, which
-otherwise prompts for paths outside `additionalDirectories` even for reads.
+`decide`'s docstring is canonical: deny → session cache (a cached reject
+wins; a cached allow does not cover a protected path) → approved kinds →
+shell rules with the grants, or the grants for an edit/write → auto mode
+verdict → prompt. A check that throws leaves the call undecided with an
+`error` cause and no auto mode verdict. An `ask` cause keeps it undecided.
+Under a shell the walk does not model (`shellMismatch`: `shellPath` not
+zsh) every shell call is undecided. A `shellCommandPrefix` is analysed with
+the command, as pi joins them (`withoutPrefix` maps the result back). With no UI
+or under `--agentic-background`, undecided is rejected (`withoutPrompt`).
 
-### 2. Shell command parsing (always on)
+## Shell commands
 
-Each `Bash`/`execute` command is parsed with the **zsh treesitter grammar**
-(commands execute in zsh) and every leaf classified independently, so pipelines, loops,
-conditionals, redirects, and env-prefixes are all checked structurally.
-`auto_approve_tier = nil`
-approves no shell command; deny/ask still apply.
+`shell/walk.ts` `analyse` is the one walk: classified leaves, file effects
+(a set), and one refusal per part no rule approves, with its range in UTF-8
+bytes. It walks past a refusal, so a deny anywhere rejects. Mechanics:
+[references/parsing.md](references/parsing.md).
 
-**Two matcher layers run per leaf.** The **glob matcher** consumes Claude's
-`Bash(...)` `allow`/`deny`/`ask` patterns from the global and project
-settings.json (`PermissionRules.get_settings_patterns`). The **structured
-matcher** (`lua/agentic/utils/permission_structured.lua`) consumes the bundled
-`lua/agentic/permissions.json` plus any `Config.permissions.structured`
-additions: cmd-keyed gate arrays (`read_only`, `safe_write`, `ask`, `deny`)
-matched on flag identifiers and positionals, plus `unless` (negation) and
-`option_values` (value globs) on non-deny gates, and a `writes` list of
-options whose values are files written (write effects, § 4). It exists because globs are
-unsound against option clustering and GNU abbreviation (`sort -uo out`,
-`sort --out=x`).
+`rules/schema.ts` holds the rule format and its doc (gate fields, `arity`,
+`writes`, `runs`, the readings of allow/ask/deny over the parses).
+Classify a command by its effect without redirects: one that only prints is
+`read_only`; one that changes files or runs code as its normal action is
+`safe_write`, with the options that write elsewhere or run other code as
+`ask`/`deny`, or as `writes` when the value is the path written.
 
-**Classify by un-redirected effect.** A command that only prints to stdout is
-`read_only` (writing via pipe/redirect is caught structurally by the walker);
-one that mutates disk or executes arbitrary code as its normal action is
-`safe_write`, with write-causing options/subcommands carved out as `ask`/`deny`,
-or listed in `writes` when the value is the path written. An option in none
-of these auto-approves with its command, and its path never meets the grants.
+Known limits: an opaque token hides a write or exec in `sed` `e`/`w` and an
+`awk` program body. A bash/sh script, `-c` body or recipe is parsed as zsh.
+`just` diamond dependencies give commands of exponential count.
 
-**Guarantees the walker enforces** (mechanics in
-[references/parsing.md](references/parsing.md)):
+## Session state
 
-- **Fail-closed parse** — a tree that may not match what zsh runs prompts
-  (§ Pipeline).
-- **A static token is the delivered word** — quote removal applied
-  (§ Arg token text).
-- **Reject-by-default walk** — loops, conditionals and substitutions recurse;
-  each inner command must approve on its own (§ Pipeline).
-- **No call to an unsafe function**, in any scope or order (§ Pipeline).
-- **Redirects classified structurally** — `> /dev/null` and `2>&1` are safe,
-  a write to a literal path is a write effect that must clear the grant
-  scopes, any other file redirect bails, whether or not the command succeeds.
-- **Code a command reads is judged as the command would read it** (script,
-  makefile, justfile), from every directory the command may be in (§ Executed code).
-- **One name predicate for every binding** — `ShellParse.is_safe_var_name`.
-- **Dynamic tokens wildcard deny/ask, never allow** (§ Token expansion).
-- **Over-approximation is sound for deny/ask**; allow holds in every parse,
-  and `unless` swaps the two (§ Over-approximation, § Arity). A present
-  `arity` hint is trusted by both.
+`SessionState` (`state.ts`): `*_always` answers, remembered leaves, grant
+scopes, edit records, auto mode flag counts. It resets on `session_start`;
+the default grants then apply again.
 
-**Composition per leaf:**
-`approve iff (glob_allow OR structured_allow) AND NOT (glob_deny OR
-structured_deny OR glob_ask OR structured_ask)`. The allow set resolves per
-`Config.permissions.auto_approve_tier`, the highest kind that counts
-(`"safe_write"` = `read_only` ∪ `safe_write`, `"read_only"` = `read_only`
-only, `nil` = none). A settings.json `allow` counts at either non-nil level;
-session allow-always leaves count at every level.
+`callKey`: the command of a shell call, the file of an edit or write, else
+the exact call. `allow_always` on a shell call remembers each leaf whose
+only refusal is a missing allow rule (`remember`), and caches the whole
+command when a refusal has no such leaf or nothing is refused.
+`reject_always` caches the key.
 
-Deny additionally **short-circuits to a rejection**:
-`PermissionRules.should_auto_reject` runs before `evaluate` and rejects the
-whole command with no prompt when any leaf in the command text matches a
-concrete deny gate; a leaf inside code a command reads prompts instead. Ask only withholds approval.
+## Grants
 
-#### Known limitations (uncatchable — fall through to a prompt)
+`/grant` is `pi.registerCommand("grant")`; Neovim forwards it like any pi
+command. `grants/command.ts` adds and toggles scopes. Edit/write calls and
+shell effects (redirects, `writes` values, `rm` operands) meet one per-path
+check, `grants/check.ts` `checkChanges`. Membership is necessary, not
+sufficient:
 
-A write/exec intent hidden inside an opaque token cannot be classified by
-token-level matching. The failure mode is auto-approving a write at any
-non-nil `auto_approve_tier`, never bypassing a `deny`/`ask` that *did* match:
-
-- **`sed`** `e`/`w` commands and `s///e`/`s///w` flags — the script body is
-  opaque and a glob carve-out is unsound. Only `-i` asks.
-- **`awk`** script body (`-f scriptfile` or inline) — opaque. The `deny` on
-  positional `*system*` is the backstop.
-- **`mlr`** write verbs past a `then` chain or inside a `put`/`filter` DSL —
-  positional matching sees only the first verb.
-- A user *glob* deny in settings.json gets no dynamic-token wildcard, so a
-  `$var` can launder past it — express the gate structurally to close it.
-
-### 3. Allow/reject-always cache
-
-pi has no persistence of `allow_always`/`reject_always`. The plugin caches every `*_always` decision in
-`PermissionManager._always_cache`, keyed per resource, not per kind (see
-`_build_cache_key`). A cache hit sends `allow_once`/`reject_once`.
-
-**Execute `allow_always` remembers leaves, not the whole string.** It harvests
-the safe-but-unruled leaves (`tally_unapproved`) into `_execute_leaf_allow`, so
-a later block sharing them auto-approves. Deny/ask-gated or structural parts
-are not rememberable, so the whole-command entry is kept as a fallback.
-`reject_always` stays whole-command.
-
-### 4. Grant scopes (`/grant`)
-
-A per-session **set** of path scopes (`PermissionManager._grant_scopes`):
-`/grant X` adds, `/grant off` clears, the picker toggles.
-`Config.permissions.default_grant` (`/tmp`, `$TMPDIR`, `.`, `root`; `{}` for none) is added silently at
-session start (`GrantCommand:apply_defaults`). Every scope is a path
-or glob compiled by `GrantSafety.compile_scope`; the keywords `.` and `root`
-resolve against the session's working directory (`SessionManager._cwd`) in
-`GrantCommand.resolve_input`.
-
-Two mutation producers feed one policy: file tool calls (`_check_grant`)
-and Bash effects — redirect writes, values of the options a `writes` gate
-lists (`PermissionStructured.write_values`) and plain `rm` operands that
-`PermissionRules.evaluate` pins to literal paths (`_bash_effects_clear`).
-Bash effects clear only for absolute paths (`_bash_effects_clear`).
-
-**Membership is necessary but not sufficient** — safety properties on top:
-
-1. **Full resolution.** Both the literal and the resolved path must be granted
-   (`GrantSafety.resolve`, `_granted_pair`).
-2. **Hidden exclusion.** A `.`-segment below a scope root is out unless the
-   pattern names it (`GrantSafety.scope_contains`).
-3. **Recoverability** — `GrantSafety.safe_for_kind`. A Bash delete of
-   scratch clears only for a path written earlier in the same command
-   (`tmp_cleanup`). When git fails on an existing file (`git_unknown`), every
-   kind refuses and it is never scratch.
-4. **Verified Claude-owned range.** `SessionManager:_try_record_edit_range`
-   records an Edit's line range before it applies, `finalize_edit_range`
-   promotes it on `completed`, and `GrantSafety.verify_edit_range` drops it
-   once the on-disk lines diverge.
-5. **TOCTOU revalidation.** Re-stat just before approving; bail on any change.
-6. **Cache precedence.** A cached `reject_always` wins over a would-be-safe
-   grant check — both grant paths run *after* the cache.
-7. **Wide-scope WARN** — `GrantSafety.is_wide_scope`.
+1. **Full resolution** — literal and resolved path both in a scope.
+2. **Hidden exclusion** — a `.`-segment below the root is out unless the
+   pattern names it (`compileScope`).
+3. **Recoverability** — `unrecoverableReason`; a git failure refuses.
+4. **Owned edit ranges** — `editRecords` at allow time, kept once the edit
+   applied, dropped by `ownedRanges` when the lines changed.
+5. **TOCTOU** — `changedSnapshot`; a retargeted symlink refuses.
+6. **Cache precedence** — the cache runs before the grants.
+7. **Wide scope** — `wideScopeReason` warns.
+8. **Scratch cleanup** — `tmpCleanup`: a delete of an untracked temp file
+   written earlier in the same command.
+9. **Protected paths** — pi's agent dir, with the config file
+   (`isProtectedPath`).
 
 ## Auto mode verdict
 
-The fallback for a call the four mechanisms leave undecided:
-`PermissionManager.apply_safeguard` applies the verdict of Claude Code's auto
-mode classifier (`Config.permissions.auto_mode`), with the cause
-`auto-mode-allow`. A patched pi-claude-bridge emits the verdict on
-`claude-bridge:safeguard`, and `pi/agentic.ts` puts it in the permission
-request as `safeguard`. An `ask` cause (`PermissionManager.asks`) keeps the
-call undecided: a prompt, or a rejection in a background session, which
-otherwise applies the verdict as the main session does.
+The patched pi-claude-bridge emits `claude-bridge:safeguard` before
+`tool_call`. `autoModeVerdict`: `not_flagged` allows; `flagged` rejects with
+Claude Code's denial text; after 3 consecutive or 20 total flags a flag
+prompts; no verdict prompts.
+
+## Records
+
+`records.ts`. Each cause carries its `text` (`cause.ts`); Neovim holds no
+copy.
+
+| Neovim reader | Field |
+|---|---|
+| Footer words (`footer_note`) | `causes[].code` |
+| Rejection line (`rejection_line`) | first line of pi's block reason = `rejectReason`'s line for the first cause |
+| Execute fold (`tool_call_layout`) | `shell_facts.read_only` |
+| Grep highlights (`GrepHighlights.for_command`) | `shell_facts.leaves` |
+| File activity (`_record_shell_ops`) | `shell_facts.effects` |
+| Unapproved highlight (`PermissionHighlight.apply`) | request `causes[].range` |
+| Background refusal prompt | rejected `causes` |
+
+## Config
+
+`<pi agent dir>/agentic/permissions.json` (`config.ts`): `rules` over the
+bundled rules, and `options` (`tier`, `approvedKinds`, `defaultGrant`,
+`tmpCleanup`, `autoMode`). No project file. User docs:
+`:h agentic-permissions`.
 
 ## Permission response keys
 
-Bound buffer-locally on all widget buffers (`Config.keymaps.permission`).
-`Lx` (reject all) sends `reject_once` for the current request and `cancelled`
-for the rest, so the provider can adapt on the next turn; `<C-c>`
-(`keymaps.widget.stop_generation`) kills the turn via `session/cancel`.
-
-**`optionId` is opaque.** `request.options[].optionId` (`"reject-once"`) is not
-`option.kind` (`"reject_once"`). Look the option up by `optionId` and read its
-`kind`.
-
-## Causes
-
-`decide` returns a verdict: `allow` (true, false, or nil when undecided) and
-the causes behind it, each a code plus the command part, path or kind it
-judged. A decided verdict's causes are recorded on the call (`causes`,
-`record_causes`) and shown in its footer. A prompt answer records
-`prompt-allow` or `prompt-reject`; a request resolved unanswered — by
-`cancel_requests`, or queued behind `Lx`, or current under `Lx` with no
-`reject_once` option — records `prompt-cancel`. A rejecting cause also gives
-the call its rejection line (`CanonicalToolCall.rejection_line`), which wins
-over a provider's own `rejection`.
+Bound buffer-locally while a prompt shows (`Config.keymaps.permission`).
+`Lx` (reject all) answers "Reject once" and cancels the rest of the same
+owner; `<C-c>` stops the turn. A cancelled `select` is `prompt-cancel`.
 
 ## Permission float
 
-`PermissionFloat` — one instance per session, paired with its
-`PermissionManager`, in a separate buffer so chat updates never displace the
-prompt. Always in the current tabpage, on the first of three hosts that has
-a window there: the tool call's buffer (the anchor), the chat, the tabpage's
-first window. Focusable, so the keys live on the float's buffer too, besides
-the session's buffers and the anchor. `PermissionManager:refresh_float` re-places it on
-layout events.
+`PermissionFloat` — one per session, in its own buffer. Always in the
+current tabpage, on the first host with a window there: the tool call's
+buffer, the chat, the tabpage's first window. Focusable, so the keys live on
+its buffer too. `PermissionManager:refresh_float` re-places it on layout
+events.
+
+## Tests
+
+`make ts-test`. `test/corpus.test.ts` runs the recorded decisions of the old
+Lua implementation through `decide`; `test/corpus-resolved.json` gives the
+reason for each different outcome. `index.test.ts` drives the extension on
+a stub pi. To drive the bundle in a real pi with no model, load a second
+extension that registers a faux provider (`createFauxCore` from
+`@earendil-works/pi-ai`) that answers with tool calls.

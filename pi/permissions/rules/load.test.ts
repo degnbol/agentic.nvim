@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, test } from "node:test";
-import { loadRules, rulesFrom } from "./load.ts";
-
-const dir = mkdtempSync(join(tmpdir(), "rules-load-"));
-after(() => rmSync(dir, { recursive: true }));
+import { test } from "node:test";
+import { rulesFrom } from "./load.ts";
 
 test("rulesFrom strips leading dashes from option identifiers", () => {
   const rules = rulesFrom({
@@ -80,24 +74,6 @@ test("rulesFrom throws on a defect, naming the source and the place", () => {
     [{ foo: { read_only: [{ options: [] }] } }, /\/foo\/read_only\/0\/options: /],
   ];
   for (const [user, error] of cases) assert.throws(() => rulesFrom({}, user), error, JSON.stringify(user));
-});
-
-test("loadRules reads the user file's rules, and loads again when a file changes", () => {
-  const bundled = join(dir, "rules.json");
-  const user = join(dir, "permissions.json");
-  writeFileSync(bundled, JSON.stringify({ ls: { read_only: [{}] } }));
-  const first = loadRules(bundled, user);
-  assert.deepEqual([...first.keys()], ["ls"]);
-  assert.equal(loadRules(bundled, user), first);
-  writeFileSync(user, JSON.stringify({ rules: { cat: { read_only: [{}] } }, options: { tier: "read_only" } }));
-  const second = loadRules(bundled, user);
-  assert.deepEqual([...second.keys()], ["ls", "cat"]);
-  writeFileSync(user, "{");
-  utimesSync(user, new Date(), new Date(Date.now() + 5000));
-  assert.throws(() => loadRules(bundled, user), new RegExp(user));
-  writeFileSync(user, JSON.stringify([]));
-  utimesSync(user, new Date(), new Date(Date.now() + 10000));
-  assert.throws(() => loadRules(bundled, user), /an object/);
 });
 
 test("rulesFrom throws on an option identifier with no name", () => {

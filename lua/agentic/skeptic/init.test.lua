@@ -28,11 +28,7 @@ local function fake_session()
         extensions = {},
         chat_history = ChatHistory:new(),
         widget = {},
-        agent = {
-            claude_config_dir = function()
-                return "/cfg"
-            end,
-        },
+        agent = {},
         sent = {},
         held_cause = nil,
     }
@@ -221,7 +217,6 @@ describe("agentic.skeptic.Skeptic", function()
         assert.equal(#Config.skeptic.skeptics, #agents)
         assert.equal("/project", agents[1].opts.cwd)
         assert.equal("skeptic glm-5.3", agents[1].opts.label)
-        assert.equal("/cfg", agents[1].opts.get_config_dir())
     end)
 
     it("stays off without a text model", function()

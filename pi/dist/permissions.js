@@ -1,0 +1,21795 @@
+var __defProp = Object.defineProperty;
+var __export = (target, all) => {
+  for (var name2 in all)
+    __defProp(target, name2, { get: all[name2], enumerable: true });
+};
+
+// ../pi/permissions/index.ts
+import { readFileSync as readFileSync3 } from "node:fs";
+import { basename } from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+import {
+  getAgentDir
+} from "@earendil-works/pi-coding-agent";
+
+// ../pi/permissions/cause.ts
+var CAUSE_TEXT = {
+  "read-only": "a read-only rule allows it",
+  "safe-write": "a safe-write rule allows it",
+  "session-allow": "allowed for this session",
+  "session-reject": "rejected for this session",
+  deny: "a deny rule matches it",
+  kind: "calls of this kind need approval",
+  grant: "the grant check of the path decides it",
+  "prompt-allow": "the user allowed it",
+  "prompt-reject": "the user rejected it",
+  "prompt-cancel": "the prompt closed with no answer",
+  "auto-mode-allow": "the auto mode classifier did not flag it",
+  "auto-mode-reject": "the auto mode classifier flagged it",
+  "no-allow": "no allow rule matches it",
+  ask: "an ask rule matches it",
+  dynamic: "a word in it has no value until it runs",
+  "code-builtin": "it runs code the check cannot see (eval, source, a redefined function)",
+  "inner-code": "code it runs (-c code, a wrapped command, a script, makefile or config file, find -exec) is not approved",
+  "dirty-subst": "a command or process substitution here is not checked",
+  redirect: "a redirect, herestring or heredoc here may write a file",
+  structure: "the check does not model this shell construct",
+  unparsed: "the command, or code it runs, does not parse",
+  tier: "the auto-approval tier does not cover commands of its kind",
+  "opaque-write": "it writes a file whose path the check cannot name",
+  gate: "a gate of another extension blocked it",
+  error: "the permission check failed"
+};
+function cause(code, fields = {}) {
+  return { code, text: fields.detail ?? CAUSE_TEXT[code], ...fields };
+}
+function utf8Range(text, start3, end) {
+  const first = Buffer.byteLength(text.slice(0, start3));
+  return [first, first + Buffer.byteLength(text.slice(start3, end))];
+}
+
+// ../pi/permissions/config.ts
+import { readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+// ../pi/node_modules/typebox/build/system/memory/memory.mjs
+var memory_exports = {};
+__export(memory_exports, {
+  Assign: () => Assign,
+  Clone: () => Clone,
+  Create: () => Create,
+  Discard: () => Discard,
+  Metrics: () => Metrics,
+  Update: () => Update
+});
+
+// ../pi/node_modules/typebox/build/system/memory/metrics.mjs
+var Metrics = {
+  assign: 0,
+  create: 0,
+  clone: 0,
+  discard: 0,
+  update: 0
+};
+
+// ../pi/node_modules/typebox/build/system/settings/settings.mjs
+var settings_exports = {};
+__export(settings_exports, {
+  Get: () => Get,
+  Reset: () => Reset,
+  Set: () => Set2
+});
+
+// ../pi/node_modules/typebox/build/guard/guard.mjs
+var guard_exports = {};
+__export(guard_exports, {
+  Counted: () => Counted,
+  Entries: () => Entries,
+  EntriesRegExp: () => EntriesRegExp,
+  Every: () => Every,
+  EveryAll: () => EveryAll,
+  GraphemeCount: () => GraphemeCount2,
+  HasPropertyKey: () => HasPropertyKey,
+  IsArray: () => IsArray,
+  IsBigInt: () => IsBigInt,
+  IsBoolean: () => IsBoolean,
+  IsClassInstance: () => IsClassInstance,
+  IsConstructor: () => IsConstructor,
+  IsDeepEqual: () => IsDeepEqual,
+  IsEqual: () => IsEqual,
+  IsFunction: () => IsFunction,
+  IsGreaterEqualThan: () => IsGreaterEqualThan,
+  IsGreaterThan: () => IsGreaterThan,
+  IsInteger: () => IsInteger,
+  IsLessEqualThan: () => IsLessEqualThan,
+  IsLessThan: () => IsLessThan,
+  IsMaxLength: () => IsMaxLength2,
+  IsMinLength: () => IsMinLength2,
+  IsMultipleOf: () => IsMultipleOf,
+  IsNull: () => IsNull,
+  IsNumber: () => IsNumber,
+  IsObject: () => IsObject,
+  IsObjectNotArray: () => IsObjectNotArray,
+  IsString: () => IsString,
+  IsSymbol: () => IsSymbol,
+  IsUndefined: () => IsUndefined,
+  IsUnsafePropertyKey: () => IsUnsafePropertyKey,
+  IsValueLike: () => IsValueLike,
+  Keys: () => Keys,
+  ShiftLeft: () => ShiftLeft,
+  Some: () => Some,
+  SomeAll: () => SomeAll,
+  Symbols: () => Symbols,
+  Values: () => Values
+});
+
+// ../pi/node_modules/typebox/build/guard/string.mjs
+function IsBetween(value, min, max) {
+  return value >= min && value <= max;
+}
+function IsZeroWidthJoiner(value) {
+  return value === 8205;
+}
+function IsHighSurrogate(value) {
+  return IsBetween(value, 55296, 56319);
+}
+function IsRegionalIndicator(value) {
+  return IsBetween(value, 127462, 127487);
+}
+function IsVariationSelector(value) {
+  return IsBetween(value, 65024, 65039);
+}
+function IsCombiningMark(value) {
+  return IsBetween(value, 768, 879) || IsBetween(value, 6832, 6911) || IsBetween(value, 7616, 7679) || IsBetween(value, 65056, 65071);
+}
+function CodePointLength(value) {
+  return value > 65535 ? 2 : 1;
+}
+function ConsumeModifiers(value, index) {
+  while (index < value.length) {
+    const point = value.codePointAt(index);
+    if (IsCombiningMark(point) || IsVariationSelector(point)) {
+      index += CodePointLength(point);
+    } else {
+      break;
+    }
+  }
+  return index;
+}
+function NextGraphemeClusterIndex(value, clusterStart) {
+  const startCP = value.codePointAt(clusterStart);
+  let clusterEnd = clusterStart + CodePointLength(startCP);
+  clusterEnd = ConsumeModifiers(value, clusterEnd);
+  while (clusterEnd < value.length - 1 && IsZeroWidthJoiner(value.codePointAt(clusterEnd))) {
+    const nextCP = value.codePointAt(clusterEnd + 1);
+    clusterEnd += 1 + CodePointLength(nextCP);
+    clusterEnd = ConsumeModifiers(value, clusterEnd);
+  }
+  if (IsRegionalIndicator(startCP) && clusterEnd < value.length && IsRegionalIndicator(value.codePointAt(clusterEnd))) {
+    clusterEnd += CodePointLength(value.codePointAt(clusterEnd));
+  }
+  return clusterEnd;
+}
+function IsGraphemeCodePoint(value) {
+  return value >= 768 && // above special range
+  (IsHighSurrogate(value) || IsCombiningMark(value) || IsVariationSelector(value) || IsZeroWidthJoiner(value));
+}
+function GraphemeCount(value) {
+  let count = 0;
+  let index = 0;
+  while (index < value.length) {
+    index = NextGraphemeClusterIndex(value, index);
+    count++;
+  }
+  return count;
+}
+function IsMinLengthSegmented(value, minLength) {
+  let count = 0;
+  let index = 0;
+  while (index < value.length) {
+    index = NextGraphemeClusterIndex(value, index);
+    if (++count >= minLength)
+      return true;
+  }
+  return false;
+}
+function IsMaxLengthSegmented(value, maxLength) {
+  let count = 0;
+  let index = 0;
+  while (index < value.length) {
+    index = NextGraphemeClusterIndex(value, index);
+    if (++count > maxLength)
+      return false;
+  }
+  return true;
+}
+function IsMinLength(value, minLength) {
+  if (minLength === 0)
+    return true;
+  if (value.length < minLength)
+    return false;
+  let index = 0;
+  while (true) {
+    if (IsGraphemeCodePoint(value.charCodeAt(index))) {
+      return IsMinLengthSegmented(value, minLength);
+    }
+    if (++index >= minLength)
+      return true;
+  }
+}
+function IsMaxLength(value, maxLength) {
+  if (value.length <= maxLength)
+    return true;
+  let index = 0;
+  while (true) {
+    if (IsGraphemeCodePoint(value.charCodeAt(index))) {
+      return IsMaxLengthSegmented(value, maxLength);
+    }
+    if (++index > maxLength)
+      return false;
+  }
+}
+
+// ../pi/node_modules/typebox/build/guard/guard.mjs
+function IsArray(value) {
+  return Array.isArray(value);
+}
+function IsBigInt(value) {
+  return IsEqual(typeof value, "bigint");
+}
+function IsBoolean(value) {
+  return IsEqual(typeof value, "boolean");
+}
+function IsConstructor(value) {
+  if (IsUndefined(value) || !IsFunction(value))
+    return false;
+  const result = Function.prototype.toString.call(value);
+  if (/^class\s/.test(result))
+    return true;
+  if (/\[native code\]/.test(result))
+    return true;
+  return false;
+}
+function IsFunction(value) {
+  return IsEqual(typeof value, "function");
+}
+function IsInteger(value) {
+  return Number.isInteger(value);
+}
+function IsNull(value) {
+  return IsEqual(value, null);
+}
+function IsNumber(value) {
+  return Number.isFinite(value);
+}
+function IsObjectNotArray(value) {
+  return IsObject(value) && !IsArray(value);
+}
+function IsObject(value) {
+  return IsEqual(typeof value, "object") && !IsNull(value);
+}
+function IsString(value) {
+  return IsEqual(typeof value, "string");
+}
+function IsSymbol(value) {
+  return IsEqual(typeof value, "symbol");
+}
+function IsUndefined(value) {
+  return IsEqual(value, void 0);
+}
+function IsEqual(left, right) {
+  return left === right;
+}
+function IsGreaterThan(left, right) {
+  return left > right;
+}
+function IsLessThan(left, right) {
+  return left < right;
+}
+function IsLessEqualThan(left, right) {
+  return left <= right;
+}
+function IsGreaterEqualThan(left, right) {
+  return left >= right;
+}
+function IsMultipleOf(dividend, divisor) {
+  if (IsBigInt(dividend) || IsBigInt(divisor)) {
+    return BigInt(dividend) % BigInt(divisor) === 0n;
+  }
+  const tolerance = 1e-10;
+  if (!IsNumber(dividend))
+    return true;
+  if (IsInteger(dividend) && 1 / divisor % 1 === 0)
+    return true;
+  const mod = dividend % divisor;
+  return Math.min(Math.abs(mod), Math.abs(mod - divisor), Math.abs(mod + divisor)) < tolerance;
+}
+function IsClassInstance(value) {
+  if (!IsObject(value))
+    return false;
+  const proto = globalThis.Object.getPrototypeOf(value);
+  if (IsNull(proto))
+    return false;
+  return IsEqual(typeof proto.constructor, "function") && !(IsEqual(proto.constructor, globalThis.Object) || IsEqual(proto.constructor.name, "Object"));
+}
+function IsValueLike(value) {
+  return IsBigInt(value) || IsBoolean(value) || IsNull(value) || IsNumber(value) || IsString(value) || IsUndefined(value);
+}
+function GraphemeCount2(value) {
+  return GraphemeCount(value);
+}
+function IsMaxLength2(value, length) {
+  return IsMaxLength(value, length);
+}
+function IsMinLength2(value, length) {
+  return IsMinLength(value, length);
+}
+function Every(value, offset, callback) {
+  return value.every((item, index) => index < offset || callback(item, index));
+}
+function EveryAll(value, offset, callback) {
+  let result = true;
+  value.forEach((item, index) => {
+    if (index >= offset && !callback(item, index))
+      result = false;
+  });
+  return result;
+}
+function Some(value, callback) {
+  return value.some((value2, index) => callback(value2, index));
+}
+function SomeAll(value, callback) {
+  let result = false;
+  value.forEach((item, index) => {
+    if (callback(item, index))
+      result = true;
+  });
+  return result;
+}
+function Counted(value, callback) {
+  return value.reduce((result, value2, index) => callback(value2, index) ? ++result : result, 0);
+}
+function ShiftLeft(array, true_, false_) {
+  return IsEqual(array.length, 0) ? false_() : true_(array[0], array.slice(1));
+}
+function IsUnsafePropertyKey(key) {
+  return IsEqual(key, "__proto__") || IsEqual(key, "constructor") || IsEqual(key, "prototype");
+}
+function HasPropertyKey(value, key) {
+  return IsUnsafePropertyKey(key) ? Object.prototype.hasOwnProperty.call(value, key) : key in value;
+}
+function EntriesRegExp(value) {
+  return Keys(value).map((key) => [new RegExp(`^${key}$`), value[key]]);
+}
+function Entries(value) {
+  return Object.entries(value);
+}
+function Keys(value) {
+  return Object.getOwnPropertyNames(value);
+}
+function Symbols(value) {
+  return Object.getOwnPropertySymbols(value);
+}
+function Values(value) {
+  return Object.values(value);
+}
+function DeepEqualObject(left, right) {
+  if (!IsObject(right))
+    return false;
+  const keys = Keys(left);
+  return IsEqual(keys.length, Keys(right).length) && keys.every((key) => IsDeepEqual(left[key], right[key]));
+}
+function DeepEqualArray(left, right) {
+  return IsArray(right) && IsEqual(left.length, right.length) && left.every((_, index) => IsDeepEqual(left[index], right[index]));
+}
+function IsDeepEqual(left, right) {
+  return IsArray(left) ? DeepEqualArray(left, right) : IsObject(left) ? DeepEqualObject(left, right) : IsEqual(left, right);
+}
+
+// ../pi/node_modules/typebox/build/guard/globals.mjs
+var globals_exports = {};
+__export(globals_exports, {
+  IsBigInt64Array: () => IsBigInt64Array,
+  IsBigUint64Array: () => IsBigUint64Array,
+  IsBoolean: () => IsBoolean2,
+  IsDate: () => IsDate,
+  IsFloat32Array: () => IsFloat32Array,
+  IsFloat64Array: () => IsFloat64Array,
+  IsInt16Array: () => IsInt16Array,
+  IsInt32Array: () => IsInt32Array,
+  IsInt8Array: () => IsInt8Array,
+  IsMap: () => IsMap,
+  IsNumber: () => IsNumber2,
+  IsRegExp: () => IsRegExp,
+  IsSet: () => IsSet,
+  IsString: () => IsString2,
+  IsTypeArray: () => IsTypeArray,
+  IsUint16Array: () => IsUint16Array,
+  IsUint32Array: () => IsUint32Array,
+  IsUint8Array: () => IsUint8Array,
+  IsUint8ClampedArray: () => IsUint8ClampedArray
+});
+function IsBoolean2(value) {
+  return value instanceof Boolean;
+}
+function IsNumber2(value) {
+  return value instanceof Number;
+}
+function IsString2(value) {
+  return value instanceof String;
+}
+function IsTypeArray(value) {
+  return globalThis.ArrayBuffer.isView(value);
+}
+function IsInt8Array(value) {
+  return value instanceof globalThis.Int8Array;
+}
+function IsUint8Array(value) {
+  return value instanceof globalThis.Uint8Array;
+}
+function IsUint8ClampedArray(value) {
+  return value instanceof globalThis.Uint8ClampedArray;
+}
+function IsInt16Array(value) {
+  return value instanceof globalThis.Int16Array;
+}
+function IsUint16Array(value) {
+  return value instanceof globalThis.Uint16Array;
+}
+function IsInt32Array(value) {
+  return value instanceof globalThis.Int32Array;
+}
+function IsUint32Array(value) {
+  return value instanceof globalThis.Uint32Array;
+}
+function IsFloat32Array(value) {
+  return value instanceof globalThis.Float32Array;
+}
+function IsFloat64Array(value) {
+  return value instanceof globalThis.Float64Array;
+}
+function IsBigInt64Array(value) {
+  return value instanceof globalThis.BigInt64Array;
+}
+function IsBigUint64Array(value) {
+  return value instanceof globalThis.BigUint64Array;
+}
+function IsRegExp(value) {
+  return value instanceof globalThis.RegExp;
+}
+function IsDate(value) {
+  return value instanceof globalThis.Date;
+}
+function IsSet(value) {
+  return value instanceof globalThis.Set;
+}
+function IsMap(value) {
+  return value instanceof globalThis.Map;
+}
+
+// ../pi/node_modules/typebox/build/guard/index.mjs
+var guard_default = guard_exports;
+
+// ../pi/node_modules/typebox/build/system/settings/settings.mjs
+var settings = {
+  immutableTypes: false,
+  maxErrors: 8,
+  maxInstantiationCount: 128,
+  useAcceleration: true,
+  exactOptionalPropertyTypes: false,
+  enumerableKind: false,
+  correctiveParse: false,
+  unionPrioritySort: true
+};
+function Reset() {
+  settings.immutableTypes = false;
+  settings.maxErrors = 8;
+  settings.maxInstantiationCount = 128;
+  settings.useAcceleration = true;
+  settings.exactOptionalPropertyTypes = false;
+  settings.enumerableKind = false;
+  settings.correctiveParse = false;
+  settings.unionPrioritySort = true;
+}
+function Set2(options) {
+  for (const key of guard_exports.Keys(options)) {
+    const value = options[key];
+    if (value !== void 0) {
+      Object.defineProperty(settings, key, { value });
+    }
+  }
+}
+function Get() {
+  return settings;
+}
+
+// ../pi/node_modules/typebox/build/system/memory/freeze.mjs
+function Freeze(value) {
+  return settings_exports.Get().immutableTypes ? Object.freeze(value) : value;
+}
+
+// ../pi/node_modules/typebox/build/system/memory/assign.mjs
+function Assign(left, right) {
+  Metrics.assign += 1;
+  return Freeze({ ...left, ...right });
+}
+
+// ../pi/node_modules/typebox/build/system/memory/clone.mjs
+function FromClassInstance(value) {
+  return value;
+}
+function IsSchemaObject(value) {
+  return guard_exports.HasPropertyKey(value, "~kind") || guard_exports.HasPropertyKey(value, "~unsafe");
+}
+function FromSchemaObject(value) {
+  const result = {};
+  for (const key of guard_exports.Keys(value)) {
+    if (guard_exports.IsUnsafePropertyKey(key))
+      continue;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    descriptor.value = FromValue(descriptor.value);
+    if (guard_exports.IsEqual(descriptor.enumerable, true)) {
+      result[key] = descriptor.value;
+    } else {
+      Object.defineProperty(result, key, descriptor);
+    }
+  }
+  return result;
+}
+function FromPlainObject(value) {
+  const result = {};
+  for (const key of guard_exports.Keys(value)) {
+    if (guard_exports.IsUnsafePropertyKey(key))
+      continue;
+    result[key] = FromValue(value[key]);
+  }
+  for (const key of guard_exports.Symbols(value)) {
+    result[key] = FromValue(value[key]);
+  }
+  return result;
+}
+function FromObject(value) {
+  return guard_exports.IsClassInstance(value) ? FromClassInstance(value) : IsSchemaObject(value) ? FromSchemaObject(value) : FromPlainObject(value);
+}
+function FromArray(value) {
+  return value.map((element) => FromValue(element));
+}
+function FromTypedArray(value) {
+  return value.slice();
+}
+function FromRegExp(value) {
+  return new RegExp(value.source, value.flags);
+}
+function FromMap(value) {
+  return new Map(FromValue([...value.entries()]));
+}
+function FromSet(value) {
+  return new Set(FromValue([...value.values()]));
+}
+function FromValue(value) {
+  return globals_exports.IsTypeArray(value) ? FromTypedArray(value) : globals_exports.IsRegExp(value) ? FromRegExp(value) : globals_exports.IsMap(value) ? FromMap(value) : globals_exports.IsSet(value) ? FromSet(value) : guard_exports.IsArray(value) ? FromArray(value) : guard_exports.IsObject(value) ? FromObject(value) : value;
+}
+function Clone(value) {
+  Metrics.clone += 1;
+  return FromValue(value);
+}
+
+// ../pi/node_modules/typebox/build/system/memory/create.mjs
+function MergeHidden(left, right) {
+  for (const key of Object.keys(right)) {
+    Object.defineProperty(left, key, {
+      configurable: true,
+      writable: true,
+      enumerable: false,
+      value: right[key]
+    });
+  }
+  return left;
+}
+function Merge(left, right) {
+  return { ...left, ...right };
+}
+function Create(hidden, enumerable, options = {}) {
+  Metrics.create += 1;
+  const withOptions = Merge(enumerable, options);
+  const withHidden = settings_exports.Get().enumerableKind ? Merge(withOptions, hidden) : MergeHidden(withOptions, hidden);
+  return Freeze(withHidden);
+}
+
+// ../pi/node_modules/typebox/build/system/memory/discard.mjs
+function Discard(value, propertyKeys) {
+  Metrics.discard += 1;
+  const result = {};
+  for (const key of guard_exports.Keys(value)) {
+    if (propertyKeys.includes(key))
+      continue;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    descriptor.value = Clone(descriptor.value);
+    Object.defineProperty(result, key, descriptor);
+  }
+  return Freeze(result);
+}
+
+// ../pi/node_modules/typebox/build/system/memory/update.mjs
+function Update(current, hidden, enumerable) {
+  Metrics.update += 1;
+  const settings2 = settings_exports.Get();
+  const result = Clone(current);
+  for (const key of Object.keys(hidden)) {
+    Object.defineProperty(result, key, {
+      configurable: true,
+      writable: true,
+      enumerable: settings2.enumerableKind,
+      value: hidden[key]
+    });
+  }
+  for (const key of Object.keys(enumerable)) {
+    Object.defineProperty(result, key, {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value: enumerable[key]
+    });
+  }
+  return Freeze(result);
+}
+
+// ../pi/node_modules/typebox/build/type/types/schema.mjs
+function IsKind(value, kind) {
+  return guard_exports.IsObject(value) && guard_exports.HasPropertyKey(value, "~kind") && guard_exports.IsEqual(value["~kind"], kind);
+}
+function IsSchema(value) {
+  return guard_exports.IsObject(value);
+}
+
+// ../pi/node_modules/typebox/build/type/types/deferred.mjs
+function Deferred(action, parameters, options) {
+  return memory_exports.Create({ "~kind": "Deferred" }, { type: "deferred", action, parameters, options }, {});
+}
+function IsDeferred(value) {
+  return IsKind(value, "Deferred");
+}
+
+// ../pi/node_modules/typebox/build/type/engine/readonly/instantiate_add.mjs
+function AddReadonlyOperation(type) {
+  return memory_exports.Update(type, { "~readonly": true }, {});
+}
+function AddReadonlyAction(type, options) {
+  const result = memory_exports.Update(AddReadonlyOperation(type), {}, options);
+  return result;
+}
+function AddReadonlyInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return AddReadonlyAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/optional/instantiate_add.mjs
+function AddOptionalOperation(type) {
+  return memory_exports.Update(type, { "~optional": true }, {});
+}
+function AddOptionalAction(type, options) {
+  const result = memory_exports.Update(AddOptionalOperation(type), {}, options);
+  return result;
+}
+function AddOptionalInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return AddOptionalAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/types/array.mjs
+function _Array_(items, options) {
+  return memory_exports.Create({ "~kind": "Array" }, { type: "array", items }, options);
+}
+function IsArray2(value) {
+  return IsKind(value, "Array");
+}
+function ArrayOptions(type) {
+  return memory_exports.Discard(type, ["~kind", "type", "items"]);
+}
+
+// ../pi/node_modules/typebox/build/type/types/constructor.mjs
+function Constructor(parameters, instanceType, options = {}) {
+  return memory_exports.Create({ "~kind": "Constructor" }, { type: "constructor", parameters, instanceType }, options);
+}
+function IsConstructor2(value) {
+  return IsKind(value, "Constructor");
+}
+function ConstructorOptions(type) {
+  return memory_exports.Discard(type, ["~kind", "type", "parameters", "instanceType"]);
+}
+
+// ../pi/node_modules/typebox/build/type/types/function.mjs
+function _Function_(parameters, returnType, options = {}) {
+  return memory_exports.Create({ ["~kind"]: "Function" }, { type: "function", parameters, returnType }, options);
+}
+function IsFunction2(value) {
+  return IsKind(value, "Function");
+}
+function FunctionOptions(type) {
+  return memory_exports.Discard(type, ["~kind", "type", "parameters", "returnType"]);
+}
+
+// ../pi/node_modules/typebox/build/type/types/ref.mjs
+function Ref(ref, options) {
+  return memory_exports.Create({ ["~kind"]: "Ref" }, { $ref: ref }, options);
+}
+function IsRef(value) {
+  return IsKind(value, "Ref");
+}
+
+// ../pi/node_modules/typebox/build/type/types/generic.mjs
+function Generic(parameters, expression) {
+  return memory_exports.Create({ "~kind": "Generic" }, { type: "generic", parameters, expression });
+}
+function IsGeneric(value) {
+  return IsKind(value, "Generic");
+}
+
+// ../pi/node_modules/typebox/build/type/types/any.mjs
+function Any(options) {
+  return memory_exports.Create({ ["~kind"]: "Any" }, {}, options);
+}
+function IsAny(value) {
+  return IsKind(value, "Any");
+}
+
+// ../pi/node_modules/typebox/build/type/types/never.mjs
+var NeverPattern = "(?!)";
+function Never(options) {
+  return memory_exports.Create({ "~kind": "Never" }, { not: {} }, options);
+}
+function IsNever(value) {
+  return IsKind(value, "Never");
+}
+
+// ../pi/node_modules/typebox/build/type/action/_add_optional.mjs
+function AddOptionalDeferred(type, options = {}) {
+  return Deferred("AddOptional", [type], options);
+}
+function AddOptional(type, options = {}) {
+  return AddOptionalAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/types/_optional.mjs
+function Optional(type) {
+  return AddOptional(type);
+}
+function IsOptional(value) {
+  return IsSchema(value) && guard_exports.HasPropertyKey(value, "~optional");
+}
+
+// ../pi/node_modules/typebox/build/type/types/properties.mjs
+function RequiredArray(properties) {
+  return guard_exports.Keys(properties).filter((key) => !IsOptional(properties[key]));
+}
+function PropertyKeys(properties) {
+  return guard_exports.Keys(properties);
+}
+function PropertyValues(properties) {
+  return guard_exports.Values(properties);
+}
+
+// ../pi/node_modules/typebox/build/type/types/object.mjs
+function _Object_(properties, options = {}) {
+  const requiredKeys = RequiredArray(properties);
+  const required = requiredKeys.length > 0 ? { required: requiredKeys } : {};
+  return memory_exports.Create({ "~kind": "Object" }, { type: "object", ...required, properties }, options);
+}
+function IsObject2(value) {
+  return IsKind(value, "Object");
+}
+function ObjectOptions(type) {
+  return memory_exports.Discard(type, ["~kind", "type", "properties", "required"]);
+}
+
+// ../pi/node_modules/typebox/build/type/types/unknown.mjs
+function Unknown(options) {
+  return memory_exports.Create({ ["~kind"]: "Unknown" }, {}, options);
+}
+function IsUnknown(value) {
+  return IsKind(value, "Unknown");
+}
+
+// ../pi/node_modules/typebox/build/type/types/cyclic.mjs
+function Cyclic($defs, $ref, options) {
+  const defs = guard_exports.Keys($defs).reduce((result, key) => {
+    return { ...result, [key]: memory_exports.Update($defs[key], {}, { $id: key }) };
+  }, {});
+  return memory_exports.Create({ ["~kind"]: "Cyclic" }, { $defs: defs, $ref }, options);
+}
+function IsCyclic(value) {
+  return IsKind(value, "Cyclic");
+}
+
+// ../pi/node_modules/typebox/build/type/types/unsafe.mjs
+function Unsafe(schema) {
+  return memory_exports.Update(schema, { ["~unsafe"]: null }, {});
+}
+function IsUnsafe(value) {
+  return guard_exports.IsObjectNotArray(value) && guard_exports.HasPropertyKey(value, "~unsafe") && guard_exports.IsNull(value["~unsafe"]);
+}
+
+// ../pi/node_modules/typebox/build/system/arguments/arguments.mjs
+var arguments_exports = {};
+__export(arguments_exports, {
+  Match: () => Match
+});
+function Match(args2, match) {
+  return match[args2.length]?.(...args2) ?? (() => {
+    throw Error("Invalid Arguments");
+  })();
+}
+
+// ../pi/node_modules/typebox/build/type/types/infer.mjs
+function Infer(...args2) {
+  const [name2, extends_] = arguments_exports.Match(args2, {
+    2: (name3, extends_2) => [name3, extends_2, extends_2],
+    1: (name3) => [name3, Unknown(), Unknown()]
+  });
+  return memory_exports.Create({ ["~kind"]: "Infer" }, { type: "infer", name: name2, extends: extends_ }, {});
+}
+function IsInfer(value) {
+  return IsKind(value, "Infer");
+}
+
+// ../pi/node_modules/typebox/build/type/types/dependent.mjs
+function Dependent(if_, then_, else_, options = {}) {
+  return memory_exports.Create({ "~kind": "Dependent" }, { if: if_, then: then_, else: else_ }, options);
+}
+function IsDependent(value) {
+  return IsKind(value, "Dependent");
+}
+function DependentOptions(type) {
+  return memory_exports.Discard(type, ["~kind", "if", "then", "else"]);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/enum/typescript_enum_to_enum_values.mjs
+function IsTypeScriptEnumLike(value) {
+  return guard_exports.IsObjectNotArray(value);
+}
+function TypeScriptEnumToEnumValues(type) {
+  const keys = guard_exports.Keys(type).filter((key) => isNaN(key));
+  return keys.reduce((result, key) => [...result, type[key]], []);
+}
+
+// ../pi/node_modules/typebox/build/type/types/enum.mjs
+function IsEnumValue(value) {
+  return guard_exports.IsString(value) || guard_exports.IsNumber(value);
+}
+function Enum(value, options) {
+  const values = IsTypeScriptEnumLike(value) ? TypeScriptEnumToEnumValues(value) : value;
+  return memory_exports.Create({ "~kind": "Enum" }, { enum: values }, options);
+}
+function IsEnum(value) {
+  return IsKind(value, "Enum");
+}
+
+// ../pi/node_modules/typebox/build/type/types/intersect.mjs
+function Intersect(types, options = {}) {
+  return memory_exports.Create({ "~kind": "Intersect" }, { allOf: types }, options);
+}
+function IsIntersect(value) {
+  return IsKind(value, "Intersect");
+}
+function IntersectOptions(type) {
+  return memory_exports.Discard(type, ["~kind", "allOf"]);
+}
+
+// ../pi/node_modules/typebox/build/system/hashing/hash.mjs
+var hash_exports = {};
+__export(hash_exports, {
+  Hash: () => Hash,
+  HashCode: () => HashCode
+});
+
+// ../pi/node_modules/typebox/build/system/unreachable/unreachable.mjs
+function Unreachable() {
+  throw new Error("Unreachable");
+}
+
+// ../pi/node_modules/typebox/build/system/hashing/hash.mjs
+function InstanceKeys(value) {
+  const propertyKeys = /* @__PURE__ */ new Set();
+  let current = value;
+  while (current && current !== Object.prototype) {
+    for (const key of Reflect.ownKeys(current)) {
+      if (key !== "constructor" && typeof key !== "symbol")
+        propertyKeys.add(key);
+    }
+    current = Object.getPrototypeOf(current);
+  }
+  return [...propertyKeys];
+}
+function IsIEEE754(value) {
+  return typeof value === "number";
+}
+var ByteMarker;
+(function(ByteMarker2) {
+  ByteMarker2[ByteMarker2["Array"] = 0] = "Array";
+  ByteMarker2[ByteMarker2["BigInt"] = 1] = "BigInt";
+  ByteMarker2[ByteMarker2["Boolean"] = 2] = "Boolean";
+  ByteMarker2[ByteMarker2["Date"] = 3] = "Date";
+  ByteMarker2[ByteMarker2["Constructor"] = 4] = "Constructor";
+  ByteMarker2[ByteMarker2["Function"] = 5] = "Function";
+  ByteMarker2[ByteMarker2["Null"] = 6] = "Null";
+  ByteMarker2[ByteMarker2["Number"] = 7] = "Number";
+  ByteMarker2[ByteMarker2["Object"] = 8] = "Object";
+  ByteMarker2[ByteMarker2["RegExp"] = 9] = "RegExp";
+  ByteMarker2[ByteMarker2["String"] = 10] = "String";
+  ByteMarker2[ByteMarker2["Symbol"] = 11] = "Symbol";
+  ByteMarker2[ByteMarker2["TypeArray"] = 12] = "TypeArray";
+  ByteMarker2[ByteMarker2["Undefined"] = 13] = "Undefined";
+})(ByteMarker || (ByteMarker = {}));
+var Accumulator = BigInt("14695981039346656037");
+var [Prime, Size] = [BigInt("1099511628211"), BigInt(
+  "18446744073709551616"
+  /* 2 ^ 64 */
+)];
+var Bytes = Array.from({ length: 256 }).map((_, i2) => BigInt(i2));
+var F64 = new Float64Array(1);
+var F64In = new DataView(F64.buffer);
+var F64Out = new Uint8Array(F64.buffer);
+function FNV1A64_OP(byte) {
+  Accumulator = Accumulator ^ Bytes[byte];
+  Accumulator = Accumulator * Prime % Size;
+}
+function FromArray2(value) {
+  FNV1A64_OP(ByteMarker.Array);
+  for (const item of value) {
+    FromValue2(item);
+  }
+}
+function FromBigInt(value) {
+  FNV1A64_OP(ByteMarker.BigInt);
+  F64In.setBigInt64(0, value);
+  for (const byte of F64Out) {
+    FNV1A64_OP(byte);
+  }
+}
+function FromBoolean(value) {
+  FNV1A64_OP(ByteMarker.Boolean);
+  FNV1A64_OP(value ? 1 : 0);
+}
+function FromConstructor(value) {
+  FNV1A64_OP(ByteMarker.Constructor);
+  FromValue2(value.toString());
+}
+function FromDate(value) {
+  FNV1A64_OP(ByteMarker.Date);
+  FromValue2(value.getTime());
+}
+function FromFunction(value) {
+  FNV1A64_OP(ByteMarker.Function);
+  FromValue2(value.toString());
+}
+function FromNull(_value) {
+  FNV1A64_OP(ByteMarker.Null);
+}
+function FromNumber(value) {
+  FNV1A64_OP(ByteMarker.Number);
+  F64In.setFloat64(
+    0,
+    value,
+    true
+    /* little-endian */
+  );
+  for (const byte of F64Out) {
+    FNV1A64_OP(byte);
+  }
+}
+function FromObject2(value) {
+  FNV1A64_OP(ByteMarker.Object);
+  for (const key of InstanceKeys(value).sort()) {
+    FromValue2(key);
+    FromValue2(value[key]);
+  }
+}
+function FromRegExp2(value) {
+  FNV1A64_OP(ByteMarker.RegExp);
+  FromString(value.toString());
+}
+var encoder = new TextEncoder();
+function FromString(value) {
+  FNV1A64_OP(ByteMarker.String);
+  for (const byte of encoder.encode(value)) {
+    FNV1A64_OP(byte);
+  }
+}
+function FromSymbol(value) {
+  FNV1A64_OP(ByteMarker.Symbol);
+  FromValue2(value.toString());
+}
+function FromTypeArray(value) {
+  FNV1A64_OP(ByteMarker.TypeArray);
+  const buffer = new Uint8Array(value.buffer);
+  for (let i2 = 0; i2 < buffer.length; i2++) {
+    FNV1A64_OP(buffer[i2]);
+  }
+}
+function FromUndefined(_value) {
+  return FNV1A64_OP(ByteMarker.Undefined);
+}
+function FromValue2(value) {
+  return globals_exports.IsTypeArray(value) ? FromTypeArray(value) : globals_exports.IsDate(value) ? FromDate(value) : globals_exports.IsRegExp(value) ? FromRegExp2(value) : globals_exports.IsBoolean(value) ? FromBoolean(value.valueOf()) : globals_exports.IsString(value) ? FromString(value.valueOf()) : globals_exports.IsNumber(value) ? FromNumber(value.valueOf()) : IsIEEE754(value) ? FromNumber(value) : guard_exports.IsArray(value) ? FromArray2(value) : guard_exports.IsBoolean(value) ? FromBoolean(value) : guard_exports.IsBigInt(value) ? FromBigInt(value) : guard_exports.IsConstructor(value) ? FromConstructor(value) : guard_exports.IsNull(value) ? FromNull(value) : guard_exports.IsObject(value) ? FromObject2(value) : guard_exports.IsString(value) ? FromString(value) : guard_exports.IsSymbol(value) ? FromSymbol(value) : guard_exports.IsUndefined(value) ? FromUndefined(value) : guard_exports.IsFunction(value) ? FromFunction(value) : Unreachable();
+}
+function HashCode(value) {
+  Accumulator = BigInt("14695981039346656037");
+  FromValue2(value);
+  return Accumulator;
+}
+function Hash(value) {
+  return HashCode(value).toString(16).padStart(16, "0");
+}
+
+// ../pi/node_modules/typebox/build/system/locale/en_US.mjs
+function en_US(error) {
+  switch (error.keyword) {
+    case "additionalProperties":
+      return "must not have additional properties";
+    case "anyOf":
+      return "must match a schema in anyOf";
+    case "boolean":
+      return "schema is false";
+    case "const":
+      return "must be equal to constant";
+    case "contains":
+      return "must contain at least 1 valid item";
+    case "dependencies":
+      return `must have properties ${error.params.dependencies.join(", ")} when property ${error.params.property} is present`;
+    case "dependentRequired":
+      return `must have properties ${error.params.dependencies.join(", ")} when property ${error.params.property} is present`;
+    case "enum":
+      return "must be equal to one of the allowed values";
+    case "exclusiveMaximum":
+      return `must be ${error.params.comparison} ${error.params.limit}`;
+    case "exclusiveMinimum":
+      return `must be ${error.params.comparison} ${error.params.limit}`;
+    case "format":
+      return `must match format "${error.params.format}"`;
+    case "if":
+      return `must match "${error.params.failingKeyword}" schema`;
+    case "maxItems":
+      return `must not have more than ${error.params.limit} items`;
+    case "maxLength":
+      return `must not have more than ${error.params.limit} characters`;
+    case "maxProperties":
+      return `must not have more than ${error.params.limit} properties`;
+    case "maximum":
+      return `must be ${error.params.comparison} ${error.params.limit}`;
+    case "minItems":
+      return `must not have fewer than ${error.params.limit} items`;
+    case "minLength":
+      return `must not have fewer than ${error.params.limit} characters`;
+    case "minProperties":
+      return `must not have fewer than ${error.params.limit} properties`;
+    case "minimum":
+      return `must be ${error.params.comparison} ${error.params.limit}`;
+    case "multipleOf":
+      return `must be multiple of ${error.params.multipleOf}`;
+    case "not":
+      return "must not be valid";
+    case "oneOf":
+      return "must match exactly one schema in oneOf";
+    case "pattern":
+      return `must match pattern "${error.params.pattern}"`;
+    case "propertyNames":
+      return `property names ${error.params.propertyNames.join(", ")} are invalid`;
+    case "required":
+      return `must have required properties ${error.params.requiredProperties.join(", ")}`;
+    case "type":
+      return typeof error.params.type === "string" ? `must be ${error.params.type}` : `must be either ${error.params.type.join(" or ")}`;
+    case "unevaluatedItems":
+      return "must not have unevaluated items";
+    case "unevaluatedProperties":
+      return "must not have unevaluated properties";
+    case "uniqueItems":
+      return `must not have duplicate items`;
+    case "~refine":
+      return error.params.message;
+    // deno-coverage-ignore - unreachable
+    default:
+      return "an unknown validation error occurred";
+  }
+}
+
+// ../pi/node_modules/typebox/build/system/locale/_config.mjs
+var locale = en_US;
+function Get2() {
+  return locale;
+}
+
+// ../pi/node_modules/typebox/build/type/types/_codec.mjs
+var EncodeBuilder = class {
+  constructor(type, decode) {
+    this.type = type;
+    this.decode = decode;
+  }
+  Encode(callback) {
+    const type = this.type;
+    const decode = IsCodec(type) ? (value) => this.decode(type["~codec"].decode(value)) : this.decode;
+    const encode = IsCodec(type) ? (value) => type["~codec"].encode(callback(value)) : callback;
+    const codec = { decode, encode };
+    return memory_exports.Update(this.type, { "~codec": codec }, {});
+  }
+};
+var DecodeBuilder = class {
+  constructor(type) {
+    this.type = type;
+  }
+  Decode(callback) {
+    return new EncodeBuilder(this.type, callback);
+  }
+};
+function Codec(type) {
+  return new DecodeBuilder(type);
+}
+function Decode(type, callback) {
+  return Codec(type).Decode(callback).Encode(() => {
+    throw Error("Encode not implemented");
+  });
+}
+function Encode(type, callback) {
+  return Codec(type).Decode(() => {
+    throw Error("Decode not implemented");
+  }).Encode(callback);
+}
+function IsCodec(value) {
+  return IsSchema(value) && guard_exports.HasPropertyKey(value, "~codec") && guard_exports.IsObject(value["~codec"]) && guard_exports.HasPropertyKey(value["~codec"], "encode") && guard_exports.HasPropertyKey(value["~codec"], "decode");
+}
+
+// ../pi/node_modules/typebox/build/type/types/_immutable.mjs
+function Immutable(type) {
+  return AddImmutable(type);
+}
+function IsImmutable(value) {
+  return IsSchema(value) && guard_exports.HasPropertyKey(value, "~immutable");
+}
+
+// ../pi/node_modules/typebox/build/type/action/_add_readonly.mjs
+function AddReadonlyDeferred(type, options = {}) {
+  return Deferred("AddReadonly", [type], options);
+}
+function AddReadonly(type, options = {}) {
+  return AddReadonlyAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/types/_readonly.mjs
+function Readonly(type) {
+  return AddReadonly(type);
+}
+function IsReadonly(value) {
+  return IsSchema(value) && guard_exports.HasPropertyKey(value, "~readonly");
+}
+
+// ../pi/node_modules/typebox/build/type/types/_refine.mjs
+function RefineAdd(type, refinement) {
+  const refinements = IsRefine(type) ? [...type["~refine"], refinement] : [refinement];
+  return memory_exports.Update(type, { "~refine": refinements }, {});
+}
+function Refine(...args2) {
+  const [type, check, error] = arguments_exports.Match(args2, {
+    3: (type2, check2, error2) => [type2, check2, error2],
+    2: (type2, check2) => [type2, check2, () => "Refine Error"]
+  });
+  return RefineAdd(type, { check, error });
+}
+function IsRefinement(value) {
+  return guard_exports.IsObjectNotArray(value) && guard_exports.HasPropertyKey(value, "check") && guard_exports.HasPropertyKey(value, "error") && guard_exports.IsFunction(value.check) && guard_exports.IsFunction(value.error);
+}
+function IsRefine(value) {
+  return IsSchema(value) && guard_exports.HasPropertyKey(value, "~refine") && guard_exports.IsArray(value["~refine"]) && guard_exports.Every(value["~refine"], 0, (value2) => IsRefinement(value2));
+}
+
+// ../pi/node_modules/typebox/build/type/types/bigint.mjs
+var BigIntPattern = "-?(?:0|[1-9][0-9]*)n";
+function BigInt2(options) {
+  return memory_exports.Create({ "~kind": "BigInt" }, { type: "bigint" }, options);
+}
+function IsBigInt2(value) {
+  return IsKind(value, "BigInt");
+}
+
+// ../pi/node_modules/typebox/build/type/types/boolean.mjs
+function Boolean2(options) {
+  return memory_exports.Create({ "~kind": "Boolean" }, { type: "boolean" }, options);
+}
+function IsBoolean3(value) {
+  return IsKind(value, "Boolean");
+}
+
+// ../pi/node_modules/typebox/build/type/types/identifier.mjs
+function Identifier(name2) {
+  return memory_exports.Create({ "~kind": "Identifier" }, { name: name2 });
+}
+function IsIdentifier(value) {
+  return IsKind(value, "Identifier");
+}
+
+// ../pi/node_modules/typebox/build/type/types/integer.mjs
+var IntegerPattern = "-?(?:0|[1-9][0-9]*)";
+function Integer(options) {
+  return memory_exports.Create({ "~kind": "Integer" }, { type: "integer" }, options);
+}
+function IsInteger2(value) {
+  return IsKind(value, "Integer");
+}
+
+// ../pi/node_modules/typebox/build/type/types/literal.mjs
+var InvalidLiteralValue = class extends Error {
+  constructor(value) {
+    super(`Invalid Literal value`);
+    Object.defineProperty(this, "cause", {
+      value: { value },
+      writable: false,
+      configurable: false,
+      enumerable: false
+    });
+  }
+};
+function LiteralTypeName(value) {
+  return guard_exports.IsBigInt(value) ? "bigint" : guard_exports.IsBoolean(value) ? "boolean" : guard_exports.IsNumber(value) ? "number" : guard_exports.IsString(value) ? "string" : (() => {
+    throw new InvalidLiteralValue(value);
+  })();
+}
+function Literal(value, options) {
+  return memory_exports.Create({ "~kind": "Literal" }, { type: LiteralTypeName(value), const: value }, options);
+}
+function IsLiteralValue(value) {
+  return guard_exports.IsBigInt(value) || guard_exports.IsBoolean(value) || guard_exports.IsNumber(value) || guard_exports.IsString(value);
+}
+function IsLiteralBigInt(value) {
+  return IsLiteral(value) && guard_exports.IsBigInt(value.const);
+}
+function IsLiteralBoolean(value) {
+  return IsLiteral(value) && guard_exports.IsBoolean(value.const);
+}
+function IsLiteralNumber(value) {
+  return IsLiteral(value) && guard_exports.IsNumber(value.const);
+}
+function IsLiteralString(value) {
+  return IsLiteral(value) && guard_exports.IsString(value.const);
+}
+function IsLiteral(value) {
+  return IsKind(value, "Literal");
+}
+
+// ../pi/node_modules/typebox/build/type/types/null.mjs
+function Null(options) {
+  return memory_exports.Create({ "~kind": "Null" }, { type: "null" }, options);
+}
+function IsNull2(value) {
+  return IsKind(value, "Null");
+}
+
+// ../pi/node_modules/typebox/build/type/types/number.mjs
+var NumberPattern = "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?";
+function Number2(options) {
+  return memory_exports.Create({ "~kind": "Number" }, { type: "number" }, options);
+}
+function IsNumber3(value) {
+  return IsKind(value, "Number");
+}
+
+// ../pi/node_modules/typebox/build/type/types/symbol.mjs
+function Symbol2(options) {
+  return memory_exports.Create({ "~kind": "Symbol" }, { type: "symbol" }, options);
+}
+function IsSymbol2(value) {
+  return IsKind(value, "Symbol");
+}
+
+// ../pi/node_modules/typebox/build/type/types/parameter.mjs
+function Parameter(...args2) {
+  const [name2, extends_, equals] = arguments_exports.Match(args2, {
+    3: (name3, extends_2, equals2) => [name3, extends_2, equals2],
+    2: (name3, extends_2) => [name3, extends_2, extends_2],
+    1: (name3) => [name3, Unknown(), Unknown()]
+  });
+  return memory_exports.Create({ "~kind": "Parameter" }, { name: name2, extends: extends_, equals }, {});
+}
+function IsParameter(value) {
+  return IsKind(value, "Parameter");
+}
+
+// ../pi/node_modules/typebox/build/type/types/string.mjs
+var StringPattern = ".*";
+function String2(options) {
+  return memory_exports.Create({ "~kind": "String" }, { type: "string" }, options);
+}
+function IsString3(value) {
+  return IsKind(value, "String");
+}
+
+// ../pi/node_modules/typebox/build/type/types/union.mjs
+function Union(anyOf, options = {}) {
+  return memory_exports.Create({ "~kind": "Union" }, { anyOf }, options);
+}
+function IsUnion(value) {
+  return IsKind(value, "Union");
+}
+function UnionOptions(type) {
+  return memory_exports.Discard(type, ["~kind", "anyOf"]);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/patterns/pattern.mjs
+function ParsePatternIntoTypes(pattern) {
+  const parsed = Pattern(pattern);
+  const result = guard_exports.IsEqual(parsed.length, 2) ? parsed[0] : [];
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/template_literal/is_finite.mjs
+function FromLiteral(_value) {
+  return true;
+}
+function FromTypesReduce(types) {
+  return guard_exports.ShiftLeft(types, (left, right) => FromType(left) ? FromTypesReduce(right) : false, () => true);
+}
+function FromTypes(types) {
+  const result = guard_exports.IsEqual(types.length, 0) ? false : FromTypesReduce(types);
+  return result;
+}
+function FromType(type) {
+  return IsUnion(type) ? FromTypes(type.anyOf) : IsLiteral(type) ? FromLiteral(type.const) : false;
+}
+function IsTemplateLiteralFinite(types) {
+  const result = FromTypes(types);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/template_literal/create.mjs
+function TemplateLiteralCreate(pattern) {
+  return memory_exports.Create({ ["~kind"]: "TemplateLiteral" }, { type: "string", pattern }, {});
+}
+
+// ../pi/node_modules/typebox/build/type/engine/template_literal/decode.mjs
+function FromLiteralPush(variants, value, result = []) {
+  return guard_exports.ShiftLeft(variants, (left, right) => FromLiteralPush(right, value, [...result, `${left}${value}`]), () => result);
+}
+function FromLiteral2(variants, value) {
+  return guard_exports.IsEqual(variants.length, 0) ? [`${value}`] : FromLiteralPush(variants, value);
+}
+function FromUnion(variants, types, result = []) {
+  return guard_exports.ShiftLeft(types, (left, right) => FromUnion(variants, right, [...result, ...FromType2(variants, left)]), () => result);
+}
+function FromType2(variants, type) {
+  const result = IsUnion(type) ? FromUnion(variants, type.anyOf) : IsLiteral(type) ? FromLiteral2(variants, type.const) : Unreachable();
+  return result;
+}
+function DecodeFromSpan(variants, types) {
+  return guard_exports.ShiftLeft(types, (left, right) => DecodeFromSpan(FromType2(variants, left), right), () => variants);
+}
+function VariantsToLiterals(variants) {
+  return variants.map((variant) => Literal(variant));
+}
+function DecodeTypesAsUnion(types) {
+  const variants = DecodeFromSpan([], types);
+  const literals = VariantsToLiterals(variants);
+  const result = Union(literals);
+  return result;
+}
+function DecodeTypes(types) {
+  return guard_exports.IsEqual(types.length, 0) ? Unreachable() : (
+    // Literal('') :
+    guard_exports.IsEqual(types.length, 1) && IsLiteral(types[0]) ? types[0] : DecodeTypesAsUnion(types)
+  );
+}
+function TemplateLiteralDecodeUnsafe(pattern) {
+  const types = ParsePatternIntoTypes(pattern);
+  const result = guard_exports.IsEqual(types.length, 0) ? String2() : IsTemplateLiteralFinite(types) ? DecodeTypes(types) : TemplateLiteralCreate(pattern);
+  return result;
+}
+function TemplateLiteralDecode(pattern) {
+  const decoded = TemplateLiteralDecodeUnsafe(pattern);
+  const result = IsTemplateLiteral(decoded) ? String2() : decoded;
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/record/record_create.mjs
+function CreateRecord(key, value) {
+  const type = "object";
+  const patternProperties = { [key]: value };
+  return memory_exports.Create({ ["~kind"]: "Record" }, { type, patternProperties });
+}
+
+// ../pi/node_modules/typebox/build/type/engine/record/from_key_any.mjs
+function FromAnyKey(value) {
+  return CreateRecord(StringKey, value);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/record/from_key_boolean.mjs
+function FromBooleanKey(value) {
+  return _Object_({ true: value, false: value });
+}
+
+// ../pi/node_modules/typebox/build/type/types/tuple.mjs
+function Tuple(types, options = {}) {
+  const [items, minItems, additionalItems] = [types, types.length, false];
+  return memory_exports.Create({ ["~kind"]: "Tuple" }, { type: "array", additionalItems, items, minItems }, options);
+}
+function IsTuple(value) {
+  return IsKind(value, "Tuple");
+}
+function TupleOptions(type) {
+  return memory_exports.Discard(type, ["~kind", "type", "items", "minItems", "additionalItems"]);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/readonly/instantiate_remove.mjs
+function RemoveReadonlyOperation(type) {
+  return memory_exports.Discard(type, ["~readonly"]);
+}
+function RemoveReadonlyAction(type, options) {
+  const result = memory_exports.Update(RemoveReadonlyOperation(type), {}, options);
+  return result;
+}
+function RemoveReadonlyInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return RemoveReadonlyAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/_remove_readonly.mjs
+function RemoveReadonlyDeferred(type, options = {}) {
+  return Deferred("RemoveReadonly", [type], options);
+}
+function RemoveReadonly(type, options = {}) {
+  return RemoveReadonlyAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/optional/instantiate_remove.mjs
+function RemoveOptionalOperation(type) {
+  return memory_exports.Discard(type, ["~optional"]);
+}
+function RemoveOptionalAction(type, options) {
+  const result = memory_exports.Update(RemoveOptionalOperation(type), {}, options);
+  return result;
+}
+function RemoveOptionalInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return RemoveOptionalAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/_remove_optional.mjs
+function RemoveOptionalDeferred(type, options = {}) {
+  return Deferred("RemoveOptional", [type], options);
+}
+function RemoveOptional(type, options = {}) {
+  return RemoveOptionalAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/tuple/to_object.mjs
+function TupleElementsToProperties(types) {
+  const result = types.reduceRight((result2, right, index) => {
+    return { [index]: right, ...result2 };
+  }, {});
+  return result;
+}
+function TupleToObject(type) {
+  const properties = TupleElementsToProperties(type.items);
+  const result = _Object_(properties);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/evaluate/composite.mjs
+function CanComposite(type) {
+  return IsObject2(type) || IsTuple(type);
+}
+function IsReadonlyProperty(left, right) {
+  return IsReadonly(left) ? IsReadonly(right) ? true : false : false;
+}
+function IsOptionalProperty(left, right) {
+  return IsOptional(left) ? IsOptional(right) ? true : false : false;
+}
+function CompositeProperty(left, right) {
+  const isReadonly = IsReadonlyProperty(left, right);
+  const isOptional = IsOptionalProperty(left, right);
+  const evaluated = EvaluateIntersect([left, right]);
+  const property = RemoveReadonly(RemoveOptional(evaluated));
+  return isReadonly && isOptional ? AddReadonly(AddOptional(property)) : isReadonly && !isOptional ? AddReadonly(property) : !isReadonly && isOptional ? AddOptional(property) : property;
+}
+function CompositePropertyKey(left, right, key) {
+  return key in left ? key in right ? CompositeProperty(left[key], right[key]) : left[key] : key in right ? right[key] : Never();
+}
+function CompositeProperties(left, right) {
+  const keys = /* @__PURE__ */ new Set([...guard_exports.Keys(left), ...guard_exports.Keys(right)]);
+  const result = [...keys].reduce((result2, key) => {
+    return { ...result2, [key]: CompositePropertyKey(left, right, key) };
+  }, {});
+  return result;
+}
+function GetProperties(type) {
+  const result = IsObject2(type) ? type.properties : IsTuple(type) ? TupleElementsToProperties(type.items) : {};
+  return result;
+}
+function Composite(left, right) {
+  const leftProperties = GetProperties(left);
+  const rightProperties = GetProperties(right);
+  const properties = CompositeProperties(leftProperties, rightProperties);
+  const result = _Object_(properties);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/evaluate/narrow.mjs
+function NarrowCompareRule(left, right) {
+  const result = Compare(left, right);
+  return guard_exports.IsEqual(result, CompareResultLeftInside) ? left : guard_exports.IsEqual(result, CompareResultRightInside) ? right : guard_exports.IsEqual(result, CompareResultEqual) ? right : Never();
+}
+function NarrowCompositeRule(left, right) {
+  const canCompositeLeft = CanComposite(left);
+  const canCompositeRight = CanComposite(right);
+  return canCompositeLeft && canCompositeRight ? Composite(left, right) : canCompositeLeft && !canCompositeRight ? left : !canCompositeLeft && canCompositeRight ? right : NarrowCompareRule(left, right);
+}
+function Narrow(left, right) {
+  return IsNever(left) ? left : IsAny(left) ? left : IsUnknown(left) ? right : IsNever(right) ? right : IsAny(right) ? right : IsUnknown(right) ? left : NarrowCompositeRule(left, right);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/evaluate/distribute.mjs
+function ShouldEvaluate(left, right) {
+  const result = IsUnion(left) || IsUnion(right);
+  return result;
+}
+function DistributeOperation(left, right) {
+  const evaluatedLeft = EvaluateType(left);
+  const evaluatedRight = EvaluateType(right);
+  const shouldEvaluate = ShouldEvaluate(evaluatedLeft, evaluatedRight);
+  const result = shouldEvaluate ? EvaluateIntersect([evaluatedLeft, evaluatedRight]) : Narrow(evaluatedLeft, evaluatedRight);
+  return result;
+}
+function DistributeType(type, types, result = []) {
+  return guard_exports.ShiftLeft(types, (left, right) => DistributeType(type, right, [...result, DistributeOperation(left, type)]), () => guard_exports.IsEqual(result.length, 0) ? [type] : result);
+}
+function DistributeUnion(types, distribution, result = []) {
+  return guard_exports.ShiftLeft(types, (left, right) => DistributeUnion(right, distribution, [...result, ...Distribute([left], distribution)]), () => result);
+}
+function Distribute(types, result = []) {
+  return guard_exports.ShiftLeft(types, (left, right) => IsUnion(left) ? Distribute(right, DistributeUnion(left.anyOf, result)) : Distribute(right, DistributeType(left, result)), () => result);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/exclude/operation.mjs
+function ExcludeType(left, right) {
+  const check = Extends({}, left, right);
+  const result = result_exports.IsExtendsTrueLike(check) ? [] : [left];
+  return result;
+}
+function ExcludeUnion(left, right, result = []) {
+  return guard_exports.ShiftLeft(left, (head2, tail) => ExcludeUnion(tail, right, [...result, ...ExcludeType(head2, right)]), () => result);
+}
+function ExcludeOperation(left, right) {
+  const evaluated = EvaluateType(left);
+  const canonical = IsUnion(evaluated) ? evaluated.anyOf : [evaluated];
+  const remaining = ExcludeUnion(canonical, right);
+  const result = EvaluateUnion(remaining);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/evaluate/evaluate.mjs
+function EvaluateDependent(if_, then_, else_) {
+  const intersected = EvaluateIntersect([if_, then_]);
+  const excluded = ExcludeOperation(else_, if_);
+  const result = EvaluateUnion([intersected, excluded]);
+  return result;
+}
+function EvaluateEnum(values, result = []) {
+  return guard_exports.ShiftLeft(values, (left, right) => EvaluateEnum(right, [...result, Literal(left)]), () => EvaluateUnion(result));
+}
+function EvaluateIntersect(types) {
+  const distribution = Distribute(types);
+  const broadend = Broaden(distribution);
+  const result = EvaluateUnion(broadend);
+  return result;
+}
+function EvaluateTemplateLiteral(pattern) {
+  const evaluated = TemplateLiteralDecode(pattern);
+  const result = EvaluateType(evaluated);
+  return result;
+}
+function EvaluateUnion(types) {
+  const broadend = Broaden(types);
+  const result = EvaluateUnionFast(broadend);
+  return result;
+}
+function EvaluateType(type) {
+  const result = IsDependent(type) ? EvaluateDependent(type.if, type.then, type.else) : IsEnum(type) ? EvaluateEnum(type.enum) : IsIntersect(type) ? EvaluateIntersect(type.allOf) : IsTemplateLiteral(type) ? EvaluateTemplateLiteral(type.pattern) : IsUnion(type) ? EvaluateUnion(type.anyOf) : type;
+  return result;
+}
+function EvaluateUnionFast(types) {
+  const result = guard_exports.IsEqual(types.length, 1) ? types[0] : guard_exports.IsEqual(types.length, 0) ? Never() : Union(types);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/record/from_key_enum.mjs
+function FromEnumKey(values, value) {
+  const unionKey = EvaluateEnum(values);
+  const result = FromKey(unionKey, value);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/record/from_key_integer.mjs
+function FromIntegerKey(_key, value) {
+  const result = CreateRecord(IntegerKey, value);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/record/from_key_intersect.mjs
+function FromIntersectKey(types, value) {
+  const evaluatedKey = EvaluateIntersect(types);
+  const result = FromKey(evaluatedKey, value);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/record/from_key_literal.mjs
+function FromLiteralKey(key, value) {
+  return guard_exports.IsString(key) || guard_exports.IsNumber(key) ? _Object_({ [key]: value }) : guard_exports.IsEqual(key, false) ? _Object_({ false: value }) : guard_exports.IsEqual(key, true) ? _Object_({ true: value }) : _Object_({});
+}
+
+// ../pi/node_modules/typebox/build/type/engine/record/from_key_number.mjs
+function FromNumberKey(_key, value) {
+  const result = CreateRecord(NumberKey, value);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/record/from_key_string.mjs
+function FromStringKey(key, value) {
+  return guard_exports.HasPropertyKey(key, "pattern") && (guard_exports.IsString(key.pattern) || key.pattern instanceof RegExp) ? CreateRecord(key.pattern.toString(), value) : CreateRecord(StringKey, value);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/record/from_key_template_literal.mjs
+function FromTemplateKey(pattern, value) {
+  const types = ParsePatternIntoTypes(pattern);
+  const finite = IsTemplateLiteralFinite(types);
+  const result = finite ? FromKey(EvaluateTemplateLiteral(pattern), value) : CreateRecord(pattern, value);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/evaluate/flatten.mjs
+function FlattenType(type) {
+  const result = IsUnion(type) ? Flatten(type.anyOf) : [type];
+  return result;
+}
+function Flatten(types, result = []) {
+  return guard_exports.ShiftLeft(types, (left, right) => Flatten(right, [...result, ...FlattenType(left)]), () => result);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/record/from_key_union.mjs
+function StringOrNumberCheck(types) {
+  return types.some((type) => IsString3(type) || IsNumber3(type) || IsInteger2(type));
+}
+function TryBuildRecord(types, value) {
+  return guard_exports.IsEqual(StringOrNumberCheck(types), true) ? CreateRecord(StringKey, value) : void 0;
+}
+function CreateProperties(types, value) {
+  return types.reduce((result, left) => {
+    return IsLiteral(left) && (guard_exports.IsString(left.const) || guard_exports.IsNumber(left.const)) ? { ...result, [left.const]: value } : result;
+  }, {});
+}
+function CreateObject(types, value) {
+  const properties = CreateProperties(types, value);
+  const result = _Object_(properties);
+  return result;
+}
+function FromUnionKey(types, value) {
+  const flattened = Flatten(types);
+  const record = TryBuildRecord(flattened, value);
+  return IsSchema(record) ? record : CreateObject(flattened, value);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/record/from_key.mjs
+function FromKey(key, value) {
+  const result = IsAny(key) ? FromAnyKey(value) : IsBoolean3(key) ? FromBooleanKey(value) : IsEnum(key) ? FromEnumKey(key.enum, value) : IsInteger2(key) ? FromIntegerKey(key, value) : IsIntersect(key) ? FromIntersectKey(key.allOf, value) : IsLiteral(key) ? FromLiteralKey(key.const, value) : IsNumber3(key) ? FromNumberKey(key, value) : IsUnion(key) ? FromUnionKey(key.anyOf, value) : IsString3(key) ? FromStringKey(key, value) : IsTemplateLiteral(key) ? FromTemplateKey(key.pattern, value) : _Object_({});
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/record/instantiate.mjs
+function RecordAction(key, value, options) {
+  const result = CanInstantiate([key]) ? memory_exports.Update(FromKey(key, value), {}, options) : RecordDeferred(key, value, options);
+  return result;
+}
+function RecordInstantiate(context, state, key, value, options) {
+  const instantiatedKey = InstantiateType(context, state, key);
+  const instantiatedValue = InstantiateType(context, state, value);
+  return RecordAction(instantiatedKey, instantiatedValue, options);
+}
+
+// ../pi/node_modules/typebox/build/type/types/record.mjs
+var IntegerKey = `^${IntegerPattern}$`;
+var NumberKey = `^${NumberPattern}$`;
+var StringKey = `^${StringPattern}$`;
+function RecordDeferred(key, value, options = {}) {
+  return Deferred("Record", [key, value], options);
+}
+function Record(key, value, options = {}) {
+  return RecordAction(key, value, options);
+}
+function RecordFromPattern(pattern, value) {
+  return CreateRecord(pattern, value);
+}
+function RecordPatternToType(pattern) {
+  const result = guard_exports.IsEqual(pattern, StringKey) ? String2() : guard_exports.IsEqual(pattern, IntegerKey) ? Integer() : guard_exports.IsEqual(pattern, NumberKey) ? Number2() : TemplateLiteralDecodeUnsafe(pattern);
+  return result;
+}
+function RecordPattern(type) {
+  return guard_exports.Keys(type.patternProperties)[0];
+}
+function RecordKey(type) {
+  const pattern = RecordPattern(type);
+  const result = RecordPatternToType(pattern);
+  return result;
+}
+function RecordValue(type) {
+  return type.patternProperties[RecordPattern(type)];
+}
+function IsRecord(value) {
+  return IsKind(value, "Record");
+}
+
+// ../pi/node_modules/typebox/build/type/types/rest.mjs
+function Rest(type) {
+  return memory_exports.Create({ "~kind": "Rest" }, { type: "rest", items: type }, {});
+}
+function IsRest(value) {
+  return IsKind(value, "Rest");
+}
+
+// ../pi/node_modules/typebox/build/type/types/this.mjs
+function This(options) {
+  return memory_exports.Create({ ["~kind"]: "This" }, { $ref: "#" }, options);
+}
+function IsThis(value) {
+  return IsKind(value, "This");
+}
+
+// ../pi/node_modules/typebox/build/type/types/undefined.mjs
+function Undefined(options) {
+  return memory_exports.Create({ "~kind": "Undefined" }, { type: "undefined" }, options);
+}
+function IsUndefined2(value) {
+  return IsKind(value, "Undefined");
+}
+
+// ../pi/node_modules/typebox/build/type/types/void.mjs
+function Void(options) {
+  return memory_exports.Create({ "~kind": "Void" }, { type: "void" }, options);
+}
+function IsVoid(value) {
+  return IsKind(value, "Void");
+}
+
+// ../pi/node_modules/typebox/build/type/script/mapping.mjs
+function IntrinsicOrCall(ref, parameters) {
+  return guard_exports.IsEqual(ref, "Array") ? _Array_(parameters[0]) : guard_exports.IsEqual(ref, "Capitalize") ? CapitalizeDeferred(parameters[0]) : guard_exports.IsEqual(ref, "ConstructorParameters") ? ConstructorParametersDeferred(parameters[0]) : guard_exports.IsEqual(ref, "Evaluate") ? EvaluateDeferred(parameters[0]) : guard_exports.IsEqual(ref, "Exclude") ? ExcludeDeferred(parameters[0], parameters[1]) : guard_exports.IsEqual(ref, "Extract") ? ExtractDeferred(parameters[0], parameters[1]) : guard_exports.IsEqual(ref, "Index") ? IndexDeferred(parameters[0], parameters[1]) : guard_exports.IsEqual(ref, "InstanceType") ? InstanceTypeDeferred(parameters[0]) : guard_exports.IsEqual(ref, "Lowercase") ? LowercaseDeferred(parameters[0]) : guard_exports.IsEqual(ref, "NonNullable") ? NonNullableDeferred(parameters[0]) : guard_exports.IsEqual(ref, "Omit") ? OmitDeferred(parameters[0], parameters[1]) : guard_exports.IsEqual(ref, "Parameters") ? ParametersDeferred(parameters[0]) : guard_exports.IsEqual(ref, "Partial") ? PartialDeferred(parameters[0]) : guard_exports.IsEqual(ref, "Pick") ? PickDeferred(parameters[0], parameters[1]) : guard_exports.IsEqual(ref, "Readonly") ? ReadonlyObjectDeferred(parameters[0]) : guard_exports.IsEqual(ref, "KeyOf") ? KeyOfDeferred(parameters[0]) : guard_exports.IsEqual(ref, "Record") ? RecordDeferred(parameters[0], parameters[1]) : guard_exports.IsEqual(ref, "Required") ? RequiredDeferred(parameters[0]) : guard_exports.IsEqual(ref, "ReturnType") ? ReturnTypeDeferred(parameters[0]) : guard_exports.IsEqual(ref, "Uncapitalize") ? UncapitalizeDeferred(parameters[0]) : guard_exports.IsEqual(ref, "Uppercase") ? UppercaseDeferred(parameters[0]) : CallConstruct(Ref(ref), parameters);
+}
+function Unreachable2() {
+  throw Error("Unreachable");
+}
+function DelimitedDecode(input, result = []) {
+  return guard_exports.ShiftLeft(input, (left, right) => DelimitedDecode(right, [...result, left[1]]), () => result);
+}
+function Delimited(input) {
+  return guard_exports.IsEqual(input.length, 3) ? [input[0], ...DelimitedDecode(input[1])] : [];
+}
+function GenericParameterExtendsEqualsMapping(input) {
+  return Parameter(input[0], input[2], input[4]);
+}
+function GenericParameterExtendsMapping(input) {
+  return Parameter(input[0], input[2], input[2]);
+}
+function GenericParameterEqualsMapping(input) {
+  return Parameter(input[0], Unknown(), input[2]);
+}
+function GenericParameterIdentifierMapping(input) {
+  return Parameter(input, Unknown(), Unknown());
+}
+function GenericParameterMapping(input) {
+  return input;
+}
+function GenericParameterListMapping(input) {
+  return Delimited(input);
+}
+function GenericParametersMapping(input) {
+  return input[1];
+}
+function GenericCallArgumentListMapping(input) {
+  return Delimited(input);
+}
+function GenericCallArgumentsMapping(input) {
+  return input[1];
+}
+function GenericCallMapping(input) {
+  return IntrinsicOrCall(input[0], input[1]);
+}
+function OptionalSemiColonMapping(input) {
+  return null;
+}
+function KeywordStringMapping(input) {
+  return String2();
+}
+function KeywordNumberMapping(input) {
+  return Number2();
+}
+function KeywordBooleanMapping(input) {
+  return Boolean2();
+}
+function KeywordUndefinedMapping(input) {
+  return Undefined();
+}
+function KeywordNullMapping(input) {
+  return Null();
+}
+function KeywordIntegerMapping(input) {
+  return Integer();
+}
+function KeywordBigIntMapping(input) {
+  return BigInt2();
+}
+function KeywordUnknownMapping(input) {
+  return Unknown();
+}
+function KeywordAnyMapping(input) {
+  return Any();
+}
+function KeywordObjectMapping(input) {
+  return _Object_({});
+}
+function KeywordNeverMapping(input) {
+  return Never();
+}
+function KeywordSymbolMapping(input) {
+  return Symbol2();
+}
+function KeywordVoidMapping(input) {
+  return Void();
+}
+function KeywordThisMapping(input) {
+  return This();
+}
+function LiteralBigIntMapping(input) {
+  return Literal(BigInt(input));
+}
+function LiteralBooleanMapping(input) {
+  return Literal(guard_exports.IsEqual(input, "true"));
+}
+function LiteralNumberMapping(input) {
+  return Literal(parseFloat(input));
+}
+function LiteralStringMapping(input) {
+  return Literal(input);
+}
+function TemplateInterpolateMapping(input) {
+  return input[1];
+}
+function TemplateSpanMapping(input) {
+  return Literal(input);
+}
+function TemplateBodyMapping(input) {
+  return guard_exports.IsEqual(input.length, 3) ? [input[0], input[1], ...input[2]] : [input[0]];
+}
+function TemplateLiteralTypesMapping(input) {
+  return input[1];
+}
+function TemplateLiteralMapping(input) {
+  return TemplateLiteralDeferred(input);
+}
+function DependentMapping(input) {
+  return guard_exports.IsEqual(input.length, 6) ? Dependent(input[1], input[3], input[5]) : Dependent(input[1], input[3], Unknown());
+}
+function KeyOfMapping(input) {
+  return input.length > 0;
+}
+function IndexArrayMapping(input) {
+  return input.reduce((result, current) => {
+    return guard_exports.IsEqual(current.length, 3) ? [...result, [current[1]]] : [...result, []];
+  }, []);
+}
+function ExtendsMapping(input) {
+  return guard_exports.IsEqual(input.length, 6) ? [input[1], input[3], input[5]] : [];
+}
+function BaseMapping(input) {
+  return guard_exports.IsArray(input) && guard_exports.IsEqual(input.length, 3) ? input[1] : input;
+}
+function WithMapping(input) {
+  return guard_exports.IsEqual(input.length, 2) ? input[1] : [];
+}
+function FactorIndexArray(Type2, indexArray) {
+  return indexArray.reduce((result, left) => {
+    const _left = left;
+    return guard_exports.IsEqual(_left.length, 1) ? IndexDeferred(result, _left[0]) : guard_exports.IsEqual(_left.length, 0) ? _Array_(result) : Unreachable2();
+  }, Type2);
+}
+function FactorExtends(type, extend) {
+  return guard_exports.IsEqual(extend.length, 3) ? ConditionalDeferred(type, extend[0], extend[1], extend[2]) : type;
+}
+function FactorWith(type, withClause) {
+  return guard_exports.IsArray(withClause) && guard_exports.IsEqual(withClause.length, 0) ? type : WithDeferred(type, withClause);
+}
+function FactorMapping(input) {
+  const [keyOf, type, indexArray, extend, withClause] = input;
+  return FactorWith(keyOf ? FactorExtends(KeyOfDeferred(FactorIndexArray(type, indexArray)), extend) : FactorExtends(FactorIndexArray(type, indexArray), extend), withClause);
+}
+function ExprBinaryMapping(left, rest) {
+  return guard_exports.IsEqual(rest.length, 3) ? (() => {
+    const [operator, right, next] = rest;
+    const Schema = ExprBinaryMapping(right, next);
+    if (guard_exports.IsEqual(operator, "&")) {
+      return IsIntersect(Schema) ? Intersect([left, ...Schema.allOf]) : Intersect([left, Schema]);
+    }
+    if (guard_exports.IsEqual(operator, "|")) {
+      return IsUnion(Schema) ? Union([left, ...Schema.anyOf]) : Union([left, Schema]);
+    }
+    Unreachable2();
+  })() : left;
+}
+function ExprTermTailMapping(input) {
+  return input;
+}
+function ExprTermMapping(input) {
+  const [left, rest] = input;
+  return ExprBinaryMapping(left, rest);
+}
+function ExprTailMapping(input) {
+  return input;
+}
+function ExprMapping(input) {
+  const [left, rest] = input;
+  return ExprBinaryMapping(left, rest);
+}
+function ExprReadonlyMapping(input) {
+  return AddImmutableDeferred(input[1]);
+}
+function ExprPipeMapping(input) {
+  return input[1];
+}
+function GenericTypeMapping(input) {
+  return Generic(input[0], input[2]);
+}
+function InferTypeMapping(input) {
+  return guard_exports.IsEqual(input.length, 4) ? Infer(input[1], input[3]) : guard_exports.IsEqual(input.length, 2) ? Infer(input[1], Unknown()) : Unreachable2();
+}
+function TypeMapping(input) {
+  return input;
+}
+function PropertyKeyNumberMapping(input) {
+  return `${input}`;
+}
+function PropertyKeyIdentMapping(input) {
+  return input;
+}
+function PropertyKeyQuotedMapping(input) {
+  return input;
+}
+function PropertyKeyIndexMapping(input) {
+  return IsInteger2(input[3]) ? IntegerKey : IsNumber3(input[3]) ? NumberKey : IsSymbol2(input[3]) ? StringKey : IsString3(input[3]) ? StringKey : Unreachable2();
+}
+function PropertyKeyMapping(input) {
+  return input;
+}
+function ReadonlyMapping(input) {
+  return input.length > 0;
+}
+function OptionalMapping(input) {
+  return input.length > 0;
+}
+function PropertyMapping(input) {
+  const [isReadonly, key, isOptional, _colon, type] = input;
+  return {
+    [key]: isReadonly && isOptional ? AddReadonlyDeferred(AddOptionalDeferred(type)) : isReadonly && !isOptional ? AddReadonlyDeferred(type) : !isReadonly && isOptional ? AddOptionalDeferred(type) : type
+  };
+}
+function PropertyDelimiterMapping(input) {
+  return input;
+}
+function PropertyListMapping(input) {
+  return Delimited(input);
+}
+function PropertiesReduce(propertyList) {
+  return propertyList.reduce((result, left) => {
+    const isPatternProperties = guard_exports.HasPropertyKey(left, IntegerKey) || guard_exports.HasPropertyKey(left, NumberKey) || guard_exports.HasPropertyKey(left, StringKey);
+    return isPatternProperties ? [result[0], memory_exports.Assign(result[1], left)] : [memory_exports.Assign(result[0], left), result[1]];
+  }, [{}, {}]);
+}
+function PropertiesMapping(input) {
+  return PropertiesReduce(input[1]);
+}
+function _Object_Mapping(input) {
+  const [properties, patternProperties] = input;
+  const options = guard_exports.IsEqual(guard_exports.Keys(patternProperties).length, 0) ? {} : { patternProperties };
+  return _Object_(properties, options);
+}
+function ElementNamedMapping(input) {
+  return guard_exports.IsEqual(input.length, 5) ? AddReadonlyDeferred(AddOptionalDeferred(input[4])) : guard_exports.IsEqual(input.length, 3) ? input[2] : guard_exports.IsEqual(input.length, 4) ? guard_exports.IsEqual(input[2], "readonly") ? AddReadonlyDeferred(input[3]) : AddOptionalDeferred(input[3]) : Unreachable2();
+}
+function ElementBaseMapping(input) {
+  if (!guard_exports.IsArray(input) || !guard_exports.IsEqual(input.length, 3))
+    return input;
+  const [isReadonly, type, isOptional] = input;
+  return isReadonly && isOptional ? AddReadonlyDeferred(AddOptionalDeferred(type)) : isReadonly && !isOptional ? AddReadonlyDeferred(type) : !isReadonly && isOptional ? AddOptionalDeferred(type) : type;
+}
+function ElementMapping(input) {
+  return guard_exports.IsEqual(input.length, 2) ? Rest(input[1]) : guard_exports.IsEqual(input.length, 1) ? input[0] : Unreachable2();
+}
+function ElementListMapping(input) {
+  return Delimited(input);
+}
+function _Tuple_Mapping(input) {
+  return Tuple(input[1]);
+}
+function ParameterReadonlyOptionalMapping(input) {
+  return AddReadonlyDeferred(AddOptionalDeferred(input[4]));
+}
+function ParameterReadonlyMapping(input) {
+  return AddReadonlyDeferred(input[3]);
+}
+function ParameterOptionalMapping(input) {
+  return AddOptionalDeferred(input[3]);
+}
+function ParameterTypeMapping(input) {
+  return input[2];
+}
+function ParameterBaseMapping(input) {
+  return input;
+}
+function ParameterMapping(input) {
+  return guard_exports.IsEqual(input.length, 2) ? Rest(input[1]) : guard_exports.IsEqual(input.length, 1) ? input[0] : Unreachable2();
+}
+function ParameterListMapping(input) {
+  return Delimited(input);
+}
+function _Function_Mapping(input) {
+  return _Function_(input[1], input[4]);
+}
+function _Constructor_Mapping(input) {
+  return Constructor(input[2], input[5]);
+}
+function ApplyReadonly(state, type) {
+  return guard_exports.IsEqual(state, "remove") ? RemoveReadonlyDeferred(type) : guard_exports.IsEqual(state, "add") ? AddReadonlyDeferred(type) : type;
+}
+function MappedReadonlyMapping(input) {
+  return guard_exports.IsEqual(input.length, 2) && guard_exports.IsEqual(input[0], "-") ? "remove" : guard_exports.IsEqual(input.length, 2) && guard_exports.IsEqual(input[0], "+") ? "add" : guard_exports.IsEqual(input.length, 1) ? "add" : "none";
+}
+function ApplyOptional(state, type) {
+  return guard_exports.IsEqual(state, "remove") ? RemoveOptionalDeferred(type) : guard_exports.IsEqual(state, "add") ? AddOptionalDeferred(type) : type;
+}
+function MappedOptionalMapping(input) {
+  return guard_exports.IsEqual(input.length, 2) && guard_exports.IsEqual(input[0], "-") ? "remove" : guard_exports.IsEqual(input.length, 2) && guard_exports.IsEqual(input[0], "+") ? "add" : guard_exports.IsEqual(input.length, 1) ? "add" : "none";
+}
+function MappedAsMapping(input) {
+  return guard_exports.IsEqual(input.length, 2) ? [input[1]] : [];
+}
+function _Mapped_Mapping(input) {
+  return guard_exports.IsArray(input[6]) && guard_exports.IsEqual(input[6].length, 1) ? MappedDeferred(Identifier(input[3]), input[5], input[6][0], ApplyReadonly(input[1], ApplyOptional(input[8], input[10]))) : MappedDeferred(Identifier(input[3]), input[5], Ref(input[3]), ApplyReadonly(input[1], ApplyOptional(input[8], input[10])));
+}
+function ReferenceMapping(input) {
+  return Ref(input);
+}
+function WithBigIntMapping(input) {
+  return BigInt(input);
+}
+function WithNumberMapping(input) {
+  return parseFloat(input);
+}
+function WithBooleanMapping(input) {
+  return guard_exports.IsEqual(input, "true");
+}
+function WithStringMapping(input) {
+  return input;
+}
+function WithNullMapping(input) {
+  return null;
+}
+function WithUndefinedMapping(input) {
+  return void 0;
+}
+function WithPropertyMapping(input) {
+  return { [input[0]]: input[2] };
+}
+function WithPropertyListMapping(input) {
+  return Delimited(input);
+}
+function WithObjectMappingReduce(propertyList) {
+  return propertyList.reduce((result, left) => {
+    return memory_exports.Assign(result, left);
+  }, {});
+}
+function WithObjectMapping(input) {
+  return WithObjectMappingReduce(input[1]);
+}
+function WithElementListMapping(input) {
+  return Delimited(input);
+}
+function WithArrayMapping(input) {
+  return input[1];
+}
+function WithValueMapping(input) {
+  return input;
+}
+function PatternBigIntMapping(input) {
+  return BigInt2();
+}
+function PatternStringMapping(input) {
+  return String2();
+}
+function PatternNumberMapping(input) {
+  return Number2();
+}
+function PatternIntegerMapping(input) {
+  return Integer();
+}
+function PatternNeverMapping(input) {
+  return Never();
+}
+function PatternTextMapping(input) {
+  return Literal(input);
+}
+function PatternBaseMapping(input) {
+  return input;
+}
+function PatternGroupMapping(input) {
+  return Union(input[1]);
+}
+function PatternUnionMapping(input) {
+  return input.length === 3 ? [...input[0], ...input[2]] : input.length === 1 ? [...input[0]] : [];
+}
+function PatternTermMapping(input) {
+  return [input[0], ...input[1]];
+}
+function PatternBodyMapping(input) {
+  return input;
+}
+function PatternMapping(input) {
+  return input[1];
+}
+function InterfaceDeclarationHeritageListMapping(input) {
+  return Delimited(input);
+}
+function InterfaceDeclarationHeritageMapping(input) {
+  return guard_exports.IsEqual(input.length, 2) ? input[1] : [];
+}
+function InterfaceDeclarationGenericMapping(input) {
+  const parameters = input[2];
+  const heritage = input[3];
+  const [properties, patternProperties] = input[4];
+  const options = guard_exports.IsEqual(guard_exports.Keys(patternProperties).length, 0) ? {} : { patternProperties };
+  return { [input[1]]: Generic(parameters, InterfaceDeferred(heritage, properties, options)) };
+}
+function InterfaceDeclarationMapping(input) {
+  const heritage = input[2];
+  const [properties, patternProperties] = input[3];
+  const options = guard_exports.IsEqual(guard_exports.Keys(patternProperties).length, 0) ? {} : { patternProperties };
+  return { [input[1]]: InterfaceDeferred(heritage, properties, options) };
+}
+function TypeAliasDeclarationGenericMapping(input) {
+  return { [input[1]]: Generic(input[2], input[4]) };
+}
+function TypeAliasDeclarationMapping(input) {
+  return { [input[1]]: input[3] };
+}
+function ExportKeywordMapping(input) {
+  return null;
+}
+function ModuleDeclarationDelimiterMapping(input) {
+  return input;
+}
+function ModuleDeclarationListMapping(input) {
+  return Delimited(input);
+}
+function ModuleDeclarationMapping(input) {
+  return input[1];
+}
+function ModuleMapping(input) {
+  const [moduleDeclaration, moduleDeclarationList] = [input[0], input[1]];
+  return ModuleDeferred(memory_exports.Assign(moduleDeclaration, PropertiesReduce(moduleDeclarationList)[0]));
+}
+function ScriptMapping(input) {
+  return input;
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/internal/match.mjs
+function IsMatch(value) {
+  return IsEqual(value.length, 2);
+}
+function Match2(input, ok, fail) {
+  return IsMatch(input) ? ok(input[0], input[1]) : fail();
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/internal/take.mjs
+function TakeVariant(variant, input) {
+  return IsEqual(input.indexOf(variant), 0) ? [variant, input.slice(variant.length)] : [];
+}
+function Take(variants, input) {
+  for (let i2 = 0; i2 < variants.length; i2++) {
+    const result = TakeVariant(variants[i2], input);
+    if (IsMatch(result))
+      return result;
+  }
+  return [];
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/internal/char.mjs
+function Range(start3, end) {
+  return Array.from({ length: end - start3 + 1 }, (_, i2) => String.fromCharCode(start3 + i2));
+}
+var Alpha = [
+  ...Range(97, 122),
+  // Lowercase
+  ...Range(65, 90)
+  // Uppercase
+];
+var Zero = "0";
+var NonZero = Range(49, 57);
+var Digit = [Zero, ...NonZero];
+var WhiteSpace = " ";
+var NewLine = "\n";
+var UnderScore = "_";
+var Dot = ".";
+var DollarSign = "$";
+var Hyphen = "-";
+
+// ../pi/node_modules/typebox/build/type/script/token/internal/trim.mjs
+var LineComment = "//";
+var OpenComment = "/*";
+var CloseComment = "*/";
+function DiscardMultilineComment(input) {
+  const index = input.indexOf(CloseComment);
+  const result = IsEqual(index, -1) ? "" : input.slice(index + 2);
+  return result;
+}
+function DiscardLineComment(input) {
+  const index = input.indexOf(NewLine);
+  const result = IsEqual(index, -1) ? "" : input.slice(index);
+  return result;
+}
+function TrimStartUntilNewline(input) {
+  return input.replace(/^[ \t\r\f\v]+/, "");
+}
+function TrimWhitespace(input) {
+  const trimmed = TrimStartUntilNewline(input);
+  return trimmed.startsWith(OpenComment) ? TrimWhitespace(DiscardMultilineComment(trimmed.slice(2))) : trimmed.startsWith(LineComment) ? TrimWhitespace(DiscardLineComment(trimmed.slice(2))) : trimmed;
+}
+function Trim(input) {
+  const trimmed = input.trimStart();
+  return trimmed.startsWith(OpenComment) ? Trim(DiscardMultilineComment(trimmed.slice(2))) : trimmed.startsWith(LineComment) ? Trim(DiscardLineComment(trimmed.slice(2))) : trimmed;
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/internal/optional.mjs
+function Optional2(value, input) {
+  return Match2(Take([value], input), (Optional4, Rest2) => [Optional4, Rest2], () => ["", input]);
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/internal/many.mjs
+function IsDiscard(discard, input) {
+  return discard.includes(input);
+}
+function Many(allowed, discard, input, result = "") {
+  return Match2(Take(allowed, input), (Char, Rest2) => IsDiscard(discard, Char) ? Many(allowed, discard, Rest2, result) : Many(allowed, discard, Rest2, `${result}${Char}`), () => [result, input]);
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/unsigned_integer.mjs
+function TakeNonZero(input) {
+  return Take(NonZero, input);
+}
+var AllowedDigits = [...Digit, UnderScore];
+function TakeDigits(input) {
+  return Many(AllowedDigits, [UnderScore], input);
+}
+function TakeUnsignedInteger(input) {
+  return Match2(Take([Zero], input), (Zero2, ZeroRest) => [Zero2, ZeroRest], () => Match2(
+    TakeNonZero(input),
+    (NonZero2, NonZeroRest) => Match2(TakeDigits(NonZeroRest), (Digits, DigitsRest) => [`${NonZero2}${Digits}`, DigitsRest], () => []),
+    // fail: did not match Digits
+    () => []
+  ));
+}
+function UnsignedInteger(input) {
+  return TakeUnsignedInteger(Trim(input));
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/integer.mjs
+function TakeSign(input) {
+  return Optional2(Hyphen, input);
+}
+function TakeSignedInteger(input) {
+  return Match2(
+    TakeSign(input),
+    (Sign, SignRest) => Match2(UnsignedInteger(SignRest), (UnsignedInteger2, UnsignedIntegerRest) => [`${Sign}${UnsignedInteger2}`, UnsignedIntegerRest], () => []),
+    // fail: did not match unsigned integer
+    () => []
+  );
+}
+function Integer2(input) {
+  return TakeSignedInteger(Trim(input));
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/bigint.mjs
+function TakeBigInt(input) {
+  return Match2(
+    Integer2(input),
+    (Integer3, IntegerRest) => Match2(Take(["n"], IntegerRest), (_N, NRest) => [`${Integer3}`, NRest], () => []),
+    // fail: did not match 'n'
+    () => []
+  );
+}
+function BigInt3(input) {
+  return TakeBigInt(input);
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/const.mjs
+function TakeConst(const_, input) {
+  return Take([const_], input);
+}
+function Const(const_, input) {
+  return IsEqual(const_, "") ? ["", input] : const_.startsWith(NewLine) ? TakeConst(const_, TrimWhitespace(input)) : const_.startsWith(WhiteSpace) ? TakeConst(const_, input) : TakeConst(const_, Trim(input));
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/ident.mjs
+var Initial = [...Alpha, UnderScore, DollarSign];
+function TakeInitial(input) {
+  return Take(Initial, input);
+}
+var Remaining = [...Initial, ...Digit];
+function TakeRemaining(input, result = "") {
+  return Match2(Take(Remaining, input), (Remaining2, RemainingRest) => TakeRemaining(RemainingRest, `${result}${Remaining2}`), () => [result, input]);
+}
+function TakeIdent(input) {
+  return Match2(
+    TakeInitial(input),
+    (Initial2, InitialRest) => Match2(TakeRemaining(InitialRest), (Remaining2, RemainingRest) => [`${Initial2}${Remaining2}`, RemainingRest], () => []),
+    // fail: did not match Remaining
+    () => []
+  );
+}
+function Ident(input) {
+  return TakeIdent(Trim(input));
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/unsigned_number.mjs
+var AllowedDigits2 = [...Digit, UnderScore];
+function IsLeadingDot(input) {
+  return IsMatch(Take([Dot], input));
+}
+function TakeFractional(input) {
+  return Match2(Many(AllowedDigits2, [UnderScore], input), (Digits, DigitsRest) => IsEqual(Digits, "") ? [] : [Digits, DigitsRest], () => []);
+}
+function LeadingDot(input) {
+  return Match2(
+    Take([Dot], input),
+    (Dot2, DotRest) => Match2(TakeFractional(DotRest), (Fractional, FractionalRest) => [`0${Dot2}${Fractional}`, FractionalRest], () => []),
+    // fail: did not match Fractional
+    () => []
+  );
+}
+function LeadingInteger(input) {
+  return Match2(
+    UnsignedInteger(input),
+    (Integer3, IntegerRest) => Match2(
+      Take([Dot], IntegerRest),
+      (Dot2, DotRest) => Match2(TakeFractional(DotRest), (Fractional, FractionalRest) => [`${Integer3}${Dot2}${Fractional}`, FractionalRest], () => [`${Integer3}`, DotRest]),
+      // fail: did not match Fractional, use Integer
+      () => [`${Integer3}`, IntegerRest]
+    ),
+    // fail: did not match Dot, use Integer
+    () => []
+  );
+}
+function TakeUnsignedNumber(input) {
+  return IsLeadingDot(input) ? LeadingDot(input) : LeadingInteger(input);
+}
+function UnsignedNumber(input) {
+  return TakeUnsignedNumber(Trim(input));
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/number.mjs
+function TakeSign2(input) {
+  return Optional2(Hyphen, input);
+}
+function TakeSignedNumber(input) {
+  return Match2(
+    TakeSign2(input),
+    (Sign, SignRest) => Match2(UnsignedNumber(SignRest), (UnsignedInteger2, UnsignedIntegerRest) => [`${Sign}${UnsignedInteger2}`, UnsignedIntegerRest], () => []),
+    // fail: did not match unsigned integer
+    () => []
+  );
+}
+function Number3(input) {
+  return TakeSignedNumber(Trim(input));
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/until.mjs
+function TakeOne(input) {
+  const result = IsEqual(input, "") ? [] : [input.slice(0, 1), input.slice(1)];
+  return result;
+}
+function IsInputMatchSentinal(end, input) {
+  return ShiftLeft(end, (left, right) => input.startsWith(left) ? true : IsInputMatchSentinal(right, input), () => false);
+}
+function Until(end, input, result = "") {
+  return Match2(
+    TakeOne(input),
+    (One, Rest2) => IsInputMatchSentinal(end, input) ? [result, input] : Until(end, Rest2, `${result}${One}`),
+    () => []
+  );
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/span.mjs
+function MultiLine(start3, end, input) {
+  return Match2(
+    Take([start3], input),
+    (_, Rest2) => Match2(
+      Until([end], Rest2),
+      (Until2, UntilRest) => Match2(Take([end], UntilRest), (_2, Rest3) => [`${Until2}`, Rest3], () => []),
+      // fail: did not match End
+      () => []
+    ),
+    // fail: did not match Until
+    () => []
+  );
+}
+function SingleLine(start3, end, input) {
+  return Match2(
+    Take([start3], input),
+    (_, Rest2) => Match2(
+      Until([NewLine, end], Rest2),
+      (Until2, UntilRest) => Match2(Take([end], UntilRest), (_2, EndRest) => [`${Until2}`, EndRest], () => []),
+      // fail: did not match End
+      () => []
+    ),
+    // fail: did not match Until
+    () => []
+  );
+}
+function Span(start3, end, multiLine, input) {
+  return multiLine ? MultiLine(start3, end, Trim(input)) : SingleLine(start3, end, Trim(input));
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/string.mjs
+function TakeInitial2(quotes, input) {
+  return Take(quotes, input);
+}
+function TakeSpan(quote, input) {
+  return Span(quote, quote, false, input);
+}
+function TakeString(quotes, input) {
+  return Match2(TakeInitial2(quotes, input), (Initial2, InitialRest) => TakeSpan(Initial2, `${Initial2}${InitialRest}`), () => []);
+}
+function String3(quotes, input) {
+  return TakeString(quotes, Trim(input));
+}
+
+// ../pi/node_modules/typebox/build/type/script/token/until_1.mjs
+function Until_1(end, input) {
+  return Match2(Until(end, input), (Until2, UntilRest) => IsEqual(Until2, "") ? [] : [Until2, UntilRest], () => []);
+}
+
+// ../pi/node_modules/typebox/build/type/script/parser.mjs
+var If = (result, left, right = () => []) => result.length === 2 ? left(result) : right();
+var GenericParameterExtendsEquals = (input) => If(If(Ident(input), ([_0, input2]) => If(Const("extends", input2), ([_1, input3]) => If(Type(input3), ([_2, input4]) => If(Const("=", input4), ([_3, input5]) => If(Type(input5), ([_4, input6]) => [[_0, _1, _2, _3, _4], input6]))))), ([_0, input2]) => [GenericParameterExtendsEqualsMapping(_0), input2]);
+var GenericParameterExtends = (input) => If(If(Ident(input), ([_0, input2]) => If(Const("extends", input2), ([_1, input3]) => If(Type(input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [GenericParameterExtendsMapping(_0), input2]);
+var GenericParameterEquals = (input) => If(If(Ident(input), ([_0, input2]) => If(Const("=", input2), ([_1, input3]) => If(Type(input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [GenericParameterEqualsMapping(_0), input2]);
+var GenericParameterIdentifier = (input) => If(Ident(input), ([_0, input2]) => [GenericParameterIdentifierMapping(_0), input2]);
+var GenericParameter = (input) => If(If(GenericParameterExtendsEquals(input), ([_0, input2]) => [_0, input2], () => If(GenericParameterExtends(input), ([_0, input2]) => [_0, input2], () => If(GenericParameterEquals(input), ([_0, input2]) => [_0, input2], () => If(GenericParameterIdentifier(input), ([_0, input2]) => [_0, input2], () => [])))), ([_0, input2]) => [GenericParameterMapping(_0), input2]);
+var GenericParameterList_0 = (input, result = []) => If(If(Const(",", input), ([_0, input2]) => If(GenericParameter(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => GenericParameterList_0(input2, [...result, _0]), () => [result, input]);
+var GenericParameterList = (input) => If(If(If(GenericParameter(input), ([_0, input2]) => If(GenericParameterList_0(input2), ([_1, input3]) => If(If(Const(",", input3), ([_02, input4]) => [[_02], input4], () => [[], input3]), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [GenericParameterListMapping(_0), input2]);
+var GenericParameters = (input) => If(If(Const("<", input), ([_0, input2]) => If(GenericParameterList(input2), ([_1, input3]) => If(Const(">", input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [GenericParametersMapping(_0), input2]);
+var GenericCallArgumentList_0 = (input, result = []) => If(If(Const(",", input), ([_0, input2]) => If(Type(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => GenericCallArgumentList_0(input2, [...result, _0]), () => [result, input]);
+var GenericCallArgumentList = (input) => If(If(If(Type(input), ([_0, input2]) => If(GenericCallArgumentList_0(input2), ([_1, input3]) => If(If(Const(",", input3), ([_02, input4]) => [[_02], input4], () => [[], input3]), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [GenericCallArgumentListMapping(_0), input2]);
+var GenericCallArguments = (input) => If(If(Const("<", input), ([_0, input2]) => If(GenericCallArgumentList(input2), ([_1, input3]) => If(Const(">", input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [GenericCallArgumentsMapping(_0), input2]);
+var GenericCall = (input) => If(If(Ident(input), ([_0, input2]) => If(GenericCallArguments(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [GenericCallMapping(_0), input2]);
+var OptionalSemiColon = (input) => If(If(If(Const(";", input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [OptionalSemiColonMapping(_0), input2]);
+var KeywordString = (input) => If(Const("string", input), ([_0, input2]) => [KeywordStringMapping(_0), input2]);
+var KeywordNumber = (input) => If(Const("number", input), ([_0, input2]) => [KeywordNumberMapping(_0), input2]);
+var KeywordBoolean = (input) => If(Const("boolean", input), ([_0, input2]) => [KeywordBooleanMapping(_0), input2]);
+var KeywordUndefined = (input) => If(Const("undefined", input), ([_0, input2]) => [KeywordUndefinedMapping(_0), input2]);
+var KeywordNull = (input) => If(Const("null", input), ([_0, input2]) => [KeywordNullMapping(_0), input2]);
+var KeywordInteger = (input) => If(Const("integer", input), ([_0, input2]) => [KeywordIntegerMapping(_0), input2]);
+var KeywordBigInt = (input) => If(Const("bigint", input), ([_0, input2]) => [KeywordBigIntMapping(_0), input2]);
+var KeywordUnknown = (input) => If(Const("unknown", input), ([_0, input2]) => [KeywordUnknownMapping(_0), input2]);
+var KeywordAny = (input) => If(Const("any", input), ([_0, input2]) => [KeywordAnyMapping(_0), input2]);
+var KeywordObject = (input) => If(Const("object", input), ([_0, input2]) => [KeywordObjectMapping(_0), input2]);
+var KeywordNever = (input) => If(Const("never", input), ([_0, input2]) => [KeywordNeverMapping(_0), input2]);
+var KeywordSymbol = (input) => If(Const("symbol", input), ([_0, input2]) => [KeywordSymbolMapping(_0), input2]);
+var KeywordVoid = (input) => If(Const("void", input), ([_0, input2]) => [KeywordVoidMapping(_0), input2]);
+var KeywordThis = (input) => If(Const("this", input), ([_0, input2]) => [KeywordThisMapping(_0), input2]);
+var TemplateInterpolate = (input) => If(If(Const("${", input), ([_0, input2]) => If(Type(input2), ([_1, input3]) => If(Const("}", input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [TemplateInterpolateMapping(_0), input2]);
+var TemplateSpan = (input) => If(Until(["${", "`"], input), ([_0, input2]) => [TemplateSpanMapping(_0), input2]);
+var TemplateBody = (input) => If(If(If(TemplateSpan(input), ([_0, input2]) => If(TemplateInterpolate(input2), ([_1, input3]) => If(TemplateBody(input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => If(If(TemplateSpan(input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => If(If(TemplateSpan(input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => []))), ([_0, input2]) => [TemplateBodyMapping(_0), input2]);
+var TemplateLiteralTypes = (input) => If(If(Const("`", input), ([_0, input2]) => If(TemplateBody(input2), ([_1, input3]) => If(Const("`", input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [TemplateLiteralTypesMapping(_0), input2]);
+var TemplateLiteral = (input) => If(TemplateLiteralTypes(input), ([_0, input2]) => [TemplateLiteralMapping(_0), input2]);
+var Dependent2 = (input) => If(If(If(Const("if", input), ([_0, input2]) => If(Type(input2), ([_1, input3]) => If(Const("then", input3), ([_2, input4]) => If(Type(input4), ([_3, input5]) => If(Const("else", input5), ([_4, input6]) => If(Type(input6), ([_5, input7]) => [[_0, _1, _2, _3, _4, _5], input7])))))), ([_0, input2]) => [_0, input2], () => If(If(Const("if", input), ([_0, input2]) => If(Type(input2), ([_1, input3]) => If(Const("then", input3), ([_2, input4]) => If(Type(input4), ([_3, input5]) => [[_0, _1, _2, _3], input5])))), ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [DependentMapping(_0), input2]);
+var LiteralBigInt = (input) => If(BigInt3(input), ([_0, input2]) => [LiteralBigIntMapping(_0), input2]);
+var LiteralBoolean = (input) => If(If(Const("true", input), ([_0, input2]) => [_0, input2], () => If(Const("false", input), ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [LiteralBooleanMapping(_0), input2]);
+var LiteralNumber = (input) => If(Number3(input), ([_0, input2]) => [LiteralNumberMapping(_0), input2]);
+var LiteralString = (input) => If(String3(["'", '"'], input), ([_0, input2]) => [LiteralStringMapping(_0), input2]);
+var KeyOf = (input) => If(If(If(Const("keyof", input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [KeyOfMapping(_0), input2]);
+var IndexArray_0 = (input, result = []) => If(If(If(Const("[", input), ([_0, input2]) => If(Type(input2), ([_1, input3]) => If(Const("]", input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => If(If(Const("[", input), ([_0, input2]) => If(Const("]", input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => IndexArray_0(input2, [...result, _0]), () => [result, input]);
+var IndexArray = (input) => If(IndexArray_0(input), ([_0, input2]) => [IndexArrayMapping(_0), input2]);
+var Extends2 = (input) => If(If(If(Const("extends", input), ([_0, input2]) => If(Type(input2), ([_1, input3]) => If(Const("?", input3), ([_2, input4]) => If(Type(input4), ([_3, input5]) => If(Const(":", input5), ([_4, input6]) => If(Type(input6), ([_5, input7]) => [[_0, _1, _2, _3, _4, _5], input7])))))), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [ExtendsMapping(_0), input2]);
+var Base = (input) => If(If(If(Const("(", input), ([_0, input2]) => If(Type(input2), ([_1, input3]) => If(Const(")", input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => If(KeywordString(input), ([_0, input2]) => [_0, input2], () => If(KeywordNumber(input), ([_0, input2]) => [_0, input2], () => If(KeywordBoolean(input), ([_0, input2]) => [_0, input2], () => If(KeywordUndefined(input), ([_0, input2]) => [_0, input2], () => If(KeywordNull(input), ([_0, input2]) => [_0, input2], () => If(KeywordInteger(input), ([_0, input2]) => [_0, input2], () => If(KeywordBigInt(input), ([_0, input2]) => [_0, input2], () => If(KeywordUnknown(input), ([_0, input2]) => [_0, input2], () => If(KeywordAny(input), ([_0, input2]) => [_0, input2], () => If(KeywordObject(input), ([_0, input2]) => [_0, input2], () => If(KeywordNever(input), ([_0, input2]) => [_0, input2], () => If(KeywordSymbol(input), ([_0, input2]) => [_0, input2], () => If(KeywordVoid(input), ([_0, input2]) => [_0, input2], () => If(KeywordThis(input), ([_0, input2]) => [_0, input2], () => If(LiteralBigInt(input), ([_0, input2]) => [_0, input2], () => If(LiteralBoolean(input), ([_0, input2]) => [_0, input2], () => If(LiteralNumber(input), ([_0, input2]) => [_0, input2], () => If(LiteralString(input), ([_0, input2]) => [_0, input2], () => If(TemplateLiteral(input), ([_0, input2]) => [_0, input2], () => If(Dependent2(input), ([_0, input2]) => [_0, input2], () => If(_Object_2(input), ([_0, input2]) => [_0, input2], () => If(_Tuple_(input), ([_0, input2]) => [_0, input2], () => If(_Constructor_(input), ([_0, input2]) => [_0, input2], () => If(_Function_2(input), ([_0, input2]) => [_0, input2], () => If(_Mapped_(input), ([_0, input2]) => [_0, input2], () => If(GenericCall(input), ([_0, input2]) => [_0, input2], () => If(Reference(input), ([_0, input2]) => [_0, input2], () => [])))))))))))))))))))))))))))), ([_0, input2]) => [BaseMapping(_0), input2]);
+var With = (input) => If(If(If(Const("with", input), ([_0, input2]) => If(WithObject(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [WithMapping(_0), input2]);
+var Factor = (input) => If(If(KeyOf(input), ([_0, input2]) => If(Base(input2), ([_1, input3]) => If(IndexArray(input3), ([_2, input4]) => If(Extends2(input4), ([_3, input5]) => If(With(input5), ([_4, input6]) => [[_0, _1, _2, _3, _4], input6]))))), ([_0, input2]) => [FactorMapping(_0), input2]);
+var ExprTermTail = (input) => If(If(If(Const("&", input), ([_0, input2]) => If(Factor(input2), ([_1, input3]) => If(ExprTermTail(input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [ExprTermTailMapping(_0), input2]);
+var ExprTerm = (input) => If(If(Factor(input), ([_0, input2]) => If(ExprTermTail(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [ExprTermMapping(_0), input2]);
+var ExprTail = (input) => If(If(If(Const("|", input), ([_0, input2]) => If(ExprTerm(input2), ([_1, input3]) => If(ExprTail(input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [ExprTailMapping(_0), input2]);
+var Expr = (input) => If(If(ExprTerm(input), ([_0, input2]) => If(ExprTail(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [ExprMapping(_0), input2]);
+var ExprReadonly = (input) => If(If(Const("readonly", input), ([_0, input2]) => If(Expr(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [ExprReadonlyMapping(_0), input2]);
+var ExprPipe = (input) => If(If(Const("|", input), ([_0, input2]) => If(Expr(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [ExprPipeMapping(_0), input2]);
+var GenericType = (input) => If(If(GenericParameters(input), ([_0, input2]) => If(Const("=", input2), ([_1, input3]) => If(Type(input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [GenericTypeMapping(_0), input2]);
+var InferType = (input) => If(If(If(Const("infer", input), ([_0, input2]) => If(Ident(input2), ([_1, input3]) => If(Const("extends", input3), ([_2, input4]) => If(Expr(input4), ([_3, input5]) => [[_0, _1, _2, _3], input5])))), ([_0, input2]) => [_0, input2], () => If(If(Const("infer", input), ([_0, input2]) => If(Ident(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [InferTypeMapping(_0), input2]);
+var Type = (input) => If(If(InferType(input), ([_0, input2]) => [_0, input2], () => If(ExprPipe(input), ([_0, input2]) => [_0, input2], () => If(ExprReadonly(input), ([_0, input2]) => [_0, input2], () => If(Expr(input), ([_0, input2]) => [_0, input2], () => [])))), ([_0, input2]) => [TypeMapping(_0), input2]);
+var PropertyKeyNumber = (input) => If(Number3(input), ([_0, input2]) => [PropertyKeyNumberMapping(_0), input2]);
+var PropertyKeyIdent = (input) => If(Ident(input), ([_0, input2]) => [PropertyKeyIdentMapping(_0), input2]);
+var PropertyKeyQuoted = (input) => If(String3(["'", '"'], input), ([_0, input2]) => [PropertyKeyQuotedMapping(_0), input2]);
+var PropertyKeyIndex = (input) => If(If(Const("[", input), ([_0, input2]) => If(Ident(input2), ([_1, input3]) => If(Const(":", input3), ([_2, input4]) => If(If(KeywordInteger(input4), ([_02, input5]) => [_02, input5], () => If(KeywordNumber(input4), ([_02, input5]) => [_02, input5], () => If(KeywordString(input4), ([_02, input5]) => [_02, input5], () => If(KeywordSymbol(input4), ([_02, input5]) => [_02, input5], () => [])))), ([_3, input5]) => If(Const("]", input5), ([_4, input6]) => [[_0, _1, _2, _3, _4], input6]))))), ([_0, input2]) => [PropertyKeyIndexMapping(_0), input2]);
+var PropertyKey = (input) => If(If(PropertyKeyNumber(input), ([_0, input2]) => [_0, input2], () => If(PropertyKeyIdent(input), ([_0, input2]) => [_0, input2], () => If(PropertyKeyQuoted(input), ([_0, input2]) => [_0, input2], () => If(PropertyKeyIndex(input), ([_0, input2]) => [_0, input2], () => [])))), ([_0, input2]) => [PropertyKeyMapping(_0), input2]);
+var Readonly2 = (input) => If(If(If(Const("readonly", input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [ReadonlyMapping(_0), input2]);
+var Optional3 = (input) => If(If(If(Const("?", input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [OptionalMapping(_0), input2]);
+var Property = (input) => If(If(Readonly2(input), ([_0, input2]) => If(PropertyKey(input2), ([_1, input3]) => If(Optional3(input3), ([_2, input4]) => If(Const(":", input4), ([_3, input5]) => If(Type(input5), ([_4, input6]) => [[_0, _1, _2, _3, _4], input6]))))), ([_0, input2]) => [PropertyMapping(_0), input2]);
+var PropertyDelimiter = (input) => If(If(If(Const(",", input), ([_0, input2]) => If(Const("\n", input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [_0, input2], () => If(If(Const(";", input), ([_0, input2]) => If(Const("\n", input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [_0, input2], () => If(If(Const(",", input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => If(If(Const(";", input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => If(If(Const("\n", input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => []))))), ([_0, input2]) => [PropertyDelimiterMapping(_0), input2]);
+var PropertyList_0 = (input, result = []) => If(If(PropertyDelimiter(input), ([_0, input2]) => If(Property(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => PropertyList_0(input2, [...result, _0]), () => [result, input]);
+var PropertyList = (input) => If(If(If(Property(input), ([_0, input2]) => If(PropertyList_0(input2), ([_1, input3]) => If(If(PropertyDelimiter(input3), ([_02, input4]) => [[_02], input4], () => [[], input3]), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [PropertyListMapping(_0), input2]);
+var Properties = (input) => If(If(Const("{", input), ([_0, input2]) => If(PropertyList(input2), ([_1, input3]) => If(Const("}", input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [PropertiesMapping(_0), input2]);
+var _Object_2 = (input) => If(Properties(input), ([_0, input2]) => [_Object_Mapping(_0), input2]);
+var ElementNamed = (input) => If(If(If(Ident(input), ([_0, input2]) => If(Const("?", input2), ([_1, input3]) => If(Const(":", input3), ([_2, input4]) => If(Const("readonly", input4), ([_3, input5]) => If(Type(input5), ([_4, input6]) => [[_0, _1, _2, _3, _4], input6]))))), ([_0, input2]) => [_0, input2], () => If(If(Ident(input), ([_0, input2]) => If(Const(":", input2), ([_1, input3]) => If(Const("readonly", input3), ([_2, input4]) => If(Type(input4), ([_3, input5]) => [[_0, _1, _2, _3], input5])))), ([_0, input2]) => [_0, input2], () => If(If(Ident(input), ([_0, input2]) => If(Const("?", input2), ([_1, input3]) => If(Const(":", input3), ([_2, input4]) => If(Type(input4), ([_3, input5]) => [[_0, _1, _2, _3], input5])))), ([_0, input2]) => [_0, input2], () => If(If(Ident(input), ([_0, input2]) => If(Const(":", input2), ([_1, input3]) => If(Type(input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => [])))), ([_0, input2]) => [ElementNamedMapping(_0), input2]);
+var ElementBase = (input) => If(If(ElementNamed(input), ([_0, input2]) => [_0, input2], () => If(If(Readonly2(input), ([_0, input2]) => If(Type(input2), ([_1, input3]) => If(Optional3(input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [ElementBaseMapping(_0), input2]);
+var Element = (input) => If(If(If(Const("...", input), ([_0, input2]) => If(ElementBase(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [_0, input2], () => If(If(ElementBase(input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [ElementMapping(_0), input2]);
+var ElementList_0 = (input, result = []) => If(If(Const(",", input), ([_0, input2]) => If(Element(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => ElementList_0(input2, [...result, _0]), () => [result, input]);
+var ElementList = (input) => If(If(If(Element(input), ([_0, input2]) => If(ElementList_0(input2), ([_1, input3]) => If(If(Const(",", input3), ([_02, input4]) => [[_02], input4], () => [[], input3]), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [ElementListMapping(_0), input2]);
+var _Tuple_ = (input) => If(If(Const("[", input), ([_0, input2]) => If(ElementList(input2), ([_1, input3]) => If(Const("]", input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_Tuple_Mapping(_0), input2]);
+var ParameterReadonlyOptional = (input) => If(If(Ident(input), ([_0, input2]) => If(Const("?", input2), ([_1, input3]) => If(Const(":", input3), ([_2, input4]) => If(Const("readonly", input4), ([_3, input5]) => If(Type(input5), ([_4, input6]) => [[_0, _1, _2, _3, _4], input6]))))), ([_0, input2]) => [ParameterReadonlyOptionalMapping(_0), input2]);
+var ParameterReadonly = (input) => If(If(Ident(input), ([_0, input2]) => If(Const(":", input2), ([_1, input3]) => If(Const("readonly", input3), ([_2, input4]) => If(Type(input4), ([_3, input5]) => [[_0, _1, _2, _3], input5])))), ([_0, input2]) => [ParameterReadonlyMapping(_0), input2]);
+var ParameterOptional = (input) => If(If(Ident(input), ([_0, input2]) => If(Const("?", input2), ([_1, input3]) => If(Const(":", input3), ([_2, input4]) => If(Type(input4), ([_3, input5]) => [[_0, _1, _2, _3], input5])))), ([_0, input2]) => [ParameterOptionalMapping(_0), input2]);
+var ParameterType = (input) => If(If(Ident(input), ([_0, input2]) => If(Const(":", input2), ([_1, input3]) => If(Type(input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [ParameterTypeMapping(_0), input2]);
+var ParameterBase = (input) => If(If(ParameterReadonlyOptional(input), ([_0, input2]) => [_0, input2], () => If(ParameterReadonly(input), ([_0, input2]) => [_0, input2], () => If(ParameterOptional(input), ([_0, input2]) => [_0, input2], () => If(ParameterType(input), ([_0, input2]) => [_0, input2], () => [])))), ([_0, input2]) => [ParameterBaseMapping(_0), input2]);
+var Parameter2 = (input) => If(If(If(Const("...", input), ([_0, input2]) => If(ParameterBase(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [_0, input2], () => If(If(ParameterBase(input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [ParameterMapping(_0), input2]);
+var ParameterList_0 = (input, result = []) => If(If(Const(",", input), ([_0, input2]) => If(Parameter2(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => ParameterList_0(input2, [...result, _0]), () => [result, input]);
+var ParameterList = (input) => If(If(If(Parameter2(input), ([_0, input2]) => If(ParameterList_0(input2), ([_1, input3]) => If(If(Const(",", input3), ([_02, input4]) => [[_02], input4], () => [[], input3]), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [ParameterListMapping(_0), input2]);
+var _Function_2 = (input) => If(If(Const("(", input), ([_0, input2]) => If(ParameterList(input2), ([_1, input3]) => If(Const(")", input3), ([_2, input4]) => If(Const("=>", input4), ([_3, input5]) => If(Type(input5), ([_4, input6]) => [[_0, _1, _2, _3, _4], input6]))))), ([_0, input2]) => [_Function_Mapping(_0), input2]);
+var _Constructor_ = (input) => If(If(Const("new", input), ([_0, input2]) => If(Const("(", input2), ([_1, input3]) => If(ParameterList(input3), ([_2, input4]) => If(Const(")", input4), ([_3, input5]) => If(Const("=>", input5), ([_4, input6]) => If(Type(input6), ([_5, input7]) => [[_0, _1, _2, _3, _4, _5], input7])))))), ([_0, input2]) => [_Constructor_Mapping(_0), input2]);
+var MappedReadonly = (input) => If(If(If(Const("+", input), ([_0, input2]) => If(Const("readonly", input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [_0, input2], () => If(If(Const("-", input), ([_0, input2]) => If(Const("readonly", input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [_0, input2], () => If(If(Const("readonly", input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])))), ([_0, input2]) => [MappedReadonlyMapping(_0), input2]);
+var MappedOptional = (input) => If(If(If(Const("+", input), ([_0, input2]) => If(Const("?", input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [_0, input2], () => If(If(Const("-", input), ([_0, input2]) => If(Const("?", input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [_0, input2], () => If(If(Const("?", input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])))), ([_0, input2]) => [MappedOptionalMapping(_0), input2]);
+var MappedAs = (input) => If(If(If(Const("as", input), ([_0, input2]) => If(Type(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [MappedAsMapping(_0), input2]);
+var _Mapped_ = (input) => If(If(Const("{", input), ([_0, input2]) => If(MappedReadonly(input2), ([_1, input3]) => If(Const("[", input3), ([_2, input4]) => If(Ident(input4), ([_3, input5]) => If(Const("in", input5), ([_4, input6]) => If(Type(input6), ([_5, input7]) => If(MappedAs(input7), ([_6, input8]) => If(Const("]", input8), ([_7, input9]) => If(MappedOptional(input9), ([_8, input10]) => If(Const(":", input10), ([_9, input11]) => If(Type(input11), ([_10, input12]) => If(OptionalSemiColon(input12), ([_11, input13]) => If(Const("}", input13), ([_12, input14]) => [[_0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12], input14]))))))))))))), ([_0, input2]) => [_Mapped_Mapping(_0), input2]);
+var Reference = (input) => If(Ident(input), ([_0, input2]) => [ReferenceMapping(_0), input2]);
+var WithBigInt = (input) => If(BigInt3(input), ([_0, input2]) => [WithBigIntMapping(_0), input2]);
+var WithNumber = (input) => If(Number3(input), ([_0, input2]) => [WithNumberMapping(_0), input2]);
+var WithBoolean = (input) => If(If(Const("true", input), ([_0, input2]) => [_0, input2], () => If(Const("false", input), ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [WithBooleanMapping(_0), input2]);
+var WithString = (input) => If(String3(['"', "'"], input), ([_0, input2]) => [WithStringMapping(_0), input2]);
+var WithNull = (input) => If(Const("null", input), ([_0, input2]) => [WithNullMapping(_0), input2]);
+var WithUndefined = (input) => If(Const("undefined", input), ([_0, input2]) => [WithUndefinedMapping(_0), input2]);
+var WithProperty = (input) => If(If(PropertyKey(input), ([_0, input2]) => If(Const(":", input2), ([_1, input3]) => If(WithValue(input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [WithPropertyMapping(_0), input2]);
+var WithPropertyList_0 = (input, result = []) => If(If(PropertyDelimiter(input), ([_0, input2]) => If(WithProperty(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => WithPropertyList_0(input2, [...result, _0]), () => [result, input]);
+var WithPropertyList = (input) => If(If(If(WithProperty(input), ([_0, input2]) => If(WithPropertyList_0(input2), ([_1, input3]) => If(If(PropertyDelimiter(input3), ([_02, input4]) => [[_02], input4], () => [[], input3]), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [WithPropertyListMapping(_0), input2]);
+var WithObject = (input) => If(If(Const("{", input), ([_0, input2]) => If(WithPropertyList(input2), ([_1, input3]) => If(Const("}", input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [WithObjectMapping(_0), input2]);
+var WithElementList_0 = (input, result = []) => If(If(Const(",", input), ([_0, input2]) => If(WithValue(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => WithElementList_0(input2, [...result, _0]), () => [result, input]);
+var WithElementList = (input) => If(If(If(WithValue(input), ([_0, input2]) => If(WithElementList_0(input2), ([_1, input3]) => If(If(Const(",", input3), ([_02, input4]) => [[_02], input4], () => [[], input3]), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [WithElementListMapping(_0), input2]);
+var WithArray = (input) => If(If(Const("[", input), ([_0, input2]) => If(WithElementList(input2), ([_1, input3]) => If(Const("]", input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [WithArrayMapping(_0), input2]);
+var WithValue = (input) => If(If(WithBigInt(input), ([_0, input2]) => [_0, input2], () => If(WithNumber(input), ([_0, input2]) => [_0, input2], () => If(WithBoolean(input), ([_0, input2]) => [_0, input2], () => If(WithString(input), ([_0, input2]) => [_0, input2], () => If(WithNull(input), ([_0, input2]) => [_0, input2], () => If(WithUndefined(input), ([_0, input2]) => [_0, input2], () => If(WithObject(input), ([_0, input2]) => [_0, input2], () => If(WithArray(input), ([_0, input2]) => [_0, input2], () => [])))))))), ([_0, input2]) => [WithValueMapping(_0), input2]);
+var PatternBigInt = (input) => If(Const("-?(?:0|[1-9][0-9]*)n", input), ([_0, input2]) => [PatternBigIntMapping(_0), input2]);
+var PatternString = (input) => If(Const(".*", input), ([_0, input2]) => [PatternStringMapping(_0), input2]);
+var PatternNumber = (input) => If(Const("-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?", input), ([_0, input2]) => [PatternNumberMapping(_0), input2]);
+var PatternInteger = (input) => If(Const("-?(?:0|[1-9][0-9]*)", input), ([_0, input2]) => [PatternIntegerMapping(_0), input2]);
+var PatternNever = (input) => If(Const("(?!)", input), ([_0, input2]) => [PatternNeverMapping(_0), input2]);
+var PatternText = (input) => If(Until_1(["-?(?:0|[1-9][0-9]*)n", ".*", "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?", "-?(?:0|[1-9][0-9]*)", "(?!)", "(", ")", "$", "|"], input), ([_0, input2]) => [PatternTextMapping(_0), input2]);
+var PatternBase = (input) => If(If(PatternBigInt(input), ([_0, input2]) => [_0, input2], () => If(PatternString(input), ([_0, input2]) => [_0, input2], () => If(PatternNumber(input), ([_0, input2]) => [_0, input2], () => If(PatternInteger(input), ([_0, input2]) => [_0, input2], () => If(PatternNever(input), ([_0, input2]) => [_0, input2], () => If(PatternGroup(input), ([_0, input2]) => [_0, input2], () => If(PatternText(input), ([_0, input2]) => [_0, input2], () => []))))))), ([_0, input2]) => [PatternBaseMapping(_0), input2]);
+var PatternGroup = (input) => If(If(Const("(", input), ([_0, input2]) => If(PatternBody(input2), ([_1, input3]) => If(Const(")", input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [PatternGroupMapping(_0), input2]);
+var PatternUnion = (input) => If(If(If(PatternTerm(input), ([_0, input2]) => If(Const("|", input2), ([_1, input3]) => If(PatternUnion(input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => If(If(PatternTerm(input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => []))), ([_0, input2]) => [PatternUnionMapping(_0), input2]);
+var PatternTerm = (input) => If(If(PatternBase(input), ([_0, input2]) => If(PatternBody(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [PatternTermMapping(_0), input2]);
+var PatternBody = (input) => If(If(PatternUnion(input), ([_0, input2]) => [_0, input2], () => If(PatternTerm(input), ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [PatternBodyMapping(_0), input2]);
+var Pattern = (input) => If(If(Const("^", input), ([_0, input2]) => If(PatternBody(input2), ([_1, input3]) => If(Const("$", input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [PatternMapping(_0), input2]);
+var InterfaceDeclarationHeritageList_0 = (input, result = []) => If(If(Const(",", input), ([_0, input2]) => If(Type(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => InterfaceDeclarationHeritageList_0(input2, [...result, _0]), () => [result, input]);
+var InterfaceDeclarationHeritageList = (input) => If(If(If(Type(input), ([_0, input2]) => If(InterfaceDeclarationHeritageList_0(input2), ([_1, input3]) => If(If(Const(",", input3), ([_02, input4]) => [[_02], input4], () => [[], input3]), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [InterfaceDeclarationHeritageListMapping(_0), input2]);
+var InterfaceDeclarationHeritage = (input) => If(If(If(Const("extends", input), ([_0, input2]) => If(InterfaceDeclarationHeritageList(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [InterfaceDeclarationHeritageMapping(_0), input2]);
+var InterfaceDeclarationGeneric = (input) => If(If(Const("interface", input), ([_0, input2]) => If(Ident(input2), ([_1, input3]) => If(GenericParameters(input3), ([_2, input4]) => If(InterfaceDeclarationHeritage(input4), ([_3, input5]) => If(Properties(input5), ([_4, input6]) => [[_0, _1, _2, _3, _4], input6]))))), ([_0, input2]) => [InterfaceDeclarationGenericMapping(_0), input2]);
+var InterfaceDeclaration = (input) => If(If(Const("interface", input), ([_0, input2]) => If(Ident(input2), ([_1, input3]) => If(InterfaceDeclarationHeritage(input3), ([_2, input4]) => If(Properties(input4), ([_3, input5]) => [[_0, _1, _2, _3], input5])))), ([_0, input2]) => [InterfaceDeclarationMapping(_0), input2]);
+var TypeAliasDeclarationGeneric = (input) => If(If(Const("type", input), ([_0, input2]) => If(Ident(input2), ([_1, input3]) => If(GenericParameters(input3), ([_2, input4]) => If(Const("=", input4), ([_3, input5]) => If(Type(input5), ([_4, input6]) => [[_0, _1, _2, _3, _4], input6]))))), ([_0, input2]) => [TypeAliasDeclarationGenericMapping(_0), input2]);
+var TypeAliasDeclaration = (input) => If(If(Const("type", input), ([_0, input2]) => If(Ident(input2), ([_1, input3]) => If(Const("=", input3), ([_2, input4]) => If(Type(input4), ([_3, input5]) => [[_0, _1, _2, _3], input5])))), ([_0, input2]) => [TypeAliasDeclarationMapping(_0), input2]);
+var ExportKeyword = (input) => If(If(If(Const("export", input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [ExportKeywordMapping(_0), input2]);
+var ModuleDeclarationDelimiter = (input) => If(If(If(Const(";", input), ([_0, input2]) => If(Const("\n", input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [_0, input2], () => If(If(Const(";", input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => If(If(Const("\n", input), ([_0, input2]) => [[_0], input2]), ([_0, input2]) => [_0, input2], () => []))), ([_0, input2]) => [ModuleDeclarationDelimiterMapping(_0), input2]);
+var ModuleDeclarationList_0 = (input, result = []) => If(If(ModuleDeclarationDelimiter(input), ([_0, input2]) => If(ModuleDeclaration(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => ModuleDeclarationList_0(input2, [...result, _0]), () => [result, input]);
+var ModuleDeclarationList = (input) => If(If(If(ModuleDeclaration(input), ([_0, input2]) => If(ModuleDeclarationList_0(input2), ([_1, input3]) => If(If(ModuleDeclarationDelimiter(input3), ([_02, input4]) => [[_02], input4], () => [[], input3]), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [_0, input2], () => If([[], input], ([_0, input2]) => [_0, input2], () => [])), ([_0, input2]) => [ModuleDeclarationListMapping(_0), input2]);
+var ModuleDeclaration = (input) => If(If(ExportKeyword(input), ([_0, input2]) => If(If(InterfaceDeclarationGeneric(input2), ([_02, input3]) => [_02, input3], () => If(InterfaceDeclaration(input2), ([_02, input3]) => [_02, input3], () => If(TypeAliasDeclarationGeneric(input2), ([_02, input3]) => [_02, input3], () => If(TypeAliasDeclaration(input2), ([_02, input3]) => [_02, input3], () => [])))), ([_1, input3]) => If(OptionalSemiColon(input3), ([_2, input4]) => [[_0, _1, _2], input4]))), ([_0, input2]) => [ModuleDeclarationMapping(_0), input2]);
+var Module2 = (input) => If(If(ModuleDeclaration(input), ([_0, input2]) => If(ModuleDeclarationList(input2), ([_1, input3]) => [[_0, _1], input3])), ([_0, input2]) => [ModuleMapping(_0), input2]);
+var Script = (input) => If(If(Module2(input), ([_0, input2]) => [_0, input2], () => If(GenericType(input), ([_0, input2]) => [_0, input2], () => If(Type(input), ([_0, input2]) => [_0, input2], () => []))), ([_0, input2]) => [ScriptMapping(_0), input2]);
+
+// ../pi/node_modules/typebox/build/type/engine/patterns/template.mjs
+function ParseTemplateIntoTypes(template) {
+  const parsed = TemplateLiteralTypes(`\`${template}\``);
+  const result = guard_exports.IsEqual(parsed.length, 2) ? parsed[0] : Unreachable();
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/template_literal/encode.mjs
+function JoinString(input) {
+  return input.join("|");
+}
+function UnwrapTemplateLiteralPattern(pattern) {
+  return pattern.slice(1, pattern.length - 1);
+}
+function EncodeLiteral(value, right, pattern) {
+  return EncodeTypes(right, `${pattern}${value}`);
+}
+function EncodeBigInt(right, pattern) {
+  return EncodeTypes(right, `${pattern}${BigIntPattern}`);
+}
+function EncodeInteger(right, pattern) {
+  return EncodeTypes(right, `${pattern}${IntegerPattern}`);
+}
+function EncodeNumber(right, pattern) {
+  return EncodeTypes(right, `${pattern}${NumberPattern}`);
+}
+function EncodeBoolean(right, pattern) {
+  return EncodeType(Union([Literal("false"), Literal("true")]), right, pattern);
+}
+function EncodeString(right, pattern) {
+  return EncodeTypes(right, `${pattern}${StringPattern}`);
+}
+function EncodeTemplateLiteral(templatePattern, right, pattern) {
+  return EncodeTypes(right, `${pattern}${UnwrapTemplateLiteralPattern(templatePattern)}`);
+}
+function EncodeTemplateLiteralDeferred(types, right, pattern) {
+  const templateLiteral = TemplateLiteralAction(types, {});
+  const result = EncodeType(templateLiteral, right, pattern);
+  return result;
+}
+function EncodeEnum(values, right, pattern) {
+  const evaluated = EvaluateEnum(values);
+  return EncodeType(evaluated, right, pattern);
+}
+function EncodeUnion(types, right, pattern, result = []) {
+  return guard_exports.ShiftLeft(types, (head2, tail) => EncodeUnion(tail, right, pattern, [...result, EncodeType(head2, [], "")]), () => EncodeTypes(right, `${pattern}(${JoinString(result)})`));
+}
+function EncodeType(type, right, pattern) {
+  return IsEnum(type) ? EncodeEnum(type.enum, right, pattern) : IsInteger2(type) ? EncodeInteger(right, pattern) : IsLiteral(type) ? EncodeLiteral(type.const, right, pattern) : IsBigInt2(type) ? EncodeBigInt(right, pattern) : IsBoolean3(type) ? EncodeBoolean(right, pattern) : IsNumber3(type) ? EncodeNumber(right, pattern) : IsString3(type) ? EncodeString(right, pattern) : IsTemplateLiteral(type) ? EncodeTemplateLiteral(type.pattern, right, pattern) : IsTemplateLiteralDeferred(type) ? EncodeTemplateLiteralDeferred(type.parameters[0], right, pattern) : IsUnion(type) ? EncodeUnion(type.anyOf, right, pattern) : NeverPattern;
+}
+function EncodeTypes(types, pattern) {
+  return guard_exports.ShiftLeft(types, (left, right) => EncodeType(left, right, pattern), () => pattern);
+}
+function EncodePattern(types) {
+  const encoded = EncodeTypes(types, "");
+  const result = `^${encoded}$`;
+  return result;
+}
+function TemplateLiteralEncode(types) {
+  const pattern = EncodePattern(types);
+  const result = TemplateLiteralCreate(pattern);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/template_literal/instantiate.mjs
+function TemplateLiteralAction(types, options) {
+  const result = CanInstantiate(types) ? memory_exports.Update(TemplateLiteralEncode(types), {}, options) : TemplateLiteralDeferred(types, options);
+  return result;
+}
+function TemplateLiteralInstantiate(context, state, types, options) {
+  const instantiatedTypes = InstantiateTypes(context, state, types);
+  return TemplateLiteralAction(instantiatedTypes, options);
+}
+
+// ../pi/node_modules/typebox/build/type/types/template_literal.mjs
+function TemplateLiteralDeferred(types, options = {}) {
+  return Deferred("TemplateLiteral", [types], options);
+}
+function IsTemplateLiteralDeferred(value) {
+  return IsSchema(value) && guard_exports.HasPropertyKey(value, "action") && guard_exports.IsEqual(value.action, "TemplateLiteral");
+}
+function TemplateLiteralFromTypes(types) {
+  return TemplateLiteralAction(types, {});
+}
+function TemplateLiteralFromString(template) {
+  const types = ParseTemplateIntoTypes(template);
+  return TemplateLiteralFromTypes(types);
+}
+function TemplateLiteral2(input, options = {}) {
+  const type = guard_exports.IsString(input) ? TemplateLiteralFromString(input) : TemplateLiteralFromTypes(input);
+  return memory_exports.Update(type, {}, options);
+}
+function IsTemplateLiteral(value) {
+  return IsKind(value, "TemplateLiteral");
+}
+
+// ../pi/node_modules/typebox/build/type/extends/result.mjs
+var result_exports = {};
+__export(result_exports, {
+  ExtendsFalse: () => ExtendsFalse,
+  ExtendsTrue: () => ExtendsTrue,
+  ExtendsUnion: () => ExtendsUnion,
+  IsExtendsFalse: () => IsExtendsFalse,
+  IsExtendsTrue: () => IsExtendsTrue,
+  IsExtendsTrueLike: () => IsExtendsTrueLike,
+  IsExtendsUnion: () => IsExtendsUnion,
+  Match: () => Match3
+});
+function ExtendsUnion(inferred) {
+  return memory_exports.Create({ ["~kind"]: "ExtendsUnion" }, { inferred });
+}
+function IsExtendsUnion(value) {
+  return guard_exports.IsObject(value) && guard_exports.HasPropertyKey(value, "~kind") && guard_exports.HasPropertyKey(value, "inferred") && guard_exports.IsEqual(value["~kind"], "ExtendsUnion") && guard_exports.IsObject(value.inferred);
+}
+function ExtendsTrue(inferred) {
+  return memory_exports.Create({ ["~kind"]: "ExtendsTrue" }, { inferred });
+}
+function IsExtendsTrue(value) {
+  return guard_exports.IsObject(value) && guard_exports.HasPropertyKey(value, "~kind") && guard_exports.HasPropertyKey(value, "inferred") && guard_exports.IsEqual(value["~kind"], "ExtendsTrue") && guard_exports.IsObject(value.inferred);
+}
+function ExtendsFalse() {
+  return memory_exports.Create({ ["~kind"]: "ExtendsFalse" }, {});
+}
+function IsExtendsFalse(value) {
+  return guard_exports.IsObject(value) && guard_exports.HasPropertyKey(value, "~kind") && guard_exports.IsEqual(value["~kind"], "ExtendsFalse");
+}
+function IsExtendsTrueLike(value) {
+  return IsExtendsUnion(value) || IsExtendsTrue(value);
+}
+function Match3(result, true_, false_) {
+  return IsExtendsTrueLike(result) ? true_(result.inferred) : false_();
+}
+
+// ../pi/node_modules/typebox/build/type/extends/extends_right.mjs
+function ExtendsRightInfer(inferred, name2, left, right) {
+  return Match3(ExtendsLeft(inferred, left, right), (checkInferred) => ExtendsTrue(memory_exports.Assign(memory_exports.Assign(inferred, checkInferred), { [name2]: left })), () => ExtendsFalse());
+}
+function ExtendsRightAny(inferred, _left) {
+  return ExtendsTrue(inferred);
+}
+function ExtendsRightDependent(inferred, left, if_, then_, else_) {
+  return Match3(ExtendsLeft(inferred, left, if_), (inferred2) => Match3(ExtendsLeft(inferred2, left, then_), (inferred3) => ExtendsTrue(inferred3), () => ExtendsFalse()), () => Match3(ExtendsLeft(inferred, left, else_), (inferred2) => ExtendsTrue(inferred2), () => ExtendsFalse()));
+}
+function ExtendsRightEnum(inferred, left, right) {
+  const evaluated = EvaluateEnum(right);
+  return ExtendsLeft(inferred, left, evaluated);
+}
+function ExtendsRightIntersect(inferred, left, right) {
+  return guard_exports.ShiftLeft(right, (head2, tail) => Match3(ExtendsLeft(inferred, left, head2), (inferred2) => ExtendsRightIntersect(inferred2, left, tail), () => ExtendsFalse()), () => ExtendsTrue(inferred));
+}
+function ExtendsRightTemplateLiteral(inferred, left, right) {
+  const evaluated = EvaluateTemplateLiteral(right);
+  return ExtendsLeft(inferred, left, evaluated);
+}
+function ExtendsRightUnion(inferred, left, right) {
+  return guard_exports.ShiftLeft(right, (head2, tail) => Match3(ExtendsLeft(inferred, left, head2), (inferred2) => ExtendsTrue(inferred2), () => ExtendsRightUnion(inferred, left, tail)), () => ExtendsFalse());
+}
+function ExtendsRight(inferred, left, right) {
+  return IsAny(right) ? ExtendsRightAny(inferred, left) : IsDependent(right) ? ExtendsRightDependent(inferred, left, right.if, right.then, right.else) : IsEnum(right) ? ExtendsRightEnum(inferred, left, right.enum) : IsInfer(right) ? ExtendsRightInfer(inferred, right.name, left, right.extends) : IsIntersect(right) ? ExtendsRightIntersect(inferred, left, right.allOf) : IsTemplateLiteral(right) ? ExtendsRightTemplateLiteral(inferred, left, right.pattern) : IsUnion(right) ? ExtendsRightUnion(inferred, left, right.anyOf) : IsUnknown(right) ? ExtendsTrue(inferred) : ExtendsFalse();
+}
+
+// ../pi/node_modules/typebox/build/type/extends/any.mjs
+function ExtendsAny(inferred, left, right) {
+  return IsInfer(right) ? ExtendsRight(inferred, left, right) : IsAny(right) ? ExtendsTrue(inferred) : IsUnknown(right) ? ExtendsTrue(inferred) : ExtendsUnion(inferred);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/array.mjs
+function ExtendsImmutable(left, right) {
+  const isImmutableLeft = IsImmutable(left);
+  const isImmutableRight = IsImmutable(right);
+  return isImmutableLeft && isImmutableRight ? true : !isImmutableLeft && isImmutableRight ? true : isImmutableLeft && !isImmutableRight ? false : true;
+}
+function ExtendsArray(inferred, arrayLeft, left, right) {
+  return IsArray2(right) ? ExtendsImmutable(arrayLeft, right) ? ExtendsLeft(inferred, left, right.items) : ExtendsFalse() : ExtendsRight(inferred, arrayLeft, right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/bigint.mjs
+function ExtendsBigInt(inferred, left, right) {
+  return IsBigInt2(right) ? ExtendsTrue(inferred) : ExtendsRight(inferred, left, right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/boolean.mjs
+function ExtendsBoolean(inferred, left, right) {
+  return IsBoolean3(right) ? ExtendsTrue(inferred) : ExtendsRight(inferred, left, right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/parameters.mjs
+function ParameterCompare(inferred, left, leftRest, right, rightRest) {
+  const checkLeft = IsInfer(right) ? left : right;
+  const checkRight = IsInfer(right) ? right : left;
+  const isLeftOptional = IsOptional(left);
+  const isRightOptional = IsOptional(right);
+  return !isLeftOptional && isRightOptional ? ExtendsFalse() : Match3(ExtendsLeft(inferred, checkLeft, checkRight), (inferred2) => ExtendsParameters(inferred2, leftRest, rightRest), () => ExtendsFalse());
+}
+function ParameterRight(inferred, left, leftRest, rightRest) {
+  return guard_exports.ShiftLeft(rightRest, (head2, tail) => ParameterCompare(inferred, left, leftRest, head2, tail), () => IsOptional(left) ? ExtendsTrue(inferred) : ExtendsFalse());
+}
+function ParametersLeft(inferred, left, rightRest) {
+  return guard_exports.ShiftLeft(left, (head2, tail) => ParameterRight(inferred, head2, tail, rightRest), () => ExtendsTrue(inferred));
+}
+function ExtendsParameters(inferred, left, right) {
+  return ParametersLeft(inferred, left, right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/return_type.mjs
+function ExtendsReturnType(inferred, left, right) {
+  return IsVoid(right) ? ExtendsTrue(inferred) : ExtendsLeft(inferred, left, right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/constructor.mjs
+function ExtendsConstructor(inferred, parameters, returnType, right) {
+  return IsAny(right) ? ExtendsTrue(inferred) : IsUnknown(right) ? ExtendsTrue(inferred) : IsConstructor2(right) ? Match3(ExtendsParameters(inferred, parameters, right["parameters"]), (inferred2) => ExtendsReturnType(inferred2, returnType, right["instanceType"]), () => ExtendsFalse()) : ExtendsFalse();
+}
+
+// ../pi/node_modules/typebox/build/type/extends/dependent.mjs
+function ExtendsDependent(inferred, if_, then_, else_, right) {
+  return Match3(ExtendsLeft(inferred, if_, right), () => ExtendsLeft(inferred, then_, right), () => ExtendsLeft(inferred, else_, right));
+}
+
+// ../pi/node_modules/typebox/build/type/extends/enum.mjs
+function ExtendsEnum(inferred, left, right) {
+  const evaluated = EvaluateEnum(left);
+  return ExtendsLeft(inferred, evaluated, right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/function.mjs
+function ExtendsFunction(inferred, parameters, returnType, right) {
+  return IsAny(right) ? ExtendsTrue(inferred) : IsUnknown(right) ? ExtendsTrue(inferred) : IsFunction2(right) ? Match3(ExtendsParameters(inferred, parameters, right["parameters"]), (inferred2) => ExtendsReturnType(inferred2, returnType, right["returnType"]), () => ExtendsFalse()) : ExtendsFalse();
+}
+
+// ../pi/node_modules/typebox/build/type/extends/integer.mjs
+function ExtendsInteger(inferred, left, right) {
+  return IsInteger2(right) ? ExtendsTrue(inferred) : IsNumber3(right) ? ExtendsTrue(inferred) : ExtendsRight(inferred, left, right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/intersect.mjs
+function ExtendsIntersect(inferred, left, right) {
+  const evaluated = EvaluateIntersect(left);
+  return ExtendsLeft(inferred, evaluated, right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/literal.mjs
+function ExtendsLiteralValue(inferred, left, right) {
+  return left === right ? ExtendsTrue(inferred) : ExtendsFalse();
+}
+function ExtendsLiteralBigInt(inferred, left, right) {
+  return IsLiteral(right) ? ExtendsLiteralValue(inferred, left, right.const) : IsBigInt2(right) ? ExtendsTrue(inferred) : ExtendsRight(inferred, Literal(left), right);
+}
+function ExtendsLiteralBoolean(inferred, left, right) {
+  return IsLiteral(right) ? ExtendsLiteralValue(inferred, left, right.const) : IsBoolean3(right) ? ExtendsTrue(inferred) : ExtendsRight(inferred, Literal(left), right);
+}
+function ExtendsLiteralNumber(inferred, left, right) {
+  return IsLiteral(right) ? ExtendsLiteralValue(inferred, left, right.const) : IsNumber3(right) ? ExtendsTrue(inferred) : ExtendsRight(inferred, Literal(left), right);
+}
+function ExtendsLiteralString(inferred, left, right) {
+  return IsLiteral(right) ? ExtendsLiteralValue(inferred, left, right.const) : IsString3(right) ? ExtendsTrue(inferred) : ExtendsRight(inferred, Literal(left), right);
+}
+function ExtendsLiteral(inferred, left, right) {
+  return guard_exports.IsBigInt(left.const) ? ExtendsLiteralBigInt(inferred, left.const, right) : guard_exports.IsBoolean(left.const) ? ExtendsLiteralBoolean(inferred, left.const, right) : guard_exports.IsNumber(left.const) ? ExtendsLiteralNumber(inferred, left.const, right) : guard_exports.IsString(left.const) ? ExtendsLiteralString(inferred, left.const, right) : Unreachable();
+}
+
+// ../pi/node_modules/typebox/build/type/extends/never.mjs
+function ExtendsNever(inferred, left, right) {
+  return IsInfer(right) ? ExtendsRight(inferred, left, right) : ExtendsTrue(inferred);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/null.mjs
+function ExtendsNull(inferred, left, right) {
+  return IsNull2(right) ? ExtendsTrue(inferred) : ExtendsRight(inferred, left, right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/number.mjs
+function ExtendsNumber(inferred, left, right) {
+  return IsNumber3(right) ? ExtendsTrue(inferred) : ExtendsRight(inferred, left, right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/object.mjs
+function ExtendsPropertyOptional(inferred, left, right) {
+  return IsOptional(left) ? IsOptional(right) ? ExtendsTrue(inferred) : ExtendsFalse() : ExtendsTrue(inferred);
+}
+function ExtendsProperty(inferred, left, right) {
+  return (
+    // Right TInfer<TNever> is TExtendsFalse
+    IsInfer(right) && IsNever(right.extends) ? ExtendsFalse() : Match3(ExtendsLeft(inferred, left, right), (inferred2) => ExtendsPropertyOptional(inferred2, left, right), () => ExtendsFalse())
+  );
+}
+function ExtractInferredProperties(keys, properties) {
+  return keys.reduce((result, key) => {
+    return key in properties ? IsExtendsTrueLike(properties[key]) ? { ...result, ...properties[key].inferred } : Unreachable() : Unreachable();
+  }, {});
+}
+function ExtendsPropertiesComparer(inferred, left, right) {
+  const properties = {};
+  for (const rightKey of guard_exports.Keys(right)) {
+    properties[rightKey] = rightKey in left ? ExtendsProperty({}, left[rightKey], right[rightKey]) : IsOptional(right[rightKey]) ? IsInfer(right[rightKey]) ? ExtendsTrue(memory_exports.Assign(inferred, { [right[rightKey].name]: right[rightKey].extends })) : ExtendsTrue(inferred) : ExtendsFalse();
+  }
+  const checked = guard_exports.Values(properties).every((result) => IsExtendsTrueLike(result));
+  const extracted = checked ? ExtractInferredProperties(guard_exports.Keys(properties), properties) : {};
+  return checked ? ExtendsTrue(extracted) : ExtendsFalse();
+}
+function ExtendsProperties(inferred, left, right) {
+  const compared = ExtendsPropertiesComparer(inferred, left, right);
+  return IsExtendsTrueLike(compared) ? ExtendsTrue(memory_exports.Assign(inferred, compared.inferred)) : ExtendsFalse();
+}
+function ExtendsObjectToObject(inferred, left, right) {
+  return ExtendsProperties(inferred, left, right);
+}
+function RecordMergeInferred(left, right) {
+  return guard_exports.Keys(right).reduce((result, key) => {
+    return {
+      ...result,
+      [key]: guard_exports.HasPropertyKey(left, key) ? IsUnion(result[key]) ? Union([...result[key].anyOf, right[key]]) : Union([left[key], right[key]]) : right[key]
+    };
+  }, left);
+}
+function ExtendsRecordComparer(properties, keys, type, result) {
+  return guard_exports.ShiftLeft(keys, (left, right) => Match3(ExtendsLeft({}, properties[left], type), (inferred) => ExtendsRecordComparer(properties, right, type, RecordMergeInferred(result, inferred)), () => ExtendsFalse()), () => ExtendsTrue(result));
+}
+function ExtendsObjectToRecord(inferred, properties, _pattern, value) {
+  const keys = guard_exports.Keys(properties);
+  const result = ExtendsRecordComparer(properties, keys, value, inferred);
+  return result;
+}
+function ExtendsObject(inferred, left, right) {
+  return IsRecord(right) ? ExtendsObjectToRecord(inferred, left, RecordPattern(right), RecordValue(right)) : IsObject2(right) ? ExtendsObjectToObject(inferred, left, right.properties) : ExtendsRight(inferred, _Object_(left), right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/record.mjs
+function FromObject3(inferred, properties) {
+  return guard_exports.IsEqual(guard_exports.Keys(properties).length, 0) ? ExtendsTrue(inferred) : ExtendsFalse();
+}
+function FromRecord(inferred, _leftKey, leftValue, _rightKey, rightValue) {
+  return ExtendsLeft(inferred, leftValue, rightValue);
+}
+function ExtendsRecord(inferred, leftPattern, leftValue, right) {
+  return IsRecord(right) ? FromRecord(inferred, RecordPatternToType(leftPattern), leftValue, RecordPatternToType(RecordPattern(right)), RecordValue(right)) : IsObject2(right) ? FromObject3(inferred, right.properties) : IsAny(right) ? ExtendsTrue(inferred) : IsUnknown(right) ? ExtendsTrue(inferred) : ExtendsFalse();
+}
+
+// ../pi/node_modules/typebox/build/type/extends/string.mjs
+function ExtendsString(inferred, left, right) {
+  return IsString3(right) ? ExtendsTrue(inferred) : ExtendsRight(inferred, left, right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/symbol.mjs
+function ExtendsSymbol(inferred, left, right) {
+  return IsSymbol2(right) ? ExtendsTrue(inferred) : ExtendsRight(inferred, left, right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/template_literal.mjs
+function ExtendsTemplateLiteral(inferred, left, right) {
+  const evaluated = EvaluateTemplateLiteral(left);
+  return ExtendsLeft(inferred, evaluated, right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/inference.mjs
+function Inferrable(name2, type) {
+  return memory_exports.Create({ "~kind": "Inferrable" }, { name: name2, type }, {});
+}
+function IsInferable(value) {
+  return guard_exports.IsObject(value) && guard_exports.HasPropertyKey(value, "~kind") && guard_exports.HasPropertyKey(value, "name") && guard_exports.HasPropertyKey(value, "type") && guard_exports.IsEqual(value["~kind"], "Inferrable") && guard_exports.IsString(value.name) && guard_exports.IsObject(value.type);
+}
+function TryRestInferable(type) {
+  return IsRest(type) ? IsInfer(type.items) ? IsArray2(type.items.extends) ? Inferrable(type.items.name, type.items.extends.items) : IsUnknown(type.items.extends) ? Inferrable(type.items.name, type.items.extends) : void 0 : Unreachable() : void 0;
+}
+function TryInferable(type) {
+  return IsInfer(type) ? Inferrable(type.name, type.extends) : void 0;
+}
+function TryInferResults(rest, right, result = []) {
+  return guard_exports.ShiftLeft(rest, (head2, tail) => Match3(ExtendsLeft({}, head2, right), () => TryInferResults(tail, right, [...result, head2]), () => void 0), () => result);
+}
+function InferTupleResult(inferred, name2, left, right) {
+  const results = TryInferResults(left, right);
+  return guard_exports.IsArray(results) ? ExtendsTrue(memory_exports.Assign(inferred, { [name2]: Tuple(results) })) : ExtendsFalse();
+}
+function InferUnionResult(inferred, name2, left, right) {
+  const results = TryInferResults(left, right);
+  return guard_exports.IsArray(results) ? ExtendsTrue(memory_exports.Assign(inferred, { [name2]: Union(results) })) : ExtendsFalse();
+}
+
+// ../pi/node_modules/typebox/build/type/extends/tuple.mjs
+function Reverse(types) {
+  return [...types].reverse();
+}
+function ApplyReverse(types, reversed) {
+  return reversed ? Reverse(types) : types;
+}
+function Reversed(types) {
+  const first = types.length > 0 ? types[0] : void 0;
+  const inferrable = IsSchema(first) ? TryRestInferable(first) : void 0;
+  return IsSchema(inferrable);
+}
+function ElementsCompare(inferred, reversed, left, leftRest, right, rightRest) {
+  return Match3(ExtendsLeft(inferred, left, right), (checkInferred) => Elements(checkInferred, reversed, leftRest, rightRest), () => ExtendsFalse());
+}
+function ElementsLeft(inferred, reversed, leftRest, right, rightRest) {
+  const inferable = TryRestInferable(right);
+  return (
+    // Rest Inferrable Right Means we delegate to TInferTupleResult to Generate a Result
+    IsInferable(inferable) ? InferTupleResult(inferred, inferable["name"], ApplyReverse(leftRest, reversed), inferable["type"]) : guard_exports.ShiftLeft(leftRest, (head2, tail) => ElementsCompare(inferred, reversed, head2, tail, right, rightRest), () => ExtendsFalse())
+  );
+}
+function ElementsRight(inferred, reversed, leftRest, rightRest) {
+  return guard_exports.ShiftLeft(rightRest, (head2, tail) => ElementsLeft(inferred, reversed, leftRest, head2, tail), () => guard_exports.IsEqual(leftRest.length, 0) ? ExtendsTrue(inferred) : ExtendsFalse());
+}
+function Elements(inferred, reversed, leftRest, rightRest) {
+  return ElementsRight(inferred, reversed, leftRest, rightRest);
+}
+function ExtendsTupleToTuple(inferred, left, right) {
+  const instantiatedRight = InstantiateElements(inferred, State([], []), right);
+  const reversed = Reversed(instantiatedRight);
+  return Elements(inferred, reversed, ApplyReverse(left, reversed), ApplyReverse(instantiatedRight, reversed));
+}
+function ExtendsTupleToArray(inferred, left, right) {
+  const inferrable = TryInferable(right);
+  return IsInferable(inferrable) ? InferUnionResult(inferred, inferrable["name"], left, inferrable["type"]) : guard_exports.ShiftLeft(left, (head2, tail) => Match3(ExtendsLeft(inferred, head2, right), (inferred2) => ExtendsTupleToArray(inferred2, tail, right), () => ExtendsFalse()), () => ExtendsTrue(inferred));
+}
+function ExtendsTuple(inferred, left, right) {
+  const instantiatedLeft = InstantiateElements(inferred, State([], []), left);
+  return IsTuple(right) ? ExtendsTupleToTuple(inferred, instantiatedLeft, right.items) : IsArray2(right) ? ExtendsTupleToArray(inferred, instantiatedLeft, right.items) : ExtendsRight(inferred, Tuple(instantiatedLeft), right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/undefined.mjs
+function ExtendsUndefined(inferred, left, right) {
+  return IsVoid(right) ? ExtendsTrue(inferred) : IsUndefined2(right) ? ExtendsTrue(inferred) : ExtendsRight(inferred, left, right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/union.mjs
+function ExtendsUnionSome(inferred, type, unionTypes) {
+  return guard_exports.ShiftLeft(unionTypes, (head2, tail) => Match3(ExtendsLeft(inferred, type, head2), (inferred2) => ExtendsTrue(inferred2), () => ExtendsUnionSome(inferred, type, tail)), () => ExtendsFalse());
+}
+function ExtendsUnionLeft(inferred, left, right) {
+  return guard_exports.ShiftLeft(left, (head2, tail) => Match3(ExtendsUnionSome(inferred, head2, right), (inferred2) => ExtendsUnionLeft(inferred2, tail, right), () => ExtendsFalse()), () => ExtendsTrue(inferred));
+}
+function ExtendsUnion2(inferred, left, right) {
+  const inferrable = TryInferable(right);
+  return IsInferable(inferrable) ? InferUnionResult(inferred, inferrable.name, left, inferrable.type) : IsUnion(right) ? ExtendsUnionLeft(inferred, left, right.anyOf) : ExtendsUnionLeft(inferred, left, [right]);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/unknown.mjs
+function ExtendsUnknown(inferred, left, right) {
+  return IsInfer(right) ? ExtendsRight(inferred, left, right) : IsAny(right) ? ExtendsTrue(inferred) : IsUnknown(right) ? ExtendsTrue(inferred) : ExtendsFalse();
+}
+
+// ../pi/node_modules/typebox/build/type/extends/void.mjs
+function ExtendsVoid(inferred, left, right) {
+  return IsVoid(right) ? ExtendsTrue(inferred) : ExtendsRight(inferred, left, right);
+}
+
+// ../pi/node_modules/typebox/build/type/extends/extends_left.mjs
+function ExtendsLeft(inferred, left, right) {
+  return IsAny(left) ? ExtendsAny(inferred, left, right) : IsArray2(left) ? ExtendsArray(inferred, left, left.items, right) : IsBigInt2(left) ? ExtendsBigInt(inferred, left, right) : IsBoolean3(left) ? ExtendsBoolean(inferred, left, right) : IsConstructor2(left) ? ExtendsConstructor(inferred, left.parameters, left.instanceType, right) : IsDependent(left) ? ExtendsDependent(inferred, left.if, left.then, left.else, right) : IsEnum(left) ? ExtendsEnum(inferred, left.enum, right) : IsFunction2(left) ? ExtendsFunction(inferred, left.parameters, left.returnType, right) : IsInteger2(left) ? ExtendsInteger(inferred, left, right) : IsIntersect(left) ? ExtendsIntersect(inferred, left.allOf, right) : IsLiteral(left) ? ExtendsLiteral(inferred, left, right) : IsNever(left) ? ExtendsNever(inferred, left, right) : IsNull2(left) ? ExtendsNull(inferred, left, right) : IsNumber3(left) ? ExtendsNumber(inferred, left, right) : IsObject2(left) ? ExtendsObject(inferred, left.properties, right) : IsRecord(left) ? ExtendsRecord(inferred, RecordPattern(left), RecordValue(left), right) : IsString3(left) ? ExtendsString(inferred, left, right) : IsSymbol2(left) ? ExtendsSymbol(inferred, left, right) : IsTemplateLiteral(left) ? ExtendsTemplateLiteral(inferred, left.pattern, right) : IsTuple(left) ? ExtendsTuple(inferred, left.items, right) : IsUndefined2(left) ? ExtendsUndefined(inferred, left, right) : IsUnion(left) ? ExtendsUnion2(inferred, left.anyOf, right) : IsUnknown(left) ? ExtendsUnknown(inferred, left, right) : IsVoid(left) ? ExtendsVoid(inferred, left, right) : ExtendsFalse();
+}
+
+// ../pi/node_modules/typebox/build/type/engine/interface/instantiate.mjs
+function InterfaceOperation(heritage, properties) {
+  const result = EvaluateIntersect([...heritage, _Object_(properties)]);
+  return result;
+}
+function InterfaceAction(heritage, properties, options) {
+  const result = CanInstantiate(heritage) ? memory_exports.Update(InterfaceOperation(heritage, properties), {}, options) : InterfaceDeferred(heritage, properties, options);
+  return result;
+}
+function InterfaceInstantiate(context, state, heritage, properties, options) {
+  const instantiatedHeritage = InstantiateTypes(context, state, heritage);
+  const instantiatedProperties = InstantiateProperties(context, state, properties);
+  return InterfaceAction(instantiatedHeritage, instantiatedProperties, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/interface.mjs
+function InterfaceDeferred(heritage, properties, options = {}) {
+  return Deferred("Interface", [heritage, properties], options);
+}
+function IsInterfaceDeferred(value) {
+  return IsSchema(value) && guard_exports.HasPropertyKey(value, "action") && guard_exports.IsEqual(value.action, "Interface");
+}
+function Interface(heritage, properties, options = {}) {
+  return InterfaceAction(heritage, properties, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/cyclic/check.mjs
+function FromRef(stack, context, ref) {
+  return stack.includes(ref) ? true : FromType3([...stack, ref], context, context[ref]);
+}
+function FromProperties(stack, context, properties) {
+  const types = PropertyValues(properties);
+  return FromTypes2(stack, context, types);
+}
+function FromTypes2(stack, context, types) {
+  return guard_exports.ShiftLeft(types, (left, right) => FromType3(stack, context, left) ? true : FromTypes2(stack, context, right), () => false);
+}
+function FromType3(stack, context, type) {
+  return IsRef(type) ? FromRef(stack, context, type.$ref) : IsArray2(type) ? FromType3(stack, context, type.items) : IsConstructor2(type) ? FromTypes2(stack, context, [...type.parameters, type.instanceType]) : IsFunction2(type) ? FromTypes2(stack, context, [...type.parameters, type.returnType]) : IsInterfaceDeferred(type) ? FromProperties(stack, context, type.parameters[1]) : IsIntersect(type) ? FromTypes2(stack, context, type.allOf) : IsObject2(type) ? FromProperties(stack, context, type.properties) : IsUnion(type) ? FromTypes2(stack, context, type.anyOf) : IsTuple(type) ? FromTypes2(stack, context, type.items) : IsRecord(type) ? FromType3(stack, context, RecordValue(type)) : false;
+}
+function CyclicCheck(stack, context, type) {
+  const result = FromType3(stack, context, type);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/cyclic/candidates.mjs
+function ResolveCandidateKeys(context, keys) {
+  return keys.reduce((result, left) => {
+    return CyclicCheck([left], context, context[left]) ? [...result, left] : result;
+  }, []);
+}
+function CyclicCandidates(context) {
+  const keys = PropertyKeys(context);
+  const result = ResolveCandidateKeys(context, keys);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/cyclic/dependencies.mjs
+function FromRef2(context, ref, result) {
+  return result.includes(ref) ? result : ref in context ? FromType4(context, context[ref], [...result, ref]) : Unreachable();
+}
+function FromProperties2(context, properties, result) {
+  const types = PropertyValues(properties);
+  return FromTypes3(context, types, result);
+}
+function FromTypes3(context, types, result) {
+  return types.reduce((result2, left) => {
+    return FromType4(context, left, result2);
+  }, result);
+}
+function FromType4(context, type, result) {
+  return IsRef(type) ? FromRef2(context, type.$ref, result) : IsArray2(type) ? FromType4(context, type.items, result) : IsConstructor2(type) ? FromTypes3(context, [...type.parameters, type.instanceType], result) : IsFunction2(type) ? FromTypes3(context, [...type.parameters, type.returnType], result) : IsInterfaceDeferred(type) ? FromProperties2(context, type.parameters[1], result) : IsIntersect(type) ? FromTypes3(context, type.allOf, result) : IsObject2(type) ? FromProperties2(context, type.properties, result) : IsUnion(type) ? FromTypes3(context, type.anyOf, result) : IsTuple(type) ? FromTypes3(context, type.items, result) : IsRecord(type) ? FromType4(context, RecordValue(type), result) : result;
+}
+function CyclicDependencies(context, key, type) {
+  const result = FromType4(context, type, [key]);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/cyclic/extends.mjs
+function FromRef3(_ref) {
+  return Any();
+}
+function FromProperties3(properties) {
+  return guard_exports.Keys(properties).reduce((result, key) => {
+    return { ...result, [key]: FromType5(properties[key]) };
+  }, {});
+}
+function FromTypes4(types) {
+  return types.reduce((result, left) => {
+    return [...result, FromType5(left)];
+  }, []);
+}
+function FromType5(type) {
+  return IsRef(type) ? FromRef3(type.$ref) : IsArray2(type) ? _Array_(FromType5(type.items), ArrayOptions(type)) : IsConstructor2(type) ? Constructor(FromTypes4(type.parameters), FromType5(type.instanceType)) : IsFunction2(type) ? _Function_(FromTypes4(type.parameters), FromType5(type.returnType)) : IsIntersect(type) ? Intersect(FromTypes4(type.allOf)) : IsObject2(type) ? _Object_(FromProperties3(type.properties)) : IsRecord(type) ? Record(RecordKey(type), FromType5(RecordValue(type))) : IsUnion(type) ? Union(FromTypes4(type.anyOf)) : IsTuple(type) ? Tuple(FromTypes4(type.items)) : type;
+}
+function CyclicAnyFromParameters(defs, ref) {
+  return ref in defs ? FromType5(defs[ref]) : Unknown();
+}
+function CyclicExtends(type) {
+  return CyclicAnyFromParameters(type.$defs, type.$ref);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/cyclic/instantiate.mjs
+function CyclicInterface(context, heritage, properties) {
+  const instantiatedHeritage = InstantiateTypes(context, State([], []), heritage);
+  const instantiatedProperties = InstantiateProperties({}, State([], []), properties);
+  const evaluatedInterface = EvaluateIntersect([...instantiatedHeritage, _Object_(instantiatedProperties)]);
+  return evaluatedInterface;
+}
+function CyclicDefinitions(context, dependencies) {
+  const keys = guard_exports.Keys(context).filter((key) => dependencies.includes(key));
+  return keys.reduce((result, key) => {
+    const type = context[key];
+    const instantiatedType = IsInterfaceDeferred(type) ? CyclicInterface(context, type.parameters[0], type.parameters[1]) : type;
+    return { ...result, [key]: instantiatedType };
+  }, {});
+}
+function InstantiateCyclic(context, ref, type) {
+  const dependencies = CyclicDependencies(context, ref, type);
+  const definitions = CyclicDefinitions(context, dependencies);
+  const result = Cyclic(definitions, ref);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/cyclic/target.mjs
+function Resolve(defs, ref) {
+  return ref in defs ? IsRef(defs[ref]) ? Resolve(defs, defs[ref].$ref) : defs[ref] : Never();
+}
+function CyclicTarget(defs, ref) {
+  const result = Resolve(defs, ref);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/extends/extends.mjs
+function Canonical(type) {
+  return IsCyclic(type) ? CyclicExtends(type) : IsUnsafe(type) ? Unknown() : type;
+}
+function Extends(inferred, left, right) {
+  const canonicalLeft = Canonical(left);
+  const canonicalRight = Canonical(right);
+  return ExtendsLeft(inferred, canonicalLeft, canonicalRight);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/evaluate/compare.mjs
+var CompareResultEqual = 0;
+var CompareResultDisjoint = 1;
+var CompareResultLeftInside = 2;
+var CompareResultRightInside = 3;
+function Compare(left, right) {
+  const extendsCheck = [Extends({}, left, right), Extends({}, right, left)];
+  return result_exports.IsExtendsTrueLike(extendsCheck[0]) && result_exports.IsExtendsTrueLike(extendsCheck[1]) ? CompareResultEqual : result_exports.IsExtendsTrueLike(extendsCheck[0]) && result_exports.IsExtendsFalse(extendsCheck[1]) ? CompareResultLeftInside : result_exports.IsExtendsFalse(extendsCheck[0]) && result_exports.IsExtendsTrueLike(extendsCheck[1]) ? CompareResultRightInside : CompareResultDisjoint;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/evaluate/broaden.mjs
+function BroadenFilter(type, types, result = [], all = types) {
+  return guard_exports.ShiftLeft(types, (left, right) => {
+    const compare = Compare(type, left);
+    return guard_exports.IsEqual(compare, CompareResultLeftInside) || guard_exports.IsEqual(compare, CompareResultEqual) ? all : guard_exports.IsEqual(compare, CompareResultDisjoint) ? BroadenFilter(type, right, [...result, left], all) : BroadenFilter(type, right, result, all);
+  }, () => [...result, type]);
+}
+function BroadenType(type, types, result) {
+  const evaluated = EvaluateType(type);
+  return IsAny(evaluated) ? [evaluated] : (
+    // terminate (always the most broad)
+    IsUnknown(evaluated) ? [evaluated] : (
+      // terminate (always the most broad)
+      IsNever(evaluated) ? BroadenTypes(types, result) : (
+        // ignored: never is dropped
+        IsObject2(evaluated) ? BroadenTypes(types, [...result, evaluated]) : (
+          // objects are always considered (too expensive to compare)
+          BroadenTypes(types, BroadenFilter(evaluated, result))
+        )
+      )
+    )
+  );
+}
+function BroadenTypes(types, result = []) {
+  return guard_exports.ShiftLeft(types, (left, right) => BroadenType(left, right, result), () => result);
+}
+function Broaden(types) {
+  const broadened = BroadenTypes(types);
+  const flattened = Flatten(broadened);
+  return flattened;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/evaluate/instantiate.mjs
+function EvaluateAction(type, options) {
+  const result = memory_exports.Update(EvaluateType(type), {}, options);
+  return result;
+}
+function EvaluateInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return EvaluateAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/call/distribute_arguments.mjs
+function CollectDistributionNames(expression, result = []) {
+  return (
+    // Conditional
+    IsDeferred(expression) && guard_exports.IsEqual(expression.action, "Conditional") ? IsRef(expression.parameters[0]) ? CollectDistributionNames(expression.parameters[2], CollectDistributionNames(expression.parameters[3], [...result, expression.parameters[0]["$ref"]])) : CollectDistributionNames(expression.parameters[2], CollectDistributionNames(expression.parameters[3], result)) : IsDeferred(expression) && guard_exports.IsEqual(expression.action, "Mapped") ? IsDeferred(expression.parameters[1]) && guard_exports.IsEqual(expression.parameters[1].action, "KeyOf") && IsRef(expression.parameters[1].parameters[0]) ? [...result, expression.parameters[1].parameters[0]["$ref"]] : result : result
+  );
+}
+function BuildDistributionArray(parameters, names) {
+  return parameters.reduce((result, left) => [...result, names.includes(left.name)], []);
+}
+function ZipDistributionArray(arguments_2, distributionArray, result = []) {
+  return guard_exports.ShiftLeft(arguments_2, (argumentLeft, argumentRight) => guard_exports.ShiftLeft(distributionArray, (booleanLeft, booleanRight) => ZipDistributionArray(argumentRight, booleanRight, [...result, [booleanLeft, argumentLeft]]), () => result), () => result);
+}
+function CanonicalArgument(type) {
+  return IsTemplateLiteral(type) ? EvaluateTemplateLiteral(type.pattern) : IsEnum(type) ? EvaluateEnum(type.enum) : type;
+}
+function Expand(type) {
+  const canonicalArgument = CanonicalArgument(type);
+  return IsUnion(canonicalArgument) ? [...canonicalArgument.anyOf] : [canonicalArgument];
+}
+function Append(current, type) {
+  return current.reduce((result, left) => [...result, [...left, type]], []);
+}
+function Cross(current, variants) {
+  return variants.reduce((result, left) => {
+    return [...result, ...Append(current, left)];
+  }, []);
+}
+function Distribute2(zipped) {
+  return zipped.reduce((result, left) => {
+    return guard_exports.IsEqual(left[0], true) ? Cross(result, Expand(left[1])) : Cross(result, [left[1]]);
+  }, [[]]);
+}
+function DistributeArguments(parameters, arguments_2, expression) {
+  const distributionNames = CollectDistributionNames(expression);
+  const distributionArray = BuildDistributionArray(parameters, distributionNames);
+  const zippedArguments = ZipDistributionArray(arguments_2, distributionArray);
+  return IsDeferred(expression) && guard_exports.IsEqual(expression.action, "Conditional") ? Distribute2(zippedArguments) : IsDeferred(expression) && guard_exports.IsEqual(expression.action, "Mapped") ? Distribute2(zippedArguments) : [arguments_2];
+}
+
+// ../pi/node_modules/typebox/build/type/engine/call/resolve_target.mjs
+function FromNotResolvable() {
+  return ["(not-resolvable)", Never()];
+}
+function FromNotGeneric() {
+  return ["(not-generic)", Never()];
+}
+function FromGeneric(name2, parameters, expression) {
+  return [name2, Generic(parameters, expression)];
+}
+function FromRef4(context, ref, arguments_2) {
+  return ref in context ? FromType6(context, ref, context[ref], arguments_2) : FromNotResolvable();
+}
+function FromType6(context, name2, target, arguments_2) {
+  return IsGeneric(target) ? FromGeneric(name2, target.parameters, target.expression) : IsRef(target) ? FromRef4(context, target.$ref, arguments_2) : FromNotGeneric();
+}
+function ResolveTarget(context, target, arguments_2) {
+  return FromType6(context, "(anonymous)", target, arguments_2);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/call/resolve_arguments.mjs
+function AssertArgumentExtends(name2, type, extends_) {
+  if (IsInfer(type) || IsCall(type) || result_exports.IsExtendsTrueLike(Extends({}, type, extends_)))
+    return;
+  const cause2 = { parameter: name2, expect: extends_, actual: type };
+  throw new Error(`Argument for parameter ${name2} does not satisfy constraint`, { cause: cause2 });
+}
+function BindArgument(context, state, name2, extends_, type) {
+  const instantiatedArgument = InstantiateType(context, state, type);
+  AssertArgumentExtends(name2, instantiatedArgument, extends_);
+  return memory_exports.Assign(context, { [name2]: instantiatedArgument });
+}
+function BindArguments(context, state, parameterLeft, parameterRight, arguments_2) {
+  const instantiatedExtends = InstantiateType(context, state, parameterLeft.extends);
+  const instantiatedEquals = InstantiateType(context, state, parameterLeft.equals);
+  return guard_exports.ShiftLeft(arguments_2, (left, right) => BindParameters(BindArgument(context, state, parameterLeft["name"], instantiatedExtends, left), state, parameterRight, right), () => BindParameters(BindArgument(context, state, parameterLeft["name"], instantiatedExtends, instantiatedEquals), state, parameterRight, []));
+}
+function BindParameters(context, state, parameters, arguments_2) {
+  return guard_exports.ShiftLeft(parameters, (left, right) => BindArguments(context, state, left, right, arguments_2), () => context);
+}
+function ResolveArgumentsContext(context, state, parameters, arguments_2) {
+  return BindParameters(context, state, parameters, arguments_2);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/call/instantiate.mjs
+var instantiationDepth = 0;
+var instantiationCount = 0;
+function InstantiationAssert() {
+  if (guard_exports.IsLessThan(instantiationCount, settings_exports.Get().maxInstantiationCount))
+    return;
+  throw Error("Type instantiation is excessively deep and possibly infinite");
+}
+function InstantiationIncrement() {
+  InstantiationAssert();
+  instantiationCount++;
+  instantiationDepth++;
+}
+function InstantiationDecrement() {
+  instantiationDepth--;
+  if (guard_exports.IsEqual(instantiationDepth, 0))
+    instantiationCount = 0;
+}
+function Peek(state) {
+  const result = guard_exports.IsGreaterThan(state.callstack.length, 0) ? state.callstack[state.callstack.length - 1] : "";
+  return result;
+}
+function IsTailCall(state, name2) {
+  const result = guard_exports.IsEqual(Peek(state), name2);
+  return result;
+}
+function CallDispatch(context, state, target, parameters, expression, arguments_2) {
+  InstantiationIncrement();
+  try {
+    const argumentsContext = ResolveArgumentsContext(context, state, parameters, arguments_2);
+    const returnType = InstantiateType(argumentsContext, State([...state["callstack"], target["$ref"]], state["visited"]), expression);
+    return InstantiateType(argumentsContext, State([], []), returnType);
+  } finally {
+    InstantiationDecrement();
+  }
+}
+function CallDistributed(context, state, target, parameters, expression, distributedArguments) {
+  return distributedArguments.reduce((result, arguments_2) => {
+    const returnType = CallDispatch(context, state, target, parameters, expression, arguments_2);
+    return [...result, returnType];
+  }, []);
+}
+function CallImmediate(context, state, target, parameters, expression, arguments_2) {
+  const distributedArguments = DistributeArguments(parameters, arguments_2, expression);
+  const returnTypes = CallDistributed(context, state, target, parameters, expression, distributedArguments);
+  const result = guard_exports.IsEqual(returnTypes.length, 1) ? returnTypes[0] : EvaluateUnion(returnTypes);
+  return result;
+}
+function CallInstantiate(context, state, target, arguments_2) {
+  const instantiatedArguments = InstantiateTypes(context, state, arguments_2);
+  const resolved = ResolveTarget(context, target, arguments_2);
+  const name2 = resolved[0];
+  const type = resolved[1];
+  const result = IsGeneric(type) ? IsTailCall(state, name2) ? CallConstruct(Ref(name2), instantiatedArguments) : CallImmediate(context, state, Ref(name2), type.parameters, type.expression, instantiatedArguments) : CallConstruct(target, instantiatedArguments);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/types/call.mjs
+function CallConstruct(target, arguments_2) {
+  return memory_exports.Create({ ["~kind"]: "Call" }, { type: "call", target, arguments: arguments_2 }, {});
+}
+function Call(target, arguments_2) {
+  return CallInstantiate({}, State([], []), target, arguments_2);
+}
+function IsCall(value) {
+  return IsKind(value, "Call");
+}
+
+// ../pi/node_modules/typebox/build/type/engine/immutable/instantiate_remove.mjs
+function RemoveImmutableOperation(type) {
+  return memory_exports.Discard(type, ["~immutable"]);
+}
+function RemoveImmutableAction(type, options) {
+  const result = memory_exports.Update(RemoveImmutableOperation(type), {}, options);
+  return result;
+}
+function RemoveImmutableInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return RemoveImmutableAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/intrinsics/mapping.mjs
+function ApplyMapping(mapping, value) {
+  return mapping(value);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/intrinsics/from_literal.mjs
+function FromLiteral3(mapping, value) {
+  return guard_exports.IsString(value) ? Literal(ApplyMapping(mapping, value)) : Literal(value);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/intrinsics/from_template_literal.mjs
+function FromTemplateLiteral(mapping, pattern) {
+  const evaluated = EvaluateTemplateLiteral(pattern);
+  const result = FromType7(mapping, evaluated);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/intrinsics/from_union.mjs
+function FromUnion2(mapping, types) {
+  const result = types.map((type) => FromType7(mapping, type));
+  return Union(result);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/intrinsics/from_type.mjs
+function FromType7(mapping, type) {
+  return IsLiteral(type) ? FromLiteral3(mapping, type.const) : IsTemplateLiteral(type) ? FromTemplateLiteral(mapping, type.pattern) : IsUnion(type) ? FromUnion2(mapping, type.anyOf) : type;
+}
+
+// ../pi/node_modules/typebox/build/type/action/capitalize.mjs
+function CapitalizeDeferred(type, options = {}) {
+  return Deferred("Capitalize", [type], options);
+}
+function Capitalize(type, options = {}) {
+  return CapitalizeAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/lowercase.mjs
+function LowercaseDeferred(type, options = {}) {
+  return Deferred("Lowercase", [type], options);
+}
+function Lowercase(type, options = {}) {
+  return LowercaseAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/uncapitalize.mjs
+function UncapitalizeDeferred(type, options = {}) {
+  return Deferred("Uncapitalize", [type], options);
+}
+function Uncapitalize(type, options = {}) {
+  return UncapitalizeAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/uppercase.mjs
+function UppercaseDeferred(type, options = {}) {
+  return Deferred("Uppercase", [type], options);
+}
+function Uppercase(type, options = {}) {
+  return UppercaseAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/intrinsics/instantiate.mjs
+var CapitalizeMapping = (input) => input[0].toUpperCase() + input.slice(1);
+var LowercaseMapping = (input) => input.toLowerCase();
+var UncapitalizeMapping = (input) => input[0].toLowerCase() + input.slice(1);
+var UppercaseMapping = (input) => input.toUpperCase();
+function CapitalizeAction(type, options) {
+  const result = CanInstantiate([type]) ? memory_exports.Update(FromType7(CapitalizeMapping, type), {}, options) : CapitalizeDeferred(type, options);
+  return result;
+}
+function LowercaseAction(type, options) {
+  const result = CanInstantiate([type]) ? memory_exports.Update(FromType7(LowercaseMapping, type), {}, options) : LowercaseDeferred(type, options);
+  return result;
+}
+function UncapitalizeAction(type, options) {
+  const result = CanInstantiate([type]) ? memory_exports.Update(FromType7(UncapitalizeMapping, type), {}, options) : UncapitalizeDeferred(type, options);
+  return result;
+}
+function UppercaseAction(type, options) {
+  const result = CanInstantiate([type]) ? memory_exports.Update(FromType7(UppercaseMapping, type), {}, options) : UppercaseDeferred(type, options);
+  return result;
+}
+function CapitalizeInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return CapitalizeAction(instantiatedType, options);
+}
+function LowercaseInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return LowercaseAction(instantiatedType, options);
+}
+function UncapitalizeInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return UncapitalizeAction(instantiatedType, options);
+}
+function UppercaseInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return UppercaseAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/conditional.mjs
+function ConditionalDeferred(left, right, true_, false_, options = {}) {
+  return Deferred("Conditional", [left, right, true_, false_], options);
+}
+function Conditional(left, right, true_, false_, options = {}) {
+  return ConditionalAction({}, State([], []), left, right, true_, false_, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/conditional/instantiate.mjs
+function ConditionalOperation(context, state, left, right, true_, false_) {
+  const extendsResult = Extends(context, left, right);
+  return result_exports.IsExtendsUnion(extendsResult) ? Union([InstantiateType(extendsResult.inferred, state, true_), InstantiateType(context, state, false_)]) : result_exports.IsExtendsTrue(extendsResult) ? InstantiateType(extendsResult.inferred, state, true_) : InstantiateType(context, state, false_);
+}
+function ConditionalAction(context, state, left, right, true_, false_, options) {
+  const result = CanInstantiate([left, right]) ? memory_exports.Update(ConditionalOperation(context, state, left, right, true_, false_), {}, options) : ConditionalDeferred(left, right, true_, false_, options);
+  return result;
+}
+function ConditionalInstantiate(context, state, left, right, true_, false_, options) {
+  const instantiatedLeft = InstantiateType(context, state, left);
+  const instantiatedRight = InstantiateType(context, state, right);
+  return ConditionalAction(context, state, instantiatedLeft, instantiatedRight, true_, false_, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/constructor_parameters.mjs
+function ConstructorParametersDeferred(type, options = {}) {
+  return Deferred("ConstructorParameters", [type], options);
+}
+function ConstructorParameters(type, options = {}) {
+  return ConstructorParametersAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/constructor_parameters/instantiate.mjs
+function ConstructorParametersOperation(type) {
+  const parameters = IsConstructor2(type) ? type["parameters"] : [];
+  const instantiatedParameters = InstantiateElements({}, State([], []), parameters);
+  const result = Tuple(instantiatedParameters);
+  return result;
+}
+function ConstructorParametersAction(type, options) {
+  const result = CanInstantiate([type]) ? memory_exports.Update(ConstructorParametersOperation(type), {}, options) : ConstructorParametersDeferred(type, options);
+  return result;
+}
+function ConstructorParametersInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return ConstructorParametersAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/exclude.mjs
+function ExcludeDeferred(left, right, options = {}) {
+  return Deferred("Exclude", [left, right], options);
+}
+function Exclude(left, right, options = {}) {
+  return ExcludeAction(left, right, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/exclude/instantiate.mjs
+function ExcludeAction(left, right, options) {
+  const result = CanInstantiate([left, right]) ? memory_exports.Update(ExcludeOperation(left, right), {}, options) : ExcludeDeferred(left, right, options);
+  return result;
+}
+function ExcludeInstantiate(context, state, left, right, options) {
+  const instantiatedLeft = InstantiateType(context, state, left);
+  const instantiatedRight = InstantiateType(context, state, right);
+  return ExcludeAction(instantiatedLeft, instantiatedRight, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/extract.mjs
+function ExtractDeferred(left, right, options = {}) {
+  return Deferred("Extract", [left, right], options);
+}
+function Extract(left, right, options = {}) {
+  return ExtractAction(left, right, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/extract/operation.mjs
+function ExtractType(left, right) {
+  const check = Extends({}, left, right);
+  const result = result_exports.IsExtendsTrueLike(check) ? [left] : [];
+  return result;
+}
+function ExtractUnion(left, right, result = []) {
+  return guard_exports.ShiftLeft(left, (head2, tail) => ExtractUnion(tail, right, [...result, ...ExtractType(head2, right)]), () => result);
+}
+function ExtractOperation(left, right) {
+  const evaluated = EvaluateType(left);
+  const canonical = IsUnion(evaluated) ? evaluated.anyOf : [evaluated];
+  const remaining = ExtractUnion(canonical, right);
+  const result = EvaluateUnion(remaining);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/extract/instantiate.mjs
+function ExtractAction(left, right, options) {
+  const result = CanInstantiate([left, right]) ? memory_exports.Update(ExtractOperation(left, right), {}, options) : ExtractDeferred(left, right, options);
+  return result;
+}
+function ExtractInstantiate(context, state, left, right, options) {
+  const instantiatedLeft = InstantiateType(context, state, left);
+  const instantiatedRight = InstantiateType(context, state, right);
+  return ExtractAction(instantiatedLeft, instantiatedRight, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/helpers/keys_to_indexer.mjs
+function KeysToLiterals(keys) {
+  return keys.reduce((result, left) => {
+    return IsLiteralValue(left) ? [...result, Literal(left)] : result;
+  }, []);
+}
+function KeysToIndexer(keys) {
+  const literals = KeysToLiterals(keys);
+  const result = Union(literals);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/action/indexed.mjs
+function IndexDeferred(type, indexer, options = {}) {
+  return Deferred("Index", [type, indexer], options);
+}
+function Index(type, indexer_or_keys, options = {}) {
+  const indexer = guard_exports.IsArray(indexer_or_keys) ? KeysToIndexer(indexer_or_keys) : indexer_or_keys;
+  return IndexAction(type, indexer, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/object/from_cyclic.mjs
+function FromCyclic(defs, ref) {
+  const target = CyclicTarget(defs, ref);
+  const result = FromType8(target);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/object/from_dependent.mjs
+function FromDependent(if_, then_, else_) {
+  const evaluated = EvaluateDependent(if_, then_, else_);
+  const result = FromType8(evaluated);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/object/from_intersect.mjs
+function CollapseIntersectProperties(left, right) {
+  const leftKeys = guard_exports.Keys(left).filter((key) => !guard_exports.HasPropertyKey(right, key));
+  const rightKeys = guard_exports.Keys(right).filter((key) => !guard_exports.HasPropertyKey(left, key));
+  const sharedKeys = guard_exports.Keys(left).filter((key) => guard_exports.HasPropertyKey(right, key));
+  const leftProperties = leftKeys.reduce((result, key) => ({ ...result, [key]: left[key] }), {});
+  const rightProperties = rightKeys.reduce((result, key) => ({ ...result, [key]: right[key] }), {});
+  const sharedProperties = sharedKeys.reduce((result, key) => ({ ...result, [key]: EvaluateIntersect([left[key], right[key]]) }), {});
+  const unique = memory_exports.Assign(leftProperties, rightProperties);
+  const shared = memory_exports.Assign(unique, sharedProperties);
+  return shared;
+}
+function FromIntersect(types) {
+  return types.reduce((result, left) => {
+    return CollapseIntersectProperties(result, FromType8(left));
+  }, {});
+}
+
+// ../pi/node_modules/typebox/build/type/engine/object/from_object.mjs
+function FromObject4(properties) {
+  return properties;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/object/from_tuple.mjs
+function FromTuple(types) {
+  const object = TupleToObject(Tuple(types));
+  const result = FromType8(object);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/object/from_union.mjs
+function CollapseUnionProperties(left, right) {
+  const sharedKeys = guard_exports.Keys(left).filter((key) => key in right);
+  const result = sharedKeys.reduce((result2, key) => {
+    return { ...result2, [key]: EvaluateUnion([left[key], right[key]]) };
+  }, {});
+  return result;
+}
+function ReduceVariants(types, result) {
+  return guard_exports.ShiftLeft(types, (left, right) => ReduceVariants(right, CollapseUnionProperties(result, FromType8(left))), () => result);
+}
+function FromUnion3(types) {
+  return guard_exports.ShiftLeft(types, (left, right) => ReduceVariants(right, FromType8(left)), () => Unreachable());
+}
+
+// ../pi/node_modules/typebox/build/type/engine/object/from_type.mjs
+function FromType8(type) {
+  return IsCyclic(type) ? FromCyclic(type.$defs, type.$ref) : IsDependent(type) ? FromDependent(type.if, type.then, type.else) : IsIntersect(type) ? FromIntersect(type.allOf) : IsUnion(type) ? FromUnion3(type.anyOf) : IsTuple(type) ? FromTuple(type.items) : IsObject2(type) ? FromObject4(type.properties) : {};
+}
+
+// ../pi/node_modules/typebox/build/type/engine/object/collapse.mjs
+function CollapseToObject(type) {
+  const properties = FromType8(type);
+  const result = _Object_(properties);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/helpers/keys.mjs
+var integerKeyPattern = new RegExp("^(?:0|[1-9][0-9]*)$");
+function ConvertToIntegerKey(value) {
+  const normal = `${value}`;
+  return integerKeyPattern.test(normal) ? parseInt(normal) : value;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexed/from_array.mjs
+function NormalizeLiteral(value) {
+  return Literal(ConvertToIntegerKey(value));
+}
+function NormalizeIndexerTypes(types) {
+  return types.map((type) => NormalizeIndexer(type));
+}
+function NormalizeIndexer(type) {
+  return IsIntersect(type) ? Intersect(NormalizeIndexerTypes(type.allOf)) : IsUnion(type) ? Union(NormalizeIndexerTypes(type.anyOf)) : IsLiteral(type) ? NormalizeLiteral(type.const) : type;
+}
+function FromArray3(type, indexer) {
+  const normalizedIndexer = NormalizeIndexer(indexer);
+  const check = Extends({}, normalizedIndexer, Number2());
+  const result = (
+    // indexer
+    result_exports.IsExtendsTrueLike(check) ? type : IsLiteral(indexer) && guard_exports.IsEqual(indexer.const, "length") ? Number2() : Never()
+  );
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexable/from_cyclic.mjs
+function FromCyclic2(defs, ref) {
+  const target = CyclicTarget(defs, ref);
+  const result = FromType9(target);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexable/from_dependent.mjs
+function FromDependent2(if_, then_, else_) {
+  const evaluated = EvaluateDependent(if_, then_, else_);
+  const result = FromType9(evaluated);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexable/from_enum.mjs
+function FromEnum(values) {
+  const evaluated = EvaluateEnum(values);
+  const result = FromType9(evaluated);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexable/from_intersect.mjs
+function FromIntersect2(types) {
+  const evaluated = EvaluateIntersect(types);
+  const result = FromType9(evaluated);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexable/from_literal.mjs
+function FromLiteral4(value) {
+  const result = [`${value}`];
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexable/from_template_literal.mjs
+function FromTemplateLiteral2(pattern) {
+  const evaluated = EvaluateTemplateLiteral(pattern);
+  const result = FromType9(evaluated);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexable/from_union.mjs
+function FromUnion4(types) {
+  return types.reduce((result, left) => {
+    return [...result, ...FromType9(left)];
+  }, []);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexable/from_type.mjs
+function FromType9(type) {
+  return IsCyclic(type) ? FromCyclic2(type.$defs, type.$ref) : IsDependent(type) ? FromDependent2(type.if, type.then, type.else) : IsEnum(type) ? FromEnum(type.enum) : IsIntersect(type) ? FromIntersect2(type.allOf) : IsLiteral(type) ? FromLiteral4(type.const) : IsTemplateLiteral(type) ? FromTemplateLiteral2(type.pattern) : IsUnion(type) ? FromUnion4(type.anyOf) : [];
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexable/to_indexable_keys.mjs
+function ToIndexableKeys(type) {
+  const result = FromType9(type);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/this/expand_this.mjs
+function FromTypes5(properties, types) {
+  return types.map((type) => FromType10(properties, type));
+}
+function FromType10(properties, type) {
+  return IsArray2(type) ? _Array_(FromType10(properties, type.items)) : IsConstructor2(type) ? Constructor(FromTypes5(properties, type.parameters), FromType10(properties, type.instanceType)) : IsFunction2(type) ? _Function_(FromTypes5(properties, type.parameters), FromType10(properties, type.returnType)) : IsTuple(type) ? Tuple(FromTypes5(properties, type.items)) : IsUnion(type) ? Union(FromTypes5(properties, type.anyOf)) : IsIntersect(type) ? Intersect(FromTypes5(properties, type.allOf)) : IsThis(type) ? _Object_(properties) : type;
+}
+function ExpandThis(properties, type) {
+  const result = FromType10(properties, type);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexed/from_object.mjs
+function IndexProperty(properties, key) {
+  const selectedType = key in properties ? properties[key] : Never();
+  const result = ExpandThis(properties, selectedType);
+  return result;
+}
+function IndexProperties(properties, keys) {
+  return keys.reduce((result, left) => {
+    return [...result, IndexProperty(properties, left)];
+  }, []);
+}
+function FromIndexer(properties, indexer) {
+  const keys = ToIndexableKeys(indexer);
+  const variants = IndexProperties(properties, keys);
+  const result = EvaluateUnion(variants);
+  return result;
+}
+var NumericKeyPattern = new RegExp(IntegerKey);
+function NumericKeys(keys) {
+  const result = keys.filter((key) => NumericKeyPattern.test(key));
+  return result;
+}
+function FromIndexerNumber(properties) {
+  const keys = PropertyKeys(properties);
+  const numericKeys = NumericKeys(keys);
+  const variants = IndexProperties(properties, numericKeys);
+  const result = EvaluateUnion(variants);
+  return result;
+}
+function FromObject5(properties, indexer) {
+  const result = IsNumber3(indexer) ? FromIndexerNumber(properties) : FromIndexer(properties, indexer);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexed/array_indexer.mjs
+function ConvertLiteral(value) {
+  return Literal(ConvertToIntegerKey(value));
+}
+function ArrayIndexerTypes(types) {
+  return types.map((type) => FormatArrayIndexer(type));
+}
+function FormatArrayIndexer(type) {
+  return IsIntersect(type) ? Intersect(ArrayIndexerTypes(type.allOf)) : IsUnion(type) ? Union(ArrayIndexerTypes(type.anyOf)) : IsLiteral(type) ? ConvertLiteral(type.const) : type;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexed/from_tuple.mjs
+function IndexElementsWithIndexer(types, indexer) {
+  return types.reduceRight((result, right, index) => {
+    const check = Extends({}, Literal(index), indexer);
+    return result_exports.IsExtendsTrueLike(check) ? [right, ...result] : result;
+  }, []);
+}
+function FromTupleWithIndexer(types, indexer) {
+  const formattedArrayIndexer = FormatArrayIndexer(indexer);
+  const elements = IndexElementsWithIndexer(types, formattedArrayIndexer);
+  return EvaluateUnionFast(elements);
+}
+function FromTupleWithoutIndexer(types) {
+  return EvaluateUnionFast(types);
+}
+function FromTuple2(types, indexer) {
+  return (
+    // length (intrinsic)
+    IsLiteral(indexer) && guard_exports.IsEqual(indexer.const, "length") ? Literal(types.length) : IsNumber3(indexer) || IsInteger2(indexer) ? FromTupleWithoutIndexer(types) : FromTupleWithIndexer(types, indexer)
+  );
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexed/from_type.mjs
+function FromType11(type, indexer) {
+  return IsArray2(type) ? FromArray3(type.items, indexer) : IsObject2(type) ? FromObject5(type.properties, indexer) : IsTuple(type) ? FromTuple2(type.items, indexer) : Never();
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexed/instantiate.mjs
+function NormalizeType(type) {
+  const result = IsCyclic(type) || IsDependent(type) || IsIntersect(type) || IsUnion(type) ? CollapseToObject(type) : type;
+  return result;
+}
+function IndexAction(type, indexer, options) {
+  const result = CanInstantiate([type, indexer]) ? memory_exports.Update(FromType11(NormalizeType(type), indexer), {}, options) : IndexDeferred(type, indexer, options);
+  return result;
+}
+function IndexInstantiate(context, state, type, indexer, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  const instantiatedIndexer = InstantiateType(context, state, indexer);
+  return IndexAction(instantiatedType, instantiatedIndexer, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/instance_type.mjs
+function InstanceTypeDeferred(type, options = {}) {
+  return Deferred("InstanceType", [type], options);
+}
+function InstanceType(type, options = {}) {
+  return InstanceTypeAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/instance_type/instantiate.mjs
+function InstanceTypeOperation(type) {
+  return IsConstructor2(type) ? type["instanceType"] : Never();
+}
+function InstanceTypeAction(type, options) {
+  const result = CanInstantiate([type]) ? memory_exports.Update(InstanceTypeOperation(type), {}, options) : InstanceTypeDeferred(type, options);
+  return result;
+}
+function InstanceTypeInstantiate(context, state, type, options = {}) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return InstanceTypeAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/keyof.mjs
+function KeyOfDeferred(type, options = {}) {
+  return Deferred("KeyOf", [type], options);
+}
+function KeyOf2(type, options = {}) {
+  return KeyOfAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/keyof/from_any.mjs
+function FromAny() {
+  return Union([Number2(), String2(), Symbol2()]);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/keyof/from_array.mjs
+function FromArray4(_type) {
+  return Number2();
+}
+
+// ../pi/node_modules/typebox/build/type/engine/keyof/from_object.mjs
+function FromPropertyKeys(keys) {
+  const result = keys.reduce((result2, left) => {
+    return IsLiteralValue(left) ? [...result2, Literal(ConvertToIntegerKey(left))] : Unreachable();
+  }, []);
+  return result;
+}
+function FromObject6(properties) {
+  const propertyKeys = guard_exports.Keys(properties);
+  const variants = FromPropertyKeys(propertyKeys);
+  const result = EvaluateUnionFast(variants);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/keyof/from_record.mjs
+function FromRecord2(type) {
+  return RecordKey(type);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/keyof/from_tuple.mjs
+function FromTuple3(types) {
+  const result = types.map((_, index) => Literal(index));
+  return EvaluateUnionFast(result);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/keyof/from_type.mjs
+function FromType12(type) {
+  return IsAny(type) ? FromAny() : IsArray2(type) ? FromArray4(type.items) : IsObject2(type) ? FromObject6(type.properties) : IsRecord(type) ? FromRecord2(type) : IsTuple(type) ? FromTuple3(type.items) : Never();
+}
+
+// ../pi/node_modules/typebox/build/type/engine/keyof/instantiate.mjs
+function NormalizeType2(type) {
+  const result = IsCyclic(type) || IsDependent(type) || IsIntersect(type) || IsUnion(type) ? CollapseToObject(type) : type;
+  return result;
+}
+function KeyOfAction(type, options) {
+  return CanInstantiate([type]) ? memory_exports.Update(FromType12(NormalizeType2(type)), {}, options) : KeyOfDeferred(type, options);
+}
+function KeyOfInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return KeyOfAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/mapped.mjs
+function MappedDeferred(identifier, type, as, property, options = {}) {
+  return Deferred("Mapped", [identifier, type, as, property], options);
+}
+function Mapped(identifier, type, as, property, options = {}) {
+  return MappedAction({}, State([], []), identifier, type, as, property, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/mapped/mapped_variants.mjs
+function FromTemplateLiteral3(pattern) {
+  const evaluated = EvaluateTemplateLiteral(pattern);
+  const result = FromType13(evaluated);
+  return result;
+}
+function FromUnion5(types) {
+  return types.reduce((result, left) => {
+    return [...result, ...FromType13(left)];
+  }, []);
+}
+function FromEnum2(values) {
+  const evaluated = EvaluateEnum(values);
+  const result = FromType13(evaluated);
+  return result;
+}
+function FromLiteral5(value) {
+  const result = guard_exports.IsNumber(value) ? [Literal(`${value}`)] : [Literal(value)];
+  return result;
+}
+function FromType13(type) {
+  const result = IsEnum(type) ? FromEnum2(type.enum) : IsLiteral(type) ? FromLiteral5(type.const) : IsTemplateLiteral(type) ? FromTemplateLiteral3(type.pattern) : IsUnion(type) ? FromUnion5(type.anyOf) : [type];
+  return result;
+}
+function MappedVariants(type) {
+  const result = FromType13(type);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/mapped/mapped_operation.mjs
+function CanonicalAs(instantiatedAs) {
+  const result = IsTemplateLiteral(instantiatedAs) ? EvaluateTemplateLiteral(instantiatedAs.pattern) : instantiatedAs;
+  return result;
+}
+function MappedVariant(context, state, identifier, variant, as, property) {
+  const variantContext = memory_exports.Assign(context, { [identifier["name"]]: variant });
+  const instantiatedAs = InstantiateType(variantContext, state, as);
+  const canonicalAs = CanonicalAs(instantiatedAs);
+  const instantiatedProperty = InstantiateType(variantContext, state, property);
+  return IsLiteralNumber(canonicalAs) || IsLiteralString(canonicalAs) ? { [canonicalAs.const]: instantiatedProperty } : {};
+}
+function MappedProperties(context, state, identifier, variants, as, property) {
+  return variants.reduce((result, left) => {
+    return [...result, MappedVariant(context, state, identifier, left, as, property)];
+  }, []);
+}
+function MappedObjects(properties) {
+  return properties.reduce((result, left) => {
+    return [...result, _Object_(left)];
+  }, []);
+}
+function MappedOperation(context, state, identifier, type, as, property) {
+  const variants = MappedVariants(type);
+  const mappedProperties = MappedProperties(context, state, identifier, variants, as, property);
+  const mappedObjects = MappedObjects(mappedProperties);
+  const result = EvaluateIntersect(mappedObjects);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/mapped/instantiate.mjs
+function MappedAction(context, state, identifier, type, as, property, options) {
+  const result = CanInstantiate([type]) ? memory_exports.Update(MappedOperation(context, state, identifier, type, as, property), {}, options) : MappedDeferred(identifier, type, as, property, options);
+  return result;
+}
+function MappedInstantiate(context, state, identifier, type, as, property, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return MappedAction(context, state, identifier, instantiatedType, as, property, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/module/instantiate.mjs
+function InstantiateCyclics(context, declarations, cyclicKeys) {
+  const declarationContext = memory_exports.Assign(context, declarations);
+  const declarationKeys = guard_exports.Keys(declarations).filter((key) => cyclicKeys.includes(key));
+  return declarationKeys.reduce((result, key) => {
+    return { ...result, [key]: InstantiateCyclic(declarationContext, key, declarations[key]) };
+  }, {});
+}
+function InstantiateNonCyclics(context, declarations, cyclicKeys) {
+  const declarationContext = memory_exports.Assign(context, declarations);
+  const declarationKeys = guard_exports.Keys(declarations).filter((key) => !cyclicKeys.includes(key));
+  return declarationKeys.reduce((result, key) => {
+    return { ...result, [key]: InstantiateType(declarationContext, State([], []), declarations[key]) };
+  }, {});
+}
+function InstantiateModule(context, declarations, options) {
+  const cyclicCandidates = CyclicCandidates(declarations);
+  const instantiatedCyclics = InstantiateCyclics(context, declarations, cyclicCandidates);
+  const instantiatedNonCyclics = InstantiateNonCyclics(context, declarations, cyclicCandidates);
+  const instantiatedModule = { ...instantiatedCyclics, ...instantiatedNonCyclics };
+  return memory_exports.Update(instantiatedModule, {}, options);
+}
+function ModuleInstantiate(context, _state, declarations, options) {
+  const instantiatedModule = InstantiateModule(context, declarations, options);
+  return instantiatedModule;
+}
+
+// ../pi/node_modules/typebox/build/type/action/non_nullable.mjs
+function NonNullableDeferred(type, options = {}) {
+  return Deferred("NonNullable", [type], options);
+}
+function NonNullable(type, options = {}) {
+  return NonNullableAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/non_nullable/instantiate.mjs
+function NonNullableOperation(type) {
+  const excluded = Union([Null(), Undefined()]);
+  return ExcludeAction(type, excluded, {});
+}
+function NonNullableAction(type, options) {
+  const result = CanInstantiate([type]) ? memory_exports.Update(NonNullableOperation(type), {}, options) : NonNullableDeferred(type, options);
+  return result;
+}
+function NonNullableInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return NonNullableAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/omit.mjs
+function OmitDeferred(type, indexer, options = {}) {
+  return Deferred("Omit", [type, indexer], options);
+}
+function Omit(type, indexer_or_keys, options = {}) {
+  const indexer = guard_exports.IsArray(indexer_or_keys) ? KeysToIndexer(indexer_or_keys) : indexer_or_keys;
+  return OmitAction(type, indexer, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/indexable/to_indexable.mjs
+function ToIndexable(type) {
+  const collapsed = CollapseToObject(type);
+  const result = IsObject2(collapsed) ? collapsed.properties : Unreachable();
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/omit/from_type.mjs
+function FromKeys(properties, keys) {
+  const result = guard_exports.Keys(properties).reduce((result2, key) => {
+    return keys.includes(key) ? result2 : { ...result2, [key]: properties[key] };
+  }, {});
+  return result;
+}
+function FromType14(type, indexer) {
+  const indexable = ToIndexable(type);
+  const indexableKeys = ToIndexableKeys(indexer);
+  const omitted = FromKeys(indexable, indexableKeys);
+  const result = _Object_(omitted);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/omit/instantiate.mjs
+function OmitAction(type, indexer, options) {
+  const result = CanInstantiate([type, indexer]) ? memory_exports.Update(FromType14(type, indexer), {}, options) : OmitDeferred(type, indexer, options);
+  return result;
+}
+function OmitInstantiate(context, state, type, indexer, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  const instantiatedIndexer = InstantiateType(context, state, indexer);
+  return OmitAction(instantiatedType, instantiatedIndexer, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/parameters.mjs
+function ParametersDeferred(type, options = {}) {
+  return Deferred("Parameters", [type], options);
+}
+function Parameters(type, options = {}) {
+  return ParametersAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/parameters/instantiate.mjs
+function ParametersOperation(type) {
+  const parameters = IsFunction2(type) ? type["parameters"] : [];
+  const instantiatedParameters = InstantiateElements({}, State([], []), parameters);
+  const result = Tuple(instantiatedParameters);
+  return result;
+}
+function ParametersAction(type, options) {
+  const result = CanInstantiate([type]) ? memory_exports.Update(ParametersOperation(type), {}, options) : ParametersDeferred(type, options);
+  return result;
+}
+function ParametersInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return ParametersAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/partial.mjs
+function PartialDeferred(type, options = {}) {
+  return Deferred("Partial", [type], options);
+}
+function Partial(type, options = {}) {
+  return PartialAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/partial/from_cyclic.mjs
+function FromCyclic3(defs, ref) {
+  const target = CyclicTarget(defs, ref);
+  const partial = FromType15(target);
+  const result = Cyclic(memory_exports.Assign(defs, { [ref]: partial }), ref);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/partial/from_dependent.mjs
+function FromDependent3(if_, then_, else_) {
+  const evaluated = EvaluateDependent(if_, then_, else_);
+  const result = FromType15(evaluated);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/partial/from_intersect.mjs
+function FromIntersect3(types) {
+  const evaluated = EvaluateIntersect(types);
+  const result = FromType15(evaluated);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/partial/from_union.mjs
+function FromUnion6(types) {
+  const result = types.map((type) => FromType15(type));
+  return Union(result);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/partial/from_object.mjs
+function FromObject7(properties) {
+  const mapped = guard_exports.Keys(properties).reduce((result2, left) => {
+    return { ...result2, [left]: AddOptional(properties[left]) };
+  }, {});
+  const result = _Object_(mapped);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/partial/from_type.mjs
+function FromType15(type) {
+  return IsCyclic(type) ? FromCyclic3(type.$defs, type.$ref) : IsDependent(type) ? FromDependent3(type.if, type.then, type.else) : IsIntersect(type) ? FromIntersect3(type.allOf) : IsUnion(type) ? FromUnion6(type.anyOf) : IsObject2(type) ? FromObject7(type.properties) : _Object_({});
+}
+
+// ../pi/node_modules/typebox/build/type/engine/partial/instantiate.mjs
+function PartialAction(type, options) {
+  const result = CanInstantiate([type]) ? memory_exports.Update(FromType15(type), {}, options) : PartialDeferred(type, options);
+  return result;
+}
+function PartialInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return PartialAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/pick.mjs
+function PickDeferred(type, indexer, options = {}) {
+  return Deferred("Pick", [type, indexer], options);
+}
+function Pick(type, indexer_or_keys, options = {}) {
+  const indexer = guard_exports.IsArray(indexer_or_keys) ? KeysToIndexer(indexer_or_keys) : indexer_or_keys;
+  return PickAction(type, indexer, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/pick/from_type.mjs
+function FromKeys2(properties, keys) {
+  const result = guard_exports.Keys(properties).reduce((result2, key) => {
+    return keys.includes(key) ? memory_exports.Assign(result2, { [key]: properties[key] }) : result2;
+  }, {});
+  return result;
+}
+function FromType16(type, indexer) {
+  const indexable = ToIndexable(type);
+  const keys = ToIndexableKeys(indexer);
+  const applied = FromKeys2(indexable, keys);
+  const result = _Object_(applied);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/pick/instantiate.mjs
+function PickAction(type, indexer, options) {
+  const result = CanInstantiate([type, indexer]) ? memory_exports.Update(FromType16(type, indexer), {}, options) : PickDeferred(type, indexer, options);
+  return result;
+}
+function PickInstantiate(context, state, type, indexer, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  const instantiatedIndexer = InstantiateType(context, state, indexer);
+  return PickAction(instantiatedType, instantiatedIndexer, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/readonly_object.mjs
+function ReadonlyObjectDeferred(type, options = {}) {
+  return Deferred("ReadonlyObject", [type], options);
+}
+function ReadonlyObject(type, options = {}) {
+  return ReadonlyObjectAction(type, options);
+}
+var ReadonlyType = ReadonlyObject;
+
+// ../pi/node_modules/typebox/build/type/engine/readonly_object/from_array.mjs
+function FromArray5(type) {
+  const result = AddImmutable(_Array_(type));
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/readonly_object/from_cyclic.mjs
+function FromCyclic4(defs, ref) {
+  const target = CyclicTarget(defs, ref);
+  const partial = FromType17(target);
+  const result = Cyclic(memory_exports.Assign(defs, { [ref]: partial }), ref);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/readonly_object/from_dependent.mjs
+function FromDependent4(if_, then_, else_) {
+  const evaluated = EvaluateDependent(if_, then_, else_);
+  const result = FromType17(evaluated);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/readonly_object/from_intersect.mjs
+function FromIntersect4(types) {
+  const evaluated = EvaluateIntersect(types);
+  const result = FromType17(evaluated);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/readonly_object/from_object.mjs
+function FromObject8(properties) {
+  const mapped = guard_exports.Keys(properties).reduce((result2, left) => {
+    return { ...result2, [left]: AddReadonly(properties[left]) };
+  }, {});
+  const result = _Object_(mapped);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/readonly_object/from_tuple.mjs
+function FromTuple4(types) {
+  const result = AddImmutable(Tuple(types));
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/readonly_object/from_union.mjs
+function FromUnion7(types) {
+  const result = types.map((type) => FromType17(type));
+  return Union(result);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/readonly_object/from_type.mjs
+function FromType17(type) {
+  return IsArray2(type) ? FromArray5(type.items) : IsCyclic(type) ? FromCyclic4(type.$defs, type.$ref) : IsDependent(type) ? FromDependent4(type.if, type.then, type.else) : IsIntersect(type) ? FromIntersect4(type.allOf) : IsObject2(type) ? FromObject8(type.properties) : IsTuple(type) ? FromTuple4(type.items) : IsUnion(type) ? FromUnion7(type.anyOf) : type;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/readonly_object/instantiate.mjs
+function ReadonlyObjectAction(type, options) {
+  const result = CanInstantiate([type]) ? memory_exports.Update(FromType17(type), {}, options) : ReadonlyObjectDeferred(type);
+  return result;
+}
+function ReadonlyObjectInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return ReadonlyObjectAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/ref/instantiate.mjs
+function RefInstantiate(context, state, type, ref) {
+  return state.visited.includes(ref) ? type : ref in context ? InstantiateType(context, State(state["callstack"], [...state["visited"], ref]), context[ref]) : type;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/required/from_cyclic.mjs
+function FromCyclic5(defs, ref) {
+  const target = CyclicTarget(defs, ref);
+  const partial = FromType18(target);
+  const result = Cyclic(memory_exports.Assign(defs, { [ref]: partial }), ref);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/required/from_dependent.mjs
+function FromDependent5(if_, then_, else_) {
+  const evaluated = EvaluateDependent(if_, then_, else_);
+  const result = FromType18(evaluated);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/required/from_intersect.mjs
+function FromIntersect5(types) {
+  const evaluated = EvaluateIntersect(types);
+  const result = FromType18(evaluated);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/required/from_union.mjs
+function FromUnion8(types) {
+  const result = types.map((type) => FromType18(type));
+  return Union(result);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/required/from_object.mjs
+function FromObject9(properties) {
+  const mapped = guard_exports.Keys(properties).reduce((result2, left) => {
+    return { ...result2, [left]: RemoveOptional(properties[left]) };
+  }, {});
+  const result = _Object_(mapped);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/required/from_type.mjs
+function FromType18(type) {
+  return IsCyclic(type) ? FromCyclic5(type.$defs, type.$ref) : IsDependent(type) ? FromDependent5(type.if, type.then, type.else) : IsIntersect(type) ? FromIntersect5(type.allOf) : IsUnion(type) ? FromUnion8(type.anyOf) : IsObject2(type) ? FromObject9(type.properties) : _Object_({});
+}
+
+// ../pi/node_modules/typebox/build/type/action/required.mjs
+function RequiredDeferred(type, options = {}) {
+  return Deferred("Required", [type], options);
+}
+function Required(type, options = {}) {
+  return RequiredAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/required/instantiate.mjs
+function RequiredAction(type, options) {
+  const result = CanInstantiate([type]) ? memory_exports.Update(FromType18(type), {}, options) : RequiredDeferred(type, options);
+  return result;
+}
+function RequiredInstantiate(context, state, type, options) {
+  const instaniatedType = InstantiateType(context, state, type);
+  return RequiredAction(instaniatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/return_type.mjs
+function ReturnTypeDeferred(type, options = {}) {
+  return Deferred("ReturnType", [type], options);
+}
+function ReturnType(type, options = {}) {
+  return ReturnTypeAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/return_type/instantiate.mjs
+function ReturnTypeOperation(type) {
+  return IsFunction2(type) ? type["returnType"] : Never();
+}
+function ReturnTypeAction(type, options) {
+  const result = CanInstantiate([type]) ? memory_exports.Update(ReturnTypeOperation(type), {}, options) : ReturnTypeDeferred(type, options);
+  return result;
+}
+function ReturnTypeInstantiate(context, state, type, options = {}) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return ReturnTypeAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/with.mjs
+function WithDeferred(type, options) {
+  return Deferred("With", [type, options], {});
+}
+function With2(type, options) {
+  return WithAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/with/instantiate.mjs
+function WithAction(type, options) {
+  const result = CanInstantiate([type]) ? memory_exports.Update(type, {}, options) : WithDeferred(type, options);
+  return result;
+}
+function WithInstantiate(context, state, type, options) {
+  const instaniatedType = InstantiateType(context, state, type);
+  return WithAction(instaniatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/rest/spread.mjs
+function SpreadElement(type) {
+  const result = IsRest(type) ? IsTuple(type.items) ? RestSpread(type.items.items) : IsInfer(type.items) ? [type] : IsRef(type.items) ? [type] : [Never()] : [type];
+  return result;
+}
+function RestSpread(types) {
+  const result = types.reduce((result2, left) => {
+    return [...result2, ...SpreadElement(left)];
+  }, []);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/engine/instantiate.mjs
+function State(callstack, visited2) {
+  return { callstack, visited: visited2 };
+}
+function CanInstantiate(types) {
+  return guard_exports.ShiftLeft(types, (left, right) => IsRef(left) ? false : CanInstantiate(right), () => true);
+}
+function InstantiateProperties(context, state, properties) {
+  return guard_exports.Keys(properties).reduce((result, key) => {
+    return { ...result, [key]: InstantiateType(context, state, properties[key]) };
+  }, {});
+}
+function InstantiateElements(context, state, types) {
+  const elements = InstantiateTypes(context, state, types);
+  const result = RestSpread(elements);
+  return result;
+}
+function InstantiateTypes(context, state, types) {
+  return types.map((type) => InstantiateType(context, state, type));
+}
+function WithModifiers(type, instantiatedType) {
+  const withOptional = IsOptional(type) ? AddOptionalAction(instantiatedType, {}) : instantiatedType;
+  const withReadonly = IsReadonly(type) ? AddReadonlyAction(withOptional, {}) : withOptional;
+  const withImmutable = IsImmutable(type) ? AddImmutableAction(withReadonly, {}) : withReadonly;
+  return withImmutable;
+}
+function InstantiateDeferred(context, state, action, parameters, options) {
+  return (
+    // Modifiers
+    guard_exports.IsEqual(action, "AddImmutable") ? AddImmutableInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "RemoveImmutable") ? RemoveImmutableInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "AddReadonly") ? AddReadonlyInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "RemoveReadonly") ? RemoveReadonlyInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "AddOptional") ? AddOptionalInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "RemoveOptional") ? RemoveOptionalInstantiate(context, state, parameters[0], options) : (
+      // Actions
+      guard_exports.IsEqual(action, "Capitalize") ? CapitalizeInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "Conditional") ? ConditionalInstantiate(context, state, parameters[0], parameters[1], parameters[2], parameters[3], options) : guard_exports.IsEqual(action, "ConstructorParameters") ? ConstructorParametersInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "Evaluate") ? EvaluateInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "Exclude") ? ExcludeInstantiate(context, state, parameters[0], parameters[1], options) : guard_exports.IsEqual(action, "Extract") ? ExtractInstantiate(context, state, parameters[0], parameters[1], options) : guard_exports.IsEqual(action, "Index") ? IndexInstantiate(context, state, parameters[0], parameters[1], options) : guard_exports.IsEqual(action, "InstanceType") ? InstanceTypeInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "Interface") ? InterfaceInstantiate(context, state, parameters[0], parameters[1], options) : guard_exports.IsEqual(action, "KeyOf") ? KeyOfInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "Lowercase") ? LowercaseInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "Mapped") ? MappedInstantiate(context, state, parameters[0], parameters[1], parameters[2], parameters[3], options) : guard_exports.IsEqual(action, "Module") ? ModuleInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "NonNullable") ? NonNullableInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "Pick") ? PickInstantiate(context, state, parameters[0], parameters[1], options) : guard_exports.IsEqual(action, "Parameters") ? ParametersInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "Partial") ? PartialInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "Omit") ? OmitInstantiate(context, state, parameters[0], parameters[1], options) : guard_exports.IsEqual(action, "ReadonlyObject") ? ReadonlyObjectInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "Record") ? RecordInstantiate(context, state, parameters[0], parameters[1], options) : guard_exports.IsEqual(action, "Required") ? RequiredInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "ReturnType") ? ReturnTypeInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "TemplateLiteral") ? TemplateLiteralInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "Uncapitalize") ? UncapitalizeInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "Uppercase") ? UppercaseInstantiate(context, state, parameters[0], options) : guard_exports.IsEqual(action, "With") ? WithInstantiate(context, state, parameters[0], parameters[1]) : Deferred(action, parameters, options)
+    )
+  );
+}
+function InstantiateImmediate(context, state, type) {
+  const instantiatedType = IsRef(type) ? RefInstantiate(context, state, type, type.$ref) : IsArray2(type) ? _Array_(InstantiateType(context, state, type.items), ArrayOptions(type)) : IsCall(type) ? CallInstantiate(context, state, type.target, type.arguments) : IsConstructor2(type) ? Constructor(InstantiateTypes(context, state, type.parameters), InstantiateType(context, state, type.instanceType), ConstructorOptions(type)) : IsFunction2(type) ? _Function_(InstantiateTypes(context, state, type.parameters), InstantiateType(context, state, type.returnType), FunctionOptions(type)) : IsDependent(type) ? Dependent(InstantiateType(context, state, type.if), InstantiateType(context, state, type.then), InstantiateType(context, state, type.else), DependentOptions(type)) : IsIntersect(type) ? Intersect(InstantiateTypes(context, state, type.allOf), IntersectOptions(type)) : IsObject2(type) ? _Object_(InstantiateProperties(context, state, type.properties), ObjectOptions(type)) : IsRecord(type) ? RecordFromPattern(RecordPattern(type), InstantiateType(context, state, RecordValue(type))) : IsRest(type) ? Rest(InstantiateType(context, state, type.items)) : IsTuple(type) ? Tuple(InstantiateElements(context, state, type.items), TupleOptions(type)) : IsUnion(type) ? Union(InstantiateTypes(context, state, type.anyOf), UnionOptions(type)) : type;
+  const withModifiers = WithModifiers(type, instantiatedType);
+  return withModifiers;
+}
+function InstantiateType(context, state, type) {
+  const result = IsDeferred(type) ? InstantiateDeferred(context, state, type.action, type.parameters, type.options) : InstantiateImmediate(context, state, type);
+  return result;
+}
+function Instantiate(context, type) {
+  return InstantiateType(context, State([], []), type);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/immutable/instantiate_add.mjs
+function AddImmutableOperation(type) {
+  return memory_exports.Update(type, { "~immutable": true }, {});
+}
+function AddImmutableAction(type, options) {
+  const result = memory_exports.Update(AddImmutableOperation(type), {}, options);
+  return result;
+}
+function AddImmutableInstantiate(context, state, type, options) {
+  const instantiatedType = InstantiateType(context, state, type);
+  return AddImmutableAction(instantiatedType, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/_add_immutable.mjs
+function AddImmutableDeferred(type, options = {}) {
+  return Deferred("AddImmutable", [type], options);
+}
+function AddImmutable(type, options = {}) {
+  return AddImmutableAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/evaluate.mjs
+function EvaluateDeferred(type, options = {}) {
+  return Deferred("Evaluate", [type], options);
+}
+function Evaluate(type, options = {}) {
+  return EvaluateAction(type, options);
+}
+
+// ../pi/node_modules/typebox/build/type/action/module.mjs
+function ModuleDeferred(declarations, options = {}) {
+  return Deferred("Module", [declarations], options);
+}
+function Module3(declarations, options = {}) {
+  return ModuleInstantiate({}, State([], []), declarations, options);
+}
+
+// ../pi/node_modules/typebox/build/type/engine/priority/priority.mjs
+function Comparer(left, right) {
+  const compareResult = Compare(left, right);
+  return guard_exports.IsEqual(compareResult, CompareResultRightInside) ? 1 : guard_exports.IsEqual(compareResult, CompareResultDisjoint) ? 1 : 0;
+}
+function Insert(type, types, result = []) {
+  return guard_exports.ShiftLeft(types, (left, right) => guard_exports.IsEqual(Comparer(type, left), 1) ? Insert(type, right, [...result, left]) : [...result, type, ...types], () => [...result, type]);
+}
+function Sort(types, result = []) {
+  return guard_exports.ShiftLeft(types, (left, right) => Sort(right, Insert(left, result)), () => result);
+}
+function Priority(types) {
+  const result = Sort(types);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/type/script/script.mjs
+function Script2(...args2) {
+  const [context, input, options] = arguments_exports.Match(args2, {
+    2: (script, options2) => guard_exports.IsString(script) ? [{}, script, options2] : [script, options2, {}],
+    3: (context2, script, options2) => [context2, script, options2],
+    1: (script) => [{}, script, {}]
+  });
+  const result = Script(input);
+  const parsed = guard_exports.IsArray(result) && guard_exports.IsEqual(result.length, 2) ? InstantiateType(context, State([], []), result[0]) : Never();
+  return memory_exports.Update(parsed, {}, options);
+}
+
+// ../pi/node_modules/typebox/build/typebox.mjs
+var typebox_exports = {};
+__export(typebox_exports, {
+  Any: () => Any,
+  Array: () => _Array_,
+  BigInt: () => BigInt2,
+  Boolean: () => Boolean2,
+  Call: () => Call,
+  Capitalize: () => Capitalize,
+  Codec: () => Codec,
+  Conditional: () => Conditional,
+  Constructor: () => Constructor,
+  ConstructorParameters: () => ConstructorParameters,
+  Cyclic: () => Cyclic,
+  Decode: () => Decode,
+  DecodeBuilder: () => DecodeBuilder,
+  Dependent: () => Dependent,
+  Encode: () => Encode,
+  EncodeBuilder: () => EncodeBuilder,
+  Enum: () => Enum,
+  Evaluate: () => Evaluate,
+  Exclude: () => Exclude,
+  Extends: () => Extends,
+  ExtendsResult: () => result_exports,
+  Extract: () => Extract,
+  Function: () => _Function_,
+  Generic: () => Generic,
+  Identifier: () => Identifier,
+  Immutable: () => Immutable,
+  Index: () => Index,
+  Infer: () => Infer,
+  InstanceType: () => InstanceType,
+  Instantiate: () => Instantiate,
+  Integer: () => Integer,
+  Interface: () => Interface,
+  Intersect: () => Intersect,
+  IsAny: () => IsAny,
+  IsArray: () => IsArray2,
+  IsBigInt: () => IsBigInt2,
+  IsBoolean: () => IsBoolean3,
+  IsCall: () => IsCall,
+  IsCodec: () => IsCodec,
+  IsConstructor: () => IsConstructor2,
+  IsCyclic: () => IsCyclic,
+  IsDependent: () => IsDependent,
+  IsEnum: () => IsEnum,
+  IsEnumValue: () => IsEnumValue,
+  IsFunction: () => IsFunction2,
+  IsGeneric: () => IsGeneric,
+  IsIdentifier: () => IsIdentifier,
+  IsImmutable: () => IsImmutable,
+  IsInfer: () => IsInfer,
+  IsInteger: () => IsInteger2,
+  IsIntersect: () => IsIntersect,
+  IsKind: () => IsKind,
+  IsLiteral: () => IsLiteral,
+  IsNever: () => IsNever,
+  IsNull: () => IsNull2,
+  IsNumber: () => IsNumber3,
+  IsObject: () => IsObject2,
+  IsOptional: () => IsOptional,
+  IsParameter: () => IsParameter,
+  IsReadonly: () => IsReadonly,
+  IsRecord: () => IsRecord,
+  IsRef: () => IsRef,
+  IsRefine: () => IsRefine,
+  IsRest: () => IsRest,
+  IsSchema: () => IsSchema,
+  IsString: () => IsString3,
+  IsSymbol: () => IsSymbol2,
+  IsTemplateLiteral: () => IsTemplateLiteral,
+  IsThis: () => IsThis,
+  IsTuple: () => IsTuple,
+  IsUndefined: () => IsUndefined2,
+  IsUnion: () => IsUnion,
+  IsUnknown: () => IsUnknown,
+  IsUnsafe: () => IsUnsafe,
+  IsVoid: () => IsVoid,
+  KeyOf: () => KeyOf2,
+  Literal: () => Literal,
+  Lowercase: () => Lowercase,
+  Mapped: () => Mapped,
+  Module: () => Module3,
+  Never: () => Never,
+  NonNullable: () => NonNullable,
+  Null: () => Null,
+  Number: () => Number2,
+  Object: () => _Object_,
+  Omit: () => Omit,
+  Optional: () => Optional,
+  Parameter: () => Parameter,
+  Parameters: () => Parameters,
+  Partial: () => Partial,
+  Pick: () => Pick,
+  Readonly: () => Readonly,
+  ReadonlyObject: () => ReadonlyObject,
+  ReadonlyType: () => ReadonlyType,
+  Record: () => Record,
+  RecordKey: () => RecordKey,
+  RecordPattern: () => RecordPattern,
+  RecordValue: () => RecordValue,
+  Ref: () => Ref,
+  Refine: () => Refine,
+  Required: () => Required,
+  Rest: () => Rest,
+  ReturnType: () => ReturnType,
+  Script: () => Script2,
+  String: () => String2,
+  Symbol: () => Symbol2,
+  TemplateLiteral: () => TemplateLiteral2,
+  This: () => This,
+  Tuple: () => Tuple,
+  Uncapitalize: () => Uncapitalize,
+  Undefined: () => Undefined,
+  Union: () => Union,
+  Unknown: () => Unknown,
+  Unsafe: () => Unsafe,
+  Uppercase: () => Uppercase,
+  Void: () => Void,
+  With: () => With2
+});
+
+// ../pi/node_modules/typebox/build/index.mjs
+var build_default = typebox_exports;
+
+// ../pi/node_modules/typebox/build/schema/types/_refine.mjs
+function IsRefine2(value) {
+  return guard_exports.HasPropertyKey(value, "~refine") && guard_exports.IsArray(value["~refine"]) && guard_exports.Every(value["~refine"], 0, (value2) => guard_exports.IsObject(value2) && guard_exports.HasPropertyKey(value2, "check") && guard_exports.HasPropertyKey(value2, "error") && guard_exports.IsFunction(value2.check) && guard_exports.IsFunction(value2.error));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/schema.mjs
+function IsSchemaObject2(value) {
+  return guard_exports.IsObject(value) && !guard_exports.IsArray(value);
+}
+function IsSchemaBoolean(value) {
+  return guard_exports.IsBoolean(value);
+}
+function IsSchema2(value) {
+  return IsSchemaObject2(value) || IsSchemaBoolean(value);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/additionalItems.mjs
+function IsAdditionalItems(schema) {
+  return guard_exports.HasPropertyKey(schema, "additionalItems") && IsSchema2(schema.additionalItems);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/additionalProperties.mjs
+function IsAdditionalProperties(schema) {
+  return guard_exports.HasPropertyKey(schema, "additionalProperties") && IsSchema2(schema.additionalProperties);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/allOf.mjs
+function IsAllOf(schema) {
+  return guard_exports.HasPropertyKey(schema, "allOf") && guard_exports.IsArray(schema.allOf) && schema.allOf.every((value) => IsSchema2(value));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/anchor.mjs
+function IsAnchor(schema) {
+  return guard_exports.HasPropertyKey(schema, "$anchor") && guard_exports.IsString(schema.$anchor);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/anyOf.mjs
+function IsAnyOf(schema) {
+  return guard_exports.HasPropertyKey(schema, "anyOf") && guard_exports.IsArray(schema.anyOf) && schema.anyOf.every((value) => IsSchema2(value));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/const.mjs
+function IsConst(value) {
+  return guard_exports.HasPropertyKey(value, "const");
+}
+
+// ../pi/node_modules/typebox/build/schema/types/contains.mjs
+function IsContains(schema) {
+  return guard_exports.HasPropertyKey(schema, "contains") && IsSchema2(schema.contains);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/default.mjs
+function IsDefault(schema) {
+  return guard_exports.HasPropertyKey(schema, "default");
+}
+
+// ../pi/node_modules/typebox/build/schema/types/dependencies.mjs
+function IsDependencies(schema) {
+  return guard_exports.HasPropertyKey(schema, "dependencies") && guard_exports.IsObject(schema.dependencies) && Object.values(schema.dependencies).every((value) => IsSchema2(value) || guard_exports.IsArray(value) && value.every((value2) => guard_exports.IsString(value2)));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/dependentRequired.mjs
+function IsDependentRequired(schema) {
+  return guard_exports.HasPropertyKey(schema, "dependentRequired") && guard_exports.IsObject(schema.dependentRequired) && Object.values(schema.dependentRequired).every((value) => guard_exports.IsArray(value) && value.every((value2) => guard_exports.IsString(value2)));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/dependentSchemas.mjs
+function IsDependentSchemas(schema) {
+  return guard_exports.HasPropertyKey(schema, "dependentSchemas") && guard_exports.IsObject(schema.dependentSchemas) && Object.values(schema.dependentSchemas).every((value) => IsSchema2(value));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/dynamicAnchor.mjs
+function IsDynamicAnchor(schema) {
+  return guard_exports.HasPropertyKey(schema, "$dynamicAnchor") && guard_exports.IsString(schema.$dynamicAnchor);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/dynamicRef.mjs
+function IsDynamicRef(schema) {
+  return guard_exports.HasPropertyKey(schema, "$dynamicRef") && guard_exports.IsString(schema.$dynamicRef);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/else.mjs
+function IsElse(schema) {
+  return guard_exports.HasPropertyKey(schema, "else") && IsSchema2(schema.else);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/enum.mjs
+function IsEnum2(schema) {
+  return guard_exports.HasPropertyKey(schema, "enum") && guard_exports.IsArray(schema.enum);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/exclusiveMaximum.mjs
+function IsExclusiveMaximum(schema) {
+  return guard_exports.HasPropertyKey(schema, "exclusiveMaximum") && (guard_exports.IsNumber(schema.exclusiveMaximum) || guard_exports.IsBigInt(schema.exclusiveMaximum));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/exclusiveMinimum.mjs
+function IsExclusiveMinimum(schema) {
+  return guard_exports.HasPropertyKey(schema, "exclusiveMinimum") && (guard_exports.IsNumber(schema.exclusiveMinimum) || guard_exports.IsBigInt(schema.exclusiveMinimum));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/format.mjs
+function IsFormat(schema) {
+  return guard_exports.HasPropertyKey(schema, "format") && guard_exports.IsString(schema.format);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/id.mjs
+function IsId(schema) {
+  return guard_exports.HasPropertyKey(schema, "$id") && guard_exports.IsString(schema.$id);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/if.mjs
+function IsIf(schema) {
+  return guard_exports.HasPropertyKey(schema, "if") && IsSchema2(schema.if);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/items.mjs
+function IsItems(schema) {
+  return guard_exports.HasPropertyKey(schema, "items") && (IsSchema2(schema.items) || guard_exports.IsArray(schema.items) && schema.items.every((value) => {
+    return IsSchema2(value);
+  }));
+}
+function IsItemsSized(schema) {
+  return IsItems(schema) && guard_exports.IsArray(schema.items);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/maximum.mjs
+function IsMaximum(schema) {
+  return guard_exports.HasPropertyKey(schema, "maximum") && (guard_exports.IsNumber(schema.maximum) || guard_exports.IsBigInt(schema.maximum));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/maxContains.mjs
+function IsMaxContains(schema) {
+  return guard_exports.HasPropertyKey(schema, "maxContains") && guard_exports.IsNumber(schema.maxContains);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/maxItems.mjs
+function IsMaxItems(schema) {
+  return guard_exports.HasPropertyKey(schema, "maxItems") && guard_exports.IsNumber(schema.maxItems);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/maxLength.mjs
+function IsMaxLength3(schema) {
+  return guard_exports.HasPropertyKey(schema, "maxLength") && guard_exports.IsNumber(schema.maxLength);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/maxProperties.mjs
+function IsMaxProperties(schema) {
+  return guard_exports.HasPropertyKey(schema, "maxProperties") && guard_exports.IsNumber(schema.maxProperties);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/minimum.mjs
+function IsMinimum(schema) {
+  return guard_exports.HasPropertyKey(schema, "minimum") && (guard_exports.IsNumber(schema.minimum) || guard_exports.IsBigInt(schema.minimum));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/minContains.mjs
+function IsMinContains(schema) {
+  return guard_exports.HasPropertyKey(schema, "minContains") && guard_exports.IsNumber(schema.minContains);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/minItems.mjs
+function IsMinItems(schema) {
+  return guard_exports.HasPropertyKey(schema, "minItems") && guard_exports.IsNumber(schema.minItems);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/minLength.mjs
+function IsMinLength3(schema) {
+  return guard_exports.HasPropertyKey(schema, "minLength") && guard_exports.IsNumber(schema.minLength);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/minProperties.mjs
+function IsMinProperties(schema) {
+  return guard_exports.HasPropertyKey(schema, "minProperties") && guard_exports.IsNumber(schema.minProperties);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/multipleOf.mjs
+function IsMultipleOf2(schema) {
+  return guard_exports.HasPropertyKey(schema, "multipleOf") && (guard_exports.IsNumber(schema.multipleOf) || guard_exports.IsBigInt(schema.multipleOf));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/not.mjs
+function IsNot(schema) {
+  return guard_exports.HasPropertyKey(schema, "not") && IsSchema2(schema.not);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/oneOf.mjs
+function IsOneOf(schema) {
+  return guard_exports.HasPropertyKey(schema, "oneOf") && guard_exports.IsArray(schema.oneOf) && schema.oneOf.every((value) => IsSchema2(value));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/pattern.mjs
+function IsPattern(schema) {
+  return guard_exports.HasPropertyKey(schema, "pattern") && (guard_exports.IsString(schema.pattern) || schema.pattern instanceof RegExp);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/patternProperties.mjs
+function IsPatternProperties(schema) {
+  return guard_exports.HasPropertyKey(schema, "patternProperties") && guard_exports.IsObject(schema.patternProperties) && Object.values(schema.patternProperties).every((value) => IsSchema2(value));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/prefixItems.mjs
+function IsPrefixItems(schema) {
+  return guard_exports.HasPropertyKey(schema, "prefixItems") && guard_exports.IsArray(schema.prefixItems) && schema.prefixItems.every((schema2) => IsSchema2(schema2));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/properties.mjs
+function IsProperties(schema) {
+  return guard_exports.HasPropertyKey(schema, "properties") && guard_exports.IsObject(schema.properties) && Object.values(schema.properties).every((value) => IsSchema2(value));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/propertyNames.mjs
+function IsPropertyNames(schema) {
+  return guard_exports.HasPropertyKey(schema, "propertyNames") && (guard_exports.IsObject(schema.propertyNames) || IsSchema2(schema.propertyNames));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/recursiveAnchor.mjs
+function IsRecursiveAnchor(schema) {
+  return guard_exports.HasPropertyKey(schema, "$recursiveAnchor") && guard_exports.IsBoolean(schema.$recursiveAnchor);
+}
+function IsRecursiveAnchorTrue(schema) {
+  return IsRecursiveAnchor(schema) && guard_exports.IsEqual(schema.$recursiveAnchor, true);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/recursiveRef.mjs
+function IsRecursiveRef(schema) {
+  return guard_exports.HasPropertyKey(schema, "$recursiveRef") && guard_exports.IsString(schema.$recursiveRef);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/ref.mjs
+function IsRef2(schema) {
+  return guard_exports.HasPropertyKey(schema, "$ref") && guard_exports.IsString(schema.$ref);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/required.mjs
+function IsRequired(schema) {
+  return guard_exports.HasPropertyKey(schema, "required") && guard_exports.IsArray(schema.required) && schema.required.every((value) => guard_exports.IsString(value));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/then.mjs
+function IsThen(schema) {
+  return guard_exports.HasPropertyKey(schema, "then") && IsSchema2(schema.then);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/type.mjs
+function IsType(schema) {
+  return guard_exports.HasPropertyKey(schema, "type") && (guard_exports.IsString(schema.type) || guard_exports.IsArray(schema.type) && schema.type.every((value) => guard_exports.IsString(value)));
+}
+
+// ../pi/node_modules/typebox/build/schema/types/uniqueItems.mjs
+function IsUniqueItems(schema) {
+  return guard_exports.HasPropertyKey(schema, "uniqueItems") && guard_exports.IsBoolean(schema.uniqueItems);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/unevaluatedItems.mjs
+function IsUnevaluatedItems(schema) {
+  return guard_exports.HasPropertyKey(schema, "unevaluatedItems") && IsSchema2(schema.unevaluatedItems);
+}
+
+// ../pi/node_modules/typebox/build/schema/types/unevaluatedProperties.mjs
+function IsUnevaluatedProperties(schema) {
+  return guard_exports.HasPropertyKey(schema, "unevaluatedProperties") && IsSchema2(schema.unevaluatedProperties);
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/_context.mjs
+var CheckContext = class {
+  constructor() {
+    const indices = /* @__PURE__ */ new Set();
+    const keys = /* @__PURE__ */ new Set();
+    this.stack = [{ indices, keys }];
+  }
+  // ----------------------------------------------------------------
+  // Stack
+  // ----------------------------------------------------------------
+  Push() {
+    const indices = /* @__PURE__ */ new Set();
+    const keys = /* @__PURE__ */ new Set();
+    this.stack.push({ indices, keys });
+    return true;
+  }
+  Pop() {
+    this.stack.pop();
+    return true;
+  }
+  // ----------------------------------------------------------------
+  // Top
+  // ----------------------------------------------------------------
+  AddIndex(index) {
+    this.GetIndices().add(index);
+    return true;
+  }
+  AddKey(key) {
+    this.GetKeys().add(key);
+    return true;
+  }
+  GetIndices() {
+    const top = this.stack[this.stack.length - 1];
+    return top.indices;
+  }
+  GetKeys() {
+    const top = this.stack[this.stack.length - 1];
+    return top.keys;
+  }
+  Merge(results) {
+    for (const context of results) {
+      context.GetIndices().forEach((value) => this.GetIndices().add(value));
+      context.GetKeys().forEach((value) => this.GetKeys().add(value));
+    }
+    return true;
+  }
+};
+var ErrorContext = class extends CheckContext {
+  constructor() {
+    super();
+    this.errors = [];
+  }
+  AtCapacity() {
+    return this.errors.length >= settings_exports.Get().maxErrors;
+  }
+  AddError(error) {
+    if (!this.AtCapacity())
+      this.errors.push(error);
+    return false;
+  }
+  GetErrors() {
+    return this.errors;
+  }
+};
+
+// ../pi/node_modules/typebox/build/schema/engine/_refine.mjs
+function CheckRefine(_stack, _context, schema, value) {
+  return guard_exports.Every(schema["~refine"], 0, (refinement, _) => refinement.check(value));
+}
+function ErrorRefine(_stack, context, schemaPath, instancePath, schema, value) {
+  return guard_exports.EveryAll(schema["~refine"], 0, (refinement, index) => {
+    return refinement.check(value) || context.AddError({
+      keyword: "~refine",
+      schemaPath,
+      instancePath,
+      params: { index, message: refinement.error(value) }
+    });
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/additionalItems.mjs
+function IsValid(schema) {
+  return IsItems(schema) && guard_exports.IsArray(schema.items);
+}
+function CheckAdditionalItems(stack, context, schema, value) {
+  if (!IsValid(schema))
+    return true;
+  const isAdditionalItems = guard_exports.Every(value, 0, (item, index) => {
+    return guard_exports.IsLessThan(index, schema.items.length) || CheckSchemaPushStack(stack, context, schema.additionalItems, item) && context.AddIndex(index);
+  });
+  return isAdditionalItems;
+}
+function ErrorAdditionalItems(stack, context, schemaPath, instancePath, schema, value) {
+  if (!IsValid(schema))
+    return true;
+  const isAdditionalItems = guard_exports.Every(value, 0, (item, index) => {
+    const nextSchemaPath = `${schemaPath}/additionalItems`;
+    const nextInstancePath = `${instancePath}/${index}`;
+    return guard_exports.IsLessThan(index, schema.items.length) || ErrorSchemaPushStack(stack, context, nextSchemaPath, nextInstancePath, schema.additionalItems, item) && context.AddIndex(index);
+  });
+  return isAdditionalItems;
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/_regexp.mjs
+function UnicodeRegExp(pattern) {
+  return new RegExp(pattern, "u");
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/additionalProperties.mjs
+function GetPropertyKeyAsPattern(key) {
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return `^${escaped}$`;
+}
+function GetPropertiesPattern(schema) {
+  const patterns = [];
+  if (IsPatternProperties(schema))
+    patterns.push(...guard_exports.Keys(schema.patternProperties));
+  if (IsProperties(schema))
+    patterns.push(...guard_exports.Keys(schema.properties).map(GetPropertyKeyAsPattern));
+  return guard_exports.IsEqual(patterns.length, 0) ? "(?!)" : `(${patterns.join("|")})`;
+}
+function CheckAdditionalProperties(stack, context, schema, value) {
+  const regexp = UnicodeRegExp(GetPropertiesPattern(schema));
+  const isAdditionalProperties = guard_exports.Every(guard_exports.Keys(value), 0, (key, _index) => {
+    return regexp.test(key) || CheckSchemaPushStack(stack, context, schema.additionalProperties, value[key]) && context.AddKey(key);
+  });
+  return isAdditionalProperties;
+}
+function ErrorAdditionalProperties(stack, context, schemaPath, instancePath, schema, value) {
+  const regexp = UnicodeRegExp(GetPropertiesPattern(schema));
+  const additionalProperties = [];
+  const isAdditionalProperties = guard_exports.EveryAll(guard_exports.Keys(value), 0, (key, _index) => {
+    const nextSchemaPath = `${schemaPath}/additionalProperties`;
+    const nextInstancePath = `${instancePath}/${key}`;
+    const isAdditionalProperty = regexp.test(key) || ErrorSchemaPushStack(stack, context, nextSchemaPath, nextInstancePath, schema.additionalProperties, value[key]) && context.AddKey(key);
+    if (!isAdditionalProperty)
+      additionalProperties.push(key);
+    return isAdditionalProperty;
+  });
+  return isAdditionalProperties || context.AddError({
+    keyword: "additionalProperties",
+    schemaPath,
+    instancePath,
+    params: { additionalProperties }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/allOf.mjs
+function CheckAllOf(stack, context, schema, value) {
+  const results = schema.allOf.reduce((result, schema2) => {
+    const nextContext = new CheckContext();
+    return CheckSchema(stack, nextContext, schema2, value) ? [...result, nextContext] : result;
+  }, []);
+  return guard_exports.IsEqual(results.length, schema.allOf.length) && context.Merge(results);
+}
+function ErrorAllOf(stack, context, schemaPath, instancePath, schema, value) {
+  const failedContexts = [];
+  const results = schema.allOf.reduce((result, schema2, index) => {
+    const nextSchemaPath = `${schemaPath}/allOf/${index}`;
+    const nextContext = new ErrorContext();
+    const isSchema = ErrorSchema(stack, nextContext, nextSchemaPath, instancePath, schema2, value);
+    if (!isSchema)
+      failedContexts.push(nextContext);
+    return isSchema ? [...result, nextContext] : result;
+  }, []);
+  const isAllOf = guard_exports.IsEqual(results.length, schema.allOf.length) && context.Merge(results);
+  if (!isAllOf)
+    failedContexts.forEach((failed2) => failed2.GetErrors().forEach((error) => context.AddError(error)));
+  return isAllOf;
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/anyOf.mjs
+function CheckAnyOf(stack, context, schema, value) {
+  const results = schema.anyOf.reduce((result, schema2) => {
+    const nextContext = new CheckContext();
+    return CheckSchema(stack, nextContext, schema2, value) ? [...result, nextContext] : result;
+  }, []);
+  return guard_exports.IsGreaterThan(results.length, 0) && context.Merge(results);
+}
+function ErrorAnyOf(stack, context, schemaPath, instancePath, schema, value) {
+  const failedContexts = [];
+  const results = schema.anyOf.reduce((result, schema2, index) => {
+    const nextContext = new ErrorContext();
+    const nextSchemaPath = `${schemaPath}/anyOf/${index}`;
+    const isSchema = ErrorSchema(stack, nextContext, nextSchemaPath, instancePath, schema2, value);
+    if (!isSchema)
+      failedContexts.push(nextContext);
+    return isSchema ? [...result, nextContext] : result;
+  }, []);
+  const isAnyOf = guard_exports.IsGreaterThan(results.length, 0) && context.Merge(results);
+  if (!isAnyOf)
+    failedContexts.forEach((failed2) => failed2.GetErrors().forEach((error) => context.AddError(error)));
+  return isAnyOf || context.AddError({
+    keyword: "anyOf",
+    schemaPath,
+    instancePath,
+    params: {}
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/boolean.mjs
+function CheckSchemaBoolean(_stack, _context, schema, _value) {
+  return schema;
+}
+function ErrorSchemaBoolean(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckSchemaBoolean(stack, context, schema, value) || context.AddError({
+    keyword: "boolean",
+    schemaPath,
+    instancePath,
+    params: {}
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/const.mjs
+function CheckConst(_stack, _context, schema, value) {
+  return guard_exports.IsValueLike(schema.const) ? guard_exports.IsEqual(value, schema.const) : guard_exports.IsDeepEqual(value, schema.const);
+}
+function ErrorConst(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckConst(stack, context, schema, value) || context.AddError({
+    keyword: "const",
+    schemaPath,
+    instancePath,
+    params: { allowedValue: schema.const }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/contains.mjs
+function IsValid2(schema) {
+  return !(IsMinContains(schema) && guard_exports.IsEqual(schema.minContains, 0));
+}
+function CheckContains(stack, context, schema, value) {
+  if (!IsValid2(schema))
+    return true;
+  return !guard_exports.IsEqual(value.length, 0) && guard_exports.SomeAll(value, (item, index) => {
+    return CheckSchema(stack, context, schema.contains, item) && context.AddIndex(index);
+  });
+}
+function ErrorContains(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckContains(stack, context, schema, value) || context.AddError({
+    keyword: "contains",
+    schemaPath,
+    instancePath,
+    params: { minContains: 1 }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/dependencies.mjs
+function CheckDependencies(stack, context, schema, value) {
+  const isLength = guard_exports.IsEqual(guard_exports.Keys(value).length, 0);
+  const isEvery = guard_exports.Every(guard_exports.Entries(schema.dependencies), 0, ([key, schema2]) => {
+    return !guard_exports.HasPropertyKey(value, key) || (guard_exports.IsArray(schema2) ? schema2.every((key2) => guard_exports.HasPropertyKey(value, key2)) : CheckSchema(stack, context, schema2, value));
+  });
+  return isLength || isEvery;
+}
+function ErrorDependencies(stack, context, schemaPath, instancePath, schema, value) {
+  const isLength = guard_exports.IsEqual(guard_exports.Keys(value).length, 0);
+  const isEvery = guard_exports.EveryAll(guard_exports.Entries(schema.dependencies), 0, ([key, schema2]) => {
+    const nextSchemaPath = `${schemaPath}/dependencies/${key}`;
+    return !guard_exports.HasPropertyKey(value, key) || (guard_exports.IsArray(schema2) ? schema2.every((dependency) => guard_exports.HasPropertyKey(value, dependency) || context.AddError({
+      keyword: "dependencies",
+      schemaPath,
+      instancePath,
+      params: { property: key, dependencies: schema2 }
+    })) : ErrorSchema(stack, context, nextSchemaPath, instancePath, schema2, value));
+  });
+  return isLength || isEvery;
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/dependentRequired.mjs
+function CheckDependentRequired(_stack, _context, schema, value) {
+  const isLength = guard_exports.IsEqual(guard_exports.Keys(value).length, 0);
+  const isEvery = guard_exports.Every(guard_exports.Entries(schema.dependentRequired), 0, ([key, keys]) => {
+    return !guard_exports.HasPropertyKey(value, key) || keys.every((key2) => guard_exports.HasPropertyKey(value, key2));
+  });
+  return isLength || isEvery;
+}
+function ErrorDependentRequired(_stack, context, schemaPath, instancePath, schema, value) {
+  const isLength = guard_exports.IsEqual(guard_exports.Keys(value).length, 0);
+  const isEveryEntry = guard_exports.EveryAll(guard_exports.Entries(schema.dependentRequired), 0, ([key, keys]) => {
+    return !guard_exports.HasPropertyKey(value, key) || guard_exports.EveryAll(keys, 0, (dependency) => guard_exports.HasPropertyKey(value, dependency) || context.AddError({
+      keyword: "dependentRequired",
+      schemaPath,
+      instancePath,
+      params: { property: key, dependencies: keys }
+    }));
+  });
+  return isLength || isEveryEntry;
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/dependentSchemas.mjs
+function CheckDependentSchemas(stack, context, schema, value) {
+  const isLength = guard_exports.IsEqual(guard_exports.Keys(value).length, 0);
+  const isEvery = guard_exports.Every(guard_exports.Entries(schema.dependentSchemas), 0, ([key, schema2]) => {
+    return !guard_exports.HasPropertyKey(value, key) || CheckSchema(stack, context, schema2, value);
+  });
+  return isLength || isEvery;
+}
+function ErrorDependentSchemas(stack, context, schemaPath, instancePath, schema, value) {
+  const isLength = guard_exports.IsEqual(guard_exports.Keys(value).length, 0);
+  const isEvery = guard_exports.EveryAll(guard_exports.Entries(schema.dependentSchemas), 0, ([key, schema2]) => {
+    const nextSchemaPath = `${schemaPath}/dependentSchemas/${key}`;
+    return !guard_exports.HasPropertyKey(value, key) || ErrorSchema(stack, context, nextSchemaPath, instancePath, schema2, value);
+  });
+  return isLength || isEvery;
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/dynamicRef.mjs
+function CheckDynamicRef(stack, context, schema, value) {
+  const target = stack.DynamicRef(schema) ?? false;
+  return IsSchema2(target) && CheckSchema(stack, context, target, value);
+}
+function ErrorDynamicRef(stack, context, _schemaPath, instancePath, schema, value) {
+  const target = stack.DynamicRef(schema) ?? false;
+  return IsSchema2(target) && ErrorSchema(stack, context, "#", instancePath, target, value);
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/enum.mjs
+function CheckEnum(_stack, _context, schema, value) {
+  return guard_exports.Some(schema.enum, (option) => guard_exports.IsValueLike(option) ? guard_exports.IsEqual(value, option) : guard_exports.IsDeepEqual(value, option));
+}
+function ErrorEnum(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckEnum(stack, context, schema, value) || context.AddError({
+    keyword: "enum",
+    schemaPath,
+    instancePath,
+    params: { allowedValues: schema.enum }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/exclusiveMaximum.mjs
+function CheckExclusiveMaximum(_stack, _context, schema, value) {
+  return guard_exports.IsLessThan(value, schema.exclusiveMaximum);
+}
+function ErrorExclusiveMaximum(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckExclusiveMaximum(stack, context, schema, value) || context.AddError({
+    keyword: "exclusiveMaximum",
+    schemaPath,
+    instancePath,
+    params: { comparison: "<", limit: schema.exclusiveMaximum }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/exclusiveMinimum.mjs
+function CheckExclusiveMinimum(_stack, _context, schema, value) {
+  return guard_exports.IsGreaterThan(value, schema.exclusiveMinimum);
+}
+function ErrorExclusiveMinimum(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckExclusiveMinimum(stack, context, schema, value) || context.AddError({
+    keyword: "exclusiveMinimum",
+    schemaPath,
+    instancePath,
+    params: { comparison: ">", limit: schema.exclusiveMinimum }
+  });
+}
+
+// ../pi/node_modules/typebox/build/format/format.mjs
+var format_exports = {};
+__export(format_exports, {
+  Clear: () => Clear,
+  Entries: () => Entries2,
+  Get: () => Get3,
+  Has: () => Has,
+  IsDate: () => IsDate2,
+  IsDateTime: () => IsDateTime,
+  IsDuration: () => IsDuration,
+  IsEmail: () => IsEmail,
+  IsHostname: () => IsHostname2,
+  IsIPv4: () => IsIPv4,
+  IsIPv6: () => IsIPv6,
+  IsIdnEmail: () => IsIdnEmail,
+  IsIdnHostname: () => IsIdnHostname2,
+  IsIri: () => IsIri,
+  IsIriReference: () => IsIriReference,
+  IsJsonPointer: () => IsJsonPointer,
+  IsJsonPointerUriFragment: () => IsJsonPointerUriFragment,
+  IsRegex: () => IsRegex,
+  IsRelativeJsonPointer: () => IsRelativeJsonPointer,
+  IsTime: () => IsTime,
+  IsUri: () => IsUri,
+  IsUriReference: () => IsUriReference,
+  IsUriTemplate: () => IsUriTemplate,
+  IsUrl: () => IsUrl,
+  IsUuid: () => IsUuid,
+  Reset: () => Reset2,
+  Set: () => Set3,
+  Test: () => Test
+});
+
+// ../pi/node_modules/typebox/build/format/date.mjs
+var DAYS = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+var DATE = /^(\d\d\d\d)-(\d\d)-(\d\d)$/;
+function IsLeapYear(year) {
+  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+}
+function IsDate2(value) {
+  const matches = DATE.exec(value);
+  if (!matches)
+    return false;
+  const year = +matches[1];
+  const month = +matches[2];
+  const day = +matches[3];
+  return month >= 1 && month <= 12 && day >= 1 && day <= (month === 2 && IsLeapYear(year) ? 29 : DAYS[month]);
+}
+
+// ../pi/node_modules/typebox/build/format/time.mjs
+var TIME = /^(\d\d):(\d\d):(\d\d)(?:\.\d+)?(?:([Zz])|([+-])(\d\d):(\d\d))?$/;
+function IsTime(value, strictTimeZone = true) {
+  const matches = TIME.exec(value);
+  if (!matches)
+    return false;
+  if (strictTimeZone && !matches[4] && !matches[5])
+    return false;
+  const hr = +matches[1];
+  const min = +matches[2];
+  const sec = +matches[3];
+  if (hr > 23 || min > 59 || sec > 60)
+    return false;
+  if (matches[5]) {
+    const tzH2 = +matches[6];
+    const tzM2 = +matches[7];
+    if (tzH2 > 23 || tzM2 > 59)
+      return false;
+  }
+  if (sec < 60)
+    return true;
+  const tzSign = matches[5] === "-" ? -1 : 1;
+  const tzH = +(matches[6] || 0);
+  const tzM = +(matches[7] || 0);
+  const totalUtcMin = hr * 60 + min - tzSign * (tzH * 60 + tzM);
+  return (totalUtcMin % 1440 + 1440) % 1440 === 1439;
+}
+
+// ../pi/node_modules/typebox/build/format/date_time.mjs
+function IsDateTime(value) {
+  const dateTime = value.split(/T/i);
+  return dateTime.length === 2 && IsDate2(dateTime[0]) && IsTime(dateTime[1]);
+}
+
+// ../pi/node_modules/typebox/build/format/duration.mjs
+var Duration = /^P((\d+Y(\d+M(\d+D)?)?|\d+M(\d+D)?|\d+D)(T(\d+H(\d+M(\d+S)?)?|\d+M(\d+S)?|\d+S))?|T(\d+H(\d+M(\d+S)?)?|\d+M(\d+S)?|\d+S)|\d+W)$/;
+function IsDuration(value) {
+  return Duration.test(value);
+}
+
+// ../pi/node_modules/typebox/build/format/email.mjs
+var Email = /^(?:[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*|"(?:[^"\\]|\\[\x20-\x7e])*")@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*|\[(?:IPv6:[a-f0-9:]+|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3})\])$/i;
+function IsEmail(value) {
+  return Email.test(value);
+}
+
+// ../pi/node_modules/typebox/build/format/idna/pattern/pattern.mjs
+var RE_RULE_HYPHEN_PLACEMENT = /^(?!-).*(?<!-)$/;
+var RE_RULE_NOT_RESERVED_ACE = /^(?!..--)/;
+var RE_ASCII_LDH = /^[a-zA-Z0-9-]*$/;
+var RE_ASCII = new RegExp("^\\p{ASCII}*$", "u");
+var RE_NON_ASCII = /[^\p{ASCII}]/u;
+var RE_ASCII_DIGIT = /[0-9]/;
+var RE_ARABIC_INDIC_DIGIT = /[\u{0660}-\u{0669}]/u;
+var RE_EXT_ARABIC_INDIC_DIGIT = /[\u{06f0}-\u{06f9}]/u;
+var RE_COMMON_SEPARATOR = /[\u{002e}\u{002c}\u{003a}\u{002f}]/u;
+var RE_EUROPEAN_SEPARATOR = /[\u{002d}\u{002b}]/u;
+var RE_MARK_NONSPACING = new RegExp("\\p{Mn}", "u");
+var RE_MARK_SPACING_COMBINING = new RegExp("\\p{Mc}", "u");
+var RE_MARK_ENCLOSING = new RegExp("\\p{Me}", "u");
+var RE_COMBINING_MARK = /[\p{Mn}\p{Mc}\p{Me}]/u;
+var RE_LETTER = new RegExp("\\p{L}", "u");
+var RE_NUMBER_DECIMAL = new RegExp("\\p{Nd}", "u");
+var RE_SCRIPT_GREEK = new RegExp("\\p{Script=Greek}", "u");
+var RE_SCRIPT_HEBREW = new RegExp("\\p{Script=Hebrew}", "u");
+var RE_SCRIPT_JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
+var RE_SCRIPT_ARABIC_LETTER = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Mandaic}]/u;
+var RE_VIRAMA = /[\u{094d}\u{09cd}\u{0a4d}\u{0acd}\u{0b4d}\u{0bcd}\u{0c4d}\u{0ccd}\u{0d3b}\u{0d3c}\u{0d4d}\u{0dca}\u{1b44}\u{1baa}\u{1bab}\u{a9c0}\u{11046}\u{1107f}\u{110b9}\u{11133}\u{11134}\u{111c0}\u{11235}\u{1134d}\u{11442}\u{114c2}\u{115bf}\u{1163f}\u{116b6}\u{11c3f}\u{11d44}\u{11d45}]/u;
+var RE_RFC5892_DISALLOWED = /[\u{0640}\u{07fa}\u{302e}\u{302f}\u{3031}\u{3032}\u{3033}\u{3034}\u{3035}\u{303b}]/u;
+var RE_CONTEXTO_EXCEPTIONS = /[\u{00b7}\u{0375}\u{05f3}\u{05f4}\u{200c}\u{200d}\u{30fb}]/u;
+var RE_PVALID_EXCEPTIONS = /[\u{00df}\u{03c2}\u{06fd}\u{06fe}\u{0f0b}\u{3007}]/u;
+var RE_EUROPEAN_NUMBER = new RegExp([
+  RE_ASCII_DIGIT,
+  RE_EXT_ARABIC_INDIC_DIGIT
+].map((regexp) => regexp.source).join("|"), "u");
+var RE_PERMITTED_CATEGORY = new RegExp([
+  RE_LETTER,
+  RE_EUROPEAN_SEPARATOR,
+  RE_COMMON_SEPARATOR,
+  RE_NUMBER_DECIMAL,
+  RE_MARK_NONSPACING,
+  RE_MARK_SPACING_COMBINING,
+  RE_CONTEXTO_EXCEPTIONS,
+  RE_PVALID_EXCEPTIONS
+].map((regexp) => regexp.source).join("|"), "u");
+
+// ../pi/node_modules/typebox/build/format/idna/label/ascii.mjs
+function IsAsciiLabel(value) {
+  return RE_RULE_HYPHEN_PLACEMENT.test(value) && RE_RULE_NOT_RESERVED_ACE.test(value) && RE_ASCII_LDH.test(value);
+}
+
+// ../pi/node_modules/typebox/build/format/idna/format/puny.mjs
+var PUNYCODE_BASE = 36;
+var PUNYCODE_TMIN = 1;
+var PUNYCODE_TMAX = 26;
+var PUNYCODE_SKEW = 38;
+var PUNYCODE_DAMP = 700;
+var PUNYCODE_INITIAL_BIAS = 72;
+var PUNYCODE_INITIAL_N = 128;
+function ThrowDontCare() {
+  throw null;
+}
+function IsAcePrefixed(value) {
+  return value.toLowerCase().startsWith("xn--");
+}
+function Adapt(delta, numPoints, firstTime) {
+  delta = firstTime ? Math.floor(delta / PUNYCODE_DAMP) : delta >> 1;
+  delta += Math.floor(delta / numPoints);
+  let k = 0;
+  while (delta > (PUNYCODE_BASE - PUNYCODE_TMIN) * PUNYCODE_TMAX >> 1) {
+    delta = Math.floor(delta / (PUNYCODE_BASE - PUNYCODE_TMIN));
+    k += PUNYCODE_BASE;
+  }
+  return k + Math.floor((PUNYCODE_BASE - PUNYCODE_TMIN + 1) * delta / (delta + PUNYCODE_SKEW));
+}
+function Decode2(value) {
+  const output = [];
+  let n = PUNYCODE_INITIAL_N;
+  let i2 = 0;
+  let bias = PUNYCODE_INITIAL_BIAS;
+  const delimIdx = value.lastIndexOf("-");
+  if (delimIdx > 0) {
+    for (let j = 0; j < delimIdx; j++) {
+      const cp = value.charCodeAt(j);
+      if (cp >= 128)
+        ThrowDontCare();
+      output.push(cp);
+    }
+  }
+  let inIdx = delimIdx < 0 ? 0 : delimIdx + 1;
+  while (inIdx < value.length) {
+    const oldi = i2;
+    let w = 1;
+    let k = PUNYCODE_BASE;
+    while (true) {
+      if (inIdx >= value.length)
+        ThrowDontCare();
+      const ch = value.charCodeAt(inIdx++);
+      let digit;
+      if (ch >= 97 && ch <= 122)
+        digit = ch - 97;
+      else if (ch >= 48 && ch <= 57)
+        digit = ch - 48 + 26;
+      else
+        ThrowDontCare();
+      i2 += digit * w;
+      const t = k <= bias ? PUNYCODE_TMIN : k >= bias + PUNYCODE_TMAX ? PUNYCODE_TMAX : k - bias;
+      if (digit < t)
+        break;
+      w *= PUNYCODE_BASE - t;
+      k += PUNYCODE_BASE;
+    }
+    const outLen = output.length + 1;
+    bias = Adapt(i2 - oldi, outLen, oldi === 0);
+    n += Math.floor(i2 / outLen);
+    i2 %= outLen;
+    output.splice(i2, 0, n);
+    i2++;
+  }
+  return String.fromCodePoint(...output);
+}
+function DigitToChar(digit) {
+  return digit < 26 ? String.fromCharCode(digit + 97) : String.fromCharCode(digit - 26 + 48);
+}
+var RE_REPLACE_NON_ASCII = new RegExp(RE_NON_ASCII.source, "gu");
+function Encode2(input) {
+  const basic = input.replace(RE_REPLACE_NON_ASCII, "");
+  const basicLength = basic.length;
+  const result = basicLength > 0 ? [basic, "-"] : [];
+  const codePoints = Array.from(input, (char) => char.codePointAt(0));
+  let n = PUNYCODE_INITIAL_N;
+  let delta = 0;
+  let bias = PUNYCODE_INITIAL_BIAS;
+  let handledCPCount = basicLength;
+  while (handledCPCount < codePoints.length) {
+    let m = Infinity;
+    for (const cp of codePoints) {
+      if (cp >= n && cp < m)
+        m = cp;
+    }
+    delta += (m - n) * (handledCPCount + 1);
+    n = m;
+    for (const cp of codePoints) {
+      if (cp < n)
+        delta++;
+      if (cp === n) {
+        let q = delta;
+        for (let k = PUNYCODE_BASE; ; k += PUNYCODE_BASE) {
+          const t = k <= bias ? PUNYCODE_TMIN : k >= bias + PUNYCODE_TMAX ? PUNYCODE_TMAX : k - bias;
+          if (q < t)
+            break;
+          const digit = t + (q - t) % (PUNYCODE_BASE - t);
+          result.push(DigitToChar(digit));
+          q = Math.floor((q - t) / (PUNYCODE_BASE - t));
+        }
+        result.push(DigitToChar(q));
+        bias = Adapt(delta, handledCPCount + 1, handledCPCount === basicLength);
+        delta = 0;
+        handledCPCount++;
+      }
+    }
+    delta++;
+    n++;
+  }
+  return result.join("");
+}
+
+// ../pi/node_modules/typebox/build/format/idna/format/bidi.mjs
+var RE_RTL_ALLOWED = /^(?:R|AL|AN|EN|ES|CS|ET|ON|BN|NSM)$/;
+var RE_LTR_ALLOWED = /^(?:L|EN|ES|CS|ET|ON|BN|NSM)$/;
+var RE_RTL_CLASSES = /^(?:R|AL|AN)$/;
+function HasBidiChars(value) {
+  if (IsAcePrefixed(value)) {
+    try {
+      return HasRightToLeftCharacters(Decode2(value.slice(4).toLowerCase()));
+    } catch {
+      return false;
+    }
+  }
+  return HasRightToLeftCharacters(value);
+}
+function GetBidiClass(codePoint) {
+  const char = String.fromCodePoint(codePoint);
+  return RE_EUROPEAN_NUMBER.test(char) ? "EN" : RE_ARABIC_INDIC_DIGIT.test(char) ? "AN" : (
+    // Pattern.RE_EUROPEAN_SEPARATOR.test(char) ? 'ES' : // (no-spec-coverage)
+    // Pattern.RE_COMMON_SEPARATOR.test(char) ? 'CS' : // (no-spec-coverage)
+    RE_MARK_NONSPACING.test(char) ? "NSM" : RE_SCRIPT_HEBREW.test(char) ? "R" : RE_SCRIPT_ARABIC_LETTER.test(char) ? "AL" : RE_LETTER.test(char) ? "L" : "ON"
+  );
+}
+function HasRightToLeftCharacters(value) {
+  for (const ch of value)
+    if (RE_RTL_CLASSES.test(GetBidiClass(ch.codePointAt(0))))
+      return true;
+  return false;
+}
+function SatisfiesBidiRule(value) {
+  let isRtl = false;
+  let allowed = RE_LTR_ALLOWED;
+  let sawEN = false;
+  let sawAN = false;
+  let isFirst = true;
+  for (const ch of value) {
+    const bidiClass = GetBidiClass(ch.codePointAt(0));
+    if (isFirst) {
+      if (bidiClass !== "L" && bidiClass !== "R" && bidiClass !== "AL")
+        return false;
+      isRtl = bidiClass === "R" || bidiClass === "AL";
+      allowed = isRtl ? RE_RTL_ALLOWED : RE_LTR_ALLOWED;
+      isFirst = false;
+    }
+    if (!allowed.test(bidiClass))
+      return false;
+    if (bidiClass === "EN")
+      sawEN = true;
+    else if (bidiClass === "AN")
+      sawAN = true;
+  }
+  if (isRtl && sawEN && sawAN)
+    return false;
+  return true;
+}
+
+// ../pi/node_modules/typebox/build/format/idna/label/unicode.mjs
+function ExceedsMaxALabelLength(value) {
+  return RE_NON_ASCII.test(value) && Encode2(value).length + 4 > 63;
+}
+function HasInvalidHyphens(chars) {
+  if (chars[0] === "-" || chars[chars.length - 1] === "-")
+    return true;
+  return chars.slice(2).join("").startsWith("--");
+}
+function IsUnicodeLabel(value) {
+  if (ExceedsMaxALabelLength(value))
+    return false;
+  if (HasRightToLeftCharacters(value) && !SatisfiesBidiRule(value))
+    return false;
+  const chars = [...value];
+  const codePoints = chars.map((c) => c.codePointAt(0));
+  const length = codePoints.length;
+  if (HasInvalidHyphens(chars))
+    return false;
+  if (RE_COMBINING_MARK.test(chars[0]))
+    return false;
+  let hasJapanese = false;
+  for (let i2 = 0; i2 < length; i2++) {
+    const codePoint = codePoints[i2];
+    const char = chars[i2];
+    if (RE_RFC5892_DISALLOWED.test(char))
+      return false;
+    if (!RE_PERMITTED_CATEGORY.test(char))
+      return false;
+    if (RE_SCRIPT_JAPANESE.test(char))
+      hasJapanese = true;
+    const prev = codePoints[i2 - 1], next = codePoints[i2 + 1];
+    switch (codePoint) {
+      case 183:
+        if (prev !== 108 || next !== 108)
+          return false;
+        break;
+      // MIDDLE DOT (Catalan)
+      case 885:
+        if (!next || !RE_SCRIPT_GREEK.test(chars[i2 + 1]))
+          return false;
+        break;
+      // Greek KERAIA
+      case 1523:
+      case 1524:
+        if (!prev || !RE_SCRIPT_HEBREW.test(chars[i2 - 1]))
+          return false;
+        break;
+      // Hebrew GERESH
+      case 8204:
+        if (!prev || prev < 128 && !RE_VIRAMA.test(chars[i2 - 1]))
+          return false;
+        break;
+      case 8205:
+        if (!prev || !RE_VIRAMA.test(chars[i2 - 1]))
+          return false;
+        break;
+      case 12539:
+        break;
+    }
+  }
+  if (value.includes("\u30FB") && !hasJapanese)
+    return false;
+  return true;
+}
+
+// ../pi/node_modules/typebox/build/format/idna/label/puny.mjs
+function IsPunyLabel(value) {
+  if (!IsAcePrefixed(value))
+    return false;
+  try {
+    const body2 = value.slice(4).toLowerCase();
+    if (body2.lastIndexOf("-") === 0)
+      return false;
+    const decoded = Decode2(body2);
+    if (!RE_NON_ASCII.test(decoded))
+      return false;
+    return IsUnicodeLabel(decoded);
+  } catch {
+    return false;
+  }
+}
+
+// ../pi/node_modules/typebox/build/format/idna/hostname.mjs
+function IsValidLabelLength(value) {
+  return value.length > 0 && value.length <= 63;
+}
+function IsLabel(value) {
+  return IsValidLabelLength(value) && (IsPunyLabel(value) || IsAsciiLabel(value));
+}
+function IsHostname(value) {
+  if (value.length === 0 || value.length > 253)
+    return false;
+  if (value.charCodeAt(value.length - 1) === 46)
+    return false;
+  return value.split(".").every((label) => IsLabel(label));
+}
+
+// ../pi/node_modules/typebox/build/format/idna/idn-hostname.mjs
+function IsValidLabelLength2(value) {
+  return value.length > 0 && value.length <= 63;
+}
+function IsLabel2(value) {
+  return IsValidLabelLength2(value) && (IsPunyLabel(value) || IsUnicodeLabel(value));
+}
+function NormalizeHostname(value) {
+  return value.replace(/[\uff01-\uff5e]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 65248)).normalize("NFC").replace(/[\u00ad\u034f\u180b-\u180d\u200b\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu, "").replace(/[\u002E\u3002\uFF0E\uFF61]/g, ".");
+}
+function IsIdnHostname(value) {
+  if (value.length === 0 || value.includes(" "))
+    return false;
+  const normalized = NormalizeHostname(value);
+  if (normalized.length > 253)
+    return false;
+  const labels = normalized.split(".");
+  const hasBidiChars = labels.some((label) => HasBidiChars(label));
+  return labels.every((label) => IsLabel2(label) && (!hasBidiChars || SatisfiesBidiRule(label)));
+}
+
+// ../pi/node_modules/typebox/build/format/hostname.mjs
+function IsHostname2(value) {
+  return IsHostname(value);
+}
+
+// ../pi/node_modules/typebox/build/format/idn_email.mjs
+var IdnEmail = /^(?:[A-Za-z0-9!#$%&'*+\/=?^_`{|}~\u{0080}-\u{10FFFF}-]+(?:\.[A-Za-z0-9!#$%&'*+\/=?^_`{|}~\u{0080}-\u{10FFFF}-]+)*|"(?:[^"\\]|\\.)*")@[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,62})(?<!-)(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,62})(?<!-))*$/iu;
+function IsIdnEmail(value) {
+  return IdnEmail.test(value.normalize("NFC"));
+}
+
+// ../pi/node_modules/typebox/build/format/idn_hostname.mjs
+function IsIdnHostname2(value) {
+  return IsIdnHostname(value);
+}
+
+// ../pi/node_modules/typebox/build/format/ipv4.mjs
+var IPv4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
+function IsIPv4(value) {
+  return IPv4.test(value);
+}
+
+// ../pi/node_modules/typebox/build/format/ipv6.mjs
+var IPv6 = /^(?:(?:(?:[0-9a-f]{1,4}:){6}|::(?:[0-9a-f]{1,4}:){5}|(?:[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){4}|(?:(?:[0-9a-f]{1,4}:)?[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){3}|(?:(?:[0-9a-f]{1,4}:){0,2}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){2}|(?:(?:[0-9a-f]{1,4}:){0,3}[0-9a-f]{1,4})?::[0-9a-f]{1,4}:|(?:(?:[0-9a-f]{1,4}:){0,4}[0-9a-f]{1,4})?::)(?:[0-9a-f]{1,4}:[0-9a-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4})?::[0-9a-f]{1,4}|(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::)$/i;
+function IsIPv6(value) {
+  return IPv6.test(value);
+}
+
+// ../pi/node_modules/typebox/build/format/iri_reference.mjs
+var InvalidIriChars = /[\x00-\x20\x7F\\]|%(?![0-9a-fA-F]{2})/;
+var MalformedScheme = /^[a-zA-Z][a-zA-Z0-9+\-.]*\/\//;
+function IsIriReference(value) {
+  return !InvalidIriChars.test(value) && !MalformedScheme.test(value) && URL.canParse(value, "http://example.com");
+}
+
+// ../pi/node_modules/typebox/build/format/iri.mjs
+var IpvFutureMatchMaxLength = 2048;
+var IpvFutureMatch = /\[[vV][0-9a-fA-F]+\.[^\]]+\]/;
+var InvalidIriChars2 = /[\x00-\x20<>\^`{|}\\]/;
+var InvalidPercentEncoding = /%(?![0-9a-fA-F]{2})/;
+function NarrowIpvFuture(value) {
+  return value.length < IpvFutureMatchMaxLength ? value.replace(IpvFutureMatch, "[::1]") : value;
+}
+function IsIri(value) {
+  if (InvalidIriChars2.test(value))
+    return false;
+  if (InvalidPercentEncoding.test(value))
+    return false;
+  return URL.canParse(NarrowIpvFuture(value));
+}
+
+// ../pi/node_modules/typebox/build/format/json_pointer_uri_fragment.mjs
+var JsonPointerUriFragment = /^#(?:\/(?:[a-z0-9_\-.!$&'()*+,;:=@]|%[0-9a-f]{2}|~0|~1)*)*$/i;
+function IsJsonPointerUriFragment(value) {
+  return JsonPointerUriFragment.test(value);
+}
+
+// ../pi/node_modules/typebox/build/format/json_pointer.mjs
+var JsonPointer = /^(?:\/(?:[^~/]|~0|~1)*)*$/;
+function IsJsonPointer(value) {
+  return JsonPointer.test(value);
+}
+
+// ../pi/node_modules/typebox/build/format/regex.mjs
+function IsRegex(value) {
+  try {
+    new RegExp(value, "u");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ../pi/node_modules/typebox/build/format/relative_json_pointer.mjs
+var RelativeJsonPointer = /^(?:0|[1-9][0-9]*)(?:#|(?:\/(?:[^~/]|~0|~1)*)*)$/;
+function IsRelativeJsonPointer(value) {
+  return RelativeJsonPointer.test(value);
+}
+
+// ../pi/node_modules/typebox/build/format/uri_reference.mjs
+var UriReference = /^(?:[a-z][a-z0-9+\-.]*:(?:\/\/(?:(?:[-a-z0-9._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:[\da-f]{1,4}:){6}(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|::(?:[\da-f]{1,4}:){5}(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:[\da-f]{1,4})?::(?:[\da-f]{1,4}:){4}(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[\da-f]{1,4}:){0,1}[\da-f]{1,4})?::(?:[\da-f]{1,4}:){3}(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[\da-f]{1,4}:){0,2}[\da-f]{1,4})?::(?:[\da-f]{1,4}:){2}(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[\da-f]{1,4}:){0,3}[\da-f]{1,4})?::[\da-f]{1,4}:(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[\da-f]{1,4}:){0,4}[\da-f]{1,4})?::(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[\da-f]{1,4}:){0,5}[\da-f]{1,4})?::[\da-f]{1,4}|(?:(?:[\da-f]{1,4}:){0,6}[\da-f]{1,4})?::)|v[0-9a-f]+\.[-a-z0-9._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)|(?:[-a-z0-9._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[-a-z0-9._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[-a-z0-9._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[-a-z0-9._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[-a-z0-9._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[-a-z0-9._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:\/\/(?:(?:[-a-z0-9._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:[\da-f]{1,4}:){6}(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|::(?:[\da-f]{1,4}:){5}(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:[\da-f]{1,4})?::(?:[\da-f]{1,4}:){4}(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[\da-f]{1,4}:){0,1}[\da-f]{1,4})?::(?:[\da-f]{1,4}:){3}(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[\da-f]{1,4}:){0,2}[\da-f]{1,4})?::(?:[\da-f]{1,4}:){2}(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[\da-f]{1,4}:){0,3}[\da-f]{1,4})?::[\da-f]{1,4}:(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[\da-f]{1,4}:){0,4}[\da-f]{1,4})?::(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[\da-f]{1,4}:){0,5}[\da-f]{1,4})?::[\da-f]{1,4}|(?:(?:[\da-f]{1,4}:){0,6}[\da-f]{1,4})?::)|v[0-9a-f]+\.[-a-z0-9._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)|(?:[-a-z0-9._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[-a-z0-9._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[-a-z0-9._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[-a-z0-9._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[-a-z0-9._~!$&'()*+,;=@]|%[0-9a-f]{2})+(?:\/(?:[-a-z0-9._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?)(?:\?(?:[-a-z0-9._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?(?:#(?:[-a-z0-9._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i;
+function IsUriReference(value) {
+  return UriReference.test(value);
+}
+
+// ../pi/node_modules/typebox/build/format/uri_template.mjs
+var UriTemplate = /^(?:(?:[^\x00-\x20"<>%\\^`{|}\x7f]|%[0-9a-f]{2})|\{[+#./;?&=,!@|]?(?:[a-z0-9_]|%[0-9a-f]{2})+(?:\.(?:[a-z0-9_]|%[0-9a-f]{2})+)*(?::[1-9]\d{0,3}|\*)?(?:,(?:[a-z0-9_]|%[0-9a-f]{2})+(?:\.(?:[a-z0-9_]|%[0-9a-f]{2})+)*(?::[1-9]\d{0,3}|\*)?)*\})*$/i;
+function IsUriTemplate(value) {
+  return UriTemplate.test(value);
+}
+
+// ../pi/node_modules/typebox/build/format/uri.mjs
+var Uri = /^[a-z][a-z0-9+\-.]*:(?:\/\/(?:(?:[-a-z0-9._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:[\da-f]{1,4}:){6}(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|::(?:[\da-f]{1,4}:){5}(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:[\da-f]{1,4})?::(?:[\da-f]{1,4}:){4}(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[\da-f]{1,4}:){0,1}[\da-f]{1,4})?::(?:[\da-f]{1,4}:){3}(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[\da-f]{1,4}:){0,2}[\da-f]{1,4})?::(?:[\da-f]{1,4}:){2}(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[\da-f]{1,4}:){0,3}[\da-f]{1,4})?::[\da-f]{1,4}:(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[\da-f]{1,4}:){0,4}[\da-f]{1,4})?::(?:[\da-f]{1,4}:[\da-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[\da-f]{1,4}:){0,5}[\da-f]{1,4})?::[\da-f]{1,4}|(?:(?:[\da-f]{1,4}:){0,6}[\da-f]{1,4})?::)|v[0-9a-f]+\.[-a-z0-9._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)|(?:[-a-z0-9._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[-a-z0-9._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[-a-z0-9._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[-a-z0-9._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[-a-z0-9._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[-a-z0-9._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?(?:\?(?:[-a-z0-9._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?(?:#(?:[-a-z0-9._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i;
+function IsUri(value) {
+  return Uri.test(value);
+}
+
+// ../pi/node_modules/typebox/build/format/url.mjs
+function IsUrl(value) {
+  return URL.canParse(value);
+}
+
+// ../pi/node_modules/typebox/build/format/uuid.mjs
+var Uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+function IsUuid(value) {
+  return Uuid.test(value);
+}
+
+// ../pi/node_modules/typebox/build/format/_registry.mjs
+var formats = /* @__PURE__ */ new Map();
+function Clear() {
+  formats.clear();
+}
+function Entries2() {
+  return [...formats.entries()];
+}
+function Set3(format, check) {
+  formats.set(format, check);
+}
+function Has(format) {
+  return formats.has(format);
+}
+function Get3(format) {
+  return formats.get(format);
+}
+function Test(format, value) {
+  return formats.get(format)?.(value) ?? true;
+}
+function Reset2() {
+  Clear();
+  formats.set("date-time", IsDateTime);
+  formats.set("date", IsDate2);
+  formats.set("duration", IsDuration);
+  formats.set("email", IsEmail);
+  formats.set("hostname", IsHostname2);
+  formats.set("idn-email", IsIdnEmail);
+  formats.set("idn-hostname", IsIdnHostname2);
+  formats.set("ipv4", IsIPv4);
+  formats.set("ipv6", IsIPv6);
+  formats.set("iri-reference", IsIriReference);
+  formats.set("iri", IsIri);
+  formats.set("json-pointer-uri-fragment", IsJsonPointerUriFragment);
+  formats.set("json-pointer", IsJsonPointer);
+  formats.set("regex", IsRegex);
+  formats.set("relative-json-pointer", IsRelativeJsonPointer);
+  formats.set("time", IsTime);
+  formats.set("uri-reference", IsUriReference);
+  formats.set("uri-template", IsUriTemplate);
+  formats.set("uri", IsUri);
+  formats.set("url", IsUrl);
+  formats.set("uuid", IsUuid);
+}
+Reset2();
+
+// ../pi/node_modules/typebox/build/schema/engine/format.mjs
+function CheckFormat(_stack, _context, schema, value) {
+  return format_exports.Test(schema.format, value);
+}
+function ErrorFormat(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckFormat(stack, context, schema, value) || context.AddError({
+    keyword: "format",
+    schemaPath,
+    instancePath,
+    params: { format: schema.format }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/if.mjs
+function CheckIf(stack, context, schema, value) {
+  const thenSchema = IsThen(schema) ? schema.then : true;
+  const elseSchema = IsElse(schema) ? schema.else : true;
+  return CheckSchema(stack, context, schema.if, value) ? CheckSchema(stack, context, thenSchema, value) : CheckSchema(stack, context, elseSchema, value);
+}
+function ErrorIf(stack, context, schemaPath, instancePath, schema, value) {
+  const thenSchema = IsThen(schema) ? schema.then : true;
+  const elseSchema = IsElse(schema) ? schema.else : true;
+  const trueContext = new ErrorContext();
+  const isIf = ErrorSchema(stack, trueContext, `${schemaPath}/if`, instancePath, schema.if, value) ? ErrorSchema(stack, trueContext, `${schemaPath}/then`, instancePath, thenSchema, value) || context.AddError({
+    keyword: "if",
+    schemaPath,
+    instancePath,
+    params: { failingKeyword: "then" }
+  }) : ErrorSchema(stack, context, `${schemaPath}/else`, instancePath, elseSchema, value) || context.AddError({
+    keyword: "if",
+    schemaPath,
+    instancePath,
+    params: { failingKeyword: "else" }
+  });
+  if (isIf)
+    context.Merge([trueContext]);
+  return isIf;
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/items.mjs
+function CheckItemsSized(stack, context, schema, value) {
+  return guard_exports.Every(schema.items, 0, (schema2, index) => {
+    return guard_exports.IsLessEqualThan(value.length, index) || CheckSchemaPushStack(stack, context, schema2, value[index]) && context.AddIndex(index);
+  });
+}
+function ErrorItemsSized(stack, context, schemaPath, instancePath, schema, value) {
+  return guard_exports.EveryAll(schema.items, 0, (schema2, index) => {
+    const nextSchemaPath = `${schemaPath}/items/${index}`;
+    const nextInstancePath = `${instancePath}/${index}`;
+    return guard_exports.IsLessEqualThan(value.length, index) || ErrorSchemaPushStack(stack, context, nextSchemaPath, nextInstancePath, schema2, value[index]) && context.AddIndex(index);
+  });
+}
+function CheckItemsUnsized(stack, context, schema, value) {
+  const offset = IsPrefixItems(schema) ? schema.prefixItems.length : 0;
+  return guard_exports.Every(value, offset, (element, index) => {
+    return CheckSchemaPushStack(stack, context, schema.items, element) && context.AddIndex(index);
+  });
+}
+function ErrorItemsUnsized(stack, context, schemaPath, instancePath, schema, value) {
+  const offset = IsPrefixItems(schema) ? schema.prefixItems.length : 0;
+  return guard_exports.EveryAll(value, offset, (element, index) => {
+    const nextSchemaPath = `${schemaPath}/items`;
+    const nextInstancePath = `${instancePath}/${index}`;
+    return ErrorSchemaPushStack(stack, context, nextSchemaPath, nextInstancePath, schema.items, element) && context.AddIndex(index);
+  });
+}
+function CheckItems(stack, context, schema, value) {
+  return IsItemsSized(schema) ? CheckItemsSized(stack, context, schema, value) : CheckItemsUnsized(stack, context, schema, value);
+}
+function ErrorItems(stack, context, schemaPath, instancePath, schema, value) {
+  return IsItemsSized(schema) ? ErrorItemsSized(stack, context, schemaPath, instancePath, schema, value) : ErrorItemsUnsized(stack, context, schemaPath, instancePath, schema, value);
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/maxContains.mjs
+function IsValid3(schema) {
+  return IsContains(schema);
+}
+function CheckMaxContains(stack, context, schema, value) {
+  if (!IsValid3(schema))
+    return true;
+  const count = guard_exports.Counted(value, (item) => CheckSchema(stack, context, schema.contains, item));
+  return guard_exports.IsLessEqualThan(count, schema.maxContains);
+}
+function ErrorMaxContains(stack, context, schemaPath, instancePath, schema, value) {
+  const minContains = IsMinContains(schema) ? schema.minContains : 1;
+  return CheckMaxContains(stack, context, schema, value) || context.AddError({
+    keyword: "contains",
+    schemaPath,
+    instancePath,
+    params: { minContains, maxContains: schema.maxContains }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/maximum.mjs
+function CheckMaximum(_stack, _context, schema, value) {
+  return guard_exports.IsLessEqualThan(value, schema.maximum);
+}
+function ErrorMaximum(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckMaximum(stack, context, schema, value) || context.AddError({
+    keyword: "maximum",
+    schemaPath,
+    instancePath,
+    params: { comparison: "<=", limit: schema.maximum }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/maxItems.mjs
+function CheckMaxItems(_stack, _context, schema, value) {
+  return guard_exports.IsLessEqualThan(value.length, schema.maxItems);
+}
+function ErrorMaxItems(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckMaxItems(stack, context, schema, value) || context.AddError({
+    keyword: "maxItems",
+    schemaPath,
+    instancePath,
+    params: { limit: schema.maxItems }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/maxLength.mjs
+function CheckMaxLength(_stack, _context, schema, value) {
+  return guard_exports.IsMaxLength(value, schema.maxLength);
+}
+function ErrorMaxLength(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckMaxLength(stack, context, schema, value) || context.AddError({
+    keyword: "maxLength",
+    schemaPath,
+    instancePath,
+    params: { limit: schema.maxLength }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/maxProperties.mjs
+function CheckMaxProperties(_stack, _context, schema, value) {
+  return guard_exports.IsLessEqualThan(guard_exports.Keys(value).length, schema.maxProperties);
+}
+function ErrorMaxProperties(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckMaxProperties(stack, context, schema, value) || context.AddError({
+    keyword: "maxProperties",
+    schemaPath,
+    instancePath,
+    params: { limit: schema.maxProperties }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/minContains.mjs
+function IsValid4(schema) {
+  return IsContains(schema);
+}
+function CheckMinContains(stack, context, schema, value) {
+  if (!IsValid4(schema))
+    return true;
+  const count = guard_exports.Counted(value, (item, index) => CheckSchema(stack, context, schema.contains, item) && context.AddIndex(index));
+  return guard_exports.IsGreaterEqualThan(count, schema.minContains);
+}
+function ErrorMinContains(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckMinContains(stack, context, schema, value) || context.AddError({
+    keyword: "contains",
+    schemaPath,
+    instancePath,
+    params: { minContains: schema.minContains }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/minimum.mjs
+function CheckMinimum(_stack, _context, schema, value) {
+  return guard_exports.IsGreaterEqualThan(value, schema.minimum);
+}
+function ErrorMinimum(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckMinimum(stack, context, schema, value) || context.AddError({
+    keyword: "minimum",
+    schemaPath,
+    instancePath,
+    params: { comparison: ">=", limit: schema.minimum }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/minItems.mjs
+function CheckMinItems(_stack, _context, schema, value) {
+  return guard_exports.IsGreaterEqualThan(value.length, schema.minItems);
+}
+function ErrorMinItems(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckMinItems(stack, context, schema, value) || context.AddError({
+    keyword: "minItems",
+    schemaPath,
+    instancePath,
+    params: { limit: schema.minItems }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/minLength.mjs
+function CheckMinLength(_stack, _context, schema, value) {
+  return guard_exports.IsMinLength(value, schema.minLength);
+}
+function ErrorMinLength(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckMinLength(stack, context, schema, value) || context.AddError({
+    keyword: "minLength",
+    schemaPath,
+    instancePath,
+    params: { limit: schema.minLength }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/minProperties.mjs
+function CheckMinProperties(_stack, _context, schema, value) {
+  return guard_exports.IsGreaterEqualThan(guard_exports.Keys(value).length, schema.minProperties);
+}
+function ErrorMinProperties(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckMinProperties(stack, context, schema, value) || context.AddError({
+    keyword: "minProperties",
+    schemaPath,
+    instancePath,
+    params: { limit: schema.minProperties }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/multipleOf.mjs
+function CheckMultipleOf(_stack, _context, schema, value) {
+  return guard_exports.IsMultipleOf(value, schema.multipleOf);
+}
+function ErrorMultipleOf(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckMultipleOf(stack, context, schema, value) || context.AddError({
+    keyword: "multipleOf",
+    schemaPath,
+    instancePath,
+    params: { multipleOf: schema.multipleOf }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/not.mjs
+function CheckNot(stack, context, schema, value) {
+  const nextContext = new CheckContext();
+  const isSchema = !CheckSchema(stack, nextContext, schema.not, value);
+  const isNot = isSchema && context.Merge([nextContext]);
+  return isNot;
+}
+function ErrorNot(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckNot(stack, context, schema, value) || context.AddError({
+    keyword: "not",
+    schemaPath,
+    instancePath,
+    params: {}
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/oneOf.mjs
+function CheckOneOf(stack, context, schema, value) {
+  const passedContexts = schema.oneOf.reduce((result, schema2) => {
+    const nextContext = new CheckContext();
+    return CheckSchema(stack, nextContext, schema2, value) ? [...result, nextContext] : result;
+  }, []);
+  return guard_exports.IsEqual(passedContexts.length, 1) && context.Merge(passedContexts);
+}
+function ErrorOneOf(stack, context, schemaPath, instancePath, schema, value) {
+  const failedContexts = [];
+  const passingSchemas = [];
+  const passedContexts = schema.oneOf.reduce((result, schema2, index) => {
+    const nextContext = new ErrorContext();
+    const nextSchemaPath = `${schemaPath}/oneOf/${index}`;
+    const isSchema = ErrorSchema(stack, nextContext, nextSchemaPath, instancePath, schema2, value);
+    if (isSchema)
+      passingSchemas.push(index);
+    if (!isSchema)
+      failedContexts.push(nextContext);
+    return isSchema ? [...result, nextContext] : result;
+  }, []);
+  const isOneOf = guard_exports.IsEqual(passedContexts.length, 1) && context.Merge(passedContexts);
+  if (!isOneOf && guard_exports.IsEqual(passingSchemas.length, 0))
+    failedContexts.forEach((failed2) => failed2.GetErrors().forEach((error) => context.AddError(error)));
+  return isOneOf || context.AddError({
+    keyword: "oneOf",
+    schemaPath,
+    instancePath,
+    params: { passingSchemas }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/pattern.mjs
+function CheckPattern(_stack, _context, schema, value) {
+  const regexp = guard_exports.IsString(schema.pattern) ? UnicodeRegExp(schema.pattern) : schema.pattern;
+  return regexp.test(value);
+}
+function ErrorPattern(stack, context, schemaPath, instancePath, schema, value) {
+  return CheckPattern(stack, context, schema, value) || context.AddError({
+    keyword: "pattern",
+    schemaPath,
+    instancePath,
+    params: { pattern: schema.pattern }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/patternProperties.mjs
+function CheckPatternProperties(stack, context, schema, value) {
+  return guard_exports.Every(guard_exports.Entries(schema.patternProperties), 0, ([pattern, schema2]) => {
+    const regexp = UnicodeRegExp(pattern);
+    return guard_exports.Every(guard_exports.Entries(value), 0, ([key, prop]) => {
+      return !regexp.test(key) || CheckSchemaPushStack(stack, context, schema2, prop) && context.AddKey(key);
+    });
+  });
+}
+function ErrorPatternProperties(stack, context, schemaPath, instancePath, schema, value) {
+  return guard_exports.EveryAll(guard_exports.Entries(schema.patternProperties), 0, ([pattern, schema2]) => {
+    const nextSchemaPath = `${schemaPath}/patternProperties/${pattern}`;
+    const regexp = UnicodeRegExp(pattern);
+    return guard_exports.EveryAll(guard_exports.Entries(value), 0, ([key, value2]) => {
+      const nextInstancePath = `${instancePath}/${key}`;
+      const notKey = !regexp.test(key);
+      return notKey || ErrorSchemaPushStack(stack, context, nextSchemaPath, nextInstancePath, schema2, value2) && context.AddKey(key);
+    });
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/prefixItems.mjs
+function CheckPrefixItems(stack, context, schema, value) {
+  return guard_exports.IsEqual(value.length, 0) || guard_exports.Every(schema.prefixItems, 0, (schema2, index) => {
+    return guard_exports.IsLessEqualThan(value.length, index) || CheckSchemaPushStack(stack, context, schema2, value[index]) && context.AddIndex(index);
+  });
+}
+function ErrorPrefixItems(stack, context, schemaPath, instancePath, schema, value) {
+  return guard_exports.IsEqual(value.length, 0) || guard_exports.EveryAll(schema.prefixItems, 0, (schema2, index) => {
+    const nextSchemaPath = `${schemaPath}/prefixItems/${index}`;
+    const nextInstancePath = `${instancePath}/${index}`;
+    return guard_exports.IsLessEqualThan(value.length, index) || ErrorSchemaPushStack(stack, context, nextSchemaPath, nextInstancePath, schema2, value[index]) && context.AddIndex(index);
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/_exact_optional.mjs
+function IsExactOptional(required, key) {
+  return required.includes(key) || settings_exports.Get().exactOptionalPropertyTypes;
+}
+function InexactOptionalCheck(value, key) {
+  return guard_exports.IsUndefined(value[key]);
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/properties.mjs
+function CheckProperties(stack, context, schema, value) {
+  const required = IsRequired(schema) ? schema.required : [];
+  const isProperties = guard_exports.Every(guard_exports.Entries(schema.properties), 0, ([key, schema2]) => {
+    const isProperty = !guard_exports.HasPropertyKey(value, key) || CheckSchemaPushStack(stack, context, schema2, value[key]) && context.AddKey(key);
+    return IsExactOptional(required, key) ? isProperty : InexactOptionalCheck(value, key) || isProperty;
+  });
+  return isProperties;
+}
+function ErrorProperties(stack, context, schemaPath, instancePath, schema, value) {
+  const required = IsRequired(schema) ? schema.required : [];
+  const isProperties = guard_exports.EveryAll(guard_exports.Entries(schema.properties), 0, ([key, schema2]) => {
+    const nextSchemaPath = `${schemaPath}/properties/${key}`;
+    const nextInstancePath = `${instancePath}/${key}`;
+    const isProperty = () => !guard_exports.HasPropertyKey(value, key) || ErrorSchemaPushStack(stack, context, nextSchemaPath, nextInstancePath, schema2, value[key]) && context.AddKey(key);
+    return IsExactOptional(required, key) ? isProperty() : InexactOptionalCheck(value, key) || isProperty();
+  });
+  return isProperties;
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/propertyNames.mjs
+function CheckPropertyNames(stack, context, schema, value) {
+  return guard_exports.Every(guard_exports.Keys(value), 0, (key, _index) => CheckSchema(stack, context, schema.propertyNames, key));
+}
+function ErrorPropertyNames(stack, context, schemaPath, instancePath, schema, value) {
+  const propertyNames = [];
+  const isPropertyNames = guard_exports.EveryAll(guard_exports.Keys(value), 0, (key, _index) => {
+    const nextInstancePath = `${instancePath}/${key}`;
+    const nextSchemaPath = `${schemaPath}/propertyNames`;
+    const isPropertyName = ErrorSchema(stack, context, nextSchemaPath, nextInstancePath, schema.propertyNames, key);
+    if (!isPropertyName)
+      propertyNames.push(key);
+    return isPropertyName;
+  });
+  return isPropertyNames || context.AddError({
+    keyword: "propertyNames",
+    schemaPath,
+    instancePath,
+    params: { propertyNames }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/recursiveRef.mjs
+function CheckRecursiveRef(stack, context, schema, value) {
+  const target = stack.RecursiveRef(schema) ?? false;
+  return IsSchema2(target) && CheckSchema(stack, context, target, value);
+}
+function ErrorRecursiveRef(stack, context, _schemaPath, instancePath, schema, value) {
+  const target = stack.RecursiveRef(schema) ?? false;
+  return IsSchema2(target) && ErrorSchema(stack, context, "#", instancePath, target, value);
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/ref.mjs
+function CheckRef(stack, context, schema, value) {
+  const target = stack.Ref(schema) ?? false;
+  const nextContext = new CheckContext();
+  const result = IsSchema2(target) && CheckSchema(stack, nextContext, target, value);
+  if (result)
+    context.Merge([nextContext]);
+  return result;
+}
+function ErrorRef(stack, context, _schemaPath, instancePath, schema, value) {
+  const target = stack.Ref(schema) ?? false;
+  const nextContext = new ErrorContext();
+  const result = IsSchema2(target) && ErrorSchema(stack, nextContext, "#", instancePath, target, value);
+  if (result)
+    context.Merge([nextContext]);
+  if (!result)
+    nextContext.GetErrors().forEach((error) => context.AddError(error));
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/required.mjs
+function CheckRequired(_stack, _context, schema, value) {
+  return guard_exports.Every(schema.required, 0, (key) => guard_exports.HasPropertyKey(value, key));
+}
+function ErrorRequired(_stack, context, schemaPath, instancePath, schema, value) {
+  const requiredProperties = [];
+  const isRequired = guard_exports.EveryAll(schema.required, 0, (key) => {
+    const hasKey = guard_exports.HasPropertyKey(value, key);
+    if (!hasKey)
+      requiredProperties.push(key);
+    return hasKey;
+  });
+  return isRequired || context.AddError({
+    keyword: "required",
+    schemaPath,
+    instancePath,
+    params: { requiredProperties }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/type.mjs
+function CheckTypeName(_stack, _context, type, _schema, value) {
+  return (
+    // jsonschema
+    guard_exports.IsEqual(type, "object") ? guard_exports.IsObjectNotArray(value) : guard_exports.IsEqual(type, "array") ? guard_exports.IsArray(value) : guard_exports.IsEqual(type, "boolean") ? guard_exports.IsBoolean(value) : guard_exports.IsEqual(type, "integer") ? guard_exports.IsInteger(value) : guard_exports.IsEqual(type, "number") ? guard_exports.IsNumber(value) : guard_exports.IsEqual(type, "null") ? guard_exports.IsNull(value) : guard_exports.IsEqual(type, "string") ? guard_exports.IsString(value) : (
+      // xschema
+      guard_exports.IsEqual(type, "bigint") ? guard_exports.IsBigInt(value) : guard_exports.IsEqual(type, "constructor") ? guard_exports.IsConstructor(value) : guard_exports.IsEqual(type, "function") ? guard_exports.IsFunction(value) : guard_exports.IsEqual(type, "symbol") ? guard_exports.IsSymbol(value) : guard_exports.IsEqual(type, "undefined") ? guard_exports.IsUndefined(value) : guard_exports.IsEqual(type, "void") ? guard_exports.IsUndefined(value) : true
+    )
+  );
+}
+function CheckTypeNames(stack, context, types, schema, value) {
+  return guard_exports.Some(types, (type) => CheckTypeName(stack, context, type, schema, value));
+}
+function CheckType(stack, context, schema, value) {
+  return guard_exports.IsArray(schema.type) ? CheckTypeNames(stack, context, schema.type, schema, value) : CheckTypeName(stack, context, schema.type, schema, value);
+}
+function ErrorType(stack, context, schemaPath, instancePath, schema, value) {
+  const isType = guard_exports.IsArray(schema.type) ? CheckTypeNames(stack, context, schema.type, schema, value) : CheckTypeName(stack, context, schema.type, schema, value);
+  return isType || context.AddError({
+    keyword: "type",
+    schemaPath,
+    instancePath,
+    params: { type: schema.type }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/unevaluatedItems.mjs
+function CheckUnevaluatedItems(stack, context, schema, value) {
+  const indices = context.GetIndices();
+  return guard_exports.Every(value, 0, (item, index) => {
+    return (indices.has(index) || CheckSchema(stack, context, schema.unevaluatedItems, item)) && context.AddIndex(index);
+  });
+}
+function ErrorUnevaluatedItems(stack, context, schemaPath, instancePath, schema, value) {
+  const indices = context.GetIndices();
+  const unevaluatedItems = [];
+  const isUnevaluatedItems = guard_exports.EveryAll(value, 0, (item, index) => {
+    const nextContext = new ErrorContext();
+    const isEvaluatedItem = (indices.has(index) || ErrorSchema(stack, nextContext, schemaPath, instancePath, schema.unevaluatedItems, item)) && context.AddIndex(index);
+    if (!isEvaluatedItem)
+      unevaluatedItems.push(index);
+    return isEvaluatedItem;
+  });
+  return isUnevaluatedItems || context.AddError({
+    keyword: "unevaluatedItems",
+    schemaPath,
+    instancePath,
+    params: { unevaluatedItems }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/unevaluatedProperties.mjs
+function CheckUnevaluatedProperties(stack, context, schema, value) {
+  const keys = context.GetKeys();
+  return guard_exports.Every(guard_exports.Entries(value), 0, ([key, prop]) => {
+    return keys.has(key) || CheckSchema(stack, context, schema.unevaluatedProperties, prop) && context.AddKey(key);
+  });
+}
+function ErrorUnevaluatedProperties(stack, context, schemaPath, instancePath, schema, value) {
+  const keys = context.GetKeys();
+  const unevaluatedProperties = [];
+  const isUnevaluatedProperties = guard_exports.EveryAll(guard_exports.Entries(value), 0, ([key, prop]) => {
+    const nextContext = new ErrorContext();
+    const isEvaluatedProperty = keys.has(key) || ErrorSchema(stack, nextContext, schemaPath, instancePath, schema.unevaluatedProperties, prop) && context.AddKey(key);
+    if (!isEvaluatedProperty)
+      unevaluatedProperties.push(key);
+    return isEvaluatedProperty;
+  });
+  return isUnevaluatedProperties || context.AddError({
+    keyword: "unevaluatedProperties",
+    schemaPath,
+    instancePath,
+    params: { unevaluatedProperties }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/uniqueItems.mjs
+function IsValid5(schema) {
+  return !guard_exports.IsEqual(schema.uniqueItems, false);
+}
+function CheckUniqueItems(_stack, _context, schema, value) {
+  if (!IsValid5(schema))
+    return true;
+  const set = new Set(value.map(hash_exports.Hash)).size;
+  const isLength = value.length;
+  return guard_exports.IsEqual(set, isLength);
+}
+function ErrorUniqueItems(_stack, context, schemaPath, instancePath, schema, value) {
+  if (!IsValid5(schema))
+    return true;
+  const set = /* @__PURE__ */ new Set();
+  const duplicateItems = value.reduce((result, value2, index) => {
+    const hash = hash_exports.Hash(value2);
+    if (set.has(hash))
+      return [...result, index];
+    set.add(hash);
+    return result;
+  }, []);
+  const isUniqueItems = guard_exports.IsEqual(duplicateItems.length, 0);
+  return isUniqueItems || context.AddError({
+    keyword: "uniqueItems",
+    schemaPath,
+    instancePath,
+    params: { duplicateItems }
+  });
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/schema.mjs
+function CheckSchemaPushStack(stack, context, schema, value) {
+  return context.Push() && CheckSchema(stack, context, schema, value) && context.Pop();
+}
+function CheckSchema(stack, context, schema, value) {
+  stack.Push(schema);
+  const result = IsSchemaBoolean(schema) ? CheckSchemaBoolean(stack, context, schema, value) : (!IsType(schema) || CheckType(stack, context, schema, value)) && (!(guard_exports.IsObject(value) && !guard_exports.IsArray(value)) || (!IsRequired(schema) || CheckRequired(stack, context, schema, value)) && (!IsAdditionalProperties(schema) || CheckAdditionalProperties(stack, context, schema, value)) && (!IsDependencies(schema) || CheckDependencies(stack, context, schema, value)) && (!IsDependentRequired(schema) || CheckDependentRequired(stack, context, schema, value)) && (!IsDependentSchemas(schema) || CheckDependentSchemas(stack, context, schema, value)) && (!IsPatternProperties(schema) || CheckPatternProperties(stack, context, schema, value)) && (!IsProperties(schema) || CheckProperties(stack, context, schema, value)) && (!IsPropertyNames(schema) || CheckPropertyNames(stack, context, schema, value)) && (!IsMinProperties(schema) || CheckMinProperties(stack, context, schema, value)) && (!IsMaxProperties(schema) || CheckMaxProperties(stack, context, schema, value))) && (!guard_exports.IsArray(value) || (!IsAdditionalItems(schema) || CheckAdditionalItems(stack, context, schema, value)) && (!IsContains(schema) || CheckContains(stack, context, schema, value)) && (!IsItems(schema) || CheckItems(stack, context, schema, value)) && (!IsMaxContains(schema) || CheckMaxContains(stack, context, schema, value)) && (!IsMaxItems(schema) || CheckMaxItems(stack, context, schema, value)) && (!IsMinContains(schema) || CheckMinContains(stack, context, schema, value)) && (!IsMinItems(schema) || CheckMinItems(stack, context, schema, value)) && (!IsPrefixItems(schema) || CheckPrefixItems(stack, context, schema, value)) && (!IsUniqueItems(schema) || CheckUniqueItems(stack, context, schema, value))) && (!guard_exports.IsString(value) || (!IsMaxLength3(schema) || CheckMaxLength(stack, context, schema, value)) && (!IsMinLength3(schema) || CheckMinLength(stack, context, schema, value)) && (!IsFormat(schema) || CheckFormat(stack, context, schema, value)) && (!IsPattern(schema) || CheckPattern(stack, context, schema, value))) && (!(guard_exports.IsNumber(value) || guard_exports.IsBigInt(value)) || (!IsExclusiveMaximum(schema) || CheckExclusiveMaximum(stack, context, schema, value)) && (!IsExclusiveMinimum(schema) || CheckExclusiveMinimum(stack, context, schema, value)) && (!IsMaximum(schema) || CheckMaximum(stack, context, schema, value)) && (!IsMinimum(schema) || CheckMinimum(stack, context, schema, value)) && (!IsMultipleOf2(schema) || CheckMultipleOf(stack, context, schema, value))) && (!IsRef2(schema) || CheckRef(stack, context, schema, value)) && (!IsRecursiveRef(schema) || CheckRecursiveRef(stack, context, schema, value)) && (!IsDynamicRef(schema) || CheckDynamicRef(stack, context, schema, value)) && (!IsConst(schema) || CheckConst(stack, context, schema, value)) && (!IsEnum2(schema) || CheckEnum(stack, context, schema, value)) && (!IsIf(schema) || CheckIf(stack, context, schema, value)) && (!IsNot(schema) || CheckNot(stack, context, schema, value)) && (!IsAllOf(schema) || CheckAllOf(stack, context, schema, value)) && (!IsAnyOf(schema) || CheckAnyOf(stack, context, schema, value)) && (!IsOneOf(schema) || CheckOneOf(stack, context, schema, value)) && (!IsUnevaluatedItems(schema) || (!guard_exports.IsArray(value) || CheckUnevaluatedItems(stack, context, schema, value))) && (!IsUnevaluatedProperties(schema) || (!guard_exports.IsObject(value) || CheckUnevaluatedProperties(stack, context, schema, value))) && (!IsRefine2(schema) || CheckRefine(stack, context, schema, value));
+  stack.Pop(schema);
+  return result;
+}
+function ErrorSchemaPushStack(stack, context, schemaPath, instancePath, schema, value) {
+  return context.Push() && ErrorSchema(stack, context, schemaPath, instancePath, schema, value) && context.Pop();
+}
+function ErrorSchema(stack, context, schemaPath, instancePath, schema, value) {
+  if (context.AtCapacity())
+    return false;
+  stack.Push(schema);
+  const result = IsSchemaBoolean(schema) ? ErrorSchemaBoolean(stack, context, schemaPath, instancePath, schema, value) : !!(+(!IsType(schema) || ErrorType(stack, context, schemaPath, instancePath, schema, value)) & +(!(guard_exports.IsObject(value) && !guard_exports.IsArray(value)) || !!(+(!IsRequired(schema) || ErrorRequired(stack, context, schemaPath, instancePath, schema, value)) & +(!IsAdditionalProperties(schema) || ErrorAdditionalProperties(stack, context, schemaPath, instancePath, schema, value)) & +(!IsDependencies(schema) || ErrorDependencies(stack, context, schemaPath, instancePath, schema, value)) & +(!IsDependentRequired(schema) || ErrorDependentRequired(stack, context, schemaPath, instancePath, schema, value)) & +(!IsDependentSchemas(schema) || ErrorDependentSchemas(stack, context, schemaPath, instancePath, schema, value)) & +(!IsPatternProperties(schema) || ErrorPatternProperties(stack, context, schemaPath, instancePath, schema, value)) & +(!IsProperties(schema) || ErrorProperties(stack, context, schemaPath, instancePath, schema, value)) & +(!IsPropertyNames(schema) || ErrorPropertyNames(stack, context, schemaPath, instancePath, schema, value)) & +(!IsMinProperties(schema) || ErrorMinProperties(stack, context, schemaPath, instancePath, schema, value)) & +(!IsMaxProperties(schema) || ErrorMaxProperties(stack, context, schemaPath, instancePath, schema, value)))) & +(!guard_exports.IsArray(value) || !!(+(!IsAdditionalItems(schema) || ErrorAdditionalItems(stack, context, schemaPath, instancePath, schema, value)) & +(!IsContains(schema) || ErrorContains(stack, context, schemaPath, instancePath, schema, value)) & +(!IsItems(schema) || ErrorItems(stack, context, schemaPath, instancePath, schema, value)) & +(!IsMaxContains(schema) || ErrorMaxContains(stack, context, schemaPath, instancePath, schema, value)) & +(!IsMaxItems(schema) || ErrorMaxItems(stack, context, schemaPath, instancePath, schema, value)) & +(!IsMinContains(schema) || ErrorMinContains(stack, context, schemaPath, instancePath, schema, value)) & +(!IsMinItems(schema) || ErrorMinItems(stack, context, schemaPath, instancePath, schema, value)) & +(!IsPrefixItems(schema) || ErrorPrefixItems(stack, context, schemaPath, instancePath, schema, value)) & +(!IsUniqueItems(schema) || ErrorUniqueItems(stack, context, schemaPath, instancePath, schema, value)))) & +(!guard_exports.IsString(value) || !!(+(!IsMaxLength3(schema) || ErrorMaxLength(stack, context, schemaPath, instancePath, schema, value)) & +(!IsMinLength3(schema) || ErrorMinLength(stack, context, schemaPath, instancePath, schema, value)) & +(!IsFormat(schema) || ErrorFormat(stack, context, schemaPath, instancePath, schema, value)) & +(!IsPattern(schema) || ErrorPattern(stack, context, schemaPath, instancePath, schema, value)))) & +(!(guard_exports.IsNumber(value) || guard_exports.IsBigInt(value)) || !!(+(!IsExclusiveMaximum(schema) || ErrorExclusiveMaximum(stack, context, schemaPath, instancePath, schema, value)) & +(!IsExclusiveMinimum(schema) || ErrorExclusiveMinimum(stack, context, schemaPath, instancePath, schema, value)) & +(!IsMaximum(schema) || ErrorMaximum(stack, context, schemaPath, instancePath, schema, value)) & +(!IsMinimum(schema) || ErrorMinimum(stack, context, schemaPath, instancePath, schema, value)) & +(!IsMultipleOf2(schema) || ErrorMultipleOf(stack, context, schemaPath, instancePath, schema, value)))) & +(!IsRef2(schema) || ErrorRef(stack, context, schemaPath, instancePath, schema, value)) & +(!IsRecursiveRef(schema) || ErrorRecursiveRef(stack, context, schemaPath, instancePath, schema, value)) & +(!IsDynamicRef(schema) || ErrorDynamicRef(stack, context, schemaPath, instancePath, schema, value)) & +(!IsConst(schema) || ErrorConst(stack, context, schemaPath, instancePath, schema, value)) & +(!IsEnum2(schema) || ErrorEnum(stack, context, schemaPath, instancePath, schema, value)) & +(!IsIf(schema) || ErrorIf(stack, context, schemaPath, instancePath, schema, value)) & +(!IsNot(schema) || ErrorNot(stack, context, schemaPath, instancePath, schema, value)) & +(!IsAllOf(schema) || ErrorAllOf(stack, context, schemaPath, instancePath, schema, value)) & +(!IsAnyOf(schema) || ErrorAnyOf(stack, context, schemaPath, instancePath, schema, value)) & +(!IsOneOf(schema) || ErrorOneOf(stack, context, schemaPath, instancePath, schema, value)) & +(!IsUnevaluatedItems(schema) || (!guard_exports.IsArray(value) || ErrorUnevaluatedItems(stack, context, schemaPath, instancePath, schema, value))) & +(!IsUnevaluatedProperties(schema) || (!guard_exports.IsObject(value) || ErrorUnevaluatedProperties(stack, context, schemaPath, instancePath, schema, value)))) && (!IsRefine2(schema) || ErrorRefine(stack, context, schemaPath, instancePath, schema, value));
+  stack.Pop(schema);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/schema/resolve/resolve.mjs
+var resolve_exports = {};
+__export(resolve_exports, {
+  Base: () => Base2,
+  DefaultBase: () => DefaultBase,
+  DynamicRef: () => DynamicRef,
+  Ref: () => Ref2,
+  ResolveDynamicRef: () => ResolveDynamicRef,
+  ResolveRecursiveRef: () => ResolveRecursiveRef,
+  ResolveRef: () => ResolveRef,
+  Resource: () => Resource
+});
+
+// ../pi/node_modules/typebox/build/schema/pointer/pointer.mjs
+var pointer_exports = {};
+__export(pointer_exports, {
+  Delete: () => Delete,
+  Get: () => Get4,
+  Has: () => Has2,
+  Indices: () => Indices,
+  Set: () => Set4
+});
+function AssertNotRoot(indices) {
+  if (indices.length === 0)
+    throw Error("Cannot set root");
+}
+function AssertCanSet(value) {
+  if (!guard_exports.IsObject(value))
+    throw Error("Cannot set value");
+}
+function AssertIndex(index) {
+  if (guard_exports.IsUnsafePropertyKey(index))
+    throw Error("Pointer contains unsafe property key");
+}
+function AssertIndices(indices) {
+  for (const index of indices)
+    AssertIndex(index);
+}
+function IsNumericIndex(index) {
+  return /^(0|[1-9]\d*)$/.test(index);
+}
+function TakeIndexRight(indices) {
+  return [
+    indices.slice(0, indices.length - 1),
+    indices.slice(indices.length - 1)[0]
+  ];
+}
+function HasIndex(index, value) {
+  return guard_exports.IsObject(value) && guard_exports.HasPropertyKey(value, index);
+}
+function GetIndex(index, value) {
+  return guard_exports.IsObject(value) && !guard_exports.IsUnsafePropertyKey(index) ? value[index] : void 0;
+}
+function GetIndices(indices, value) {
+  return indices.reduce((value2, index) => GetIndex(index, value2), value);
+}
+function Indices(pointer) {
+  if (guard_exports.IsEqual(pointer.length, 0))
+    return [];
+  const indices = pointer.split("/").map((index) => index.replace(/~1/g, "/").replace(/~0/g, "~"));
+  return indices.length > 0 && indices[0] === "" ? indices.slice(1) : indices;
+}
+function Has2(value, pointer) {
+  let current = value;
+  return Indices(pointer).every((index) => {
+    if (!HasIndex(index, current))
+      return false;
+    current = current[index];
+    return true;
+  });
+}
+function Get4(value, pointer) {
+  const indices = Indices(pointer);
+  return GetIndices(indices, value);
+}
+function Set4(value, pointer, next) {
+  const indices = Indices(pointer);
+  AssertNotRoot(indices);
+  AssertIndices(indices);
+  const [head2, index] = TakeIndexRight(indices);
+  const parent = GetIndices(head2, value);
+  AssertCanSet(parent);
+  parent[index] = next;
+  return value;
+}
+function Delete(value, pointer) {
+  const indices = Indices(pointer);
+  AssertNotRoot(indices);
+  AssertIndices(indices);
+  const [head2, index] = TakeIndexRight(indices);
+  const parent = GetIndices(head2, value);
+  AssertCanSet(parent);
+  if (guard_exports.IsArray(parent) && IsNumericIndex(index)) {
+    parent.splice(+index, 1);
+  } else {
+    delete parent[index];
+  }
+  return value;
+}
+
+// ../pi/node_modules/typebox/build/schema/resolve/resolve.mjs
+var DefaultBase = "https://json-schema.org";
+function FindDynamicAnchor(schema, name2) {
+  if (guard_exports.IsObject(schema) && IsDynamicAnchor(schema) && guard_exports.IsEqual(schema.$dynamicAnchor, name2)) {
+    return schema;
+  }
+  if (guard_exports.IsObject(schema)) {
+    for (const key of guard_exports.Keys(schema)) {
+      const result = FindDynamicAnchor(schema[key], name2);
+      if (result)
+        return result;
+    }
+  }
+  return void 0;
+}
+function FindBase(schema, base, target) {
+  if (guard_exports.IsEqual(schema, target))
+    return base.href;
+  const nextBase = IsSchemaObject2(schema) && IsId(schema) ? new URL(schema.$id, base.href) : base;
+  if (guard_exports.IsArray(schema)) {
+    for (const item of schema) {
+      const result = FindBase(item, nextBase, target);
+      if (!guard_exports.IsUndefined(result))
+        return result;
+    }
+  } else if (guard_exports.IsObject(schema)) {
+    for (const key of guard_exports.Keys(schema)) {
+      const result = FindBase(schema[key], nextBase, target);
+      if (!guard_exports.IsUndefined(result))
+        return result;
+    }
+  }
+  return void 0;
+}
+function MatchId(schema, base, ref) {
+  if (guard_exports.IsEqual(schema.$id, ref.hash))
+    return schema;
+  const absoluteRef = new URL(ref.href, base.href);
+  if (guard_exports.IsEqual(base.pathname, absoluteRef.pathname))
+    return ref.hash.startsWith("#") ? MatchHash(schema, ref) : schema;
+  return void 0;
+}
+function MatchAnchor(schema, base, ref) {
+  const absoluteAnchor = new URL(`#${schema.$anchor}`, base.href);
+  const absoluteRef = new URL(ref.href, base.href);
+  return guard_exports.IsEqual(absoluteAnchor.href, absoluteRef.href) ? schema : void 0;
+}
+function MatchDynamicAnchor(schema, base, ref) {
+  const absoluteAnchor = new URL(`#${schema.$dynamicAnchor}`, base.href);
+  const absoluteRef = new URL(ref.href, base.href);
+  const isMatch = guard_exports.IsEqual(absoluteAnchor.href, absoluteRef.href);
+  return isMatch ? schema : void 0;
+}
+function MatchHash(schema, ref) {
+  if (ref.href.endsWith("#"))
+    return schema;
+  if (!ref.hash.startsWith("#"))
+    return void 0;
+  const fragment = decodeURIComponent(ref.hash.slice(1));
+  if (!fragment.startsWith("/"))
+    return void 0;
+  const result = pointer_exports.Get(schema, fragment);
+  return result;
+}
+function Match4(schema, base, ref) {
+  if (IsId(schema)) {
+    const result = MatchId(schema, base, ref);
+    if (!guard_exports.IsUndefined(result))
+      return result;
+  }
+  if (IsAnchor(schema)) {
+    const result = MatchAnchor(schema, base, ref);
+    if (!guard_exports.IsUndefined(result))
+      return result;
+  }
+  if (IsDynamicAnchor(schema)) {
+    const result = MatchDynamicAnchor(schema, base, ref);
+    if (!guard_exports.IsUndefined(result))
+      return result;
+  }
+  return MatchHash(schema, ref);
+}
+function FromArray6(schema, base, ref) {
+  return schema.reduce((result, item) => {
+    const match = FromValue3(item, base, ref);
+    return !guard_exports.IsUndefined(match) ? match : result;
+  }, void 0);
+}
+function SkipProperty(key) {
+  return guard_exports.IsEqual(key, "const") || guard_exports.IsEqual(key, "enum");
+}
+function FromObject10(schema, base, ref) {
+  return guard_exports.Keys(schema).reduce((result, key) => {
+    if (SkipProperty(key))
+      return result;
+    const match = FromValue3(schema[key], base, ref);
+    return !guard_exports.IsUndefined(match) ? match : result;
+  }, void 0);
+}
+function FromValue3(schema, base, ref) {
+  const nextBase = IsSchemaObject2(schema) && IsId(schema) ? new URL(schema.$id, base.href) : base;
+  if (IsSchemaObject2(schema)) {
+    const result = Match4(schema, nextBase, ref);
+    if (!guard_exports.IsUndefined(result))
+      return result;
+  }
+  if (guard_exports.IsArray(schema))
+    return FromArray6(schema, nextBase, ref);
+  if (guard_exports.IsObject(schema))
+    return FromObject10(schema, nextBase, ref);
+  return void 0;
+}
+function Base2(schema, base, target) {
+  return FindBase(schema, new URL(base || ".", DefaultBase), target);
+}
+function Resource(context, schema, base, ref) {
+  const result = Ref2(context, schema, base, ref, false);
+  return IsSchemaObject2(result) && IsId(result) ? result : void 0;
+}
+function CanonicalHref(url) {
+  return url.href.split("#")[0];
+}
+function RefContext(context, ref) {
+  return guard_exports.HasPropertyKey(context, ref) ? context[ref] : void 0;
+}
+function RefLocal(schema, base, ref) {
+  return FromValue3(schema, base, ref);
+}
+function RefRemote(context, base, ref) {
+  const canonicalHref = CanonicalHref(ref);
+  if (guard_exports.IsEqual(canonicalHref, CanonicalHref(base)))
+    return void 0;
+  if (!guard_exports.HasPropertyKey(context, canonicalHref))
+    return void 0;
+  const remoteSchema = context[canonicalHref];
+  const remoteBase = IsSchemaObject2(remoteSchema) && IsId(remoteSchema) ? new URL(remoteSchema.$id, canonicalHref) : new URL(canonicalHref);
+  const result = guard_exports.IsEqual(ref.hash, "") ? remoteSchema : FromValue3(remoteSchema, remoteBase, ref);
+  return result;
+}
+function LegacyRetrievedResource(root, lexicalSchema, referenceBase, ref, schema) {
+  if (!ref.$ref.startsWith("#"))
+    return void 0;
+  if (guard_exports.HasPropertyKey(root, "$schema"))
+    return void 0;
+  const targetBase = Base2(lexicalSchema, referenceBase, schema);
+  if (guard_exports.IsUndefined(targetBase) || guard_exports.IsEqual(targetBase, referenceBase))
+    return void 0;
+  return { target: schema, base: targetBase, root: lexicalSchema };
+}
+function RemoteRetrievedResource(context, canonical, schema) {
+  const remoteRoot = context[canonical];
+  if (!IsSchemaObject2(remoteRoot))
+    return void 0;
+  return { target: schema, base: canonical, root: remoteRoot };
+}
+function FindRetrievedResource(stackframe, ref, schema, canonical, isRemote) {
+  const remote = isRemote ? RemoteRetrievedResource(stackframe.context, canonical, schema) : void 0;
+  if (!guard_exports.IsUndefined(remote))
+    return remote;
+  return LegacyRetrievedResource(stackframe.root, stackframe.lexicalSchema, stackframe.referenceBase, ref, schema);
+}
+function FindResolvedResource(context, root, referenceBase, canonical, schema, ids) {
+  if (IsId(schema))
+    return void 0;
+  const resource = Resource(context, root, referenceBase, canonical);
+  if (!resource || ids.includes(resource))
+    return void 0;
+  return { target: schema, resource };
+}
+function Ref2(remotes, schema, base, ref, applySchemaId = true) {
+  const initialBase = new URL(base || ".", DefaultBase);
+  const resolvedBase = applySchemaId && IsId(schema) ? new URL(schema.$id, initialBase) : initialBase;
+  const initialRef = new URL(ref, resolvedBase.href);
+  return RefContext(remotes, ref) ?? RefLocal(schema, resolvedBase, initialRef) ?? RefRemote(remotes, resolvedBase, initialRef);
+}
+function DynamicRef(context, root, base, schema, dynamicRef, dynamicAnchors) {
+  const initialBase = new URL(base || ".", DefaultBase);
+  const fragmentRoot = dynamicRef.$dynamicRef.startsWith("#") ? schema : root;
+  const fragmentTarget = Ref2(context, fragmentRoot, base, dynamicRef.$dynamicRef, false);
+  if (guard_exports.IsUndefined(fragmentTarget)) {
+    const fragment2 = new URL(dynamicRef.$dynamicRef, initialBase).hash;
+    if (!fragment2.startsWith("#/") && fragment2.startsWith("#")) {
+      const name2 = decodeURIComponent(fragment2.slice(1));
+      const anchorTarget2 = dynamicAnchors.find((anchor) => guard_exports.IsEqual(anchor.$dynamicAnchor, name2)) ?? FindDynamicAnchor(root, name2);
+      return anchorTarget2;
+    }
+    return void 0;
+  }
+  if (!IsSchemaObject2(fragmentTarget) || !IsDynamicAnchor(fragmentTarget))
+    return fragmentTarget;
+  const fragment = new URL(dynamicRef.$dynamicRef, initialBase).hash;
+  if (fragment.startsWith("#/"))
+    return fragmentTarget;
+  const anchorTarget = dynamicAnchors.find((anchor) => guard_exports.IsEqual(anchor.$dynamicAnchor, fragmentTarget.$dynamicAnchor));
+  return anchorTarget ?? fragmentTarget;
+}
+function ResolveRef(stackframe, ref) {
+  const source = stackframe.inRetrievedFrame ? stackframe.lexicalSchema : stackframe.root;
+  const refRoot = ref.$ref.startsWith("#") ? stackframe.lexicalSchema : source;
+  const schema = Ref2(stackframe.context, refRoot, stackframe.referenceBase, ref.$ref, false);
+  if (!schema || !IsSchemaObject2(schema))
+    return { schema };
+  const canonical = new URL(ref.$ref, stackframe.referenceBase).href.split("#")[0];
+  const isRemote = !guard_exports.IsEqual(canonical, stackframe.resourceBase);
+  const retrievedResource = FindRetrievedResource(stackframe, ref, schema, canonical, isRemote);
+  const resolvedResource = isRemote ? FindResolvedResource(stackframe.context, stackframe.root, stackframe.referenceBase, canonical, schema, stackframe.ids) : void 0;
+  return { schema, retrievedResource, resolvedResource };
+}
+function ResolveRecursiveRef(stackframe, recursiveRef) {
+  const refRoot = IsRecursiveAnchorTrue(stackframe.lexicalSchema) ? stackframe.recursiveAnchors[0] : stackframe.lexicalSchema;
+  return Ref2(stackframe.context, refRoot, stackframe.lexicalBase, recursiveRef.$recursiveRef, false);
+}
+function ResolveDynamicRef(stackframe, dynamicRef) {
+  return DynamicRef(stackframe.context, stackframe.root, stackframe.lexicalBase, stackframe.lexicalSchema, dynamicRef, stackframe.dynamicAnchors);
+}
+
+// ../pi/node_modules/typebox/build/schema/engine/_stack.mjs
+var __classPrivateFieldGet = function(receiver, state, kind, f) {
+  if (kind === "a" && !f) throw new TypeError("Private accessor was defined without a getter");
+  if (typeof state === "function" ? receiver !== state || !f : !state.has(receiver)) throw new TypeError("Cannot read private member from an object whose class did not declare it");
+  return kind === "m" ? f : kind === "a" ? f.call(receiver) : f ? f.value : state.get(receiver);
+};
+var _Stack_instances;
+var _Stack_StackFrame;
+var _Stack_ApplyRefResult;
+var _Stack_BuildBase;
+var _Stack_ResourceBaseURL;
+var _Stack_ReferenceBaseURL;
+var _Stack_LexicalSchema;
+var _Stack_RegisterResourceAnchorArray;
+var _Stack_UnregisterResourceAnchorArray;
+var _Stack_RegisterResourceAnchors;
+var _Stack_UnregisterResourceAnchors;
+var _Stack_RegisterResource;
+var _Stack_UnregisterResource;
+var _Stack_EnterResolvedResource;
+var _Stack_ExitResolvedResource;
+var Stack = class {
+  constructor(context, schema) {
+    _Stack_instances.add(this);
+    this.context = context;
+    this.schema = schema;
+    this.ids = [];
+    this.resourceIds = [];
+    this.anchors = [];
+    this.recursiveAnchors = [];
+    this.dynamicAnchors = [];
+    this.retrievedResources = /* @__PURE__ */ new Map();
+    this.retrievedFrames = [];
+    this.resolvedResources = /* @__PURE__ */ new Map();
+    this.pendingResource = true;
+  }
+  // ----------------------------------------------------------------
+  // LexicalBaseURL
+  // ----------------------------------------------------------------
+  LexicalBaseURL() {
+    return __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_BuildBase).call(this, this.ids);
+  }
+  // ----------------------------------------------------------------
+  // Push
+  // ----------------------------------------------------------------
+  Push(schema) {
+    if (!IsSchemaObject2(schema))
+      return;
+    if (IsId(schema))
+      __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_RegisterResource).call(this, schema);
+    if (IsAnchor(schema))
+      this.anchors.push(schema);
+    if (IsRecursiveAnchorTrue(schema))
+      this.recursiveAnchors.push(schema);
+    if (IsDynamicAnchor(schema))
+      this.dynamicAnchors.push(schema);
+    const retrievedResource = this.retrievedResources.get(schema);
+    if (retrievedResource) {
+      this.retrievedFrames.push({
+        schema: retrievedResource.root,
+        base: retrievedResource.base,
+        idDepth: this.ids.length,
+        resourceDepth: this.resourceIds.length
+      });
+    }
+  }
+  // ----------------------------------------------------------------
+  // Pop
+  // ----------------------------------------------------------------
+  Pop(schema) {
+    if (!IsSchemaObject2(schema))
+      return;
+    if (IsId(schema))
+      __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_UnregisterResource).call(this, schema);
+    if (IsAnchor(schema))
+      this.anchors.pop();
+    if (IsRecursiveAnchorTrue(schema))
+      this.recursiveAnchors.pop();
+    if (IsDynamicAnchor(schema))
+      this.dynamicAnchors.pop();
+    if (this.retrievedResources.has(schema))
+      this.retrievedFrames.pop();
+    __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_ExitResolvedResource).call(this, schema);
+  }
+  // ----------------------------------------------------------------
+  // Ref
+  // ----------------------------------------------------------------
+  Ref(ref) {
+    const result = resolve_exports.ResolveRef(__classPrivateFieldGet(this, _Stack_instances, "m", _Stack_StackFrame).call(this), ref);
+    __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_ApplyRefResult).call(this, result);
+    return result.schema;
+  }
+  // ----------------------------------------------------------------
+  // RecursiveRef
+  // ----------------------------------------------------------------
+  RecursiveRef(recursiveRef) {
+    const result = resolve_exports.ResolveRecursiveRef(__classPrivateFieldGet(this, _Stack_instances, "m", _Stack_StackFrame).call(this), recursiveRef);
+    if (result)
+      this.pendingResource = true;
+    return result;
+  }
+  // ----------------------------------------------------------------
+  // DynamicRef
+  // ----------------------------------------------------------------
+  DynamicRef(dynamicRef) {
+    const result = resolve_exports.ResolveDynamicRef(__classPrivateFieldGet(this, _Stack_instances, "m", _Stack_StackFrame).call(this), dynamicRef);
+    if (result)
+      this.pendingResource = true;
+    return result;
+  }
+};
+_Stack_instances = /* @__PURE__ */ new WeakSet(), _Stack_StackFrame = function _Stack_StackFrame2() {
+  return {
+    context: this.context,
+    root: this.schema,
+    ids: this.ids,
+    lexicalSchema: __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_LexicalSchema).call(this),
+    lexicalBase: this.LexicalBaseURL(),
+    referenceBase: __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_ReferenceBaseURL).call(this),
+    resourceBase: __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_ResourceBaseURL).call(this),
+    recursiveAnchors: this.recursiveAnchors,
+    dynamicAnchors: this.dynamicAnchors,
+    inRetrievedFrame: this.retrievedFrames.length > 0
+  };
+}, _Stack_ApplyRefResult = function _Stack_ApplyRefResult2(result) {
+  if (!guard_exports.IsUndefined(result.schema))
+    this.pendingResource = true;
+  if (!guard_exports.IsUndefined(result.resolvedResource)) {
+    __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_EnterResolvedResource).call(this, result.resolvedResource.target, result.resolvedResource.resource);
+  }
+  if (!guard_exports.IsUndefined(result.retrievedResource)) {
+    this.retrievedResources.set(result.retrievedResource.target, {
+      base: result.retrievedResource.base,
+      root: result.retrievedResource.root
+    });
+  }
+}, _Stack_BuildBase = function _Stack_BuildBase2(stack) {
+  const frame = this.retrievedFrames[this.retrievedFrames.length - 1];
+  const base = frame ? new URL(frame.base) : new URL(resolve_exports.DefaultBase);
+  const scoped = frame ? stack.slice(frame.idDepth) : stack;
+  return scoped.reduce((result, schema) => new URL(schema.$id, result), base).href;
+}, _Stack_ResourceBaseURL = function _Stack_ResourceBaseURL2() {
+  const frame = this.retrievedFrames[this.retrievedFrames.length - 1];
+  if (!frame)
+    return __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_BuildBase).call(this, this.resourceIds);
+  return this.resourceIds.slice(frame.resourceDepth).reduce((result, schema) => new URL(schema.$id, result), new URL(frame.base)).href;
+}, _Stack_ReferenceBaseURL = function _Stack_ReferenceBaseURL2() {
+  if (this.retrievedFrames.length > 0)
+    return __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_ResourceBaseURL).call(this);
+  const lexical = this.ids[this.ids.length - 1];
+  if (lexical && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(lexical.$id))
+    return this.LexicalBaseURL();
+  return __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_ResourceBaseURL).call(this);
+}, _Stack_LexicalSchema = function _Stack_LexicalSchema2() {
+  const frame = this.retrievedFrames[this.retrievedFrames.length - 1];
+  if (frame)
+    return this.ids.length > frame.idDepth ? this.ids[this.ids.length - 1] : frame.schema;
+  return this.ids.length > 0 ? this.ids[this.ids.length - 1] : this.schema;
+}, _Stack_RegisterResourceAnchorArray = function _Stack_RegisterResourceAnchorArray2(schema) {
+  schema.forEach((schema2) => __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_RegisterResourceAnchors).call(this, schema2, false));
+}, _Stack_UnregisterResourceAnchorArray = function _Stack_UnregisterResourceAnchorArray2(schema) {
+  schema.forEach((schema2) => __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_UnregisterResourceAnchors).call(this, schema2, false));
+}, _Stack_RegisterResourceAnchors = function _Stack_RegisterResourceAnchors2(schema, isRoot = true) {
+  if (IsSchemaBoolean(schema))
+    return;
+  if (guard_exports.IsArray(schema))
+    return __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_RegisterResourceAnchorArray).call(this, schema);
+  if (!IsSchemaObject2(schema))
+    return;
+  const current = schema;
+  if (!isRoot && IsId(current))
+    return;
+  if (!isRoot && IsDynamicAnchor(current))
+    this.dynamicAnchors.push(current);
+  for (const key of guard_exports.Keys(current))
+    __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_RegisterResourceAnchors2).call(this, current[key], false);
+}, _Stack_UnregisterResourceAnchors = function _Stack_UnregisterResourceAnchors2(schema, isRoot = true) {
+  if (IsSchemaBoolean(schema))
+    return;
+  if (guard_exports.IsArray(schema))
+    return __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_UnregisterResourceAnchorArray).call(this, schema);
+  if (!IsSchemaObject2(schema))
+    return;
+  const current = schema;
+  if (!isRoot && IsId(current))
+    return;
+  if (!isRoot && IsDynamicAnchor(current))
+    this.dynamicAnchors.pop();
+  for (const key of guard_exports.Keys(current))
+    __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_UnregisterResourceAnchors2).call(this, current[key], false);
+}, _Stack_RegisterResource = function _Stack_RegisterResource2(schema) {
+  this.ids.push(schema);
+  const isResource = this.pendingResource;
+  this.pendingResource = false;
+  if (isResource)
+    this.resourceIds.push(schema);
+  __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_RegisterResourceAnchors).call(this, schema, true);
+}, _Stack_UnregisterResource = function _Stack_UnregisterResource2(schema) {
+  this.ids.pop();
+  const isResource = this.resourceIds.length > 0 && guard_exports.IsEqual(this.resourceIds[this.resourceIds.length - 1], schema);
+  if (isResource)
+    this.resourceIds.pop();
+  __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_UnregisterResourceAnchors).call(this, schema, true);
+}, _Stack_EnterResolvedResource = function _Stack_EnterResolvedResource2(target, resource) {
+  __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_RegisterResource).call(this, resource);
+  this.resolvedResources.set(target, resource);
+}, _Stack_ExitResolvedResource = function _Stack_ExitResolvedResource2(target) {
+  if (!this.resolvedResources.has(target))
+    return;
+  const resource = this.resolvedResources.get(target);
+  __classPrivateFieldGet(this, _Stack_instances, "m", _Stack_UnregisterResource).call(this, resource);
+  this.resolvedResources.delete(target);
+};
+
+// ../pi/node_modules/typebox/build/schema/errors.mjs
+function Errors(...args2) {
+  const [context, schema, value] = arguments_exports.Match(args2, {
+    3: (context2, schema2, value2) => [context2, schema2, value2],
+    2: (schema2, value2) => [{}, schema2, value2]
+  });
+  const stack = new Stack(context, schema);
+  const errorContext = new ErrorContext();
+  const result = ErrorSchema(stack, errorContext, "#", "", schema, value);
+  const errors = errorContext.GetErrors();
+  const locale2 = Get2();
+  const localized = errors.map((error) => ({ ...error, message: locale2(error) }));
+  return [result, localized];
+}
+
+// ../pi/node_modules/typebox/build/schema/check.mjs
+function Check(...args2) {
+  const [context, schema, value] = arguments_exports.Match(args2, {
+    3: (context2, schema2, value2) => [context2, schema2, value2],
+    2: (schema2, value2) => [{}, schema2, value2]
+  });
+  const stack = new Stack(context, schema);
+  const checkContext = new CheckContext();
+  return CheckSchema(stack, checkContext, schema, value);
+}
+
+// ../pi/node_modules/typebox/build/value/check/check.mjs
+function Check2(...args2) {
+  const [context, type, value] = arguments_exports.Match(args2, {
+    3: (context2, type2, value2) => [context2, type2, value2],
+    2: (type2, value2) => [{}, type2, value2]
+  });
+  return Check(context, type, value);
+}
+
+// ../pi/node_modules/typebox/build/value/errors/errors.mjs
+function Errors2(...args2) {
+  const [context, type, value] = arguments_exports.Match(args2, {
+    3: (context2, type2, value2) => [context2, type2, value2],
+    2: (type2, value2) => [{}, type2, value2]
+  });
+  const [_, errors] = Errors(context, type, value);
+  return errors;
+}
+
+// ../pi/node_modules/typebox/build/value/assert/assert.mjs
+var AssertError = class extends Error {
+  constructor(source, value, errors) {
+    super(source);
+    Object.defineProperty(this, "cause", {
+      value: { source, errors, value },
+      writable: false,
+      configurable: false,
+      enumerable: false
+    });
+  }
+};
+function Assert(...args2) {
+  const [context, type, value] = arguments_exports.Match(args2, {
+    3: (context2, type2, value2) => [context2, type2, value2],
+    2: (type2, value2) => [{}, type2, value2]
+  });
+  const check = Check2(context, type, value);
+  if (!check)
+    throw new AssertError("Assert", value, Errors2(context, type, value));
+}
+
+// ../pi/node_modules/typebox/build/value/clean/from_array.mjs
+function FromArray7(context, type, value) {
+  if (!guard_exports.IsArray(value))
+    return value;
+  return value.map((value2) => FromType19(context, type.items, value2));
+}
+
+// ../pi/node_modules/typebox/build/value/clean/from_cyclic.mjs
+function FromCyclic6(context, type, value) {
+  return FromType19({ ...context, ...type.$defs }, Ref(type.$ref), value);
+}
+
+// ../pi/node_modules/typebox/build/value/clean/from_intersect.mjs
+function EvaluateIntersection(context, type) {
+  const additionalProperties = guard_exports.HasPropertyKey(type, "unevaluatedProperties") ? { additionalProperties: type.unevaluatedProperties } : {};
+  const instantiated = Instantiate(context, type);
+  const evaluated = Evaluate(instantiated);
+  return IsObject2(evaluated) ? With2(evaluated, additionalProperties) : evaluated;
+}
+function FromIntersect6(context, type, value) {
+  const evaluated = EvaluateIntersection(context, type);
+  return FromType19(context, evaluated, value);
+}
+
+// ../pi/node_modules/typebox/build/value/clean/additional.mjs
+function GetAdditionalProperties(type) {
+  const additionalProperties = guard_exports.HasPropertyKey(type, "additionalProperties") ? type.additionalProperties : void 0;
+  return additionalProperties;
+}
+
+// ../pi/node_modules/typebox/build/value/clean/from_object.mjs
+function FromObject11(context, type, value) {
+  if (!guard_exports.IsObject(value) || guard_exports.IsArray(value))
+    return value;
+  const additionalProperties = GetAdditionalProperties(type);
+  for (const key of guard_exports.Keys(value)) {
+    if (guard_exports.HasPropertyKey(type.properties, key)) {
+      value[key] = FromType19(context, type.properties[key], value[key]);
+      continue;
+    }
+    const unknownCheck = (
+      // 1. additionalProperties: true
+      guard_exports.IsBoolean(additionalProperties) && guard_exports.IsEqual(additionalProperties, true) || IsSchema(additionalProperties) && Check2(context, additionalProperties, value[key])
+    );
+    if (unknownCheck) {
+      value[key] = FromType19(context, additionalProperties, value[key]);
+      continue;
+    }
+    delete value[key];
+  }
+  return value;
+}
+
+// ../pi/node_modules/typebox/build/value/clean/from_record.mjs
+function FromRecord3(context, type, value) {
+  if (!guard_exports.IsObject(value))
+    return value;
+  const additionalProperties = GetAdditionalProperties(type);
+  const [recordPattern, recordValue] = [new RegExp(RecordPattern(type)), RecordValue(type)];
+  for (const key of guard_exports.Keys(value)) {
+    if (recordPattern.test(key)) {
+      value[key] = FromType19(context, recordValue, value[key]);
+      continue;
+    }
+    const unknownCheck = (
+      // 1. additionalProperties: true
+      guard_exports.IsBoolean(additionalProperties) && guard_exports.IsEqual(additionalProperties, true) || IsSchema(additionalProperties) && Check2(context, additionalProperties, value[key])
+    );
+    if (unknownCheck) {
+      value[key] = FromType19(context, additionalProperties, value[key]);
+      continue;
+    }
+    delete value[key];
+  }
+  return value;
+}
+
+// ../pi/node_modules/typebox/build/value/clean/from_ref.mjs
+function FromRef5(context, type, value) {
+  return guard_exports.HasPropertyKey(context, type.$ref) ? FromType19(context, context[type.$ref], value) : value;
+}
+
+// ../pi/node_modules/typebox/build/value/clean/from_tuple.mjs
+function FromTuple5(context, schema, value) {
+  if (!guard_exports.IsArray(value))
+    return value;
+  const length = Math.min(value.length, schema.items.length);
+  for (let index = 0; index < length; index++) {
+    value[index] = FromType19(context, schema.items[index], value[index]);
+  }
+  return guard_exports.IsGreaterThan(value.length, length) ? value.slice(0, length) : value;
+}
+
+// ../pi/node_modules/typebox/build/value/clone/clone.mjs
+function Clone2(value) {
+  return Clone(value);
+}
+
+// ../pi/node_modules/typebox/build/value/clean/from_union.mjs
+function FromUnion9(context, type, value) {
+  for (const schema of type.anyOf) {
+    const clean = FromType19(context, schema, Clone2(value));
+    if (Check2(context, schema, clean))
+      return clean;
+  }
+  return value;
+}
+
+// ../pi/node_modules/typebox/build/value/clean/from_type.mjs
+function FromType19(context, type, value) {
+  return IsArray2(type) ? FromArray7(context, type, value) : IsCyclic(type) ? FromCyclic6(context, type, value) : IsIntersect(type) ? FromIntersect6(context, type, value) : IsObject2(type) ? FromObject11(context, type, value) : IsRecord(type) ? FromRecord3(context, type, value) : IsRef(type) ? FromRef5(context, type, value) : IsTuple(type) ? FromTuple5(context, type, value) : IsUnion(type) ? FromUnion9(context, type, value) : value;
+}
+
+// ../pi/node_modules/typebox/build/value/shared/union_priority_sort.mjs
+function Modifiers(type, next) {
+  for (const key of guard_default.Keys(type)) {
+    if (guard_default.HasPropertyKey(next, key))
+      continue;
+    next[key] = type[key];
+  }
+  return next;
+}
+function FromProperties4(properties) {
+  const result = {};
+  for (const key of guard_default.Keys(properties))
+    result[key] = FromType20(properties[key]);
+  return result;
+}
+function FromPriorityTypes(types) {
+  return FromTypes6(Priority(types));
+}
+function FromTypes6(types) {
+  return types.map((type) => FromType20(type));
+}
+function FromType20(type) {
+  const next = IsArray2(type) ? _Array_(FromType20(type.items), ArrayOptions(type)) : IsIntersect(type) ? Intersect(FromTypes6(type.allOf)) : IsUnion(type) ? Union(FromPriorityTypes(type.anyOf)) : IsObject2(type) ? _Object_(FromProperties4(type.properties)) : IsRecord(type) ? Record(RecordKey(type), FromType20(RecordValue(type))) : IsTuple(type) ? Tuple(FromTypes6(type.items)) : type;
+  return Modifiers(type, next);
+}
+function UnionPrioritySort(type) {
+  const result = FromType20(type);
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/value/clean/clean.mjs
+function Clean(...args2) {
+  const [context, type, value] = arguments_exports.Match(args2, {
+    3: (context2, type2, value2) => [context2, type2, value2],
+    2: (type2, value2) => [{}, type2, value2]
+  });
+  const sorted = settings_exports.Get().unionPrioritySort ? UnionPrioritySort(type) : type;
+  return FromType19(context, sorted, value);
+}
+
+// ../pi/node_modules/typebox/build/value/convert/try/try.mjs
+var try_exports = {};
+__export(try_exports, {
+  Fail: () => Fail,
+  IsOk: () => IsOk,
+  Ok: () => Ok,
+  TryArray: () => TryArray,
+  TryBigInt: () => TryBigInt,
+  TryBoolean: () => TryBoolean,
+  TryNull: () => TryNull,
+  TryNumber: () => TryNumber,
+  TryString: () => TryString,
+  TryUndefined: () => TryUndefined
+});
+
+// ../pi/node_modules/typebox/build/value/convert/try/try_result.mjs
+function IsOk(value) {
+  return guard_exports.IsObject(value) && guard_exports.HasPropertyKey(value, "value");
+}
+function Ok(value) {
+  return { value };
+}
+function Fail() {
+  return void 0;
+}
+
+// ../pi/node_modules/typebox/build/value/convert/try/try_array.mjs
+function TryArray(value) {
+  return guard_exports.IsArray(value) ? Ok(value) : Ok([value]);
+}
+
+// ../pi/node_modules/typebox/build/value/convert/try/try_bigint.mjs
+function FromBoolean2(value) {
+  return guard_exports.IsEqual(value, true) ? Ok(BigInt(1)) : Ok(BigInt(0));
+}
+var bigintPattern = /^-?(0|[1-9]\d*)n$/;
+var decimalPattern = /^-?(0|[1-9]\d*)\.\d+$/;
+var integerPattern = /^-?(0|[1-9]\d*)$/;
+function IsStringBigIntLike(value) {
+  return bigintPattern.test(value);
+}
+function IsStringDecimalLike(value) {
+  return decimalPattern.test(value);
+}
+function IsStringIntegerLike(value) {
+  return integerPattern.test(value);
+}
+function FromString2(value) {
+  const lowercase = value.toLowerCase();
+  return IsStringBigIntLike(value) ? Ok(BigInt(value.slice(0, value.length - 1))) : IsStringDecimalLike(value) ? Ok(BigInt(value.split(".")[0])) : IsStringIntegerLike(value) ? Ok(BigInt(value)) : guard_exports.IsEqual(lowercase, "false") ? Ok(BigInt(0)) : guard_exports.IsEqual(lowercase, "true") ? Ok(BigInt(1)) : Fail();
+}
+function TryBigInt(value) {
+  return guard_exports.IsBigInt(value) ? Ok(value) : guard_exports.IsBoolean(value) ? FromBoolean2(value) : guard_exports.IsNumber(value) ? Ok(BigInt(Math.trunc(value))) : guard_exports.IsNull(value) ? Ok(BigInt(0)) : guard_exports.IsString(value) ? FromString2(value) : guard_exports.IsUndefined(value) ? Ok(BigInt(0)) : Fail();
+}
+
+// ../pi/node_modules/typebox/build/value/convert/try/try_boolean.mjs
+function FromBigInt2(value) {
+  return guard_exports.IsEqual(value, BigInt(0)) ? Ok(false) : guard_exports.IsEqual(value, BigInt(1)) ? Ok(true) : Fail();
+}
+function FromNumber2(value) {
+  return guard_exports.IsEqual(value, 0) ? Ok(false) : guard_exports.IsEqual(value, 1) ? Ok(true) : Fail();
+}
+function FromString3(value) {
+  return guard_exports.IsEqual(value.toLowerCase(), "false") ? Ok(false) : guard_exports.IsEqual(value.toLowerCase(), "true") ? Ok(true) : guard_exports.IsEqual(value, "0") ? Ok(false) : guard_exports.IsEqual(value, "1") ? Ok(true) : Fail();
+}
+function TryBoolean(value) {
+  return guard_exports.IsBigInt(value) ? FromBigInt2(value) : guard_exports.IsBoolean(value) ? Ok(value) : guard_exports.IsNumber(value) ? FromNumber2(value) : guard_exports.IsNull(value) ? Ok(false) : guard_exports.IsString(value) ? FromString3(value) : guard_exports.IsUndefined(value) ? Ok(false) : Fail();
+}
+
+// ../pi/node_modules/typebox/build/value/convert/try/try_null.mjs
+function FromBigInt3(value) {
+  return guard_exports.IsEqual(value, BigInt(0)) ? Ok(null) : Fail();
+}
+function FromBoolean3(value) {
+  return guard_exports.IsEqual(value, false) ? Ok(null) : Fail();
+}
+function FromNumber3(value) {
+  return guard_exports.IsEqual(value, 0) ? Ok(null) : Fail();
+}
+function FromString4(value) {
+  const lowercase = value.toLowerCase();
+  const predicate = guard_exports.IsEqual(lowercase, "undefined") || guard_exports.IsEqual(lowercase, "null") || guard_exports.IsEqual(value, "") || guard_exports.IsEqual(value, "0");
+  return predicate ? Ok(null) : Fail();
+}
+function TryNull(value) {
+  return guard_exports.IsBigInt(value) ? FromBigInt3(value) : guard_exports.IsBoolean(value) ? FromBoolean3(value) : guard_exports.IsNumber(value) ? FromNumber3(value) : guard_exports.IsNull(value) ? Ok(null) : guard_exports.IsString(value) ? FromString4(value) : guard_exports.IsUndefined(value) ? Ok(null) : Fail();
+}
+
+// ../pi/node_modules/typebox/build/value/convert/try/try_number.mjs
+var maxBigInt = BigInt(Number.MAX_SAFE_INTEGER);
+var minBigInt = BigInt(Number.MIN_SAFE_INTEGER);
+function FromBigInt4(value) {
+  return value <= maxBigInt && value >= minBigInt ? Ok(Number(value)) : Fail();
+}
+function FromBoolean4(value) {
+  return Ok(value ? 1 : 0);
+}
+function FromString5(value) {
+  const coerced = +value;
+  if (guard_exports.IsNumber(coerced))
+    return Ok(coerced);
+  const lowercase = value.toLowerCase();
+  if (guard_exports.IsEqual(lowercase, "false"))
+    return Ok(0);
+  if (guard_exports.IsEqual(lowercase, "true"))
+    return Ok(1);
+  const result = TryBigInt(value);
+  if (IsOk(result))
+    return result.value <= maxBigInt && result.value >= minBigInt ? Ok(Number(result.value)) : Fail();
+  return Fail();
+}
+function TryNumber(value) {
+  return guard_exports.IsBigInt(value) ? FromBigInt4(value) : guard_exports.IsBoolean(value) ? FromBoolean4(value) : guard_exports.IsNumber(value) ? Ok(value) : guard_exports.IsNull(value) ? Ok(0) : guard_exports.IsString(value) ? FromString5(value) : guard_exports.IsUndefined(value) ? Ok(0) : Fail();
+}
+
+// ../pi/node_modules/typebox/build/value/convert/try/try_string.mjs
+function TryString(value) {
+  return guard_exports.IsBigInt(value) ? Ok(value.toString()) : guard_exports.IsBoolean(value) ? Ok(value.toString()) : guard_exports.IsNumber(value) ? Ok(value.toString()) : guard_exports.IsNull(value) ? Ok("null") : guard_exports.IsString(value) ? Ok(value) : guard_exports.IsUndefined(value) ? Ok("") : Fail();
+}
+
+// ../pi/node_modules/typebox/build/value/convert/try/try_undefined.mjs
+function FromBigInt5(value) {
+  return guard_exports.IsEqual(value, BigInt(0)) ? Ok(void 0) : Fail();
+}
+function FromBoolean5(value) {
+  return guard_exports.IsEqual(value, false) ? Ok(void 0) : Fail();
+}
+function FromNumber4(value) {
+  return guard_exports.IsEqual(value, 0) ? Ok(void 0) : Fail();
+}
+function FromString6(value) {
+  const lowercase = value.toLowerCase();
+  const predicate = guard_exports.IsEqual(lowercase, "undefined") || guard_exports.IsEqual(lowercase, "null") || guard_exports.IsEqual(value, "") || guard_exports.IsEqual(value, "0");
+  return predicate ? Ok(void 0) : Fail();
+}
+function TryUndefined(value) {
+  return guard_exports.IsBigInt(value) ? FromBigInt5(value) : guard_exports.IsBoolean(value) ? FromBoolean5(value) : guard_exports.IsNumber(value) ? FromNumber4(value) : guard_exports.IsNull(value) ? Ok(void 0) : guard_exports.IsString(value) ? FromString6(value) : guard_exports.IsUndefined(value) ? Ok(value) : Fail();
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_array.mjs
+function FromArray8(context, type, value) {
+  const result = try_exports.TryArray(value);
+  return result.value.map((value2) => FromType21(context, type.items, value2));
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_bigint.mjs
+function FromBigInt6(_context, _type, value) {
+  const result = try_exports.TryBigInt(value);
+  return try_exports.IsOk(result) ? result.value : value;
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_boolean.mjs
+function FromBoolean6(_context, _type, value) {
+  const result = try_exports.TryBoolean(value);
+  return try_exports.IsOk(result) ? result.value : value;
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_cyclic.mjs
+function FromCyclic7(context, type, value) {
+  return FromType21({ ...context, ...type.$defs }, Ref(type.$ref), value);
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_enum.mjs
+function FromEnum3(context, type, value) {
+  return FromType21(context, Evaluate(type), value);
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_integer.mjs
+function FromInteger(_context, _type, value) {
+  const result = try_exports.TryNumber(value);
+  return try_exports.IsOk(result) ? Math.trunc(result.value) : value;
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_intersect.mjs
+function FromIntersect7(context, type, value) {
+  const instantiated = Instantiate(context, type);
+  const evaluated = Evaluate(instantiated);
+  return FromType21(context, evaluated, value);
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_literal.mjs
+function FromLiteralBigInt(_context, type, value) {
+  const result = try_exports.TryBigInt(value);
+  return try_exports.IsOk(result) && guard_exports.IsEqual(type.const, result.value) ? result.value : value;
+}
+function FromLiteralBoolean(_context, type, value) {
+  const result = try_exports.TryBoolean(value);
+  return try_exports.IsOk(result) && guard_exports.IsEqual(type.const, result.value) ? result.value : value;
+}
+function FromLiteralNumber(_context, type, value) {
+  const result = try_exports.TryNumber(value);
+  return try_exports.IsOk(result) && guard_exports.IsEqual(type.const, result.value) ? result.value : value;
+}
+function FromLiteralString(_context, type, value) {
+  const result = try_exports.TryString(value);
+  return try_exports.IsOk(result) && guard_exports.IsEqual(type.const, result.value) ? result.value : value;
+}
+function FromLiteral6(context, type, value) {
+  if (guard_exports.IsEqual(type.const, value))
+    return value;
+  return IsLiteralBigInt(type) ? FromLiteralBigInt(context, type, value) : IsLiteralBoolean(type) ? FromLiteralBoolean(context, type, value) : IsLiteralNumber(type) ? FromLiteralNumber(context, type, value) : IsLiteralString(type) ? FromLiteralString(context, type, value) : Unreachable();
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_null.mjs
+function FromNull2(_context, _type, value) {
+  const result = try_exports.TryNull(value);
+  return try_exports.IsOk(result) ? result.value : value;
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_number.mjs
+function FromNumber5(_context, _type, value) {
+  const result = try_exports.TryNumber(value);
+  return try_exports.IsOk(result) ? result.value : value;
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_additional.mjs
+function FromAdditionalProperties(context, entries, additionalProperties, value) {
+  const keys = guard_exports.Keys(value);
+  for (const [regexp, _] of entries) {
+    for (const key of keys) {
+      if (!regexp.test(key)) {
+        value[key] = FromType21(context, additionalProperties, value[key]);
+      }
+    }
+  }
+  return value;
+}
+
+// ../pi/node_modules/typebox/build/value/shared/optional_undefined.mjs
+function IsOptionalUndefined(property, key, value) {
+  return IsOptional(property) && guard_exports.IsUndefined(value[key]);
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_object.mjs
+function FromProperties5(context, type, value) {
+  const entries = guard_exports.EntriesRegExp(type.properties);
+  const keys = guard_exports.Keys(value);
+  for (const [regexp, property] of entries) {
+    for (const key of keys) {
+      if (!regexp.test(key) || IsOptionalUndefined(property, key, value))
+        continue;
+      value[key] = FromType21(context, property, value[key]);
+    }
+  }
+  return guard_exports.HasPropertyKey(type, "additionalProperties") && guard_exports.IsObject(type.additionalProperties) ? FromAdditionalProperties(context, entries, type.additionalProperties, value) : value;
+}
+function FromObject12(context, type, value) {
+  return guard_exports.IsObjectNotArray(value) ? FromProperties5(context, type, value) : value;
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_record.mjs
+function FromPatternProperties(context, type, value) {
+  const entries = guard_exports.EntriesRegExp(type.patternProperties);
+  const keys = guard_exports.Keys(value);
+  for (const [regexp, schema] of entries) {
+    for (const key of keys) {
+      if (regexp.test(key)) {
+        value[key] = FromType21(context, schema, value[key]);
+      }
+    }
+  }
+  return guard_exports.HasPropertyKey(type, "additionalProperties") && guard_exports.IsObject(type.additionalProperties) ? FromAdditionalProperties(context, entries, type.additionalProperties, value) : value;
+}
+function FromRecord4(context, type, value) {
+  return guard_exports.IsObjectNotArray(value) ? FromPatternProperties(context, type, value) : value;
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_ref.mjs
+function FromRef6(context, type, value) {
+  return guard_exports.HasPropertyKey(context, type.$ref) ? FromType21(context, context[type.$ref], value) : value;
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_string.mjs
+function FromString7(_context, _type, value) {
+  const result = try_exports.TryString(value);
+  return try_exports.IsOk(result) ? result.value : value;
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_template_literal.mjs
+function FromTemplateLiteral4(context, type, value) {
+  return FromType21(context, Evaluate(type), value);
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_tuple.mjs
+function FromTuple6(context, type, value) {
+  if (!guard_exports.IsArray(value))
+    return value;
+  for (let index = 0; index < Math.min(type.items.length, value.length); index++) {
+    value[index] = FromType21(context, type.items[index], value[index]);
+  }
+  return value;
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_undefined.mjs
+function FromUndefined2(_context, _type, value) {
+  const result = try_exports.TryUndefined(value);
+  return try_exports.IsOk(result) ? result.value : value;
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_union.mjs
+function FromUnion10(context, type, value) {
+  const matched = type.anyOf.some((type2) => Check2(context, type2, value));
+  if (matched)
+    return value;
+  const candidates = type.anyOf.map((type2) => FromType21(context, type2, Clone2(value)));
+  const selected = candidates.find((value2) => Check2(context, type, value2));
+  return guard_exports.IsUndefined(selected) ? value : selected;
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_void.mjs
+function FromVoid(_context, _type, value) {
+  const result = try_exports.TryUndefined(value);
+  return try_exports.IsOk(result) ? void 0 : value;
+}
+
+// ../pi/node_modules/typebox/build/value/convert/from_type.mjs
+function FromType21(context, type, value) {
+  return IsArray2(type) ? FromArray8(context, type, value) : IsBigInt2(type) ? FromBigInt6(context, type, value) : IsBoolean3(type) ? FromBoolean6(context, type, value) : IsCyclic(type) ? FromCyclic7(context, type, value) : IsEnum(type) ? FromEnum3(context, type, value) : IsInteger2(type) ? FromInteger(context, type, value) : IsIntersect(type) ? FromIntersect7(context, type, value) : IsLiteral(type) ? FromLiteral6(context, type, value) : IsNull2(type) ? FromNull2(context, type, value) : IsNumber3(type) ? FromNumber5(context, type, value) : IsObject2(type) ? FromObject12(context, type, value) : IsRecord(type) ? FromRecord4(context, type, value) : IsRef(type) ? FromRef6(context, type, value) : IsString3(type) ? FromString7(context, type, value) : IsTemplateLiteral(type) ? FromTemplateLiteral4(context, type, value) : IsTuple(type) ? FromTuple6(context, type, value) : IsUndefined2(type) ? FromUndefined2(context, type, value) : IsUnion(type) ? FromUnion10(context, type, value) : IsVoid(type) ? FromVoid(context, type, value) : value;
+}
+
+// ../pi/node_modules/typebox/build/value/convert/convert.mjs
+function Convert(...args2) {
+  const [context, type, value] = arguments_exports.Match(args2, {
+    3: (context2, type2, value2) => [context2, type2, value2],
+    2: (type2, value2) => [{}, type2, value2]
+  });
+  return FromType21(context, type, value);
+}
+
+// ../pi/node_modules/typebox/build/value/default/from_array.mjs
+function FromArray9(context, type, value) {
+  if (!guard_exports.IsArray(value))
+    return value;
+  for (let i2 = 0; i2 < value.length; i2++) {
+    value[i2] = FromType22(context, type.items, value[i2]);
+  }
+  return value;
+}
+
+// ../pi/node_modules/typebox/build/value/default/from_cyclic.mjs
+function FromCyclic8(context, type, value) {
+  return FromType22({ ...context, ...type.$defs }, Ref(type.$ref), value);
+}
+
+// ../pi/node_modules/typebox/build/value/default/from_default.mjs
+function FromDefault(type, value) {
+  if (!guard_exports.IsUndefined(value))
+    return value;
+  return guard_exports.IsFunction(type.default) ? type.default() : Clone2(type.default);
+}
+
+// ../pi/node_modules/typebox/build/value/default/from_intersect.mjs
+function FromIntersect8(context, type, value) {
+  const instantiated = Instantiate(context, type);
+  const evaluated = Evaluate(instantiated);
+  return FromType22(context, evaluated, value);
+}
+
+// ../pi/node_modules/typebox/build/value/default/from_object.mjs
+function FromObject13(context, type, value) {
+  if (!guard_exports.IsObject(value))
+    return value;
+  const knownPropertyKeys = guard_exports.Keys(type.properties);
+  for (const key of knownPropertyKeys) {
+    const propertyValue = FromType22(context, type.properties[key], value[key]);
+    const isUnassignableUndefined = guard_exports.IsUndefined(propertyValue) && (IsOptional(type.properties[key]) || !guard_exports.HasPropertyKey(type.properties[key], "default"));
+    if (isUnassignableUndefined)
+      continue;
+    value[key] = propertyValue;
+  }
+  if (!IsAdditionalProperties(type) || guard_exports.IsBoolean(type.additionalProperties))
+    return value;
+  for (const key of guard_exports.Keys(value)) {
+    if (knownPropertyKeys.includes(key))
+      continue;
+    value[key] = FromType22(context, type.additionalProperties, value[key]);
+  }
+  return value;
+}
+
+// ../pi/node_modules/typebox/build/value/default/from_record.mjs
+function FromRecord5(context, type, value) {
+  if (!guard_exports.IsObject(value))
+    return value;
+  const [recordKey, recordValue] = [new RegExp(RecordPattern(type)), RecordValue(type)];
+  for (const key of guard_exports.Keys(value)) {
+    if (!(recordKey.test(key) && IsDefault(recordValue)))
+      continue;
+    value[key] = FromType22(context, recordValue, value[key]);
+  }
+  if (!IsAdditionalProperties(type))
+    return value;
+  for (const key of guard_exports.Keys(value)) {
+    if (recordKey.test(key))
+      continue;
+    value[key] = FromType22(context, type.additionalProperties, value[key]);
+  }
+  return value;
+}
+
+// ../pi/node_modules/typebox/build/value/default/from_ref.mjs
+function FromRef7(context, type, value) {
+  return guard_exports.HasPropertyKey(context, type.$ref) ? FromType22(context, context[type.$ref], value) : value;
+}
+
+// ../pi/node_modules/typebox/build/value/default/from_tuple.mjs
+function FromTuple7(context, schema, value) {
+  if (!guard_exports.IsArray(value))
+    return value;
+  const [items, max] = [schema.items, Math.max(schema.items.length, value.length)];
+  for (let i2 = 0; i2 < max; i2++) {
+    if (i2 < items.length)
+      value[i2] = FromType22(context, items[i2], value[i2]);
+  }
+  return value;
+}
+
+// ../pi/node_modules/typebox/build/value/default/from_union.mjs
+function FromUnion11(context, schema, value) {
+  for (const inner2 of schema.anyOf) {
+    const result = FromType22(context, inner2, Clone2(value));
+    if (Check2(context, inner2, result)) {
+      return result;
+    }
+  }
+  return value;
+}
+
+// ../pi/node_modules/typebox/build/value/default/from_type.mjs
+function FromType22(context, type, value) {
+  const defaulted = IsDefault(type) ? FromDefault(type, value) : value;
+  return IsArray2(type) ? FromArray9(context, type, defaulted) : IsCyclic(type) ? FromCyclic8(context, type, defaulted) : IsIntersect(type) ? FromIntersect8(context, type, defaulted) : IsObject2(type) ? FromObject13(context, type, defaulted) : IsRecord(type) ? FromRecord5(context, type, defaulted) : IsRef(type) ? FromRef7(context, type, defaulted) : IsTuple(type) ? FromTuple7(context, type, defaulted) : IsUnion(type) ? FromUnion11(context, type, defaulted) : defaulted;
+}
+
+// ../pi/node_modules/typebox/build/value/default/default.mjs
+function Default(...args2) {
+  const [context, type, value] = arguments_exports.Match(args2, {
+    3: (context2, type2, value2) => [context2, type2, value2],
+    2: (type2, value2) => [{}, type2, value2]
+  });
+  return FromType22(context, type, value);
+}
+
+// ../pi/node_modules/typebox/build/value/pipeline/pipeline.mjs
+function Pipeline(pipeline) {
+  return (...args2) => {
+    const [context, type, value] = arguments_exports.Match(args2, {
+      3: (context2, type2, value2) => [context2, type2, value2],
+      2: (type2, value2) => [{}, type2, value2]
+    });
+    return pipeline.reduce((result, func2) => func2(context, type, result), value);
+  };
+}
+
+// ../pi/node_modules/typebox/build/value/codec/callback.mjs
+function Decode3(_context, type, value) {
+  return type["~codec"].decode(value);
+}
+function Encode3(_context, type, value) {
+  return type["~codec"].encode(value);
+}
+function Callback(direction, context, type, value) {
+  if (!IsCodec(type))
+    return value;
+  return guard_exports.IsEqual(direction, "Decode") ? Decode3(context, type, value) : Encode3(context, type, value);
+}
+
+// ../pi/node_modules/typebox/build/value/codec/from_array.mjs
+function Decode4(direction, context, type, value) {
+  if (!guard_exports.IsArray(value))
+    return value;
+  for (let i2 = 0; i2 < value.length; i2++) {
+    value[i2] = FromType23(direction, context, type.items, value[i2]);
+  }
+  return Callback(direction, context, type, value);
+}
+function Encode4(direction, context, type, value) {
+  const exterior = Callback(direction, context, type, value);
+  if (!guard_exports.IsArray(exterior))
+    return exterior;
+  for (let i2 = 0; i2 < exterior.length; i2++) {
+    exterior[i2] = FromType23(direction, context, type.items, exterior[i2]);
+  }
+  return exterior;
+}
+function FromArray10(direction, context, type, value) {
+  return guard_exports.IsEqual(direction, "Decode") ? Decode4(direction, context, type, value) : Encode4(direction, context, type, value);
+}
+
+// ../pi/node_modules/typebox/build/value/codec/from_cyclic.mjs
+function FromCyclic9(direction, context, type, value) {
+  value = FromType23(direction, { ...context, ...type.$defs }, Ref(type.$ref), value);
+  return Callback(direction, context, type, value);
+}
+
+// ../pi/node_modules/typebox/build/value/codec/from_intersect.mjs
+function MergeInteriors(interiors) {
+  return interiors.reduce((results, interior) => ({ ...results, ...interior }), {});
+}
+function NonMatchingInterior(value, interiors) {
+  for (const interior of interiors)
+    if (!guard_exports.IsDeepEqual(value, interior))
+      return interior;
+  return value;
+}
+function Decode5(direction, context, type, value) {
+  if (guard_exports.IsEqual(type.allOf.length, 0))
+    return Callback(direction, context, type, value);
+  const interiors = type.allOf.map((schema) => FromType23(direction, context, schema, Clean(schema, Clone2(value))));
+  const structural = interiors.every((result) => guard_exports.IsObject(result));
+  const exterior = structural ? MergeInteriors(interiors) : NonMatchingInterior(value, interiors);
+  return Callback(direction, context, type, exterior);
+}
+function Encode5(direction, context, type, value) {
+  if (guard_exports.IsEqual(type.allOf.length, 0))
+    return Callback(direction, context, type, value);
+  const exterior = Callback(direction, context, type, value);
+  const interiors = type.allOf.map((schema) => FromType23(direction, context, schema, Clean(schema, Clone2(exterior))));
+  const structural = interiors.every((result) => guard_exports.IsObject(result));
+  if (structural)
+    return MergeInteriors(interiors);
+  return NonMatchingInterior(exterior, interiors);
+}
+function FromIntersect9(direction, context, type, value) {
+  return guard_exports.IsEqual(direction, "Decode") ? Decode5(direction, context, type, value) : Encode5(direction, context, type, value);
+}
+
+// ../pi/node_modules/typebox/build/value/codec/from_object.mjs
+function Decode6(direction, context, type, value) {
+  if (!guard_exports.IsObjectNotArray(value))
+    return value;
+  for (const key of guard_exports.Keys(type.properties)) {
+    if (!guard_exports.HasPropertyKey(value, key) || IsOptionalUndefined(type.properties[key], key, value))
+      continue;
+    value[key] = FromType23(direction, context, type.properties[key], value[key]);
+  }
+  return Callback(direction, context, type, value);
+}
+function Encode6(direction, context, type, value) {
+  const exterior = Callback(direction, context, type, value);
+  if (!guard_exports.IsObjectNotArray(exterior))
+    return exterior;
+  for (const key of guard_exports.Keys(type.properties)) {
+    if (!guard_exports.HasPropertyKey(exterior, key) || IsOptionalUndefined(type.properties[key], key, exterior))
+      continue;
+    exterior[key] = FromType23(direction, context, type.properties[key], exterior[key]);
+  }
+  return exterior;
+}
+function FromObject14(direction, context, type, value) {
+  return guard_exports.IsEqual(direction, "Decode") ? Decode6(direction, context, type, value) : Encode6(direction, context, type, value);
+}
+
+// ../pi/node_modules/typebox/build/value/codec/from_record.mjs
+function Decode7(direction, context, type, value) {
+  if (!guard_exports.IsObjectNotArray(value))
+    return value;
+  const regexp = new RegExp(RecordPattern(type));
+  for (const key of guard_exports.Keys(value)) {
+    if (!regexp.test(key))
+      continue;
+    value[key] = FromType23(direction, context, RecordValue(type), value[key]);
+  }
+  return Callback(direction, context, type, value);
+}
+function Encode7(direction, context, type, value) {
+  const exterior = Callback(direction, context, type, value);
+  if (!guard_exports.IsObjectNotArray(exterior))
+    return exterior;
+  const regexp = new RegExp(RecordPattern(type));
+  for (const key of guard_exports.Keys(exterior)) {
+    if (!regexp.test(key))
+      continue;
+    exterior[key] = FromType23(direction, context, RecordValue(type), exterior[key]);
+  }
+  return exterior;
+}
+function FromRecord6(direction, context, type, value) {
+  return guard_exports.IsEqual(direction, "Decode") ? Decode7(direction, context, type, value) : Encode7(direction, context, type, value);
+}
+
+// ../pi/node_modules/typebox/build/value/codec/from_ref.mjs
+function ResolveRef2(direction, context, type, value) {
+  return guard_exports.HasPropertyKey(context, type.$ref) ? FromType23(direction, context, context[type.$ref], value) : value;
+}
+function FromRef8(direction, context, type, value) {
+  return guard_exports.IsEqual(direction, "Decode") ? Callback(direction, context, type, ResolveRef2(direction, context, type, value)) : ResolveRef2(direction, context, type, Callback(direction, context, type, value));
+}
+
+// ../pi/node_modules/typebox/build/value/codec/from_tuple.mjs
+function Decode8(direction, context, type, value) {
+  if (!guard_exports.IsArray(value))
+    return value;
+  for (let i2 = 0; i2 < Math.min(type.items.length, value.length); i2++) {
+    value[i2] = FromType23(direction, context, type.items[i2], value[i2]);
+  }
+  return Callback(direction, context, type, value);
+}
+function Encode8(direction, context, type, value) {
+  const exterior = Callback(direction, context, type, value);
+  if (!guard_exports.IsArray(exterior))
+    return value;
+  for (let i2 = 0; i2 < Math.min(type.items.length, exterior.length); i2++) {
+    exterior[i2] = FromType23(direction, context, type.items[i2], exterior[i2]);
+  }
+  return exterior;
+}
+function FromTuple8(direction, context, type, value) {
+  return guard_exports.IsEqual(direction, "Decode") ? Decode8(direction, context, type, value) : Encode8(direction, context, type, value);
+}
+
+// ../pi/node_modules/typebox/build/value/codec/from_union.mjs
+function Decode9(direction, context, type, value) {
+  for (const schema of type.anyOf) {
+    if (!Check2(context, schema, value))
+      continue;
+    const variant = FromType23(direction, context, schema, value);
+    return Callback(direction, context, type, variant);
+  }
+  return value;
+}
+function Encode9(direction, context, type, value) {
+  const exterior = Callback(direction, context, type, value);
+  for (const schema of type.anyOf) {
+    const variant = FromType23(direction, context, schema, Clone2(exterior));
+    if (!Check2(context, schema, variant))
+      continue;
+    return variant;
+  }
+  return exterior;
+}
+function FromUnion12(direction, context, type, value) {
+  return guard_exports.IsEqual(direction, "Decode") ? Decode9(direction, context, type, value) : Encode9(direction, context, type, value);
+}
+
+// ../pi/node_modules/typebox/build/value/codec/from_type.mjs
+function FromType23(direction, context, type, value) {
+  return IsArray2(type) ? FromArray10(direction, context, type, value) : IsCyclic(type) ? FromCyclic9(direction, context, type, value) : IsIntersect(type) ? FromIntersect9(direction, context, type, value) : IsObject2(type) ? FromObject14(direction, context, type, value) : IsRecord(type) ? FromRecord6(direction, context, type, value) : IsRef(type) ? FromRef8(direction, context, type, value) : IsTuple(type) ? FromTuple8(direction, context, type, value) : IsUnion(type) ? FromUnion12(direction, context, type, value) : Callback(direction, context, type, value);
+}
+
+// ../pi/node_modules/typebox/build/value/codec/decode.mjs
+var DecodeError = class extends AssertError {
+  constructor(value, errors) {
+    super("Decode", value, errors);
+  }
+};
+function Assert2(context, type, value) {
+  if (!Check2(context, type, value))
+    throw new DecodeError(value, Errors2(context, type, value));
+  return value;
+}
+function DecodeUnsafe(context, type, value) {
+  const sorted = settings_exports.Get().unionPrioritySort ? UnionPrioritySort(type) : type;
+  return FromType23("Decode", context, sorted, value);
+}
+var Decoder = Pipeline([
+  (_context, _type, value) => Clone2(value),
+  (context, type, value) => Default(context, type, value),
+  (context, type, value) => Convert(context, type, value),
+  (context, type, value) => Clean(context, type, value),
+  (context, type, value) => Assert2(context, type, value),
+  (context, type, value) => DecodeUnsafe(context, type, value)
+]);
+function Decode10(...args2) {
+  const [context, type, value] = arguments_exports.Match(args2, {
+    3: (context2, type2, value2) => [context2, type2, value2],
+    2: (type2, value2) => [{}, type2, value2]
+  });
+  return Decoder(context, type, value);
+}
+
+// ../pi/node_modules/typebox/build/value/codec/encode.mjs
+var EncodeError = class extends AssertError {
+  constructor(value, errors) {
+    super("Encode", value, errors);
+  }
+};
+function Assert3(context, type, value) {
+  if (!Check2(context, type, value))
+    throw new EncodeError(value, Errors2(context, type, value));
+  return value;
+}
+function EncodeUnsafe(context, type, value) {
+  const sorted = settings_exports.Get().unionPrioritySort ? UnionPrioritySort(type) : type;
+  return FromType23("Encode", context, sorted, value);
+}
+var Encoder = Pipeline([
+  (_context, _type, value) => Clone2(value),
+  (context, type, value) => EncodeUnsafe(context, type, value),
+  (context, type, value) => Default(context, type, value),
+  (context, type, value) => Convert(context, type, value),
+  (context, type, value) => Clean(context, type, value),
+  (context, type, value) => Assert3(context, type, value)
+]);
+function Encode10(...args2) {
+  const [context, type, value] = arguments_exports.Match(args2, {
+    3: (context2, type2, value2) => [context2, type2, value2],
+    2: (type2, value2) => [{}, type2, value2]
+  });
+  return Encoder(context, type, value);
+}
+
+// ../pi/node_modules/typebox/build/value/codec/has.mjs
+function FromArray11(context, type) {
+  return IsCodec(type) || FromType24(context, type.items);
+}
+function FromCyclic10(context, type) {
+  return IsCodec(type) || FromRef9({ ...context, ...type.$defs }, Ref(type.$ref));
+}
+function FromIntersect10(context, type) {
+  return IsCodec(type) || type.allOf.some((type2) => FromType24(context, type2));
+}
+function FromObject15(context, type) {
+  return IsCodec(type) || guard_exports.Keys(type.properties).some((key) => {
+    return FromType24(context, type.properties[key]);
+  });
+}
+function FromRecord7(context, type) {
+  return IsCodec(type) || FromType24(context, RecordValue(type));
+}
+function FromRef9(context, type) {
+  if (visited.has(type.$ref))
+    return false;
+  visited.add(type.$ref);
+  return IsCodec(type) || guard_exports.HasPropertyKey(context, type.$ref) && FromType24(context, context[type.$ref]);
+}
+function FromTuple9(context, type) {
+  return IsCodec(type) || type.items.some((type2) => FromType24(context, type2));
+}
+function FromUnion13(context, type) {
+  return IsCodec(type) || type.anyOf.some((type2) => FromType24(context, type2));
+}
+function FromType24(context, type) {
+  return IsArray2(type) ? FromArray11(context, type) : IsCyclic(type) ? FromCyclic10(context, type) : IsIntersect(type) ? FromIntersect10(context, type) : IsObject2(type) ? FromObject15(context, type) : IsRecord(type) ? FromRecord7(context, type) : IsRef(type) ? FromRef9(context, type) : IsTuple(type) ? FromTuple9(context, type) : IsUnion(type) ? FromUnion13(context, type) : IsCodec(type);
+}
+var visited = /* @__PURE__ */ new Set();
+function HasCodec(...args2) {
+  const [context, type] = arguments_exports.Match(args2, {
+    2: (context2, type2) => [context2, type2],
+    1: (type2) => [{}, type2]
+  });
+  visited.clear();
+  return FromType24(context, type);
+}
+
+// ../pi/node_modules/typebox/build/value/create/error.mjs
+var CreateError = class extends Error {
+  constructor(type, message) {
+    super(message);
+    this.type = type;
+  }
+};
+
+// ../pi/node_modules/typebox/build/value/create/from_default.mjs
+function FromDefault2(_context, schema) {
+  return guard_exports.IsFunction(schema.default) ? schema.default(schema) : guard_exports.IsObject(schema.default) ? Clone2(schema.default) : schema.default;
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_array.mjs
+function FromArray12(context, type) {
+  if (IsUniqueItems(type) && !IsDefault(type))
+    throw new CreateError(type, "Arrays with uniqueItems constraints must specify a default annotation");
+  const length = IsMinItems(type) ? type.minItems : 0;
+  return Array.from({ length }, () => FromType25(context, type.items));
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_bigint.mjs
+function FromBigInt7(_context, type) {
+  return IsExclusiveMinimum(type) ? BigInt(type.exclusiveMinimum) + BigInt(1) : IsMinimum(type) ? BigInt(type.minimum) : BigInt(0);
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_boolean.mjs
+function FromBoolean7(_context, _type) {
+  return false;
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_constructor.mjs
+function FromConstructor2(context, type) {
+  const instanceType = FromType25(context, type.instanceType);
+  return class {
+    constructor() {
+      Object.assign(this, instanceType);
+    }
+  };
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_cyclic.mjs
+function FromCyclic11(context, type) {
+  return FromType25({ ...context, ...type.$defs }, Ref(type.$ref));
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_enum.mjs
+function FromEnum4(context, type) {
+  return FromType25(context, Evaluate(type));
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_function.mjs
+function FromFunction2(context, type) {
+  const returnType = FromType25(context, type.returnType);
+  return () => returnType;
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_integer.mjs
+function FromInteger2(_context, type) {
+  return IsExclusiveMinimum(type) && guard_exports.IsNumber(type.exclusiveMinimum) ? type.exclusiveMinimum + 1 : IsMinimum(type) ? type.minimum : 0;
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_intersect.mjs
+function FromIntersect11(context, type) {
+  const instantiated = Instantiate(context, type);
+  const evaluated = Evaluate(instantiated);
+  return FromType25(context, evaluated);
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_literal.mjs
+function FromLiteral7(_context, type) {
+  return type.const;
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_never.mjs
+function FromNever(_context, type) {
+  throw new CreateError(type, "Cannot create TNever types");
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_null.mjs
+function FromNull3(_context, _type) {
+  return null;
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_number.mjs
+function FromNumber6(_context, type) {
+  return IsExclusiveMinimum(type) && guard_exports.IsNumber(type.exclusiveMinimum) ? type.exclusiveMinimum + 1 : IsMinimum(type) ? type.minimum : 0;
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_object.mjs
+function FromObject16(context, type) {
+  const required = guard_exports.IsUndefined(type.required) ? [] : type.required;
+  return required.reduce((result, key) => {
+    return { ...result, [key]: FromType25(context, type.properties[key]) };
+  }, {});
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_record.mjs
+function FromRecord8(_context, type) {
+  if (IsMinProperties(type) && !IsDefault(type))
+    throw new CreateError(type, "Record with the minProperties constraint must have a default annotation");
+  return {};
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_ref.mjs
+function FromRef10(context, type) {
+  return guard_exports.HasPropertyKey(context, type.$ref) ? FromType25(context, context[type.$ref]) : (() => {
+    throw new CreateError(type, "Unable to deref Ref");
+  })();
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_string.mjs
+function FromString8(_context, type) {
+  const needsDefault = (IsPattern(type) || IsFormat(type)) && !IsDefault(type);
+  if (needsDefault)
+    throw Error("Strings with format or pattern constraints must specify default");
+  const minLength = IsMinLength3(type) ? type.minLength : 0;
+  return "".padEnd(minLength);
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_symbol.mjs
+function FromSymbol2(_context, _type) {
+  return /* @__PURE__ */ Symbol();
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_template_literal.mjs
+function FromTemplateLiteral5(context, type) {
+  const decoded = TemplateLiteralDecode(type.pattern);
+  if (IsString3(decoded))
+    throw new CreateError(type, "Unable to create TemplateLiteral due to infinite type expansion");
+  return FromType25(context, decoded);
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_tuple.mjs
+function FromTuple10(context, type) {
+  return Array.from({ length: type.minItems }, (_, i2) => FromType25(context, type.items[i2]));
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_undefined.mjs
+function FromUndefined3(_context, _type) {
+  return void 0;
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_union.mjs
+function FromUnion14(context, type) {
+  if (guard_exports.IsEqual(type.anyOf.length, 0)) {
+    throw Error("Unable to create Union with no variants");
+  }
+  return FromType25(context, type.anyOf[0]);
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_void.mjs
+function FromVoid2(_context, _type) {
+  return void 0;
+}
+
+// ../pi/node_modules/typebox/build/value/create/from_type.mjs
+function FromType25(context, type) {
+  return (
+    // -----------------------------------------------------
+    // Default
+    // -----------------------------------------------------
+    IsDefault(type) ? FromDefault2(context, type) : (
+      // -----------------------------------------------------
+      // Types
+      // -----------------------------------------------------
+      IsArray2(type) ? FromArray12(context, type) : IsBigInt2(type) ? FromBigInt7(context, type) : IsBoolean3(type) ? FromBoolean7(context, type) : IsConstructor2(type) ? FromConstructor2(context, type) : IsCyclic(type) ? FromCyclic11(context, type) : IsEnum(type) ? FromEnum4(context, type) : IsFunction2(type) ? FromFunction2(context, type) : IsInteger2(type) ? FromInteger2(context, type) : IsIntersect(type) ? FromIntersect11(context, type) : IsLiteral(type) ? FromLiteral7(context, type) : IsNever(type) ? FromNever(context, type) : IsNull2(type) ? FromNull3(context, type) : IsNumber3(type) ? FromNumber6(context, type) : IsObject2(type) ? FromObject16(context, type) : IsRecord(type) ? FromRecord8(context, type) : IsRef(type) ? FromRef10(context, type) : IsString3(type) ? FromString8(context, type) : IsSymbol2(type) ? FromSymbol2(context, type) : IsTemplateLiteral(type) ? FromTemplateLiteral5(context, type) : IsTuple(type) ? FromTuple10(context, type) : IsUndefined2(type) ? FromUndefined3(context, type) : IsUnion(type) ? FromUnion14(context, type) : IsVoid(type) ? FromVoid2(context, type) : void 0
+    )
+  );
+}
+
+// ../pi/node_modules/typebox/build/value/create/create.mjs
+function Create2(...args2) {
+  const [context, type] = arguments_exports.Match(args2, {
+    2: (context2, type2) => [context2, type2],
+    1: (type2) => [{}, type2]
+  });
+  return FromType25(context, type);
+}
+
+// ../pi/node_modules/typebox/build/value/equal/equal.mjs
+function Equal(left, right) {
+  return guard_exports.IsDeepEqual(left, right);
+}
+
+// ../pi/node_modules/typebox/build/value/hash/hash.mjs
+function Hash2(value) {
+  return hash_exports.Hash(value);
+}
+
+// ../pi/node_modules/typebox/build/value/parse/parse.mjs
+var ParseError = class extends AssertError {
+  constructor(value, errors) {
+    super("Parse", value, errors);
+  }
+};
+function Assert4(context, type, value) {
+  if (!Check2(context, type, value))
+    throw new ParseError(value, Errors2(context, type, value));
+  return value;
+}
+var Parser = Pipeline([
+  (_context, _type, value) => Clone2(value),
+  (context, type, value) => Default(context, type, value),
+  (context, type, value) => Convert(context, type, value),
+  (context, type, value) => Clean(context, type, value),
+  (context, type, value) => Assert4(context, type, value)
+]);
+function Parse(...args2) {
+  const [context, type, value] = arguments_exports.Match(args2, {
+    3: (context2, type2, value2) => [context2, type2, value2],
+    2: (type2, value2) => [{}, type2, value2]
+  });
+  const checked = Check2(context, type, value);
+  if (checked)
+    return value;
+  if (settings_exports.Get().correctiveParse)
+    return Parser(context, type, value);
+  throw new ParseError(value, Errors2(context, type, value));
+}
+
+// ../pi/node_modules/typebox/build/value/delta/diff.mjs
+function CreateUpdate(path, value) {
+  return { type: "update", path, value };
+}
+function CreateInsert(path, value) {
+  return { type: "insert", path, value };
+}
+function CreateDelete(path) {
+  return { type: "delete", path };
+}
+function AssertCanDiffObject(value) {
+  if (guard_exports.IsObject(value) && guard_exports.IsEqual(guard_exports.Symbols(value).length, 0))
+    return;
+  throw new Error("Cannot create diffs for objects with symbols keys");
+}
+function* FromObject17(path, left, right) {
+  if (!guard_exports.IsObject(right) || guard_exports.IsArray(right))
+    return yield CreateUpdate(path, right);
+  AssertCanDiffObject(left);
+  AssertCanDiffObject(right);
+  const leftKeys = guard_exports.Keys(left);
+  const rightKeys = guard_exports.Keys(right);
+  for (const key of rightKeys) {
+    if (guard_exports.HasPropertyKey(left, key))
+      continue;
+    if (guard_exports.IsUnsafePropertyKey(key))
+      continue;
+    yield CreateInsert(`${path}/${key}`, right[key]);
+  }
+  for (const key of leftKeys) {
+    if (!guard_exports.HasPropertyKey(right, key))
+      continue;
+    if (guard_exports.IsUnsafePropertyKey(key))
+      continue;
+    if (Equal(left, right))
+      continue;
+    yield* FromValue4(`${path}/${key}`, left[key], right[key]);
+  }
+  for (const key of leftKeys) {
+    if (guard_exports.HasPropertyKey(right, key))
+      continue;
+    if (guard_exports.IsUnsafePropertyKey(key))
+      continue;
+    yield CreateDelete(`${path}/${key}`);
+  }
+}
+function* FromArray13(path, left, right) {
+  if (!guard_exports.IsArray(right))
+    return yield CreateUpdate(path, right);
+  for (let i2 = 0; i2 < Math.min(left.length, right.length); i2++) {
+    yield* FromValue4(`${path}/${i2}`, left[i2], right[i2]);
+  }
+  for (let i2 = 0; i2 < right.length; i2++) {
+    if (i2 < left.length)
+      continue;
+    yield CreateInsert(`${path}/${i2}`, right[i2]);
+  }
+  for (let i2 = left.length - 1; i2 >= 0; i2--) {
+    if (i2 < right.length)
+      continue;
+    yield CreateDelete(`${path}/${i2}`);
+  }
+}
+function* FromTypedArray2(path, left, right) {
+  const typeLeft = globalThis.Object.getPrototypeOf(left).constructor.name;
+  const typeRight = globalThis.Object.getPrototypeOf(right).constructor.name;
+  const predicate = globals_exports.IsTypeArray(right) && guard_exports.IsEqual(left.length, right.length) && guard_exports.IsEqual(typeLeft, typeRight);
+  if (predicate) {
+    for (let index = 0; index < Math.min(left.length, right.length); index++) {
+      yield* FromValue4(`${path}/${index}`, left[index], right[index]);
+    }
+  } else {
+    return yield CreateUpdate(path, right);
+  }
+}
+function* FromUnknown(path, left, right) {
+  if (left === right)
+    return;
+  yield CreateUpdate(path, right);
+}
+function* FromValue4(path, left, right) {
+  return globals_exports.IsTypeArray(left) ? yield* FromTypedArray2(path, left, right) : guard_exports.IsArray(left) ? yield* FromArray13(path, left, right) : guard_exports.IsObject(left) ? yield* FromObject17(path, left, right) : yield* FromUnknown(path, left, right);
+}
+function Diff(current, next) {
+  return [...FromValue4("", current, next)];
+}
+
+// ../pi/node_modules/typebox/build/value/delta/edit.mjs
+var Insert2 = _Object_({
+  type: Literal("insert"),
+  path: String2(),
+  value: Unknown()
+});
+var Update2 = Object({
+  type: Literal("update"),
+  path: String2(),
+  value: Unknown()
+});
+var Delete2 = _Object_({
+  type: Literal("delete"),
+  path: String2()
+});
+var Edit = Union([Insert2, Update2, Delete2]);
+
+// ../pi/node_modules/typebox/build/value/delta/patch.mjs
+function IsRoot(edits) {
+  return edits.length > 0 && edits[0].path === "" && edits[0].type === "update";
+}
+function IsEmpty(edits) {
+  return edits.length === 0;
+}
+function Patch(current, edits) {
+  if (IsRoot(edits))
+    return Clone2(edits[0].value);
+  if (IsEmpty(edits))
+    return Clone2(current);
+  const clone = Clone2(current);
+  for (const edit of edits) {
+    switch (edit.type) {
+      case "insert": {
+        pointer_exports.Set(clone, edit.path, edit.value);
+        break;
+      }
+      case "update": {
+        pointer_exports.Set(clone, edit.path, edit.value);
+        break;
+      }
+      case "delete": {
+        pointer_exports.Delete(clone, edit.path);
+        break;
+      }
+    }
+  }
+  return clone;
+}
+
+// ../pi/node_modules/typebox/build/value/repair/error.mjs
+var RepairError = class extends Error {
+  constructor(context, type, value, message) {
+    super(message);
+    this.context = context;
+    this.type = type;
+    this.value = value;
+  }
+};
+
+// ../pi/node_modules/typebox/build/value/repair/from_array.mjs
+function MakeUnique(values) {
+  const [hashes, result] = [/* @__PURE__ */ new Set(), []];
+  for (const value of values) {
+    const hash = Hash2(value);
+    if (hashes.has(hash))
+      continue;
+    hashes.add(hash);
+    result.push(value);
+  }
+  return result;
+}
+function FromArray14(context, type, value) {
+  if (Check2(context, type, value))
+    return value;
+  const created = guard_exports.IsArray(value) ? value : Create2(context, type);
+  const minimum = IsMinItems(type) && created.length < type.minItems ? [...created, ...Array.from({ length: type.minItems - created.length }, () => Create2(context, type))] : created;
+  const maximum = IsMaxItems(type) && minimum.length > type.maxItems ? minimum.slice(0, type.maxItems) : minimum;
+  const repaired = maximum.map((value2) => FromType26(context, type.items, value2));
+  if (!IsUniqueItems(type) || IsUniqueItems(type) && !guard_exports.IsEqual(type.uniqueItems, true))
+    return repaired;
+  const unique = MakeUnique(repaired);
+  if (!Check2(context, type, unique))
+    throw new RepairError(context, type, value, "Failed to repair Array due to uniqueItems constraint");
+  return unique;
+}
+
+// ../pi/node_modules/typebox/build/value/repair/from_enum.mjs
+function FromEnum5(context, type, value) {
+  return FromType26(context, Evaluate(type), value);
+}
+
+// ../pi/node_modules/typebox/build/value/repair/from_intersect.mjs
+function FromIntersect12(context, type, value) {
+  const instantiated = Instantiate(context, type);
+  const evaluated = Evaluate(instantiated);
+  return FromType26(context, evaluated, value);
+}
+
+// ../pi/node_modules/typebox/build/value/repair/from_object.mjs
+function FromObject18(context, type, value) {
+  if (Check2(context, type, value))
+    return value;
+  if (!guard_exports.IsObjectNotArray(value))
+    return Create2(context, type);
+  const required = new Set(guard_exports.IsUndefined(type.required) ? [] : type.required);
+  const result = {};
+  for (const [key, schema] of guard_exports.Entries(type.properties)) {
+    if (!required.has(key) && guard_exports.IsUndefined(value[key]))
+      continue;
+    result[key] = key in value ? FromType26(context, schema, value[key]) : Create2(context, schema);
+  }
+  const evaluatedKeys = guard_exports.Keys(type.properties);
+  if (IsAdditionalProperties(type) && guard_exports.IsObject(type.additionalProperties)) {
+    for (const key of guard_exports.Keys(value)) {
+      if (evaluatedKeys.includes(key))
+        continue;
+      result[key] = FromType26(context, type.additionalProperties, value[key]);
+    }
+  }
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/value/repair/from_record.mjs
+function FromRecord9(context, type, value) {
+  if (Check2(context, type, value))
+    return value;
+  if (guard_exports.IsNull(value) || !guard_exports.IsObject(value) || guard_exports.IsArray(value))
+    return Create2(context, type);
+  const recordKey = new RegExp(RecordPattern(type));
+  const recordValue = RecordValue(type);
+  const evaluatedKeys = /* @__PURE__ */ new Set();
+  const result = {};
+  for (const [key, value_] of guard_exports.Entries(value)) {
+    if (!recordKey.test(key))
+      continue;
+    result[key] = FromType26(context, recordValue, value_);
+    evaluatedKeys.add(key);
+  }
+  if (IsAdditionalProperties(type)) {
+    for (const key of guard_exports.Keys(value)) {
+      if (evaluatedKeys.has(key))
+        continue;
+      result[key] = FromType26(context, type.additionalProperties, value[key]);
+    }
+  }
+  return result;
+}
+
+// ../pi/node_modules/typebox/build/value/repair/from_ref.mjs
+function FromRef11(context, type, value) {
+  return guard_exports.HasPropertyKey(context, type.$ref) ? FromType26(context, context[type.$ref], value) : (() => {
+    throw new RepairError(context, type, value, "Unable to de-reference target type");
+  })();
+}
+
+// ../pi/node_modules/typebox/build/value/repair/from_template_literal.mjs
+function FromTemplateLiteral6(context, type, value) {
+  const decoded = TemplateLiteralDecode(type.pattern);
+  return FromType26(context, decoded, value);
+}
+
+// ../pi/node_modules/typebox/build/value/repair/from_tuple.mjs
+function FromTuple11(context, schema, value) {
+  if (Check2(context, schema, value))
+    return value;
+  if (!guard_exports.IsArray(value))
+    return Create2(context, schema);
+  return schema.items.map((schema2, index) => FromType26(context, schema2, value[index]));
+}
+
+// ../pi/node_modules/typebox/build/value/shared/union_score_select.mjs
+function Deref(context, type, value) {
+  return IsRef(type) ? guard_exports.HasPropertyKey(context, type.$ref) ? Deref(context, context[type.$ref], value) : (() => {
+    throw new Error("Unable to Deref target");
+  })() : type;
+}
+function ScoreVariant(context, type, value) {
+  if (!(IsObject2(type) && guard_exports.IsObject(value)))
+    return 0;
+  const keys = guard_exports.Keys(value);
+  const entries = guard_exports.Entries(type.properties);
+  return entries.reduce((result, [key, schema]) => {
+    const literal = IsLiteral(schema) && guard_exports.IsEqual(schema.const, value[key]) ? 100 : 0;
+    const checks = Check2(context, schema, value[key]) ? 10 : 0;
+    const exists = keys.includes(key) ? 1 : 0;
+    return result + (literal + checks + exists);
+  }, 0);
+}
+function UnionScoreSelect(context, type, value) {
+  const schemas = type.anyOf.map((schema) => Deref(context, schema, value));
+  let [select, best] = [schemas[0], 0];
+  for (const schema of schemas) {
+    const score = ScoreVariant(context, schema, value);
+    if (score > best) {
+      select = schema;
+      best = score;
+    }
+  }
+  return select;
+}
+
+// ../pi/node_modules/typebox/build/value/repair/from_union.mjs
+function RepairUnion(context, type, value) {
+  const union2 = Union(Flatten(type.anyOf));
+  const schema = UnionScoreSelect(context, union2, value);
+  return FromType26(context, schema, value);
+}
+function FromUnion15(context, type, value) {
+  if (Check2(context, type, value))
+    return Clone2(value);
+  if (IsDefault(type))
+    return Create2(context, type);
+  return RepairUnion(context, type, value);
+}
+
+// ../pi/node_modules/typebox/build/value/repair/from_unknown.mjs
+function FromUnknown2(context, type, value) {
+  if (Check2(context, type, value))
+    return value;
+  const converted = Convert(context, type, value);
+  if (Check2(context, type, converted))
+    return converted;
+  return Create2(context, type);
+}
+
+// ../pi/node_modules/typebox/build/value/repair/from_type.mjs
+function AssertRepairableValue(context, type, value) {
+  const unsupported = globals_exports.IsDate(value) || globals_exports.IsMap(value) || globals_exports.IsSet(value) || globals_exports.IsTypeArray(value) || guard_exports.IsConstructor(value) || guard_exports.IsFunction(value);
+  if (unsupported) {
+    throw new RepairError(context, type, value, "Value is not repairable");
+  }
+}
+function AssertRepairableType(context, type, value) {
+  const unsupported = IsConstructor2(type) || IsFunction2(type) || IsNever(type);
+  if (unsupported) {
+    throw new RepairError(context, type, value, "Type is not repairable");
+  }
+}
+function CreateWhenUndefined(context, type, value) {
+  return guard_exports.IsUndefined(value) && !IsUndefined2(type) ? Create2(context, type) : value;
+}
+function FinalizeRepair(context, type, repaired) {
+  return IsRefine(type) ? Check2(context, type, repaired) ? repaired : Create2(context, type) : repaired;
+}
+function FromType26(context, type, value) {
+  AssertRepairableValue(context, type, value);
+  AssertRepairableType(context, type, value);
+  const candidate = CreateWhenUndefined(context, type, value);
+  const repaired = IsArray2(type) ? FromArray14(context, type, candidate) : IsEnum(type) ? FromEnum5(context, type, candidate) : IsIntersect(type) ? FromIntersect12(context, type, candidate) : IsObject2(type) ? FromObject18(context, type, candidate) : IsRecord(type) ? FromRecord9(context, type, candidate) : IsRef(type) ? FromRef11(context, type, candidate) : IsTemplateLiteral(type) ? FromTemplateLiteral6(context, type, candidate) : IsTuple(type) ? FromTuple11(context, type, candidate) : IsUnion(type) ? FromUnion15(context, type, candidate) : FromUnknown2(context, type, candidate);
+  return FinalizeRepair(context, type, repaired);
+}
+
+// ../pi/node_modules/typebox/build/value/repair/repair.mjs
+function Repair(...args2) {
+  const [context, type, value] = arguments_exports.Match(args2, {
+    3: (context2, type2, value2) => [context2, type2, value2],
+    2: (type2, value2) => [{}, type2, value2]
+  });
+  const repaired = FromType26(context, type, value);
+  Assert(context, type, repaired);
+  return repaired;
+}
+
+// ../pi/node_modules/typebox/build/value/value.mjs
+var value_exports = {};
+__export(value_exports, {
+  Assert: () => Assert,
+  Check: () => Check2,
+  Clean: () => Clean,
+  Clone: () => Clone2,
+  Convert: () => Convert,
+  Create: () => Create2,
+  Decode: () => Decode10,
+  Default: () => Default,
+  Diff: () => Diff,
+  Encode: () => Encode10,
+  Equal: () => Equal,
+  Errors: () => Errors2,
+  HasCodec: () => HasCodec,
+  Hash: () => Hash2,
+  Parse: () => Parse,
+  Patch: () => Patch,
+  Pointer: () => pointer_exports,
+  Repair: () => Repair
+});
+
+// ../pi/node_modules/typebox/build/value/index.mjs
+var value_default = value_exports;
+
+// ../pi/permissions/rules/schema.ts
+var Strings = (description) => build_default.Array(build_default.String(), { description });
+var GateList = (description) => build_default.Array(build_default.String(), { minItems: 1, description });
+var Identifier2 = build_default.String({ pattern: "^-{0,2}[^\\s=-][^\\s=]*$" });
+var Identifiers = (description) => build_default.Array(Identifier2, { minItems: 1, description });
+var OptionValues = build_default.Object(
+  {
+    options: Identifiers("Identifiers, one group."),
+    values: build_default.Array(build_default.String(), { minItems: 1, description: "Globs that each value must match." })
+  },
+  {
+    additionalProperties: false,
+    description: "Some listed option occurs, and every occurrence of a listed option has a value that matches a glob. The options are one group: `-X GET --method POST` fails `{ options: [X, method], values: [GET] }`."
+  }
+);
+var OptionsAfter = build_default.Object(
+  {
+    positionals: build_default.Array(build_default.String(), { minItems: 1, description: "Globs." }),
+    options: Identifiers("Identifiers.")
+  },
+  {
+    additionalProperties: false,
+    description: "A listed option occurs after a positional that matches a glob, as mlr's `-f` loads code after `put` and names fields after `sort`."
+  }
+);
+var plainFields = {
+  options: build_default.Optional(Identifiers("Identifiers. A listed option occurs anywhere in the command.")),
+  leading_options: build_default.Optional(
+    Identifiers(
+      "Identifiers. A listed option occurs before the first positional, where its danger is position-specific: git's leading `-c x=y` runs code, a later `-c` does not."
+    )
+  ),
+  positionals: build_default.Optional(GateList("Globs, one per positional, matched in order from the first positional. Later positionals are free.")),
+  any_positionals: build_default.Optional(GateList("Globs. A positional at any place matches one of them.")),
+  bundle: build_default.Optional(
+    build_default.Array(build_default.String({ minLength: 1, maxLength: 1 }), {
+      minItems: 1,
+      description: "Letters. The first word has no dash and holds a listed letter: an old-style option bundle (`tar tf`, `ps aux`, `ar rcs`)."
+    })
+  ),
+  options_after: build_default.Optional(OptionsAfter)
+};
+var Gates = build_default.Cyclic(
+  {
+    Gate: build_default.Object(
+      {
+        ...plainFields,
+        unless: build_default.Optional(build_default.Array(build_default.Ref("Gate"), { description: "The gate holds only when none of these holds." })),
+        option_values: build_default.Optional(OptionValues)
+      },
+      { additionalProperties: false }
+    )
+  },
+  "Gate"
+);
+var DenyGate = build_default.Object(plainFields, { additionalProperties: false });
+var ArityToken = build_default.String({ pattern: "^(-[^-\\s]|--[^=\\s]+|-[^-=\\s][^=\\s]+)$" });
+var ArityScope = build_default.Object(
+  {
+    takers: build_default.Optional(build_default.Array(ArityToken, { description: "Options that take the next word as their value." })),
+    booleans: build_default.Optional(build_default.Array(ArityToken, { description: "Options that take no value." }))
+  },
+  { additionalProperties: false }
+);
+var Arity = build_default.Record(build_default.String(), ArityScope, {
+  description: 'Arity hints per scope: `""` before the first positional, a literal first positional (`config`) after it, `"*"` every scope. A hint outside `""` also says that the command reads the token as an option after a positional. A token hinted as both kinds is read as unhinted.'
+});
+var WriteGate = build_default.Object(
+  {
+    options: Identifiers("Identifiers."),
+    not_files: build_default.Optional(Strings("Value globs that name no file (`-`, `/dev/null`).")),
+    opaque: build_default.Optional(Strings("Value globs that hide the path written (`#1`, `%output{f}`). Checked before `not_files`."))
+  },
+  { additionalProperties: false, description: "Options whose values are files the command writes." }
+);
+var RunsItem = build_default.Object(
+  {
+    path: build_default.String({ minLength: 1, description: "Glob relative to the anchor. Only its last segment may hold `*`." }),
+    format: build_default.Optional(build_default.Enum(["toml", "ini", "json"], { description: "Needed by `keys` and `except_keys`." })),
+    anchor: build_default.Optional(
+      build_default.Enum(["cwd", "operand"], {
+        description: "`operand`: the one argument that is a directory; with none, several, or a dynamic word, the item matches. Default `cwd`."
+      })
+    ),
+    up: build_default.Optional(build_default.Boolean({ description: "Also every parent of the anchor." })),
+    keys: build_default.Optional(Strings("Dotted key paths, `*` matching one segment.")),
+    except_keys: build_default.Optional(Strings("Dotted key paths, `*` matching one segment."))
+  },
+  {
+    additionalProperties: false,
+    description: "A config file that may make the command load code. It matches when it exists and holds a key under one of `keys`, or one under none of `except_keys`. With neither, existing is enough. A file the format cannot read matches."
+  }
+);
+var Entry = build_default.Object(
+  {
+    read_only: build_default.Optional(build_default.Array(build_default.Ref("Gate"), { description: "Approve at the read_only and safe_write tiers." })),
+    safe_write: build_default.Optional(build_default.Array(build_default.Ref("Gate"), { description: "Approve at the safe_write tier." })),
+    ask: build_default.Optional(build_default.Array(build_default.Ref("Gate"), { description: "Prompt the user." })),
+    deny: build_default.Optional(build_default.Array(DenyGate, { description: "Reject with no prompt when every parse matches, else prompt." })),
+    arity: build_default.Optional(Arity),
+    writes: build_default.Optional(build_default.Array(WriteGate)),
+    runs: build_default.Optional(build_default.Array(RunsItem, { description: "A match withholds the allow gates." }))
+  },
+  { additionalProperties: false }
+);
+var RulesFile = build_default.Cyclic(
+  {
+    Gate: Gates.$defs.Gate,
+    Entry,
+    Rules: build_default.Record(build_default.String(), build_default.Union([build_default.Ref("Entry"), build_default.Null()]))
+  },
+  "Rules"
+);
+
+// ../pi/permissions/rules/load.ts
+var GATE_KINDS = ["read_only", "safe_write", "ask", "deny"];
+function parseLayer(value, source) {
+  if (!value_default.Check(RulesFile, value)) {
+    const errors2 = value_default.Errors(RulesFile, value).filter((e) => !/must be null|anyOf/.test(e.message)).slice(0, 10).map((e) => `${source}${e.instancePath}: ${e.message}`);
+    throw new Error(`Invalid permission rules:
+${errors2.join("\n")}`);
+  }
+  const errors = Object.entries(value).flatMap(([name2, entry]) => entry ? entryDefects(name2, entry).map((d) => `${source}/${name2}${d}`) : []);
+  if (errors.length) throw new Error(`Invalid permission rules:
+${errors.join("\n")}`);
+  return Object.fromEntries(Object.entries(value).map(([name2, entry]) => [name2, entry && normaliseEntry(entry)]));
+}
+function entryDefects(name2, entry) {
+  const defects = [];
+  if (name2 === "*" && entry.arity) defects.push(": the * entry takes no arity");
+  if (name2 === "*" && entry.writes) defects.push(": the * entry takes no writes");
+  const emptyUnless = (gates, at) => (gates ?? []).forEach((g, i2) => {
+    (g.unless ?? []).forEach((u, j) => {
+      if (Object.keys(u).length === 0) defects.push(`${at}/${i2}/unless/${j}: an empty unless gate cancels its gate`);
+    });
+    emptyUnless(g.unless, `${at}/${i2}/unless`);
+  });
+  for (const kind of ["read_only", "safe_write", "ask"]) emptyUnless(entry[kind], `/${kind}`);
+  (entry.runs ?? []).forEach((item, i2) => {
+    if (item.path.startsWith("/")) defects.push(`/runs/${i2}: the path must be relative`);
+    if (item.path.slice(0, Math.max(0, item.path.lastIndexOf("/"))).includes("*")) {
+      defects.push(`/runs/${i2}: only the last segment of the path may hold *`);
+    }
+    if ((item.keys || item.except_keys) && !item.format) defects.push(`/runs/${i2}: keys and except_keys need a format`);
+  });
+  return defects;
+}
+var dashless = (ids) => ids.map((id) => id.replace(/^-+/, ""));
+function normaliseGate(gate) {
+  const g = { ...gate };
+  if (g.options) g.options = dashless(g.options);
+  if (g.leading_options) g.leading_options = dashless(g.leading_options);
+  if (g.options_after) g.options_after = { ...g.options_after, options: dashless(g.options_after.options) };
+  if (g.option_values) g.option_values = { ...g.option_values, options: dashless(g.option_values.options) };
+  if (g.unless) g.unless = g.unless.map(normaliseGate);
+  return g;
+}
+function normaliseEntry(entry) {
+  const out2 = { ...entry };
+  for (const kind of GATE_KINDS) {
+    if (entry[kind]) out2[kind] = entry[kind].map(normaliseGate);
+  }
+  if (entry.writes) out2.writes = entry.writes.map((w) => ({ ...w, options: dashless(w.options) }));
+  return out2;
+}
+function rulesFrom(bundled, user = {}, sources = { bundled: "bundled rules", user: "user rules" }) {
+  const rules = /* @__PURE__ */ new Map();
+  for (const [name2, entry] of Object.entries(parseLayer(bundled, sources.bundled))) {
+    if (entry) rules.set(name2, { entry, userKinds: /* @__PURE__ */ new Set() });
+  }
+  for (const [name2, entry] of Object.entries(parseLayer(user, sources.user))) {
+    if (!entry) {
+      rules.delete(name2);
+      continue;
+    }
+    const base = rules.get(name2)?.entry ?? {};
+    const merged = { ...base };
+    const userKinds = /* @__PURE__ */ new Set();
+    for (const kind of GATE_KINDS) {
+      if (entry[kind]) {
+        merged[kind] = entry[kind];
+        userKinds.add(kind);
+      }
+    }
+    if (entry.arity) merged.arity = { ...base.arity, ...entry.arity };
+    if (entry.writes) merged.writes = entry.writes;
+    if (entry.runs) merged.runs = [...base.runs ?? [], ...entry.runs];
+    rules.set(name2, { entry: merged, userKinds });
+  }
+  return rules;
+}
+
+// ../pi/permissions/config.ts
+var Options = build_default.Object(
+  {
+    tier: build_default.Optional(
+      build_default.Union([build_default.Literal("read_only"), build_default.Literal("safe_write"), build_default.Null()], {
+        description: "The highest allow kind of shell rule that approves a command. `null` approves no shell command; deny and ask rules still apply."
+      })
+    ),
+    approvedKinds: build_default.Optional(
+      build_default.Array(build_default.Union([build_default.Literal("read"), build_default.Literal("search"), build_default.Literal("edit"), build_default.Literal("write"), build_default.Literal("execute")]), {
+        description: "Tool kinds that are approved whatever their paths."
+      })
+    ),
+    defaultGrant: build_default.Optional(
+      build_default.Array(build_default.String(), {
+        description: "Paths or globs granted at session start, as with `/grant`. `root` is the git root of the session's directory; `~`, `$VAR` and `${VAR}` expand, and a relative entry resolves against the session's directory. An entry that does not resolve is skipped."
+      })
+    ),
+    tmpCleanup: build_default.Optional(build_default.Boolean({ description: "A shell command may delete an untracked scratch file that it wrote earlier." })),
+    autoMode: build_default.Optional(
+      build_default.Boolean({ description: "Apply Claude Code's auto mode verdict to a call that no rule decides and no ask rule matches." })
+    )
+  },
+  { additionalProperties: false }
+);
+var ConfigFile = build_default.Object({ rules: build_default.Optional(build_default.Unknown()), options: build_default.Optional(Options) }, { additionalProperties: false });
+var DEFAULT_OPTIONS = {
+  tier: "safe_write",
+  approvedKinds: ["read", "search"],
+  defaultGrant: ["/tmp", "$TMPDIR", ".", "root"],
+  tmpCleanup: true,
+  autoMode: true
+};
+function configPath(agentDir) {
+  return join(agentDir, "agentic", "permissions.json");
+}
+function versionOf(path) {
+  const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
+  return stat ? `${stat.mtimeNs}:${stat.size}` : "missing";
+}
+function readJson(path) {
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return void 0;
+    throw error;
+  }
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${path}: ${error.message}`);
+  }
+}
+function withDefaults(options) {
+  const { tier, ...rest } = options;
+  return { ...DEFAULT_OPTIONS, ...rest, ...tier !== void 0 ? { tier: tier ?? void 0 } : {} };
+}
+var cache;
+function loadConfig(bundled, path) {
+  const key = `${path}:${versionOf(path)}`;
+  if (cache?.bundled === bundled && cache?.key === key) return cache.config;
+  const file = readJson(path) ?? {};
+  if (!value_default.Check(ConfigFile, file)) {
+    const errors = value_default.Errors(ConfigFile, file).slice(0, 10).map((e) => `${path}${e.instancePath}: ${e.message}`);
+    throw new Error(`Invalid permission config:
+${errors.join("\n")}`);
+  }
+  const rules = rulesFrom(bundled, file.rules ?? {}, { bundled: "bundled rules", user: `${path} rules` });
+  const config = { rules, options: withDefaults(file.options ?? {}) };
+  cache = { bundled, key, config };
+  return config;
+}
+
+// ../pi/permissions/automode.ts
+var MAX_CONSECUTIVE = 3;
+var MAX_TOTAL = 20;
+var NO_EXPLANATION = "it gave no explanation";
+var DENIAL = "Permission for this action was denied by the Claude Code auto mode classifier. Reason: The server-side auto mode classifier judged this action dangerous (" + NO_EXPLANATION + "). If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.";
+function autoModeVerdict(safeguard, counts) {
+  if (safeguard?.outcome === "not_flagged") {
+    return { allow: true, cause: cause("auto-mode-allow"), counts: { ...counts, consecutive: 0 } };
+  }
+  if (safeguard?.outcome !== "flagged") return { allow: void 0, counts };
+  const after = { consecutive: counts.consecutive + 1, total: counts.total + 1 };
+  if (counts.consecutive >= MAX_CONSECUTIVE || counts.total >= MAX_TOTAL) {
+    return { allow: void 0, cause: cause("auto-mode-reject", { detail: "the auto mode classifier flagged it, and the flag limit is reached" }), counts: after };
+  }
+  const reason = safeguard.citedRule ? DENIAL.replace(NO_EXPLANATION, () => safeguard.citedRule) : DENIAL;
+  return { allow: false, cause: cause("auto-mode-reject", { detail: reason }), counts: after };
+}
+
+// ../pi/permissions/grants/check.ts
+import { lstatSync as lstatSync2, readFileSync as readFileSync2 } from "node:fs";
+import { posix as posix2 } from "node:path";
+
+// ../pi/permissions/util/git.ts
+import { execFile } from "node:child_process";
+import { existsSync, statSync as statSync2 } from "node:fs";
+import { dirname, isAbsolute, join as join2 } from "node:path";
+import { promisify } from "node:util";
+var execFileAsync = promisify(execFile);
+function git(args2, options = {}) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name2]) => !name2.startsWith("GIT_")));
+  return execFileAsync("git", args2, { ...options, env });
+}
+var caches = /* @__PURE__ */ new Map();
+function findGitRoot(path) {
+  for (let dir = path; ; dir = dirname(dir)) {
+    if (existsSync(join2(dir, ".git"))) return dir;
+    if (dirname(dir) === dir) return void 0;
+  }
+}
+function versionKey(path) {
+  const stat = statSync2(path, { bigint: true, throwIfNoEntry: false });
+  return stat ? `${stat.mtimeNs}:${stat.size}:${stat.ino}` : "";
+}
+async function trackedPaths(gitRoot) {
+  try {
+    let cache2 = caches.get(gitRoot);
+    const indexPath = cache2?.indexPath ?? (await git(["-C", gitRoot, "rev-parse", "--git-path", "index"])).stdout.trim();
+    const absoluteIndex = isAbsolute(indexPath) ? indexPath : join2(gitRoot, indexPath);
+    const indexKey = versionKey(absoluteIndex);
+    if (cache2?.indexKey === indexKey) return cache2.tracked;
+    const { stdout } = await git(["-C", gitRoot, "ls-files", "-z", "--full-name"], { maxBuffer: 1 << 28 });
+    const tracked = new Set(stdout.split("\0").filter(Boolean).map((entry) => join2(gitRoot, entry)));
+    cache2 = { indexPath: absoluteIndex, indexKey, tracked };
+    caches.set(gitRoot, cache2);
+    return tracked;
+  } catch {
+    return void 0;
+  }
+}
+async function isTracked(gitRoot, path) {
+  return (await trackedPaths(gitRoot))?.has(path);
+}
+async function diffHunks(gitRoot, path) {
+  let stdout;
+  try {
+    ({ stdout } = await git(["-C", gitRoot, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U0", "--", path], { maxBuffer: 1 << 28 }));
+  } catch {
+    return void 0;
+  }
+  const hunks = [];
+  for (const [, start3, count] of stdout.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)) {
+    const startLine = Number(start3);
+    const n = count === void 0 ? 1 : Number(count);
+    hunks.push({ startLine, endLine: n === 0 ? startLine : startLine + n - 1, count: n });
+  }
+  return stdout !== "" && hunks.length === 0 ? void 0 : hunks;
+}
+
+// ../pi/permissions/grants/edits.ts
+function editableText(raw) {
+  return raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+}
+var lineAt = (text, index) => text.slice(0, index).split("\n").length;
+function uniqueIndex(text, needle) {
+  const first = needle === "" ? -1 : text.indexOf(needle);
+  return first >= 0 && text.indexOf(needle, first + 1) < 0 ? first : void 0;
+}
+function editParts(text, edits) {
+  return edits.map((e) => {
+    const at = uniqueIndex(text, e.oldText);
+    const range = at === void 0 ? void 0 : [lineAt(text, at), lineAt(text, at + e.oldText.length - 1)];
+    return { range, insertsOnly: e.oldText !== "" && e.newText.includes(e.oldText) };
+  });
+}
+function editRecords(path, text, edits) {
+  const located = edits.map((e) => ({ ...e, at: uniqueIndex(text, e.oldText) }));
+  if (located.some((e) => e.at === void 0)) return [];
+  const found = located.sort((a, b) => a.at - b.at);
+  if (found.some((e, i2) => i2 > 0 && found[i2 - 1].at + found[i2 - 1].oldText.length > e.at)) return [];
+  let after = "";
+  let from = 0;
+  const spans = [];
+  for (const e of found) {
+    after += text.slice(from, e.at);
+    spans.push([after.length, after.length + e.newText.length]);
+    after += e.newText;
+    from = e.at + e.oldText.length;
+  }
+  after += text.slice(from);
+  const lines = after.split("\n");
+  return spans.filter(([start3, end]) => end > start3).map(([start3, end]) => {
+    const first = lineAt(after, start3);
+    const last = lineAt(after, end - 1);
+    return { path, startLine: first, lines: lines.slice(first - 1, last) };
+  });
+}
+function ownedRanges(records, lines) {
+  return records.filter((r) => r.lines.length > 0 && r.lines.every((line, i2) => lines[r.startLine - 1 + i2] === line)).map((r) => [r.startLine, r.startLine + r.lines.length - 1]);
+}
+
+// ../pi/permissions/grants/recoverable.ts
+var isScratch = (s) => s.tmp && !s.tracked && !s.gitUnknown;
+var overlaps = (a, b) => !(a[1] < b[0] || b[1] < a[0]);
+var within = (inner2, outer) => inner2[0] >= outer[0] && inner2[1] <= outer[1];
+function partRisk(part, s) {
+  if (!part.range) return "could not locate the edit target";
+  if (part.insertsOnly) return void 0;
+  for (const h of s.hunks) {
+    const hunk = [h.startLine, h.endLine];
+    if (!overlaps(part.range, hunk)) continue;
+    if (h.count === 0) return "the edit overlaps a deletion of unstaged lines";
+    if (!s.ownedRanges.some((owned) => within(hunk, owned))) return "the edit overlaps unstaged changes";
+  }
+  return void 0;
+}
+function unrecoverableReason(kind, s, parts2 = []) {
+  if (s.gitUnknown) return "git cannot tell the file's state";
+  if (kind === "delete") {
+    if (!s.exists) return "the file does not exist";
+    if (s.isDirectory) return "the path is a directory";
+  } else if (isScratch(s) || !s.exists) return void 0;
+  if (!s.tracked) return "the file is not tracked by git";
+  if (s.hunks.length === 0) return void 0;
+  if (kind !== "edit") return "the file has unstaged changes";
+  for (const part of parts2) {
+    const risk = partRisk(part, s);
+    if (risk) return risk;
+  }
+  return void 0;
+}
+
+// ../pi/permissions/grants/scope.ts
+import { lstatSync, realpathSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { posix } from "node:path";
+var WIDE_TOPLEVEL = ["/", "/var", "/usr", "/etc", "/home", "/Users", "/opt"];
+var segments = (path) => path.split("/").filter((s) => s !== "");
+var hasGlobSyntax = (text) => /[*?[{]/.test(text);
+function isAtOrBelow(path, root) {
+  return path === root || path.startsWith(root === "/" ? "/" : `${root}/`);
+}
+function realpath(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return void 0;
+  }
+}
+function resolvePath(path) {
+  if (segments(path).includes("..")) return void 0;
+  const tail = [];
+  for (let dir = posix.normalize(path); ; dir = posix.dirname(dir)) {
+    const real = realpath(dir);
+    if (real) return posix.join(real, ...tail);
+    try {
+      if (lstatSync(dir, { throwIfNoEntry: false })) return void 0;
+    } catch {
+      return void 0;
+    }
+    tail.unshift(posix.basename(dir));
+  }
+}
+function patternMatches(pattern, path) {
+  return hasGlobSyntax(pattern) ? posix.matchesGlob(path, pattern) : isAtOrBelow(path, pattern);
+}
+function compileScope(pattern, display) {
+  const key = posix.normalize(pattern).replace(/(.)\/+$/, "$1");
+  const literal = [];
+  for (const seg of segments(key)) {
+    if (hasGlobSyntax(seg)) break;
+    literal.push(seg);
+  }
+  const root = `/${literal.join("/")}`;
+  const below = key.slice(root === "/" ? 0 : root.length);
+  const forms = [{ root, pattern: key }];
+  const realRoot = resolvePath(root);
+  if (realRoot && realRoot !== root) forms.push({ root: realRoot, pattern: posix.join(realRoot, below) });
+  return { key, display, root, forms, dotSegments: segments(below).filter((s) => s.startsWith(".")) };
+}
+function scopeContains(scope, path) {
+  return scope.forms.some(
+    (form) => patternMatches(form.pattern, path) && segments(path.slice(form.root.length)).filter((seg) => seg.startsWith(".")).every((seg) => scope.dotSegments.some((named) => posix.matchesGlob(seg, named)))
+  );
+}
+function tmpRoots() {
+  const roots = ["/tmp", tmpdir()].flatMap((p) => [posix.normalize(p).replace(/(.)\/+$/, "$1"), realpath(p)]);
+  return [...new Set(roots.filter((r) => r !== void 0))];
+}
+function isBelowAny(path, roots) {
+  return roots.some((root) => path !== root && isAtOrBelow(path, root));
+}
+function wideScopeReason(scope, roots) {
+  if (roots.includes(scope.root)) return void 0;
+  const isRoot = (dir) => dir === scope.root || realpath(dir) === scope.root;
+  if (isRoot(homedir())) return "covers $HOME";
+  return WIDE_TOPLEVEL.some(isRoot) ? `covers a top-level directory: ${scope.root}` : void 0;
+}
+function resolveScopeInput(input, cwd) {
+  if (input === "root") {
+    const root = findGitRoot(cwd);
+    return root ? { pattern: root } : { error: "no git root" };
+  }
+  const unset = [];
+  const expanded = input.replace(/^~(?=\/|$)/, homedir()).replace(/\$\{(\w+)\}|\$(\w+)/g, (text, braced, bare) => {
+    const value = process.env[braced ?? bare];
+    if (value === void 0) unset.push(text);
+    return value ?? text;
+  });
+  return unset.length > 0 ? { error: `${unset.join(", ")} not set` } : { pattern: posix.resolve(cwd, expanded) };
+}
+
+// ../pi/permissions/grants/check.ts
+function versionKey2(path) {
+  const st = lstatSync2(path, { bigint: true, throwIfNoEntry: false });
+  return st ? `${st.mtimeNs}:${st.size}:${st.ino}` : "missing";
+}
+function isProtectedPath(path, protectedPaths) {
+  const roots = protectedPaths.flatMap((r) => [posix2.normalize(r), resolvePath(r)]).filter((r) => r !== void 0);
+  const forms = [posix2.normalize(path), resolvePath(path)].filter((p) => p !== void 0);
+  return forms.some((p) => roots.some((r) => isAtOrBelow(p, r)));
+}
+function changeTarget(kind, path, real) {
+  if (kind !== "delete") return real;
+  const dir = resolvePath(posix2.dirname(path));
+  return dir === void 0 ? void 0 : posix2.join(dir, posix2.basename(path));
+}
+async function fileState(target, tmp, records, edits) {
+  const st = lstatSync2(target, { throwIfNoEntry: false });
+  const exists = st !== void 0;
+  const root = findGitRoot(posix2.dirname(target));
+  const tracked = root ? await isTracked(root, target) : false;
+  const hunks = root && tracked && exists ? await diffHunks(root, target) : [];
+  let text = "";
+  if (edits && exists && !st.isDirectory()) text = editableText(readFileSync2(target, "utf8"));
+  const lines = text.split("\n");
+  return {
+    state: {
+      exists,
+      isDirectory: st?.isDirectory() ?? false,
+      tracked: tracked === true,
+      gitUnknown: exists && (tracked === void 0 || hunks === void 0),
+      hunks: hunks ?? [],
+      tmp,
+      ownedRanges: ownedRanges(records, lines)
+    },
+    parts: editParts(text, edits ?? [])
+  };
+}
+async function checkChanges(changes, env) {
+  const scopes = [...env.scopes];
+  const records = [...env.edits];
+  const written = /* @__PURE__ */ new Set();
+  const snapshots = [];
+  for (const change of changes) {
+    const refuse = (detail) => ({ refusal: cause("grant", { subject: change.path, detail }) });
+    if (!change.path.startsWith("/")) return refuse("a relative path");
+    const path = posix2.normalize(change.path);
+    const real = resolvePath(path);
+    const target = real === void 0 ? void 0 : changeTarget(change.kind, path, real);
+    if (real === void 0 || target === void 0) return refuse("the path does not resolve");
+    const version = versionKey2(target);
+    const forms = [path, real, target];
+    if (forms.some((p) => isProtectedPath(p, env.protectedPaths))) return refuse("a protected path");
+    if (!forms.every((p) => scopes.some((s) => scopeContains(s, p)))) return refuse("not in a grant scope");
+    const tmp = isBelowAny(path, env.tmpRoots) && isBelowAny(real, env.tmpRoots);
+    let checked;
+    try {
+      checked = await fileState(
+        target,
+        tmp,
+        records.filter((r) => r.path === target),
+        change.kind === "edit" ? change.edits ?? [] : void 0
+      );
+    } catch (error) {
+      return refuse(`the file cannot be read: ${error.message}`);
+    }
+    if (change.kind === "delete" && isScratch(checked.state)) {
+      if (!env.tmpCleanup) return refuse("a delete of a scratch file, with tmpCleanup off");
+      if (checked.state.isDirectory) return refuse("a delete of a directory");
+      if (!written.has(path)) return refuse("a delete of a scratch file that the command did not write");
+    } else {
+      const reason = unrecoverableReason(change.kind, checked.state, checked.parts);
+      if (reason) return refuse(reason);
+    }
+    if (change.kind !== "delete") written.add(path);
+    snapshots.push({ kind: change.kind, path, real, target, version });
+  }
+  return { snapshots };
+}
+function changedSnapshot(snapshots) {
+  for (const s of snapshots) {
+    const real = resolvePath(s.path);
+    const target = real === void 0 ? void 0 : changeTarget(s.kind, s.path, real);
+    if (real !== s.real || target !== s.target || versionKey2(s.target) !== s.version) {
+      return cause("grant", { subject: s.path, detail: "the file changed during the check" });
+    }
+  }
+  return void 0;
+}
+async function grantRefusal(changes, env) {
+  const checked = await checkChanges(changes, env);
+  return "refusal" in checked ? checked.refusal : changedSnapshot(checked.snapshots);
+}
+
+// ../pi/permissions/rules/options.ts
+var head = (word) => /^\S*/.exec(word)[0];
+var isOneDashLong = (word, kinds) => !word.startsWith("--") && word.length > 2 && kinds.has(word);
+function takesNext(word, kinds) {
+  if (word.startsWith("--") || isOneDashLong(word, kinds)) {
+    if (word.startsWith("--") && word.indexOf("=", 2) >= 0) return "never";
+    const kind = kinds.get(word);
+    return kind === void 0 ? "maybe" : kind === "taker" ? "always" : "never";
+  }
+  const letters = word.slice(1);
+  for (let i2 = 0; i2 < letters.length; i2++) {
+    const kind = kinds.get(`-${letters[i2]}`);
+    if (kind === "taker") return i2 === letters.length - 1 ? "always" : "never";
+    if (kind !== "boolean") return "maybe";
+  }
+  return "never";
+}
+function sureIdentifiers(word, kinds) {
+  const first = head(word);
+  if (first.startsWith("--")) {
+    const name2 = /^[^=]+/.exec(first.slice(2))?.[0];
+    return name2 ? [name2] : [];
+  }
+  if (isOneDashLong(first, kinds)) return [first.slice(1)];
+  const ids = [];
+  for (const letter of first.slice(1)) {
+    ids.push(letter);
+    if (kinds.get(`-${letter}`) !== "boolean") break;
+  }
+  return ids;
+}
+function optionValue(word, next, kinds) {
+  if (word.startsWith("--") || isOneDashLong(word, kinds)) {
+    const assigned2 = /^--([^=]+)=(.*)$/s.exec(word);
+    if (assigned2) return { id: assigned2[1], values: [assigned2[2]] };
+    return kinds.get(word) === "taker" && next !== void 0 ? { id: word.replace(/^--?/, ""), values: [next] } : void 0;
+  }
+  const letters = word.slice(1);
+  for (let i2 = 0; i2 < letters.length; i2++) {
+    const letter = letters[i2];
+    const kind = kinds.get(`-${letter}`);
+    if (kind === "taker") {
+      const rest = letters.slice(i2 + 1);
+      if (rest === "") return next === void 0 ? void 0 : { id: letter, values: [next] };
+      return { id: letter, values: rest.startsWith("=") ? [rest, rest.slice(1)] : [rest] };
+    }
+    if (kind !== "boolean") return void 0;
+  }
+  return void 0;
+}
+function segmentCandidates(segment, takers) {
+  let name2 = segment;
+  if (segment.startsWith("--")) {
+    const eq = segment.indexOf("=", 2);
+    if (eq >= 2) name2 = segment.slice(0, eq);
+  }
+  const valued = name2 !== segment;
+  if (name2 === "-" || name2 === "--") return [[], valued];
+  if (name2.startsWith("--")) return [[name2.slice(2)], valued];
+  const body2 = name2.slice(1);
+  const out2 = /* @__PURE__ */ new Set();
+  for (const letter of body2) {
+    out2.add(letter);
+    if (takers.has(letter)) return [[...out2], true];
+  }
+  out2.add(body2);
+  return [[...out2], false];
+}
+function optionCandidates(word, takers) {
+  if (!word.startsWith("-")) return [];
+  const out2 = /* @__PURE__ */ new Set();
+  for (const segment of word.split(/\s+/)) {
+    if (!segment.startsWith("-")) continue;
+    const [candidates, valued] = segmentCandidates(segment, takers);
+    for (const c of candidates) out2.add(c);
+    if (valued) break;
+  }
+  return [...out2];
+}
+function matchOptions(candidates, rule) {
+  return candidates.some((c) => rule.some((r) => c.length === 1 ? c === r : r.startsWith(c)));
+}
+
+// ../pi/permissions/rules/match.ts
+var isStatic = (w) => w.knowledge === "static";
+var isDashDash = (w) => isStatic(w) && w.text === "--";
+var isFlag = (w) => isStatic(w) && w.text.startsWith("-") && w.text !== "-" && w.text !== "--";
+var isPlain = (w) => !isFlag(w) && !isDashDash(w);
+function globMatches(glob, text) {
+  const parts2 = glob.split("*");
+  if (parts2.length === 1) return glob === text;
+  const first = parts2[0];
+  const last = parts2.at(-1);
+  if (text.length < first.length + last.length || !text.startsWith(first) || !text.endsWith(last)) return false;
+  let at = first.length;
+  const end = text.length - last.length;
+  for (const part of parts2.slice(1, -1)) {
+    const found = text.indexOf(part, at);
+    if (found < 0 || found + part.length > end) return false;
+    at = found + part.length;
+  }
+  return true;
+}
+var someGlob = (patterns, text) => patterns.some((p) => globMatches(p, text));
+var intersects = (a, b) => a.some((x) => b.includes(x));
+var stateKey = (s) => `${s.i}${s.open ? "+" : "-"}${s.seen ? "!" : ""}${s.scope}`;
+function leafContext(words2, arity2) {
+  const exist = buildExist(words2, everyScopeTakers(arity2));
+  let forall;
+  return { exist, forall: () => forall ??= buildForall(words2, arity2) };
+}
+function arityKinds(arity2, scope) {
+  const listed = /* @__PURE__ */ new Map();
+  for (const key of /* @__PURE__ */ new Set([scope, "*"])) {
+    const hints = arity2?.[key];
+    for (const [kind, tokens] of [
+      ["taker", hints?.takers ?? []],
+      ["boolean", hints?.booleans ?? []]
+    ]) {
+      for (const token of tokens) {
+        const before = listed.get(token);
+        listed.set(token, before === void 0 || before === kind ? kind : false);
+      }
+    }
+  }
+  return new Map([...listed].filter((entry) => entry[1] !== false));
+}
+function everyScopeTakers(arity2) {
+  const scopes = [.../* @__PURE__ */ new Set(["", "*", ...Object.keys(arity2 ?? {})])].map((s) => arityKinds(arity2, s));
+  const takers = /* @__PURE__ */ new Set();
+  for (const [token] of scopes[0]) {
+    const letter = /^-([^-])$/.exec(token)?.[1];
+    if (letter && scopes.every((kinds) => kinds.get(token) === "taker")) takers.add(letter);
+  }
+  return takers;
+}
+var endsOptions = (words2, i2) => isDashDash(words2[i2]) && !(i2 > 0 && isFlag(words2[i2 - 1]));
+function buildExist(words2, takers) {
+  const flagCandidates = /* @__PURE__ */ new Map();
+  for (let i2 = 0; i2 < words2.length && !endsOptions(words2, i2); i2++) {
+    if (isFlag(words2[i2])) flagCandidates.set(i2, optionCandidates(words2[i2].text, takers));
+  }
+  const subcommands = /* @__PURE__ */ new Set();
+  const leading = /* @__PURE__ */ new Set();
+  const seen = /* @__PURE__ */ new Set();
+  const stack = [0];
+  while (stack.length) {
+    const i2 = stack.pop();
+    if (i2 >= words2.length || seen.has(i2)) continue;
+    seen.add(i2);
+    const w = words2[i2];
+    if (isDashDash(w)) {
+      if (i2 + 1 < words2.length) subcommands.add(i2 + 1);
+    } else if (isFlag(w)) {
+      leading.add(i2);
+      stack.push(i2 + 1);
+      if (i2 + 1 < words2.length && (isPlain(words2[i2 + 1]) || isDashDash(words2[i2 + 1]))) stack.push(i2 + 2);
+    } else {
+      subcommands.add(i2);
+    }
+  }
+  const positionals = /* @__PURE__ */ new Set();
+  const firstDashDash = words2.findIndex(isDashDash);
+  words2.forEach((w, i2) => {
+    if (isPlain(w) || firstDashDash >= 0 && i2 > firstDashDash) positionals.add(i2);
+  });
+  const dynamicAt = (i2) => words2[i2].knowledge === "dynamic";
+  return {
+    words: words2,
+    hasDynamic: words2.some((w) => w.knowledge === "dynamic"),
+    takers,
+    flagCandidates,
+    leadingCandidates: [...leading].flatMap((i2) => optionCandidates(words2[i2].text, takers)),
+    leadingDynamic: [...subcommands, ...leading].some(dynamicAt),
+    positionals
+  };
+}
+function someStreamMatches(patterns, exist) {
+  const { words: words2 } = exist;
+  const seen = /* @__PURE__ */ new Set();
+  const stack = [[0, 0]];
+  while (stack.length) {
+    const [i2, pos] = stack.pop();
+    if (pos === patterns.length) return true;
+    const key = `${i2}:${pos}`;
+    if (i2 >= words2.length || seen.has(key)) continue;
+    seen.add(key);
+    const w = words2[i2];
+    if (isDashDash(w)) {
+      let p = pos;
+      for (let j = i2 + 1; j < words2.length && p < patterns.length; j++, p++) {
+        if (!isStatic(words2[j])) return true;
+        if (!globMatches(patterns[p], words2[j].text)) break;
+      }
+      if (p === patterns.length) return true;
+    } else if (isFlag(w)) {
+      stack.push([i2 + 1, pos]);
+      if (i2 + 1 < words2.length && (isPlain(words2[i2 + 1]) || isDashDash(words2[i2 + 1]))) stack.push([i2 + 2, pos]);
+    } else if (!isStatic(w)) {
+      return true;
+    } else if (globMatches(patterns[pos], w.text)) {
+      stack.push([i2 + 1, pos + 1]);
+    }
+  }
+  return false;
+}
+function firstPositionalMatch(after, exist) {
+  let first = Number.POSITIVE_INFINITY;
+  for (const j of exist.positionals) {
+    const w = exist.words[j];
+    if (j < first && (!isStatic(w) || someGlob(after, w.text))) first = j;
+  }
+  return first;
+}
+function bundleMay(letters, words2) {
+  const first = words2[0];
+  if (!first) return false;
+  return !isStatic(first) || bundleHas(letters, first.text);
+}
+var bundleHas = (letters, text) => !text.startsWith("-") && letters.some((l) => text.includes(l));
+function existentialMatch(gate, exist) {
+  const flags2 = [...exist.flagCandidates];
+  if (gate.options && !(exist.hasDynamic || flags2.some(([, c]) => matchOptions(c, gate.options)))) return false;
+  if (gate.leading_options && !(exist.leadingDynamic || matchOptions(exist.leadingCandidates, gate.leading_options))) return false;
+  if (gate.positionals?.length && !someStreamMatches(gate.positionals, exist)) return false;
+  if (gate.any_positionals) {
+    const patterns = gate.any_positionals;
+    const some = [...exist.positionals].some((i2) => !isStatic(exist.words[i2]) || someGlob(patterns, exist.words[i2].text));
+    if (!some) return false;
+  }
+  if (gate.bundle && !bundleMay(gate.bundle, exist.words)) return false;
+  if (gate.options_after) {
+    const { positionals, options } = gate.options_after;
+    const first = firstPositionalMatch(positionals, exist);
+    const some = flags2.some(([i2, c]) => i2 > first && matchOptions(c, options));
+    if (!(exist.hasDynamic || some)) return false;
+  }
+  return true;
+}
+function kindsIn(forall, scope) {
+  let kinds = forall.kinds.get(scope);
+  if (!kinds) {
+    kinds = arityKinds(forall.arity, scope);
+    forall.kinds.set(scope, kinds);
+  }
+  return kinds;
+}
+var isPositional = (w, open) => !open || isPlain(w);
+function steps(forall, s, after) {
+  const w = forall.words[s.i];
+  if (isPositional(w, s.open)) {
+    let scope = s.scope;
+    if (scope === "") scope = isStatic(w) && w.text !== "" && forall.arity && Object.hasOwn(forall.arity, w.text) ? w.text : "*";
+    const seen = s.seen || after !== void 0 && isStatic(w) && someGlob(after, w.text);
+    return [{ i: s.i + 1, scope, open: s.open, seen }];
+  }
+  if (isDashDash(w)) return [{ ...s, i: s.i + 1, open: false }];
+  const takes = takesNext(w.text, kindsIn(forall, s.scope));
+  const next = [];
+  if (takes !== "always") next.push({ ...s, i: s.i + 1 });
+  if (takes !== "never" && s.i + 1 < forall.words.length) next.push({ ...s, i: s.i + 2 });
+  return next;
+}
+function walkStates(forall, after) {
+  const { words: words2, arity: arity2 } = forall;
+  const namedScopes = Object.keys(arity2 ?? {}).some((k) => k !== "" && k !== "*");
+  const reached = [/* @__PURE__ */ new Map([[stateKey(start2()), start2()]])];
+  const absorbed = /* @__PURE__ */ new Set();
+  let nOptions = words2.length;
+  for (let i2 = 0; i2 < words2.length; i2++) {
+    const states = [...reached[i2]?.values() ?? []];
+    const w = words2[i2];
+    if (w.knowledge === "dynamic" || w.knowledge === "single" && namedScopes && states.some((s) => s.open && s.scope === "")) {
+      nOptions = i2;
+      break;
+    }
+    for (const s of states) {
+      for (const next of steps(forall, s, after)) {
+        if (next.i === i2 + 2) absorbed.add(i2 + 1);
+        reached[next.i] ??= /* @__PURE__ */ new Map();
+        reached[next.i].set(stateKey(next), next);
+      }
+    }
+  }
+  return { reached, absorbed, nOptions };
+}
+var start2 = () => ({ i: 0, scope: "", open: true, seen: false });
+function buildForall(words2, arity2) {
+  const base = { words: words2, arity: arity2, kinds: /* @__PURE__ */ new Map() };
+  const { reached, absorbed, nOptions } = walkStates(base);
+  const sure = /* @__PURE__ */ new Map();
+  for (let i2 = 0; i2 < nOptions; i2++) {
+    const states = [...reached[i2]?.values() ?? []];
+    const w = words2[i2];
+    if (!states.length || absorbed.has(i2) || !isFlag(w) || !states.every((s) => s.open)) continue;
+    const kindsList = states.map((s) => kindsIn(base, s.scope));
+    const [first, ...rest] = kindsList.map((kinds) => sureIdentifiers(w.text, kinds));
+    const next = words2[i2 + 1];
+    const nextText = next && isStatic(next) ? next.text : void 0;
+    const values = kindsList.map((kinds) => optionValue(w.text, nextText, kinds));
+    const same = values.every((v) => v !== void 0 && JSON.stringify(v) === JSON.stringify(values[0]));
+    sure.set(i2, {
+      ids: first.filter((id) => rest.every((ids) => ids.includes(id))),
+      leading: states.every((s) => s.scope === ""),
+      ...same ? { value: values[0] } : {}
+    });
+  }
+  const nStatic = words2.findIndex((w) => !isStatic(w));
+  return { ...base, nStatic: nStatic < 0 ? words2.length : nStatic, nOptions, sure, afterMemo: /* @__PURE__ */ new Map() };
+}
+function everyParse(forall, check) {
+  const seen = /* @__PURE__ */ new Set();
+  const stack = [[start2(), 0]];
+  while (stack.length) {
+    const [s, mark] = stack.pop();
+    const key = `${mark}:${stateKey(s)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (s.i >= forall.nStatic) return false;
+    const result = check(s, mark);
+    if (result === "fail") return false;
+    if (result === "done") continue;
+    for (const next of steps(forall, s)) stack.push([next, result]);
+  }
+  return true;
+}
+function everyStreamMatches(patterns, forall) {
+  return everyParse(forall, (s, pos) => {
+    const w = forall.words[s.i];
+    if (!isPositional(w, s.open)) return pos;
+    if (!globMatches(patterns[pos], w.text)) return "fail";
+    return pos + 1 === patterns.length ? "done" : pos + 1;
+  });
+}
+function everyParseHasPositional(patterns, forall) {
+  return everyParse(forall, (s) => {
+    const w = forall.words[s.i];
+    return isPositional(w, s.open) && someGlob(patterns, w.text) ? "done" : 0;
+  });
+}
+function seenAfter(after, forall) {
+  const key = JSON.stringify(after);
+  let indices = forall.afterMemo.get(key);
+  if (!indices) {
+    const { reached } = walkStates(forall, after);
+    indices = new Set([...forall.sure.keys()].filter((i2) => [...reached[i2]?.values() ?? []].every((s) => s.seen)));
+    forall.afterMemo.set(key, indices);
+  }
+  return indices;
+}
+function universalMatch(gate, forall) {
+  const sure = [...forall.sure];
+  if (gate.options && !sure.some(([, o]) => intersects(o.ids, gate.options))) return false;
+  if (gate.leading_options && !sure.some(([, o]) => o.leading && intersects(o.ids, gate.leading_options))) return false;
+  if (gate.positionals?.length && !everyStreamMatches(gate.positionals, forall)) return false;
+  if (gate.any_positionals && !everyParseHasPositional(gate.any_positionals, forall)) return false;
+  if (gate.bundle) {
+    const first = forall.words[0];
+    if (!(first && isStatic(first) && bundleHas(gate.bundle, first.text))) return false;
+  }
+  if (gate.options_after) {
+    const { positionals, options } = gate.options_after;
+    const seen = seenAfter(positionals, forall);
+    if (!sure.some(([i2, o]) => seen.has(i2) && intersects(o.ids, options))) return false;
+  }
+  return true;
+}
+function optionValuesMust(cond, ctx) {
+  if (ctx.exist.hasDynamic) return false;
+  const { sure } = ctx.forall();
+  let hit = false;
+  for (const [i2, candidates] of ctx.exist.flagCandidates) {
+    if (!matchOptions(candidates, cond.options)) continue;
+    const value = sure.get(i2)?.value;
+    if (!value || !cond.options.includes(value.id) || !value.values.every((v) => someGlob(cond.values, v))) return false;
+    hit = true;
+  }
+  return hit;
+}
+function optionValuesMay(cond, exist) {
+  return exist.hasDynamic || [...exist.flagCandidates.values()].some((c) => matchOptions(c, cond.options));
+}
+function gateMay(gate, ctx) {
+  const g = gate;
+  return existentialMatch(g, ctx.exist) && (g.option_values === void 0 || optionValuesMay(g.option_values, ctx.exist)) && !(g.unless ?? []).some((u) => gateMust(u, ctx));
+}
+function gateMust(gate, ctx) {
+  const g = gate;
+  return universalMatch(g, ctx.forall()) && (g.option_values === void 0 || optionValuesMust(g.option_values, ctx)) && !(g.unless ?? []).some((u) => gateMay(u, ctx));
+}
+function possibleValues(options, exist) {
+  const { words: words2 } = exist;
+  const values = [];
+  let unknown = false;
+  const addNext = (i2) => {
+    const next = words2[i2 + 1];
+    if (!next) return;
+    if (!isStatic(next)) unknown = true;
+    values.push({ value: next.text, word: i2 + 1 });
+  };
+  for (const [i2, candidates] of exist.flagCandidates) {
+    if (!matchOptions(candidates, options)) continue;
+    const text = words2[i2].text;
+    if (text.startsWith("--")) {
+      const eq = text.indexOf("=", 2);
+      if (eq >= 0) values.push({ value: text.slice(eq + 1), word: i2 });
+      else addNext(i2);
+      continue;
+    }
+    if (matchOptions(candidates.filter((c) => c.length > 1), options)) addNext(i2);
+    for (let j = 1; j < text.length; j++) {
+      const letter = text[j];
+      if (options.includes(letter)) {
+        const rest = text.slice(j + 1);
+        if (rest === "") addNext(i2);
+        else {
+          values.push({ value: rest, word: i2 });
+          if (rest.startsWith("=")) values.push({ value: rest.slice(1), word: i2 });
+        }
+      }
+      if (exist.takers.has(letter)) break;
+    }
+  }
+  return unknown ? void 0 : values;
+}
+function writeValues(gates, ctx) {
+  if (gates.length === 0) return [];
+  if (ctx.exist.hasDynamic) return void 0;
+  const writes = [];
+  for (const gate of gates) {
+    const values = possibleValues(gate.options, ctx.exist);
+    if (!values) return void 0;
+    for (const v of values) {
+      if (someGlob(gate.opaque ?? [], v.value)) return void 0;
+      if (!someGlob(gate.not_files ?? [], v.value)) writes.push(v);
+    }
+  }
+  return writes;
+}
+
+// ../pi/permissions/rules/classify.ts
+function classify(leaf, rules) {
+  const own2 = rules.get(leaf.name);
+  const wildcard = rules.get("*");
+  const entries = [own2, wildcard].filter((e) => e !== void 0);
+  const allowEntries = leaf.name.includes("/") ? entries.filter((e) => e === own2) : entries;
+  const ctx = leafContext(leaf.words, own2?.entry.arity);
+  const gates = (kind) => entries.flatMap((e) => e.entry[kind] ?? []);
+  const holds = (kind) => allowEntries.filter((e) => (e.entry[kind] ?? []).some((g) => gateMust(g, ctx))).map((e) => e === own2 && e.userKinds.has(kind));
+  const readOnly = holds("read_only");
+  const safeWrite = holds("safe_write");
+  const deny = gates("deny").some((g) => gateMust(g, ctx)) ? "every" : gates("deny").some((g) => gateMay(g, ctx)) ? "some" : void 0;
+  return {
+    ...deny ? { deny } : {},
+    ask: gates("ask").some((g) => gateMay(g, ctx)),
+    userAsk: entries.some((e) => e.userKinds.has("ask") && (e.entry.ask ?? []).some((g) => gateMay(g, ctx))),
+    readOnly: readOnly.length > 0,
+    safeWrite: safeWrite.length > 0,
+    userAllow: [...readOnly, ...safeWrite].includes(true),
+    writes: writeValues(own2?.entry.writes ?? [], ctx),
+    runs: own2?.entry.runs ?? []
+  };
+}
+function allowKind(c, tier) {
+  if (c.deny || c.ask || tier === void 0) return void 0;
+  if (c.readOnly) return "read_only";
+  return tier === "safe_write" && c.safeWrite ? "safe_write" : void 0;
+}
+
+// ../pi/permissions/shell/readers/index.ts
+import { spawnSync } from "node:child_process";
+import { closeSync, fstatSync, openSync, readdirSync, readSync, realpathSync as realpathSync2, statSync as statSync3 } from "node:fs";
+import { posix as posix4 } from "node:path";
+
+// ../pi/permissions/shell/commands.ts
+import { homedir as homedir2 } from "node:os";
+import { posix as posix3 } from "node:path";
+
+// ../pi/permissions/shell/arithmetic.ts
+function readsValue(text) {
+  return /[A-Za-z$]/.test(text.replace(/\$[#?$!]/g, ""));
+}
+function subscriptReadsValue(name2) {
+  const index = /\[([\s\S]*)\]/.exec(name2)?.[1];
+  return index !== void 0 && readsValue(index);
+}
+function formatTakesArithmetic(format) {
+  const directives = format.replaceAll("%%", "");
+  if (directives.includes("$")) return true;
+  return [...directives.matchAll(/%([^A-Za-z]*)([A-Za-z]?)/g)].some(([, spec, conversion]) => spec.includes("*") || !/^[sbcq]$/.test(conversion));
+}
+
+// ../pi/permissions/shell/zsh-special-params.ts
+var ZSH_SPECIAL_PARAMS = /* @__PURE__ */ new Set([
+  "_",
+  "aliases",
+  "argv",
+  "builtins",
+  "cdpath",
+  "commands",
+  "dirstack",
+  "dis_aliases",
+  "dis_builtins",
+  "dis_functions",
+  "dis_functions_source",
+  "dis_galiases",
+  "dis_patchars",
+  "dis_reswords",
+  "dis_saliases",
+  "epochtime",
+  "errnos",
+  "fignore",
+  "fpath",
+  "funcfiletrace",
+  "funcsourcetrace",
+  "funcstack",
+  "functions",
+  "functions_source",
+  "functrace",
+  "galiases",
+  "histchars",
+  "history",
+  "historywords",
+  "jobdirs",
+  "jobstates",
+  "jobtexts",
+  "keymaps",
+  "langinfo",
+  "mailpath",
+  "manpath",
+  "mapfile",
+  "module_path",
+  "modules",
+  "nameddirs",
+  "options",
+  "parameters",
+  "patchars",
+  "path",
+  "pipestatus",
+  "prompt",
+  "psvar",
+  "reswords",
+  "saliases",
+  "status",
+  "sysparams",
+  "termcap",
+  "terminfo",
+  "userdirs",
+  "usergroups",
+  "watch",
+  "widgets",
+  "zcurses_attrs",
+  "zcurses_colors",
+  "zcurses_keycodes",
+  "zcurses_windows",
+  "zgdbm_tied",
+  "zsh_eval_context",
+  "zsh_scheduled_events"
+]);
+
+// ../pi/permissions/shell/commands.ts
+var SAFE_ENV_NAMES = /* @__PURE__ */ new Set([
+  "PYTHONUNBUFFERED",
+  "PYTHONIOENCODING",
+  "PYTHONHASHSEED",
+  "NODE_NO_WARNINGS",
+  "LANG",
+  "LANGUAGE",
+  "TZ",
+  "TERM",
+  "NO_COLOR",
+  "FORCE_COLOR",
+  "CLICOLOR",
+  "CLICOLOR_FORCE",
+  "COLUMNS",
+  "LINES",
+  "GREP_COLOR",
+  "GREP_COLORS"
+]);
+var ENV_READ_PATTERNS = [/_proxy$/, /^npm_config_/];
+var ZSH_HOOK_FUNCTIONS = ["chpwd", "periodic", "precmd", "preexec", "zshaddhistory", "zshexit"];
+var ZSH_HOOK_ARRAYS = new Set(ZSH_HOOK_FUNCTIONS.map((hook) => `${hook}_functions`));
+function runsWithoutCall(name2) {
+  return ZSH_HOOK_FUNCTIONS.includes(name2) || name2 === "command_not_found_handler" || name2 === "zsh_directory_name" || name2.startsWith("TRAP");
+}
+function isSafeVarName(name2) {
+  const base = /^[^[]*/.exec(name2)[0];
+  if (SAFE_ENV_NAMES.has(base) || /^LC_[A-Z_]+$/.test(base) || /^[A-Z]$/.test(base)) return true;
+  return /^_*[a-z]/.test(base) && !ZSH_SPECIAL_PARAMS.has(base) && !ZSH_HOOK_ARRAYS.has(base) && !ENV_READ_PATTERNS.some((p) => p.test(base));
+}
+var SYSTEM_BIN_DIRS = ["/usr/local/bin/", "/opt/homebrew/bin/", "/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/"];
+function stripCommandPath(name2) {
+  const dir = SYSTEM_BIN_DIRS.find((d) => name2.startsWith(d));
+  return dir === void 0 ? name2 : name2.slice(dir.length);
+}
+var CODE_TAKING_BUILTINS = /* @__PURE__ */ new Set(["eval", "source", "."]);
+var SHELL_C_COMMANDS = /* @__PURE__ */ new Set(["zsh", "bash", "sh", "dash"]);
+var isStatic2 = (word) => word.knowledge === "static";
+var anyNonStatic = (words2, n) => words2.slice(0, n).some((w) => !isStatic2(w));
+var BUILTIN_VALUE_OPTIONS = /* @__PURE__ */ new Map([
+  ["print", { C: "value", f: "value", u: "value", v: "value", x: "value", X: "value" }],
+  ["read", { d: "value", u: "value", k: "number", t: "number" }]
+]);
+function builtinOptions(words2, spec) {
+  const values = {};
+  let i2 = 0;
+  while (i2 < words2.length) {
+    const word = words2[i2].text;
+    if (!word.startsWith("-")) return { values, iOperand: i2, terminated: false };
+    i2++;
+    if (word === "--" || word === "-") return { values, iOperand: i2, terminated: true };
+    for (let j = 1; j < word.length; j++) {
+      const letter = word[j];
+      const kind = Object.hasOwn(spec, letter) ? spec[letter] : void 0;
+      if (kind === "value") {
+        let value = word.slice(j + 1);
+        if (value === "" && i2 < words2.length) value = words2[i2++].text;
+        values[letter] = [...values[letter] ?? [], value];
+        break;
+      }
+      if (kind === "number") {
+        const digits = /^\d*/.exec(word.slice(j + 1))[0];
+        j += digits.length;
+        if (digits === "" && j === word.length - 1 && /^\d+$/.test(words2[i2]?.text ?? "")) i2++;
+      }
+    }
+  }
+  return { values, iOperand: i2, terminated: false };
+}
+function printfOptions(words2) {
+  const targets = [];
+  let i2 = 0;
+  while (i2 < words2.length && words2[i2].text.startsWith("-v")) {
+    let name2 = words2[i2].text.slice(2);
+    if (name2 === "") name2 = words2[++i2]?.text ?? "";
+    targets.push(name2);
+    i2++;
+  }
+  return { targets, iOperand: i2 };
+}
+function builtinBindTargets(name2, words2) {
+  if (name2 === "printf") {
+    const { targets, iOperand: iOperand2 } = printfOptions(words2);
+    return anyNonStatic(words2, iOperand2 + 1) ? void 0 : targets;
+  }
+  const spec = BUILTIN_VALUE_OPTIONS.get(name2);
+  if (!spec) return [];
+  const { values, iOperand, terminated } = builtinOptions(words2, spec);
+  if (name2 === "print") {
+    return anyNonStatic(words2, terminated ? iOperand : iOperand + 1) ? void 0 : values.v ?? [];
+  }
+  if (anyNonStatic(words2, words2.length)) return void 0;
+  return words2.slice(iOperand).map((w) => w.text.replace(/\?[\s\S]*/, ""));
+}
+var ARITHMETIC_ARG_BUILTINS = /* @__PURE__ */ new Set(["shift", "return", "exit", "logout", "break", "continue", "let"]);
+function wordReadsValue(word) {
+  return isStatic2(word) ? readsValue(word.text) : !/^(?:\$[#?$!]|\d|")*$/.test(word.text);
+}
+var wordTakesArithmetic = (word, format) => !isStatic2(word) || formatTakesArithmetic(format);
+var nameReadsValue = (word, name2) => !isStatic2(word) || subscriptReadsValue(name2);
+function builtinArgsReadValue(name2, words2) {
+  if (ARITHMETIC_ARG_BUILTINS.has(name2)) return words2.some(wordReadsValue);
+  if (name2 === "printf") {
+    const { targets, iOperand } = printfOptions(words2);
+    if (anyNonStatic(words2, iOperand) || targets.some(subscriptReadsValue)) return true;
+    const iFormat = words2[iOperand]?.text === "--" ? iOperand + 1 : iOperand;
+    const format = words2[iFormat];
+    return format !== void 0 && wordTakesArithmetic(format, format.text) && words2.slice(iFormat + 1).some(wordReadsValue);
+  }
+  if (name2 === "read") {
+    return words2.some((word, i2) => {
+      if (!isStatic2(word)) return true;
+      if (word.text.includes("[") && subscriptReadsValue(word.text)) return true;
+      const timeout = /^-[A-Za-z]*?t([\s\S]*)$/.exec(word.text)?.[1];
+      if (timeout === void 0) return false;
+      const value = timeout === "" ? words2[i2 + 1] : { text: timeout, knowledge: "static" };
+      return value !== void 0 && wordReadsValue(value);
+    });
+  }
+  if (name2 === "test" || name2 === "[") return words2.some((word, i2) => words2[i2 - 1]?.text === "-t" && wordReadsValue(word));
+  if (name2 !== "print") return false;
+  return words2.some((word, i2) => {
+    const target = /^-[A-Za-z]*?v([\s\S]*)$/.exec(word.text)?.[1];
+    const targetWord = target === "" ? words2[i2 + 1] : word;
+    if (target !== void 0 && targetWord && nameReadsValue(targetWord, target || targetWord.text)) return true;
+    const format = /^-[A-Za-z]*?f([\s\S]*)$/.exec(word.text)?.[1];
+    if (format === void 0) return false;
+    const iFormat = format === "" ? i2 + 1 : i2;
+    const formatWord = words2[iFormat];
+    return formatWord !== void 0 && wordTakesArithmetic(formatWord, format || formatWord.text) && words2.slice(iFormat + 1).some(wordReadsValue);
+  });
+}
+var SHELL_LONG_VALUE_OPTIONS = /* @__PURE__ */ new Set(["--emulate", "--rcfile", "--init-file"]);
+function shellCodeIndex(name2, words2) {
+  if (!SHELL_C_COMMANDS.has(name2)) return void 0;
+  let code = false;
+  for (let i2 = 0; i2 < words2.length; i2++) {
+    const word = words2[i2];
+    if (!isStatic2(word)) return i2;
+    if (word.text === "--" || word.text === "-") {
+      return code && i2 + 1 < words2.length ? i2 + 1 : void 0;
+    }
+    let takesValue = SHELL_LONG_VALUE_OPTIONS.has(word.text);
+    if (!word.text.startsWith("--")) {
+      const cluster = /^([-+])([A-Za-z]+)$/.exec(word.text);
+      if (!cluster) return code ? i2 : void 0;
+      const letters = cluster[2];
+      if (letters.includes("c")) {
+        if (cluster[1] === "+") return void 0;
+        code = true;
+      }
+      const iValue = letters.search(/[oO]/);
+      if (iValue !== -1 && iValue !== letters.length - 1) return void 0;
+      takesValue = iValue !== -1;
+    }
+    if (takesValue && words2[++i2] && !isStatic2(words2[i2])) return i2;
+  }
+  return void 0;
+}
+var EXEC_WRAPPERS = /* @__PURE__ */ new Map([
+  // [OPTION]... DURATION COMMAND
+  [
+    "timeout",
+    {
+      valueOpts: ["-s", "--signal", "-k", "--kill-after"],
+      flagOpts: ["--preserve-status", "--foreground", "-v", "--verbose"],
+      attached: [/^--signal=/, /^--kill-after=/],
+      positionals: 1
+    }
+  ],
+  // [-p] only: a write option (-o, --output, -a, -f) is unknown, so the skip stops.
+  ["time", { flagOpts: ["-p"] }],
+  // (-i/-o/-e MODE | --input/--output/--error=MODE)...: none write.
+  [
+    "stdbuf",
+    {
+      valueOpts: ["-i", "-o", "-e", "--input", "--output", "--error"],
+      attached: [/^-[ioe]./s, /^--input=/, /^--output=/, /^--error=/]
+    }
+  ],
+  // Bare only, so -p, -v and -V stop the skip. It runs the external COMMAND with the same PATH.
+  ["command", {}],
+  [
+    "xargs",
+    {
+      valueOpts: ["-I", "-n", "-P", "-a", "-L", "--arg-file", "--replace", "--max-args", "--max-procs", "--max-lines"],
+      flagOpts: ["-0", "-r", "-t", "--null", "--no-run-if-empty", "--verbose"],
+      attached: [/^-I/, /^-i/, /^-n\d/, /^-P\d/, /^-L\d/, /^--arg-file=/, /^--replace=/, /^--max-args=/, /^--max-procs=/, /^--max-lines=/]
+    }
+  ]
+]);
+var VISIBLE_WRAPPERS = new Map([
+  ...EXEC_WRAPPERS,
+  [
+    "sudo",
+    {
+      valueOpts: [
+        ...["-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U"],
+        ...["--user", "--group", "--host", "--prompt", "--close-from", "--chdir", "--role", "--type", "--other-user"]
+      ],
+      flagOpts: [
+        ...["-A", "-b", "-E", "-H", "-k", "-n", "-P", "-S"],
+        ...["--askpass", "--background", "--preserve-env", "--set-home", "--reset-timestamp", "--non-interactive", "--preserve-groups", "--stdin"]
+      ],
+      attached: [/^--[A-Za-z0-9-]+=/, /^-[ugpCDrtUh]./s]
+    }
+  ],
+  // [OPTION]... [NAME=VALUE]... COMMAND; -S splits a string into words and stops the skip.
+  [
+    "env",
+    {
+      valueOpts: ["-u", "-C", "--unset", "--chdir"],
+      flagOpts: ["-", "-i", "-0", "--ignore-environment", "--null"],
+      attached: [/^--unset=/, /^--chdir=/, /^-[uC]./s],
+      assignments: true
+    }
+  ],
+  ["nice", { valueOpts: ["-n", "--adjustment"], attached: [/^--adjustment=/, /^-n./s, /^-\d+$/] }],
+  ["nohup", {}],
+  ["exec", { valueOpts: ["-a"], flagOpts: ["-c", "-l"] }],
+  ["builtin", {}],
+  ["noglob", {}],
+  ["nocorrect", {}],
+  // BSD `[-adeFkpqr] [-T fmt] [file [command …]]`, util-linux `[options]
+  // [-c command] [file]`. -t stops the skip: BSD's takes a value,
+  // util-linux's an optional attached one.
+  [
+    "script",
+    {
+      valueOpts: [
+        ...["-T", "-B", "-I", "-O", "-E", "-m", "-o"],
+        ...["--log-io", "--log-in", "--log-out", "--log-timing", "--logging-format", "--output-limit", "--echo"]
+      ],
+      flagOpts: [
+        ...["-a", "-d", "-e", "-F", "-f", "-k", "-p", "-q", "-r"],
+        ...["--append", "--return", "--flush", "--force", "--quiet"]
+      ],
+      attached: [/^--log-io=/, /^--log-in=/, /^--log-out=/, /^--log-timing=/, /^--logging-format=/, /^--output-limit=/, /^--echo=/],
+      codeOpts: ["-c", "--command"],
+      positionals: 1
+      // the transcript file
+    }
+  ],
+  [
+    "uv",
+    {
+      subcommand: "run",
+      valueOpts: ["--with", "-w", "--with-requirements", "--with-editable", "--python", "-p", "--project"],
+      flagOpts: ["--no-project", "--quiet", "-q", "--no-sync", "--frozen", "--locked", "--offline", "--isolated"],
+      attached: [/^--with=/, /^--python=/, /^--project=/, /^--with-requirements=/, /^--with-editable=/]
+    }
+  ]
+]);
+function isCodeOption(opt, spec) {
+  if (!spec.codeOpts) return false;
+  if (spec.codeOpts.includes(opt)) return true;
+  const cluster = /^-([A-Za-z]+)([A-Za-z])$/.exec(opt);
+  return cluster !== null && spec.codeOpts.includes(`-${cluster[2]}`) && [...cluster[1]].every((c) => spec.flagOpts?.includes(`-${c}`));
+}
+function skipOptions(words2, i2, spec) {
+  while (i2 < words2.length && words2[i2].text.startsWith("-")) {
+    const opt = words2[i2].text;
+    if (opt === "--") return { i: i2 + 1, code: false };
+    if (isCodeOption(opt, spec)) return { i: i2 + 1, code: true };
+    if (spec.valueOpts?.includes(opt)) i2 += 2;
+    else if (spec.flagOpts?.includes(opt) || spec.attached?.some((p) => p.test(opt))) i2++;
+    else return void 0;
+  }
+  return { i: i2, code: false };
+}
+function wrapperOperands(name2, words2, visible = false) {
+  const spec = (visible ? VISIBLE_WRAPPERS : EXEC_WRAPPERS).get(name2);
+  if (!spec) return void 0;
+  let options = skipOptions(words2, 0, spec);
+  if (options && !options.code && spec.subcommand !== void 0) {
+    if (words2[options.i]?.text !== spec.subcommand) return void 0;
+    options = skipOptions(words2, options.i + 1, spec);
+  }
+  if (!options) return void 0;
+  let i2 = options.i;
+  const assignments = [];
+  if (!options.code) {
+    while (spec.assignments && i2 < words2.length && /^[A-Za-z_]\w*=/.test(words2[i2].text)) assignments.push(i2++);
+    i2 += spec.positionals ?? 0;
+  }
+  if (words2.slice(0, i2).some((w) => w.knowledge === "dynamic")) return void 0;
+  return { inner: i2, code: options.code, assignments };
+}
+var ACTION_HOSTS = /* @__PURE__ */ new Map([
+  [
+    "find",
+    {
+      opts: ["-exec", "-execdir", "-ok", "-okdir"],
+      flagOpts: [
+        // options
+        ...["-H", "-L", "-P", "-E", "-X", "-d", "-s", "-x", "-depth", "-xdev", "-mount", "-follow", "-noleaf", "-daystart"],
+        ...["-ignore_readdir_race", "-noignore_readdir_race", "-warn", "-nowarn"],
+        // tests and actions
+        ...["-empty", "-executable", "-readable", "-writable", "-nouser", "-nogroup", "-true", "-false"],
+        ...["-prune", "-quit", "-delete", "-print", "-print0", "-ls"],
+        // operators
+        ...["-not", "-a", "-and", "-o", "-or"]
+      ],
+      pairOpts: ["-fprintf"],
+      foreignCwdOpts: ["-execdir", "-okdir"],
+      chdirOpts: [],
+      plusEnds: true,
+      openEnded: false,
+      placeholders: ["{}"],
+      escapes: [],
+      appendsPath: false
+    }
+  ],
+  [
+    "fd",
+    {
+      opts: ["-x", "--exec", "-X", "--exec-batch"],
+      flagOpts: [
+        ...["-H", "--hidden", "-I", "--no-ignore", "--no-ignore-vcs", "--no-require-git", "--no-ignore-parent", "-u", "--unrestricted"],
+        ...["-s", "--case-sensitive", "-i", "--ignore-case", "-g", "--glob", "--regex", "-F", "--fixed-strings", "--exact"],
+        ...["-a", "--absolute-path", "-l", "--list-details", "-L", "--follow", "-p", "--full-path", "-0", "--print0", "--prune"],
+        ...["-1", "-q", "--quiet", "--show-errors", "--hyperlink", "--strip-cwd-prefix", "--one-file-system"]
+      ],
+      pairOpts: [],
+      foreignCwdOpts: [],
+      chdirOpts: ["-C", "--base-directory"],
+      plusEnds: false,
+      openEnded: true,
+      placeholders: ["{}", "{/}", "{//}", "{.}", "{/.}"],
+      escapes: ["{{", "}}"],
+      appendsPath: true
+    }
+  ]
+]);
+var EXEC_PATH = "$__exec_path";
+function actionSpans(words2, spec) {
+  const spans = [];
+  let i2 = 0;
+  while (i2 < words2.length) {
+    const opt = words2[i2].text;
+    if (!spec.opts.includes(opt)) {
+      i2++;
+      continue;
+    }
+    const prev = words2[i2 - 1];
+    if (prev && !isStatic2(prev) || prev?.text.startsWith("-") && !spec.flagOpts.includes(prev.text) && !/^--[^=]+=/.test(prev.text) || spec.pairOpts.includes(words2[i2 - 2]?.text ?? "")) {
+      return void 0;
+    }
+    const first = i2 + 1;
+    let j = first;
+    let ended = false;
+    for (; j < words2.length; j++) {
+      const word = words2[j];
+      const plusEnds = spec.plusEnds && words2[j - 1].text === "{}";
+      if (word.text === ";" || plusEnds && word.text === "+") {
+        ended = true;
+        break;
+      }
+      if (!isStatic2(word) || word.text.startsWith(";") || plusEnds && word.text.startsWith("+") || spec.escapes.some((e) => word.text.includes(e))) {
+        return void 0;
+      }
+    }
+    if (j === first || !(ended || spec.openEnded)) return void 0;
+    spans.push({ first, last: j - 1, opt });
+    i2 = j + 1;
+  }
+  return spans;
+}
+function setsOption(word, opts) {
+  return opts.some((opt) => opt.startsWith("--") ? word === opt || word.startsWith(`${opt}=`) : /^-[^-]/.test(word) && word.includes(opt.slice(1), 1));
+}
+function hostActions(name2, words2) {
+  const spec = ACTION_HOSTS.get(name2);
+  const spans = spec && actionSpans(words2, spec);
+  if (!spec || !spans?.length) return void 0;
+  const lines = [];
+  const actionIndices = /* @__PURE__ */ new Set();
+  let foreignCwd = false;
+  for (const span of spans) {
+    const parts2 = words2.slice(span.first, span.last + 1).map((w) => spec.placeholders.some((p) => w.text.includes(p)) ? EXEC_PATH : `'${w.text.replaceAll("'", "'\\''")}'`);
+    if (spec.appendsPath && !parts2.includes(EXEC_PATH)) parts2.push(EXEC_PATH);
+    lines.push(parts2.join(" "));
+    for (let k = span.first - 1; k <= span.last + 1; k++) actionIndices.add(k);
+    foreignCwd ||= spec.foreignCwdOpts.includes(span.opt);
+  }
+  const own2 = words2.filter((_, k) => !actionIndices.has(k));
+  foreignCwd ||= own2.some((w) => setsOption(w.text, spec.chdirOpts) || spec.chdirOpts.length > 0 && w.knowledge === "dynamic");
+  return { inner: lines.join("\n"), words: own2, foreignCwd };
+}
+function rmOperands(words2) {
+  const operands = [];
+  let recursive = false;
+  let endOfOptions = false;
+  for (const word of words2) {
+    const text = word.text;
+    if (text === "--" && !endOfOptions) {
+      endOfOptions = true;
+    } else if (endOfOptions || !text.startsWith("-") || text === "-" || word.knowledge === "dynamic") {
+      operands.push({ path: text, dynamic: !isStatic2(word) });
+      recursive ||= !endOfOptions && word.knowledge === "dynamic";
+    } else {
+      const long = /^--([\s\S]+)$/.exec(text)?.[1];
+      recursive ||= long !== void 0 ? "recursive".startsWith(long) || "dir".startsWith(long) : /[rRd]/.test(text);
+    }
+  }
+  return { operands, recursive };
+}
+function cdTarget(name2, words2) {
+  if (words2.length === 0) return name2 !== "pushd" && homedir2();
+  const word = words2[0];
+  if (words2.length > 1 || !isStatic2(word)) return false;
+  const dir = word.text;
+  if (dir.startsWith("/")) return posix3.normalize(dir).replace(/(?<=.)\/$/, "");
+  if (dir.startsWith("./") || dir.startsWith("../")) return dir;
+  return false;
+}
+function scriptFileSource(name2, words2) {
+  const isSource = name2 === "source" || name2 === ".";
+  if (!SHELL_C_COMMANDS.has(name2) && !isSource) return void 0;
+  const word = words2[0];
+  if (!word || !isStatic2(word) || word.text.startsWith("-") || !isSource && word.text.startsWith("+")) return void 0;
+  if (isSource && !word.text.includes("/")) return void 0;
+  return word.text;
+}
+
+// ../pi/node_modules/smol-toml/dist/error.js
+function getLineColFromPtr(string, ptr) {
+  let lines = string.slice(0, ptr).split(/\r?\n/);
+  return [lines.length, lines.pop().length + 1];
+}
+function makeCodeBlock(string, line, column) {
+  let lines = string.split(/\r?\n/);
+  let codeblock = "";
+  let numberLen = (Math.log10(line + 1) | 0) + 1;
+  for (let i2 = line - 1; i2 <= line + 1; i2++) {
+    let l = lines[i2 - 1];
+    if (!l)
+      continue;
+    codeblock += i2.toString().padEnd(numberLen, " ");
+    codeblock += ":  ";
+    codeblock += l;
+    codeblock += "\n";
+    if (i2 === line) {
+      codeblock += " ".repeat(numberLen + column + 2);
+      codeblock += "^\n";
+    }
+  }
+  return codeblock;
+}
+var TomlError = class _TomlError extends Error {
+  line;
+  column;
+  codeblock;
+  constructor(message, options) {
+    const [line, column] = getLineColFromPtr(options.toml, options.ptr);
+    const codeblock = makeCodeBlock(options.toml, line, column);
+    super(`Invalid TOML document: ${message}
+
+${codeblock}`, options);
+    this.line = line;
+    this.column = column;
+    this.codeblock = codeblock;
+  }
+  /** @internal */
+  static x(message, ctx, ptr) {
+    throw new _TomlError(message, { toml: ctx.s, ptr: ptr ?? ctx.p });
+  }
+};
+
+// ../pi/node_modules/smol-toml/dist/primitive.js
+function parseString(ctx) {
+  let startPtr = ctx.p;
+  let c = ctx.s.charCodeAt(ctx.p++);
+  let first = c;
+  let isLiteral = c === 39;
+  let isMultiline = c === ctx.s.charCodeAt(ctx.p) && c === ctx.s.charCodeAt(ctx.p + 1);
+  if (isMultiline) {
+    if ((c = ctx.s.charCodeAt(ctx.p += 2)) === 10)
+      ctx.p++;
+    else if (c === 13 && ctx.s.charCodeAt(ctx.p + 1) === 10)
+      ctx.p += 2;
+  }
+  let parsed = "";
+  let sliceStart = ctx.p;
+  let state = 0;
+  for (; ctx.p < ctx.s.length; ctx.p++) {
+    c = ctx.s.charCodeAt(ctx.p);
+    if (isMultiline && (c === 10 || c === 13 && ctx.s.charCodeAt(ctx.p + 1) === 10)) {
+      state = state && 3;
+    } else if (c < 32 && c !== 9 || c === 127) {
+      TomlError.x("control characters are not allowed in strings", ctx);
+    } else if ((!state || state === 3) && c === first && (!isMultiline || ctx.s.charCodeAt(ctx.p + 1) === first && ctx.s.charCodeAt(ctx.p + 2) === first)) {
+      if (isMultiline) {
+        if (ctx.s.charCodeAt(ctx.p + 3) === first)
+          ctx.p++;
+        if (ctx.s.charCodeAt(ctx.p + 3) === first)
+          ctx.p++;
+      }
+      if (!state) {
+        let s = ctx.s.slice(sliceStart, ctx.p);
+        parsed = parsed ? parsed + s : s;
+      }
+      ctx.p += isMultiline ? 3 : 1;
+      return parsed;
+    } else if (!state) {
+      if (!isLiteral && c === 92) {
+        parsed += ctx.s.slice(sliceStart, sliceStart = ctx.p);
+        state = 1;
+      }
+    } else if (state === 1) {
+      if (c === 120 || c === 117 || c === 85) {
+        let errPtr = ctx.p++ - 1;
+        let value = 0;
+        let len = c === 120 ? 2 : c === 117 ? 4 : 8;
+        for (let j = 0; j < len; j++, ctx.p++) {
+          let hex = ctx.s.charCodeAt(ctx.p);
+          let digit = (
+            /* 0-9 */
+            hex >= 48 && hex <= 57 ? hex - 48 : (
+              /* A-F */
+              hex >= 65 && hex <= 70 ? hex - 65 + 10 : (
+                /* a-f */
+                hex >= 97 && hex <= 102 ? hex - 97 + 10 : -1
+              )
+            )
+          );
+          if (digit < 0)
+            TomlError.x("invalid non-hex character in unicode escape", ctx);
+          value = value << 4 | digit;
+        }
+        if (value < 0 || value > 1114111 || value >= 55296 && value <= 57343) {
+          TomlError.x("invalid unicode escape", ctx, errPtr);
+        }
+        parsed += String.fromCodePoint(value);
+        sliceStart = ctx.p--;
+        state = 0;
+      } else if (isMultiline && (c === 32 || c === 9)) {
+        state = 2;
+      } else {
+        if (c === 98)
+          parsed += "\b";
+        else if (c === 116)
+          parsed += "	";
+        else if (c === 110)
+          parsed += "\n";
+        else if (c === 102)
+          parsed += "\f";
+        else if (c === 114)
+          parsed += "\r";
+        else if (c === 101)
+          parsed += "\x1B";
+        else if (c === 34)
+          parsed += '"';
+        else if (c === 92)
+          parsed += "\\";
+        else
+          TomlError.x("unrecognised escape sequence", ctx);
+        sliceStart = ctx.p + 1;
+        state = 0;
+      }
+    } else if (c !== 32 && c !== 9) {
+      if (state === 2)
+        TomlError.x("invalid escape: only line-ending whitespace may be escaped", ctx, sliceStart);
+      state = !isLiteral && c === 92 ? 1 : 0;
+      sliceStart = ctx.p;
+    }
+  }
+  TomlError.x("unfinished string", ctx, startPtr);
+}
+
+// ../pi/node_modules/smol-toml/dist/date.js
+var DATE_TIME_RE = /^(\d{4}-\d{2}-\d{2})?[Tt ]?(?:(\d{2}):\d{2}(?::\d{2}(?:\.\d+)?)?)?(Z|z|[-+]\d{2}:\d{2})?$/i;
+var TomlDate = class _TomlDate extends Date {
+  #hasDate = false;
+  #hasTime = false;
+  #offset = null;
+  constructor(date, fasttype, unsafeDelim) {
+    let hasDate = true;
+    let hasTime = true;
+    let offset = "Z";
+    let c;
+    if (typeof date === "string") {
+      if (fasttype)
+        prep: {
+          if (fasttype < 3) {
+            if (+date.slice(11, 13) > 23) {
+              date = "";
+              break prep;
+            }
+            if (fasttype === 2) {
+              offset = null;
+              date += "Z";
+            } else if ((c = date.charCodeAt(date.length - 1)) !== 90 && c !== 122) {
+              offset = date.slice(date.length - 6);
+            }
+            if (unsafeDelim)
+              date = date.slice(0, 10) + "T" + date.slice(11);
+          } else if (fasttype === 4) {
+            date = +date.slice(0, 2) > 23 ? "" : `0000-01-01T${date}Z`;
+          }
+          hasDate = fasttype !== 4;
+          hasTime = fasttype !== 3;
+        }
+      else {
+        let match = date.match(DATE_TIME_RE);
+        if (match) {
+          if (!match[1]) {
+            hasDate = false;
+            date = `0000-01-01T${date}`;
+          }
+          hasTime = !!match[2];
+          hasTime && date[10] === " " && (date = date.replace(" ", "T"));
+          if (match[2] && +match[2] > 23) {
+            date = "";
+          } else {
+            offset = match[3] || null;
+            if (!offset && hasTime)
+              date += "Z";
+          }
+        } else {
+          date = "";
+        }
+      }
+    }
+    super(date);
+    if (!isNaN(this.getTime())) {
+      this.#hasDate = hasDate;
+      this.#hasTime = hasTime;
+      this.#offset = offset;
+    }
+  }
+  isDateTime() {
+    return this.#hasDate && this.#hasTime;
+  }
+  isLocal() {
+    return !this.#hasDate || !this.#hasTime || !this.#offset;
+  }
+  isDate() {
+    return this.#hasDate && !this.#hasTime;
+  }
+  isTime() {
+    return this.#hasTime && !this.#hasDate;
+  }
+  isValid() {
+    return this.#hasDate || this.#hasTime;
+  }
+  toISOString() {
+    let iso = super.toISOString();
+    if (this.isDate())
+      return iso.slice(0, 10);
+    if (this.isTime())
+      return iso.slice(11, 23);
+    if (this.#offset === null)
+      return iso.slice(0, -1);
+    if (this.#offset === "Z" || this.#offset === "z")
+      return iso;
+    let offset = +this.#offset.slice(1, 3) * 60 + +this.#offset.slice(4, 6);
+    offset = this.#offset[0] === "-" ? offset : -offset;
+    let offsetDate = new Date(this.getTime() - offset * 6e4);
+    return offsetDate.toISOString().slice(0, -1) + this.#offset;
+  }
+  static wrapAsOffsetDateTime(jsDate, offset = "Z") {
+    let date = new _TomlDate(jsDate);
+    date.#offset = offset;
+    return date;
+  }
+  static wrapAsLocalDateTime(jsDate) {
+    let date = new _TomlDate(jsDate);
+    date.#offset = null;
+    return date;
+  }
+  static wrapAsLocalDate(jsDate) {
+    let date = new _TomlDate(jsDate);
+    date.#hasTime = false;
+    date.#offset = null;
+    return date;
+  }
+  static wrapAsLocalTime(jsDate) {
+    let date = new _TomlDate(jsDate);
+    date.#hasDate = false;
+    date.#offset = null;
+    return date;
+  }
+};
+
+// ../pi/node_modules/smol-toml/dist/extract.js
+function isDigit(char, base = 10) {
+  return base === 16 ? char > 47 && char < 58 || char > 64 && char < 71 || char > 96 && char < 103 : char > 47 && char < 48 + base;
+}
+function isEndOfValue(char, delim) {
+  return char === 32 || char === 9 || char === 10 || char === 13 || // Structure end or next value delimiter
+  delim && (char === delim || char === 44) || // Comment
+  char === 35;
+}
+function extractValue(ctx, end) {
+  let errPtr = ctx.p;
+  let c = ctx.s.charCodeAt(ctx.p);
+  if (c === 91 || c === 123) {
+    ctx.d-- || TomlError.x("document contains excessively nested structures. aborting.", ctx);
+    let value = c === 91 ? parseArray(ctx) : parseInlineTable(ctx);
+    ctx.d++;
+    return value;
+  }
+  if (c === 34 || c === 39) {
+    return parseString(ctx);
+  }
+  if (c === 116) {
+    if (ctx.s.charCodeAt(++ctx.p) !== 114 || ctx.s.charCodeAt(++ctx.p) !== 117 || ctx.s.charCodeAt(++ctx.p) !== 101)
+      TomlError.x("invalid value", ctx, errPtr);
+    return ctx.p++, true;
+  }
+  if (c === 102) {
+    if (ctx.s.charCodeAt(++ctx.p) !== 97 || ctx.s.charCodeAt(++ctx.p) !== 108 || ctx.s.charCodeAt(++ctx.p) !== 115 || ctx.s.charCodeAt(++ctx.p) !== 101)
+      TomlError.x("invalid value", ctx, errPtr);
+    return ctx.p++, false;
+  }
+  if (c === 43 || c === 45) {
+    return parseNumber(ctx, ctx.p, ctx.s.charCodeAt(++ctx.p), 44 - c, end);
+  }
+  if (ctx.s.charCodeAt(ctx.p + 4) === 45 && ctx.s.charCodeAt(ctx.p + 7) === 45) {
+    return parseDate(ctx, c, end);
+  }
+  if (ctx.s.charCodeAt(ctx.p + 2) === 58) {
+    return parseTime(ctx, c, end);
+  }
+  return parseNumber(ctx, ctx.p, c, 0, end);
+}
+function parseNumber(ctx, startPtr, startChr, sign, endChr) {
+  let c = startChr;
+  let state = 0;
+  let hasUnderscores = false;
+  if (c === 105) {
+    if (ctx.s.charCodeAt(++ctx.p) !== 110 || ctx.s.charCodeAt(++ctx.p) !== 102)
+      TomlError.x("invalid value", ctx, startPtr);
+    return ctx.p++, (sign || 1) / 0;
+  }
+  if (c === 110) {
+    if (ctx.s.charCodeAt(++ctx.p) !== 97 || ctx.s.charCodeAt(++ctx.p) !== 110)
+      TomlError.x("invalid value", ctx, startPtr);
+    return ctx.p++, NaN;
+  }
+  if (c === 48) {
+    if (++ctx.p >= ctx.s.length || isEndOfValue(c = ctx.s.charCodeAt(ctx.p), endChr))
+      return ctx.bi === true ? 0n : 0;
+    if (!sign) {
+      if (c === 120)
+        return parseIntegerBaseN(ctx, startPtr, 16, endChr);
+      else if (c === 98)
+        return parseIntegerBaseN(ctx, startPtr, 2, endChr);
+      else if (c === 111)
+        return parseIntegerBaseN(ctx, startPtr, 8, endChr);
+    }
+    if (c === 46)
+      state = 2;
+    else if (c === 101 || c === 69)
+      state = 4;
+    else
+      TomlError.x("illegal leading zero", ctx, startPtr);
+  } else if (!isDigit(c))
+    TomlError.x("invalid value", ctx, startPtr);
+  while (++ctx.p < ctx.s.length && (c = ctx.s.charCodeAt(ctx.p), !isEndOfValue(c, endChr))) {
+    if (!state)
+      state = 1;
+    if (c === 95) {
+      if (!(state & 1))
+        TomlError.x("illegal underscore", ctx);
+      state += 11;
+      hasUnderscores = true;
+    } else if (state === 1 && c === 46)
+      state = 2;
+    else if ((state === 1 || state === 3) && (c === 101 || c === 69))
+      state = 4;
+    else if (state === 4 && (c === 43 || c === 45)) {
+      state = 6;
+    } else if (!isDigit(c))
+      TomlError.x(`illegal character in numeric literal`, ctx);
+    else if (state > 9)
+      state -= 11;
+    else if (!(state & 1))
+      state++;
+  }
+  if (!state) {
+    let val = (startChr - 48) * (sign || 1);
+    return ctx.bi === true ? BigInt(val) : val;
+  }
+  if (!(state & 1))
+    TomlError.x("unfinished numeric value", ctx, startPtr);
+  let str = ctx.s.slice(startPtr, ctx.p);
+  if (hasUnderscores)
+    str = str.replaceAll("_", "");
+  return state > 1 ? parseFloat(str) : parseInteger(ctx, str, 10, startPtr);
+}
+function parseIntegerBaseN(ctx, startPtr, base, endChr) {
+  let c, underscore = 1;
+  while (++ctx.p < ctx.s.length && (c = ctx.s.charCodeAt(ctx.p), !isEndOfValue(c, endChr))) {
+    if (c === 95) {
+      if (underscore & 1)
+        TomlError.x("illegal underscore", ctx);
+      underscore = 3;
+    } else if (!isDigit(c, base))
+      TomlError.x(`illegal character in numeric literal`, ctx);
+    else if (underscore & 1)
+      underscore--;
+  }
+  if (underscore & 1)
+    TomlError.x("unfinished numeric value", ctx);
+  let str = ctx.s.slice(startPtr + 2, ctx.p);
+  if (underscore)
+    str = str.replaceAll("_", "");
+  return parseInteger(ctx, str, base, startPtr);
+}
+function parseInteger(ctx, str, base, startPtr) {
+  if (ctx.bi !== true)
+    int: {
+      let val = parseInt(str, base);
+      if (!Number.isSafeInteger(val)) {
+        if (ctx.bi)
+          break int;
+        TomlError.x("integer value cannot be represented losslessly", ctx, startPtr);
+      }
+      return val;
+    }
+  return base === 10 ? BigInt(str) : BigInt((base === 2 ? "0b" : base === 8 ? "0o" : "0x") + str);
+}
+function parseDate(ctx, c, endChr) {
+  let startPtr = ctx.p++, unsafeSeparator;
+  if (!isDigit(c) || !isDigit(ctx.s.charCodeAt(ctx.p++)) || !isDigit(ctx.s.charCodeAt(ctx.p++)) || !isDigit(ctx.s.charCodeAt(ctx.p++))) {
+    return parseNumber(ctx, ctx.p = startPtr, c, 0, endChr);
+  }
+  ctx.p += 5;
+  if (!isDigit(ctx.s.charCodeAt(ctx.p++)))
+    TomlError.x("invalid date-time: date part is malformed", ctx, startPtr);
+  if (ctx.p >= ctx.s.length || ((c = ctx.s.charCodeAt(ctx.p)) !== 32 || (unsafeSeparator = true, !isDigit(ctx.s.charCodeAt(ctx.p + 1)))) && c !== 84 && c !== 116) {
+    let t2 = ctx.s.slice(startPtr, ctx.p);
+    return readDate(ctx, t2, 3, false, startPtr);
+  }
+  if (ctx.s.charCodeAt(ctx.p += 3) !== 58)
+    TomlError.x("invalid date-time: time part is malformed", ctx, startPtr);
+  if (ctx.s.charCodeAt(ctx.p += 3) === 58)
+    ctx.p += 3;
+  if (ctx.s.charCodeAt(ctx.p) === 46)
+    while (isDigit(ctx.s.charCodeAt(++ctx.p)))
+      ;
+  if (c = ctx.s.charCodeAt(ctx.p)) {
+    if (c === 90 || c === 122) {
+      let t2 = ctx.s.slice(startPtr, ++ctx.p);
+      return readDate(ctx, t2, 1, unsafeSeparator, startPtr, "[+00:00]");
+    }
+    if (c === 43 || c === 45) {
+      let t2 = ctx.s.slice(startPtr, ctx.p += 6);
+      return readDate(ctx, t2, 1, unsafeSeparator, startPtr, !ctx.ld && "[" + ctx.s.slice(ctx.p - 6, ctx.p) + "]");
+    }
+  }
+  let t = ctx.s.slice(startPtr, ctx.p);
+  return readDate(ctx, t, 2, unsafeSeparator, startPtr);
+}
+function parseTime(ctx, c, endChr) {
+  let start3 = ctx.p;
+  if (!isDigit(c) || !isDigit(ctx.s.charCodeAt(++ctx.p))) {
+    return parseNumber(ctx, --ctx.p, c, 0, endChr);
+  }
+  if (ctx.s.charCodeAt(ctx.p += 4) === 58)
+    ctx.p += 3;
+  if (ctx.s.charCodeAt(ctx.p) === 46)
+    while (isDigit(ctx.s.charCodeAt(++ctx.p)))
+      ;
+  let t = ctx.s.slice(start3, ctx.p);
+  return readDate(ctx, t, 4, false, start3);
+}
+function readDate(ctx, str, type, unsafeDelim, errPtr, temporalSuffix) {
+  if (ctx.ld) {
+    let date = new TomlDate(str, type, unsafeDelim);
+    if (!date.isValid())
+      TomlError.x("invalid date", ctx, errPtr);
+    return date;
+  }
+  try {
+    if (temporalSuffix)
+      str += temporalSuffix;
+    switch (type) {
+      case 1:
+        return Temporal.ZonedDateTime.from(str);
+      case 2:
+        return Temporal.PlainDateTime.from(str);
+      case 3:
+        return Temporal.PlainDate.from(str);
+      case 4:
+        return Temporal.PlainTime.from(str);
+    }
+  } catch (e) {
+    TomlError.x(e instanceof Error ? e.message : "" + e, ctx, errPtr);
+  }
+}
+
+// ../pi/node_modules/smol-toml/dist/util.js
+function skipComment(ctx) {
+  for (; ctx.p < ctx.s.length; ctx.p++) {
+    let c = ctx.s.charCodeAt(ctx.p);
+    if (c === 10)
+      break;
+    if (c === 13 && ctx.s.charCodeAt(ctx.p + 1) === 10) {
+      ctx.p++;
+      break;
+    }
+    if (c < 32 && c !== 9 || c === 127) {
+      TomlError.x("control characters are not allowed in comments", ctx);
+    }
+  }
+}
+function skipVoid(ctx, banNewLines, banComments) {
+  let c;
+  while (ctx.p < ctx.s.length) {
+    while (ctx.p < ctx.s.length && ((c = ctx.s.charCodeAt(ctx.p)) === 32 || c === 9 || !banNewLines && (c === 10 || c === 13 && ctx.s.charCodeAt(ctx.p + 1) === 10)))
+      ctx.p++;
+    if (banComments || c !== 35)
+      break;
+    skipComment(ctx);
+  }
+}
+
+// ../pi/node_modules/smol-toml/dist/struct.js
+function parseKey(ctx, end = 61) {
+  let startPtr;
+  let state = 0;
+  let parsed = [];
+  let sliceStart;
+  let c = ctx.s.charCodeAt(startPtr = ctx.p);
+  do {
+    if (c === end) {
+      if (!state)
+        TomlError.x("unexpected end of key", ctx);
+      if (state === 1)
+        parsed.push(ctx.s.slice(sliceStart, ctx.p));
+      return ctx.p++, parsed;
+    } else if (c === 46) {
+      if (!state)
+        TomlError.x("illegal empty bare key", ctx);
+      if (state === 1)
+        parsed.push(ctx.s.slice(sliceStart, ctx.p));
+      state = 0;
+    } else if (!state && (c === 34 || c === 39)) {
+      if (c === ctx.s.charCodeAt(ctx.p + 1) && c === ctx.s.charCodeAt(ctx.p + 2))
+        TomlError.x("illegal quoted key: multiline strings are not allowed", ctx);
+      parsed.push(parseString(ctx));
+      state = 2;
+      ctx.p--;
+    } else if (c === 32 || c === 9) {
+      if (state === 1) {
+        parsed.push(ctx.s.slice(sliceStart, ctx.p));
+        state = 2;
+      }
+    } else if (state === 2 || c < 48 && c !== 45 || c > 57 && c < 65 || c > 90 && c < 97 && c !== 95 || c > 122) {
+      TomlError.x("illegal character in key", ctx);
+    } else if (!state) {
+      state = 1;
+      sliceStart = ctx.p;
+    }
+  } while (c = ctx.s.charCodeAt(++ctx.p));
+  TomlError.x("incomplete key-value: cannot find end of key", ctx, startPtr);
+}
+function parseInlineTable(ctx) {
+  let startPtr = ctx.p++;
+  let res = /* @__PURE__ */ Object.create(null);
+  let seen = /* @__PURE__ */ new Set();
+  let c;
+  while (ctx.p < ctx.s.length) {
+    skipVoid(ctx);
+    if ((c = ctx.s.charCodeAt(ctx.p)) === 125) {
+      ctx.p++;
+      return res;
+    }
+    let k;
+    let t = res;
+    let hasOwn = false;
+    let errPtr = ctx.p;
+    let key = parseKey(ctx);
+    for (let i2 = 0; i2 < key.length; i2++) {
+      if (i2)
+        t = hasOwn ? t[k] : t[k] = /* @__PURE__ */ Object.create(null);
+      k = key[i2];
+      if ((hasOwn = Object.hasOwn(t, k)) && (typeof t[k] !== "object" || seen.has(t[k]))) {
+        TomlError.x("trying to redefine an already defined value", ctx, errPtr);
+      }
+      let unsafe = k === "__proto__";
+      if (ctx.uk && (unsafe || k === "constructor")) {
+        t = ctx.uk !== 1 && TomlError.x("document contains an unsafe property", ctx, errPtr);
+        break;
+      }
+      if (!hasOwn && unsafe) {
+        Object.defineProperty(t, k, { enumerable: true, configurable: true, writable: true });
+      }
+    }
+    if (hasOwn) {
+      TomlError.x("trying to redefine an already defined value", ctx, errPtr);
+    }
+    skipVoid(ctx, true, true);
+    let value = extractValue(
+      ctx,
+      125
+      /* } */
+    );
+    if (t && typeof (t[k] = value) === "object")
+      seen.add(value);
+    skipVoid(ctx);
+    if ((c = ctx.s.charCodeAt(ctx.p++)) === 125) {
+      return res;
+    }
+    if (c !== 44)
+      TomlError.x("expected comma or end of structure", ctx, ctx.p - 1);
+  }
+  TomlError.x("unfinished table", ctx, startPtr);
+}
+function parseArray(ctx) {
+  let startPtr = ctx.p++;
+  let res = [];
+  let c;
+  while (ctx.p < ctx.s.length) {
+    skipVoid(ctx);
+    if ((c = ctx.s.charCodeAt(ctx.p)) === 93) {
+      ctx.p++;
+      return res;
+    }
+    res.push(extractValue(
+      ctx,
+      93
+      /* ] */
+    ));
+    skipVoid(ctx);
+    if ((c = ctx.s.charCodeAt(ctx.p++)) === 93) {
+      return res;
+    }
+    if (c !== 44)
+      TomlError.x("expected comma or end of structure", ctx, ctx.p - 1);
+  }
+  TomlError.x("unfinished array", ctx, startPtr);
+}
+
+// ../pi/node_modules/smol-toml/dist/parse.js
+function peekTable(ctx, key, table, meta, type) {
+  let t = table;
+  let m = meta;
+  let k;
+  let hasOwn = false;
+  let state;
+  for (let i2 = 0; i2 < key.length; i2++) {
+    if (i2) {
+      t = hasOwn ? t[k] : t[k] = /* @__PURE__ */ Object.create(null);
+      m = (state = m[k]).c;
+      if (type === 0 && (state.t === 1 || state.t === 2)) {
+        return null;
+      }
+      if (state.t === 2) {
+        let l = t.length - 1;
+        t = t[l];
+        m = m[l].c;
+      }
+    }
+    k = key[i2];
+    if ((hasOwn = Object.hasOwn(t, k)) && m[k]?.t === 0 && m[k]?.d) {
+      return null;
+    }
+    if (!hasOwn) {
+      let unsafe = k === "__proto__";
+      if (ctx.uk && (unsafe || k === "constructor"))
+        return false;
+      if (unsafe) {
+        Object.defineProperty(t, k, { enumerable: true, configurable: true, writable: true });
+        Object.defineProperty(m, k, { enumerable: true, configurable: true, writable: true });
+      }
+      m[k] = {
+        t: i2 < key.length - 1 && type === 2 ? 3 : type,
+        d: false,
+        i: 0,
+        c: /* @__PURE__ */ Object.create(null)
+      };
+    }
+  }
+  state = m[k];
+  if (state.t !== type && !(type === 1 && state.t === 3)) {
+    return null;
+  }
+  if (type === 2) {
+    if (!state.d) {
+      state.d = true;
+      t[k] = [];
+    }
+    t[k].push(t = /* @__PURE__ */ Object.create(null));
+    state.c[state.i++] = state = { t: 1, d: false, i: 0, c: /* @__PURE__ */ Object.create(null) };
+  }
+  if (state.d) {
+    return null;
+  }
+  state.d = true;
+  if (type === 1) {
+    t = hasOwn ? t[k] : t[k] = /* @__PURE__ */ Object.create(null);
+  } else if (type === 0 && hasOwn) {
+    return null;
+  }
+  return [k, t, state.c];
+}
+function validateTablePeek(ctx, peek, ptr) {
+  if (peek === null || ctx.uk === 2)
+    TomlError.x(peek === null ? "trying to redefine an already defined table or value" : "document contains an unsafe property", ctx, ptr);
+}
+function parse(toml, options = {}) {
+  let ctx = {
+    s: toml,
+    p: 0,
+    d: options.maxDepth ?? 1e3,
+    bi: options.integersAsBigInt ?? false,
+    ld: options.useLegacyDate ?? true,
+    uk: options.unsafeKeyBehaviour === "throw" ? 2 : options.unsafeKeyBehaviour === "drop" ? 1 : 0
+  };
+  let res = /* @__PURE__ */ Object.create(null);
+  let meta = /* @__PURE__ */ Object.create(null);
+  let tmp;
+  let skipping = false;
+  let tbl = res;
+  let m = meta;
+  if (toml.charCodeAt(0) === 65279)
+    ctx.p++;
+  skipVoid(ctx);
+  while (ctx.p < toml.length) {
+    if (toml.charCodeAt(ctx.p) === 91) {
+      let isTableArray = toml.charCodeAt(++ctx.p) === 91;
+      tmp = ctx.p += +isTableArray;
+      skipping = false;
+      let k = parseKey(
+        ctx,
+        93
+        /* ] */
+      );
+      if (isTableArray) {
+        if (toml.charCodeAt(ctx.p) !== 93) {
+          TomlError.x("expected end of table array declaration", ctx);
+        }
+        ctx.p++;
+      }
+      let p = peekTable(
+        ctx,
+        k,
+        res,
+        meta,
+        isTableArray ? 2 : 1
+        /* Type.EXPLICIT */
+      );
+      if (!p) {
+        validateTablePeek(ctx, p, tmp);
+        skipping = true;
+      } else {
+        m = p[2];
+        tbl = p[1];
+      }
+    } else {
+      tmp = ctx.p;
+      let k = parseKey(ctx);
+      let p = peekTable(
+        ctx,
+        k,
+        tbl,
+        m,
+        0
+        /* Type.DOTTED */
+      );
+      if (!p && !skipping)
+        validateTablePeek(ctx, p, tmp);
+      skipVoid(ctx, true, true);
+      let v = extractValue(ctx, void 0);
+      if (p && !skipping)
+        p[1][p[0]] = v;
+    }
+    skipVoid(ctx, true);
+    if (ctx.p < toml.length && (tmp = toml.charCodeAt(ctx.p)) !== 10 && (tmp !== 13 || toml.charCodeAt(ctx.p + 1) !== 10)) {
+      TomlError.x("each key-value declaration must be followed by an end-of-line", ctx);
+    }
+    skipVoid(ctx);
+  }
+  return res;
+}
+
+// ../pi/node_modules/smol-toml/dist/stringify.js
+var HAS_WELLFORMED = !!"".isWellFormed;
+
+// ../pi/permissions/shell/readers/config-keys.ts
+function keyPaths(text, format) {
+  if (format === "ini") return iniPaths(text);
+  const root = format === "toml" ? tomlRoot(text) : jsonRoot(text);
+  if (root === void 0) return void 0;
+  const paths = new PathSet();
+  for (const [key, value] of Object.entries(root)) addLeafPaths(value, [key], paths);
+  return paths.paths;
+}
+var PathSet = class {
+  paths = [];
+  #seen = /* @__PURE__ */ new Set();
+  /** Appends `path` when it is not in the set yet. */
+  add(path) {
+    const id = path.join("\0");
+    if (this.#seen.has(id)) return;
+    this.#seen.add(id);
+    this.paths.push(path);
+  }
+};
+function isTable(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === null || prototype === Object.prototype;
+}
+function addLeafPaths(value, path, paths) {
+  if (isTable(value) && Object.keys(value).length > 0) {
+    for (const [key, child] of Object.entries(value)) addLeafPaths(child, [...path, key], paths);
+  } else if (Array.isArray(value) && value.length > 0) {
+    for (const element of value) addLeafPaths(element, path, paths);
+  } else {
+    paths.add(path);
+  }
+}
+function tomlRoot(text) {
+  try {
+    return parse(text);
+  } catch {
+    return void 0;
+  }
+}
+function jsonRoot(text) {
+  const uncommented = withoutJsonComments(text);
+  if (uncommented === void 0) return void 0;
+  try {
+    const root = JSON.parse(uncommented);
+    return isTable(root) ? root : void 0;
+  } catch {
+    return void 0;
+  }
+}
+var JSON_STRING = /"(?:[^"\\]|\\.)*"?/sy;
+function withoutJsonComments(text) {
+  let out2 = "";
+  let i2 = 0;
+  while (i2 < text.length) {
+    const c = text[i2];
+    if (c === '"') {
+      JSON_STRING.lastIndex = i2;
+      const end = i2 + JSON_STRING.exec(text)[0].length;
+      out2 += text.slice(i2, end);
+      i2 = end;
+    } else if (text.startsWith("//", i2)) {
+      const end = text.indexOf("\n", i2);
+      out2 += " ";
+      i2 = end === -1 ? text.length : end;
+    } else if (text.startsWith("/*", i2)) {
+      const end = text.indexOf("*/", i2 + 2);
+      if (end === -1) return void 0;
+      out2 += " ";
+      i2 = end + 2;
+    } else {
+      out2 += c;
+      i2 += 1;
+    }
+  }
+  return out2;
+}
+var SPACE = "[ \\t\\n\\v\\f\\r]";
+var TRIM = new RegExp(`^${SPACE}+|${SPACE}+$`, "g");
+var INDENT = new RegExp(`^${SPACE}`);
+var KEY = new RegExp(`^(.*?)${SPACE}*[=:]`, "s");
+function iniPaths(text) {
+  const paths = new PathSet();
+  const sections = [];
+  const keyedSections = /* @__PURE__ */ new Set();
+  const defaultKeys = [];
+  let section;
+  let inValue = false;
+  const closeSection = () => {
+    if (section !== void 0 && !keyedSections.has(section)) paths.add([section]);
+  };
+  for (const line of text.split("\n")) {
+    const trimmed = line.replace(TRIM, "");
+    const indented = INDENT.test(line);
+    const header = /^\[(.+)\]$/s.exec(trimmed)?.[1];
+    const key = KEY.exec(trimmed)?.[1];
+    if (trimmed === "" || /^[#;]/.test(trimmed) || indented && inValue) continue;
+    if (indented) return void 0;
+    if (header !== void 0) {
+      closeSection();
+      section = header;
+      inValue = false;
+      sections.push(header);
+    } else if (section !== void 0 && key) {
+      const lowered = key.toLowerCase();
+      inValue = true;
+      keyedSections.add(section);
+      paths.add([section, lowered]);
+      if (section === "DEFAULT") defaultKeys.push(lowered);
+    } else {
+      return void 0;
+    }
+  }
+  closeSection();
+  for (const name2 of sections) {
+    if (name2 !== "DEFAULT") for (const defaultKey of defaultKeys) paths.add([name2, defaultKey]);
+  }
+  return paths.paths;
+}
+
+// ../pi/permissions/shell/readers/just.ts
+var strict = { additionalProperties: false };
+var Empty = build_default.Array(build_default.Unknown(), { maxItems: 0 });
+var Any2 = build_default.Optional(build_default.Unknown());
+var InertAttribute = build_default.Union([
+  build_default.Literal("private"),
+  build_default.Literal("no-exit-message"),
+  build_default.Literal("default"),
+  build_default.Object({ doc: build_default.String() }, strict),
+  build_default.Object({ group: build_default.String() }, strict)
+]);
+var Line = build_default.Array(build_default.Union([build_default.String(), build_default.Tuple([build_default.Unknown()])]));
+var PlainRecipe = build_default.Object(
+  {
+    attributes: build_default.Array(InertAttribute),
+    body: build_default.Array(Line),
+    dependencies: build_default.Array(build_default.Object({ arguments: Empty, recipe: build_default.String() }, strict)),
+    doc: Any2,
+    name: Any2,
+    parameters: Empty,
+    priors: build_default.Integer({ minimum: 0 }),
+    private: Any2,
+    quiet: Any2,
+    namepath: Any2,
+    shebang: build_default.Literal(false)
+  },
+  strict
+);
+var PlainAlias = build_default.Object({ attributes: build_default.Array(build_default.Literal("private")), name: Any2, target: build_default.String() }, strict);
+var PlainDump = build_default.Object(
+  {
+    assignments: build_default.Record(build_default.String(), build_default.Object({ eager: Any2, export: build_default.Literal(false), name: Any2, private: Any2, value: build_default.Unknown() }, strict)),
+    first: Any2,
+    doc: Any2,
+    groups: Any2,
+    module_path: Any2,
+    modules: build_default.Object({}, strict),
+    aliases: build_default.Record(build_default.String(), build_default.Unknown()),
+    recipes: build_default.Record(build_default.String(), build_default.Unknown()),
+    settings: build_default.Unknown(),
+    source: Any2,
+    unexports: Empty,
+    warnings: Any2
+  },
+  strict
+);
+var DEFAULT_SETTINGS = {
+  allow_duplicate_recipes: false,
+  allow_duplicate_variables: false,
+  default_list: false,
+  default_script: false,
+  dotenv_command: [],
+  dotenv_load: false,
+  dotenv_override: false,
+  dotenv_required: false,
+  export: false,
+  fallback: false,
+  guards: false,
+  ignore_comments: false,
+  lazy: false,
+  lists: false,
+  no_cd: false,
+  no_exit_message: false,
+  positional_arguments: false,
+  quiet: false,
+  unstable: false,
+  windows_powershell: false
+};
+function withoutNulls(value) {
+  if (Array.isArray(value)) return value.map(withoutNulls);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).filter(([, v]) => v !== null).map(([k, v]) => [k, withoutNulls(v)])
+  );
+}
+var own = (record, key) => Object.hasOwn(record, key) ? record[key] : void 0;
+function evaluate(expression, assignments, values) {
+  if (typeof expression === "string") return expression;
+  if (!Array.isArray(expression)) return void 0;
+  const [op, ...args2] = expression;
+  if (op === "variable" && args2.length === 1 && typeof args2[0] === "string") {
+    const name2 = args2[0];
+    if (values.has(name2)) return values.get(name2);
+    const assignment = own(assignments, name2);
+    values.set(name2, void 0);
+    const value = assignment && evaluate(assignment.value, assignments, values);
+    values.set(name2, value);
+    return value;
+  }
+  if (op === "concatenate" && args2.length === 2) {
+    const lhs = evaluate(args2[0], assignments, values);
+    const rhs = evaluate(args2[1], assignments, values);
+    return lhs !== void 0 && rhs !== void 0 ? lhs + rhs : void 0;
+  }
+  return void 0;
+}
+function evaluateLine(line, continued, evaluateIn) {
+  let text = "";
+  for (const [i2, fragment] of line.entries()) {
+    let part;
+    if (typeof fragment === "string") {
+      part = fragment.replaceAll("{{{{", "{{");
+      if (continued && i2 === 0) {
+        part = part.replace(/^[ \t\n\v\f\r]*/, "");
+        if (part.charCodeAt(0) > 127) return void 0;
+      }
+    } else {
+      part = evaluateIn(fragment[0]);
+    }
+    if (part === void 0) return void 0;
+    text += part;
+  }
+  return text;
+}
+function bodyCommands(body2, evaluateIn) {
+  const commands = [];
+  let i2 = 0;
+  while (i2 < body2.length) {
+    const head2 = body2[i2][0];
+    const lead = typeof head2 === "string" ? head2 : "";
+    const sigils = Number(/^-?@/.test(lead)) + Number(/^@?-/.test(lead));
+    let command = "";
+    let continued = false;
+    do {
+      const line = body2[i2];
+      const text = evaluateLine(line, continued, evaluateIn);
+      if (text === void 0) return void 0;
+      const last = line.at(-1);
+      continued = typeof last === "string" && last.endsWith("\\");
+      command += continued ? text.slice(0, -1) : text;
+      i2++;
+    } while (continued && i2 < body2.length);
+    command = command.slice(sigils);
+    if (command !== "") commands.push(command);
+  }
+  return commands;
+}
+function resolveName(dump, name2) {
+  if (own(dump.recipes, name2) !== void 0) return name2;
+  const alias = own(dump.aliases, name2);
+  return value_default.Check(PlainAlias, alias) ? alias.target : void 0;
+}
+function recipeCommands(dump, names) {
+  const value = withoutNulls(dump);
+  if (!value_default.Check(PlainDump, value) || !value_default.Equal(value.settings, DEFAULT_SETTINGS)) return void 0;
+  const { assignments, recipes } = value;
+  const values = /* @__PURE__ */ new Map();
+  const evaluateIn = (expression) => evaluate(expression, assignments, values);
+  if (Object.values(assignments).some((a) => evaluateIn(a.value) === void 0)) return void 0;
+  const commands = [];
+  const active = /* @__PURE__ */ new Set();
+  const run3 = (name2, ran2) => {
+    if (ran2.has(name2)) return true;
+    const recipe = own(recipes, name2);
+    if (active.has(name2) || !value_default.Check(PlainRecipe, recipe) || recipe.priors > recipe.dependencies.length) return false;
+    const body2 = bodyCommands(recipe.body, evaluateIn);
+    if (body2 === void 0) return false;
+    active.add(name2);
+    const prior = recipe.dependencies.slice(0, recipe.priors);
+    if (!prior.every((d) => run3(d.recipe, ran2))) return false;
+    commands.push(...body2);
+    const subsequentRan = /* @__PURE__ */ new Set();
+    if (!recipe.dependencies.slice(recipe.priors).every((d) => run3(d.recipe, subsequentRan))) return false;
+    active.delete(name2);
+    ran2.add(name2);
+    return true;
+  };
+  const operands = names.length > 0 ? names : [value.first];
+  const ran = /* @__PURE__ */ new Set();
+  for (const name2 of operands) {
+    const recipeName = typeof name2 === "string" ? resolveName(value, name2) : void 0;
+    if (recipeName === void 0 || !run3(recipeName, ran)) return void 0;
+  }
+  return commands;
+}
+
+// ../pi/permissions/shell/readers/make.ts
+var DIRECTIVES = /* @__PURE__ */ new Set([
+  "include",
+  "-include",
+  "sinclude",
+  "load",
+  "-load",
+  "ifeq",
+  "ifneq",
+  "ifdef",
+  "ifndef",
+  "else",
+  "endif",
+  "define",
+  "endef",
+  "export",
+  "unexport",
+  "override",
+  "private",
+  "undefine",
+  "vpath"
+]);
+var NAME = /^[A-Za-z0-9_.-]+$/;
+var AUTOMATIC = /* @__PURE__ */ new Set(["@", "<", "^"]);
+var words = (text) => text.match(/[^ \t\n\v\f\r]+/g) ?? [];
+var trim = (text) => text.replace(/^[ \t\n\v\f\r]+|[ \t\n\v\f\r]+$/g, "");
+function expand(text, lookup) {
+  let expanded = "";
+  let i2 = 0;
+  for (; ; ) {
+    const dollar = text.indexOf("$", i2);
+    if (dollar < 0) return expanded + text.slice(i2);
+    expanded += text.slice(i2, dollar);
+    const open = text[dollar + 1] ?? "";
+    let name2;
+    if (open === "$") {
+      expanded += "$";
+      i2 = dollar + 2;
+      continue;
+    }
+    if (open === "(" || open === "{") {
+      const close = text.indexOf(open === "(" ? ")" : "}", dollar + 2);
+      if (close < 0) return void 0;
+      name2 = text.slice(dollar + 2, close);
+      i2 = close + 1;
+    } else {
+      name2 = open;
+      i2 = dollar + 2;
+    }
+    const value = NAME.test(name2) || AUTOMATIC.has(name2) ? lookup(name2) : void 0;
+    if (value === void 0) return void 0;
+    expanded += value;
+  }
+}
+function scopeLookup(vars, automatic) {
+  const active = /* @__PURE__ */ new Set();
+  const lookup = (name2) => {
+    if (AUTOMATIC.has(name2)) return automatic?.[name2];
+    const v = vars.get(name2);
+    if (!v?.recursive) return v?.value;
+    if (active.has(name2)) return void 0;
+    active.add(name2);
+    const value = expand(v.value, lookup);
+    active.delete(name2);
+    return value;
+  };
+  return lookup;
+}
+function assigned(base, op, value, lookup) {
+  if (op === "=") return { value, recursive: true };
+  if (op === ":=") base = void 0;
+  else if (op !== "+=" || !base) return void 0;
+  if (base?.recursive) return { value: `${base.value} ${value}`, recursive: true };
+  const expanded = expand(value, lookup);
+  if (expanded === void 0) return void 0;
+  return { value: base ? `${base.value} ${expanded}` : expanded, recursive: false };
+}
+function scopedVars(globals, scopes) {
+  const vars = new Map(globals);
+  for (const entry of scopes.flat()) {
+    if ("var" in entry) {
+      vars.set(entry.name, entry.var);
+      continue;
+    }
+    const base = vars.get(entry.name);
+    if (!base) return void 0;
+    const text = base.recursive ? base.value : base.value.replaceAll("$", () => "$$");
+    vars.set(entry.name, { value: `${text} ${entry.append}`, recursive: true });
+  }
+  return vars;
+}
+function allExpand(globals, scopes, lookup) {
+  const names = [...globals.keys(), ...scopes.flat().map((entry) => entry.name)];
+  return names.every((name2) => lookup(name2) !== void 0);
+}
+function findOutsideRefs(text, chars) {
+  for (let i2 = 0; i2 < text.length; ) {
+    const c = text[i2];
+    const open = text[i2 + 1];
+    if (c === "$" && (open === "(" || open === "{")) {
+      const close = text.indexOf(open === "(" ? ")" : "}", i2 + 2);
+      i2 = close < 0 ? text.length : close + 1;
+    } else if (c === "$") {
+      i2 += 2;
+    } else if (chars.includes(c)) {
+      return i2;
+    } else {
+      i2 += 1;
+    }
+  }
+  return void 0;
+}
+function splitAssignment(text) {
+  const at = findOutsideRefs(text, ":=");
+  if (at === void 0) return void 0;
+  let op;
+  let nameEnd;
+  if (text[at] === "=") {
+    const prefix = text[at - 1] ?? "";
+    op = /^[+?!]$/.test(prefix) ? `${prefix}=` : "=";
+    nameEnd = at - op.length + 1;
+  } else {
+    const colon = /^::?=/.exec(text.slice(at));
+    if (!colon) return void 0;
+    op = colon[0];
+    nameEnd = at;
+  }
+  const value = text.slice(nameEnd + op.length).replace(/^[ \t\n\v\f\r]+/, "");
+  return { name: trim(text.slice(0, nameEnd)), op, value };
+}
+function stripDotSlash(name2) {
+  while (/^\.\/./.test(name2)) name2 = name2.slice(2).replace(/^\/+/, "");
+  return name2;
+}
+function fileWords(text) {
+  if (text === void 0) return void 0;
+  const names = words(text).map(stripDotSlash);
+  return names.some((name2) => name2 === "" || /[%*?[\]()~:=;|#\\]/.test(name2)) ? void 0 : names;
+}
+function stripComment(line) {
+  let text = "";
+  for (let i2 = 0; ; ) {
+    const hash = line.indexOf("#", i2);
+    if (hash < 0) return text + line.slice(i2);
+    const segment = line.slice(i2, hash);
+    const nBackslashes = segment.length - segment.replace(/\\+$/, "").length;
+    text += line.slice(i2, hash - nBackslashes) + "\\".repeat(Math.floor(nBackslashes / 2));
+    if (nBackslashes % 2 === 0) return text;
+    text += "#";
+    i2 = hash + 1;
+  }
+}
+function continues(line) {
+  return (line.length - line.replace(/\\+$/, "").length) % 2 === 1;
+}
+function readLine(mk, line, makefile, settable) {
+  const first = /^[ \t\n\v\f\r]*([^ \t\n\v\f\r]+)/.exec(line)?.[1];
+  if (first !== void 0 && DIRECTIVES.has(first)) return void 0;
+  const lookup = scopeLookup(mk.vars);
+  const assignment = splitAssignment(line);
+  if (assignment) {
+    const { name: name2, op, value } = assignment;
+    const v = settable(name2) ? assigned(mk.vars.get(name2), op, value, lookup) : void 0;
+    if (!v) return void 0;
+    mk.vars.set(name2, v);
+    return {};
+  }
+  const colon = findOutsideRefs(line, ":");
+  if (colon === void 0 || line[colon + 1] === ":") return void 0;
+  const targets = fileWords(expand(line.slice(0, colon), lookup));
+  if (!targets?.length) return void 0;
+  for (const target of targets) {
+    const special = target.startsWith(".") && !(target === ".PHONY" && targets.length === 1);
+    if (special || target === makefile || target.endsWith("&")) return void 0;
+    mk.mentioned.add(target);
+  }
+  const rest = line.slice(colon + 1);
+  const targetAssignment = splitAssignment(rest);
+  if (targetAssignment) {
+    const { name: name2, op, value } = targetAssignment;
+    const v = op === "+=" ? void 0 : assigned(void 0, op, value, lookup);
+    const entry = op === "+=" ? { name: name2, append: value } : v && { name: name2, var: v };
+    if (!settable(name2) || !entry) return void 0;
+    for (const target of targets) mk.targetVars.set(target, [...mk.targetVars.get(target) ?? [], entry]);
+    return {};
+  }
+  if (findOutsideRefs(rest, ":;|") !== void 0) return void 0;
+  const prerequisites = fileWords(expand(rest, lookup));
+  if (!prerequisites || prerequisites.some((p) => p.startsWith("-l"))) return void 0;
+  for (const prerequisite of prerequisites) mk.mentioned.add(prerequisite);
+  const rule = { targets, prerequisites };
+  mk.rules.push(rule);
+  return { rule };
+}
+function parse2(text, makefile, settable) {
+  const mk = { vars: /* @__PURE__ */ new Map(), rules: [], targetVars: /* @__PURE__ */ new Map(), mentioned: /* @__PURE__ */ new Set() };
+  const lines = text.split("\n");
+  let rule;
+  for (let i2 = 0; i2 < lines.length; i2++) {
+    let line = lines[i2];
+    const recipe = line.startsWith("	");
+    if (recipe && !rule) return void 0;
+    if (recipe) line = line.slice(1);
+    while (continues(line)) {
+      const next = lines[++i2];
+      if (next === void 0) return void 0;
+      line = recipe ? `${line}
+${next.replace(/^\t/, "")}` : `${line.slice(0, -1).replace(/[ \t\n\v\f\r]+$/, "")} ${next.replace(/^[ \t\n\v\f\r]+/, "")}`;
+    }
+    if (recipe && rule) {
+      rule.recipe = [...rule.recipe ?? [], line];
+      continue;
+    }
+    line = stripComment(line);
+    if (!/[^ \t\n\v\f\r]/.test(line)) continue;
+    const read = readLine(mk, line, makefile, settable);
+    if (!read) return void 0;
+    rule = read.rule;
+  }
+  return mk;
+}
+function mergeRules(rules) {
+  const merged = /* @__PURE__ */ new Map();
+  for (const rule of rules) {
+    for (const target of rule.targets) {
+      const entry = merged.get(target) ?? { first: [], rest: [] };
+      merged.set(target, entry);
+      if (rule.recipe && entry.recipe) return void 0;
+      if (rule.recipe) {
+        entry.recipe = rule.recipe;
+        entry.first = rule.prerequisites;
+      } else {
+        entry.rest.push(...rule.prerequisites);
+      }
+    }
+  }
+  const targets = /* @__PURE__ */ new Map();
+  for (const [name2, { first, rest, recipe }] of merged) {
+    targets.set(name2, { prerequisites: [.../* @__PURE__ */ new Set([...first, ...rest])], recipe });
+  }
+  return targets;
+}
+function patternStem(pattern, name2) {
+  const percent = pattern.indexOf("%");
+  if (percent < 0) return void 0;
+  const prefix = pattern.slice(0, percent);
+  const suffix = pattern.slice(percent + 1);
+  if (name2.length <= prefix.length + suffix.length || !name2.startsWith(prefix) || !name2.endsWith(suffix)) return void 0;
+  return name2.slice(prefix.length, name2.length - suffix.length);
+}
+function buildable(path, patterns, known, inUse = /* @__PURE__ */ new Set(), depth = 0) {
+  const slash = path.lastIndexOf("/") + 1;
+  const dir = path.slice(0, slash);
+  return patterns.some((rule, i2) => {
+    if (inUse.has(i2) || depth > 0 && rule.target === "%" && !rule.terminal) return false;
+    const slashed = rule.target.includes("/");
+    const stem = patternStem(rule.target, slashed ? path : path.slice(slash));
+    if (stem === void 0) return false;
+    inUse.add(i2);
+    const applies = rule.prerequisites.every((pattern) => {
+      const prerequisite = pattern.includes("%") ? (slashed ? "" : dir) + pattern.replace("%", () => stem) : pattern;
+      return known(prerequisite) || !rule.terminal && buildable(prerequisite, patterns, known, inUse, depth + 1);
+    });
+    inUse.delete(i2);
+    return applies;
+  });
+}
+function defaultGoal(mk) {
+  if (mk.vars.has(".DEFAULT_GOAL")) {
+    const goals = fileWords(scopeLookup(mk.vars)(".DEFAULT_GOAL"));
+    return goals?.length === 1 ? goals[0] : void 0;
+  }
+  return mk.rules.flatMap((rule) => rule.targets).find((target) => !target.startsWith("."));
+}
+function recipeCommands2(text, targets, builtins, exists, makefile, isSafeName) {
+  const makefileName = stripDotSlash(makefile);
+  const settable = (name2) => NAME.test(name2) && (name2 === ".DEFAULT_GOAL" || isSafeName(name2));
+  const mk = parse2(text, makefileName, settable);
+  const rules = mk && mergeRules(mk.rules);
+  if (!mk || !rules) return void 0;
+  const known = (path) => mk.mentioned.has(path) || exists(path);
+  const phonyRule = rules.get(".PHONY");
+  if (phonyRule?.recipe || buildable(makefileName, builtins, known)) return void 0;
+  const phony = new Set(phonyRule?.prerequisites);
+  const commands = [];
+  const done = /* @__PURE__ */ new Set();
+  const active = /* @__PURE__ */ new Set();
+  const build = (target, scopes) => {
+    if (done.has(target)) return true;
+    const rule = rules.get(target);
+    const recipe = rule?.recipe;
+    const unbuildable = !phony.has(target) && !recipe && (buildable(target, builtins, known) || !(rule || exists(target)));
+    if (active.has(target) || unbuildable) return false;
+    active.add(target);
+    const own2 = mk.targetVars.get(target);
+    const inner2 = own2 ? [...scopes, own2] : scopes;
+    const prerequisites = rule?.prerequisites ?? [];
+    if (!prerequisites.every((prerequisite) => build(prerequisite, inner2))) return false;
+    const vars = scopedVars(mk.vars, inner2);
+    if (!vars) return false;
+    const lookup = scopeLookup(vars, { "@": target, "<": prerequisites[0] ?? "", "^": prerequisites.join(" ") });
+    if (recipe && !allExpand(mk.vars, inner2, lookup)) return false;
+    for (const line of recipe ?? []) {
+      const command = expand(line, lookup);
+      if (command === void 0) return false;
+      const prefix = /^[ \t\n\v\f\r@+-]*/.exec(command)?.[0] ?? "";
+      if (prefix.includes("+")) return false;
+      if (command.length > prefix.length) commands.push(command.slice(prefix.length));
+    }
+    active.delete(target);
+    done.add(target);
+    return true;
+  };
+  const goal = defaultGoal(mk);
+  const goals = targets.length > 0 ? fileWords(targets.join(" ")) ?? [] : goal === void 0 ? [] : [goal];
+  if (goals.length !== Math.max(targets.length, 1)) return void 0;
+  return goals.every((g) => build(g, [])) ? commands : void 0;
+}
+function suffixRules(name2, suffixes) {
+  const rules = [];
+  if (suffixes.has(name2)) rules.push({ target: "%", prerequisites: [`%${name2}`], terminal: false });
+  for (let k = 1; k < name2.length; k++) {
+    const from = name2.slice(0, k);
+    const to = name2.slice(k);
+    if (suffixes.has(from) && suffixes.has(to)) rules.push({ target: `%${to}`, prerequisites: [`%${from}`], terminal: false });
+  }
+  return rules;
+}
+function builtinPatterns(dump) {
+  const suffixes = new Set(words(/\n\.SUFFIXES:([^\n]*)/.exec(dump)?.[1] ?? ""));
+  const rules = [];
+  const seen = /* @__PURE__ */ new Set();
+  const add = (rule) => {
+    const key = `${rule.target}:${rule.prerequisites.join(" ")}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    rules.push(rule);
+  };
+  let header;
+  for (const line of dump.split("\n")) {
+    if (line.startsWith("	") && header) {
+      for (const name2 of words(header.targets)) {
+        if (name2.includes("%")) add({ target: name2, prerequisites: words(header.rest), terminal: header.colons === "::" });
+        else if (trim(header.rest) === "") suffixRules(name2, suffixes).forEach(add);
+      }
+      header = void 0;
+    } else if (!/^[#\t]/.test(line)) {
+      const match = /^([^# \t\n\v\f\r=:][^=:]*)(::?)([^=]*)$/.exec(line);
+      header = match ? { targets: match[1], colons: match[2], rest: match[3] } : void 0;
+    }
+  }
+  return rules;
+}
+
+// ../pi/permissions/shell/readers/index.ts
+var MAX_READ_BYTES = 64 * 1024;
+var SUBPROCESS_TIMEOUT_MS = 2e3;
+function readRegularFile(path) {
+  let fd;
+  try {
+    fd = openSync(path, "r");
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > MAX_READ_BYTES) return void 0;
+    const buf = Buffer.alloc(st.size);
+    const n = readSync(fd, buf, 0, st.size, 0);
+    return buf.subarray(0, n).toString("utf8");
+  } catch {
+    return void 0;
+  } finally {
+    if (fd !== void 0) closeSync(fd);
+  }
+}
+var nodeFileAccess = {
+  realpath: (path) => {
+    try {
+      return realpathSync2(path);
+    } catch {
+      return void 0;
+    }
+  },
+  exists: (path) => statSync3(path, { throwIfNoEntry: false }) !== void 0,
+  readFile: readRegularFile,
+  isDirectory: (path) => statSync3(path, { throwIfNoEntry: false })?.isDirectory() ?? false
+};
+function run2(cmd, args2, cwd) {
+  const result = spawnSync(cmd, args2, { cwd, encoding: "utf8", timeout: SUBPROCESS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
+  if (result.error) return void 0;
+  return { status: result.status, stdout: result.stdout };
+}
+var hasUnreadWord = (words2) => words2.some((w) => w.knowledge !== "static" || w.text.startsWith("-") || w.text.includes("="));
+function shellReader(name2) {
+  return (words2, cwd, read) => {
+    const operand = scriptFileSource(name2, words2);
+    if (operand === void 0) return void 0;
+    if (!operand.startsWith("/") && cwd === void 0) return void 0;
+    const path = operand.startsWith("/") ? posix4.normalize(operand) : posix4.join(cwd, operand);
+    if ((name2 === "source" || name2 === ".") && read(`${path}.zwc`) !== void 0) return void 0;
+    const text = read(path);
+    return typeof text === "string" ? { dir: cwd, commands: [text] } : void 0;
+  };
+}
+var makeBuiltins;
+var MAKEFILE_NAMES = ["GNUmakefile", "makefile", "Makefile"];
+var makeReader = (words2, cwd, read) => {
+  if (cwd === void 0 || hasUnreadWord(words2)) return void 0;
+  for (const name2 of MAKEFILE_NAMES) {
+    const text = read(posix4.join(cwd, name2));
+    if (text === void 0) continue;
+    if (text === false) return void 0;
+    if (!makeBuiltins) {
+      const dump = run2("make", ["-p", "-f", "/dev/null"]);
+      if (!dump?.stdout) return void 0;
+      makeBuiltins = builtinPatterns(dump.stdout);
+    }
+    const commands = recipeCommands2(
+      text,
+      words2.map((w) => w.text),
+      makeBuiltins,
+      // A file of unknown bytes may exist.
+      (path) => read(posix4.join(cwd, path)) !== void 0,
+      name2,
+      isSafeVarName
+    );
+    return commands ? { dir: cwd, commands } : void 0;
+  }
+  return void 0;
+};
+var justfileHidesText = (text) => /(?<![\w])x['"]/.test(text) || /(^|\n)\s*import[\s?]/.test(text);
+var justReader = (words2, cwd, read, memo) => {
+  if (cwd === void 0 || hasUnreadWord(words2)) return void 0;
+  const key = `just\0${cwd}`;
+  if (!memo.has(key)) {
+    const result = run2("just", ["--dump", "--dump-format", "json"], cwd);
+    let dump2;
+    try {
+      dump2 = result?.status === 0 ? JSON.parse(result.stdout) : void 0;
+    } catch {
+      dump2 = void 0;
+    }
+    memo.set(key, dump2);
+  }
+  const dump = memo.get(key);
+  const source = dump?.source;
+  if (typeof source !== "string") return void 0;
+  const text = readRegularFile(source);
+  if (text === void 0 || read(source) !== text || justfileHidesText(text)) return void 0;
+  const commands = recipeCommands(
+    dump,
+    words2.map((w) => w.text)
+  );
+  return commands ? { dir: posix4.dirname(source), commands } : void 0;
+};
+var READERS = new Map([
+  ["make", makeReader],
+  ["just", justReader],
+  ...[...SHELL_C_COMMANDS, "source", "."].map((n) => [n, shellReader(n)])
+]);
+function globRegExp(glob) {
+  let re = "";
+  for (let i2 = 0; i2 < glob.length; i2++) {
+    const c = glob[i2];
+    if (c === "*") re += "[^/]*";
+    else if (c === "?") re += "[^/]";
+    else if (c === "{") {
+      const end = glob.indexOf("}", i2);
+      if (end < 0) re += "\\{";
+      else {
+        re += `(?:${glob.slice(i2 + 1, end).split(",").map((a) => a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`;
+        i2 = end;
+      }
+    } else re += c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`, "is");
+}
+function underAny(keyPath, prefixes) {
+  const dotted = `${keyPath.join(".")}.`;
+  return prefixes.some((prefix) => {
+    const pattern = `${prefix}.`.split("*").map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^.]+");
+    return new RegExp(`^${pattern}`, "s").test(dotted);
+  });
+}
+function fileMatches(item, path) {
+  if (!item.keys && !item.except_keys) return true;
+  const text = readRegularFile(path);
+  const paths = text === void 0 || !item.format ? void 0 : keyPaths(text, item.format);
+  if (!paths) return true;
+  return paths.some((p) => item.keys !== void 0 && underAny(p, item.keys) || item.except_keys !== void 0 && !underAny(p, item.except_keys));
+}
+function globFiles(dir, glob) {
+  const search = posix4.join(dir, posix4.dirname(glob));
+  const re = globRegExp(posix4.basename(glob));
+  try {
+    return readdirSync(search, { withFileTypes: true }).filter((e) => !e.isDirectory() && re.test(e.name)).map((e) => posix4.join(search, e.name));
+  } catch {
+    return [];
+  }
+}
+function anchorDir(item, words2, cwd) {
+  if (item.anchor !== "operand") return cwd;
+  const dirs = [];
+  for (const w of words2) {
+    if (w.knowledge !== "static") return void 0;
+    if (w.text.startsWith("-")) continue;
+    const path = w.text.startsWith("/") ? w.text : posix4.join(cwd, w.text);
+    if (nodeFileAccess.isDirectory(path)) dirs.push(path);
+  }
+  return dirs.length === 1 ? dirs[0] : void 0;
+}
+function runsCode(items, words2, cwd) {
+  return items.some((item) => {
+    const anchor = anchorDir(item, words2, cwd);
+    if (anchor === void 0) return true;
+    const dirs = [anchor];
+    for (let d = anchor; item.up && d !== "/"; ) {
+      d = posix4.dirname(d);
+      dirs.push(d);
+    }
+    return dirs.some((dir) => globFiles(dir, item.path).some((path) => fileMatches(item, path)));
+  });
+}
+
+// ../pi/permissions/shell/walk.ts
+import { posix as posix5 } from "node:path";
+
+// ../pi/node_modules/web-tree-sitter/web-tree-sitter.js
+var __defProp2 = Object.defineProperty;
+var __name = (target, value) => __defProp2(target, "name", { value, configurable: true });
+var Edit2 = class {
+  static {
+    __name(this, "Edit");
+  }
+  /** The start position of the change. */
+  startPosition;
+  /** The end position of the change before the edit. */
+  oldEndPosition;
+  /** The end position of the change after the edit. */
+  newEndPosition;
+  /** The start index of the change. */
+  startIndex;
+  /** The end index of the change before the edit. */
+  oldEndIndex;
+  /** The end index of the change after the edit. */
+  newEndIndex;
+  constructor({
+    startIndex,
+    oldEndIndex,
+    newEndIndex,
+    startPosition,
+    oldEndPosition,
+    newEndPosition
+  }) {
+    this.startIndex = startIndex >>> 0;
+    this.oldEndIndex = oldEndIndex >>> 0;
+    this.newEndIndex = newEndIndex >>> 0;
+    this.startPosition = startPosition;
+    this.oldEndPosition = oldEndPosition;
+    this.newEndPosition = newEndPosition;
+  }
+  /**
+   * Edit a point and index to keep it in-sync with source code that has been edited.
+   *
+   * This function updates a single point's byte offset and row/column position
+   * based on an edit operation. This is useful for editing points without
+   * requiring a tree or node instance.
+   */
+  editPoint(point, index) {
+    let newIndex = index;
+    const newPoint = { ...point };
+    if (index >= this.oldEndIndex) {
+      newIndex = this.newEndIndex + (index - this.oldEndIndex);
+      const originalRow = point.row;
+      newPoint.row = this.newEndPosition.row + (point.row - this.oldEndPosition.row);
+      newPoint.column = originalRow === this.oldEndPosition.row ? this.newEndPosition.column + (point.column - this.oldEndPosition.column) : point.column;
+    } else if (index > this.startIndex) {
+      newIndex = this.newEndIndex;
+      newPoint.row = this.newEndPosition.row;
+      newPoint.column = this.newEndPosition.column;
+    }
+    return { point: newPoint, index: newIndex };
+  }
+  /**
+   * Edit a range to keep it in-sync with source code that has been edited.
+   *
+   * This function updates a range's start and end positions based on an edit
+   * operation. This is useful for editing ranges without requiring a tree
+   * or node instance.
+   */
+  editRange(range) {
+    const newRange = {
+      startIndex: range.startIndex,
+      startPosition: { ...range.startPosition },
+      endIndex: range.endIndex,
+      endPosition: { ...range.endPosition }
+    };
+    if (range.endIndex >= this.oldEndIndex) {
+      if (range.endIndex !== Number.MAX_SAFE_INTEGER) {
+        newRange.endIndex = this.newEndIndex + (range.endIndex - this.oldEndIndex);
+        newRange.endPosition = {
+          row: this.newEndPosition.row + (range.endPosition.row - this.oldEndPosition.row),
+          column: range.endPosition.row === this.oldEndPosition.row ? this.newEndPosition.column + (range.endPosition.column - this.oldEndPosition.column) : range.endPosition.column
+        };
+        if (newRange.endIndex < this.newEndIndex) {
+          newRange.endIndex = Number.MAX_SAFE_INTEGER;
+          newRange.endPosition = { row: Number.MAX_SAFE_INTEGER, column: Number.MAX_SAFE_INTEGER };
+        }
+      }
+    } else if (range.endIndex > this.startIndex) {
+      newRange.endIndex = this.startIndex;
+      newRange.endPosition = { ...this.startPosition };
+    }
+    if (range.startIndex >= this.oldEndIndex) {
+      newRange.startIndex = this.newEndIndex + (range.startIndex - this.oldEndIndex);
+      newRange.startPosition = {
+        row: this.newEndPosition.row + (range.startPosition.row - this.oldEndPosition.row),
+        column: range.startPosition.row === this.oldEndPosition.row ? this.newEndPosition.column + (range.startPosition.column - this.oldEndPosition.column) : range.startPosition.column
+      };
+      if (newRange.startIndex < this.newEndIndex) {
+        newRange.startIndex = Number.MAX_SAFE_INTEGER;
+        newRange.startPosition = { row: Number.MAX_SAFE_INTEGER, column: Number.MAX_SAFE_INTEGER };
+      }
+    } else if (range.startIndex > this.startIndex) {
+      newRange.startIndex = this.startIndex;
+      newRange.startPosition = { ...this.startPosition };
+    }
+    return newRange;
+  }
+};
+var SIZE_OF_SHORT = 2;
+var SIZE_OF_INT = 4;
+var SIZE_OF_CURSOR = 4 * SIZE_OF_INT;
+var SIZE_OF_NODE = 5 * SIZE_OF_INT;
+var SIZE_OF_POINT = 2 * SIZE_OF_INT;
+var SIZE_OF_RANGE = 2 * SIZE_OF_INT + 2 * SIZE_OF_POINT;
+var ZERO_POINT = { row: 0, column: 0 };
+var INTERNAL = /* @__PURE__ */ Symbol("INTERNAL");
+function assertInternal(x) {
+  if (x !== INTERNAL) throw new Error("Illegal constructor");
+}
+__name(assertInternal, "assertInternal");
+function isPoint(point) {
+  return !!point && typeof point.row === "number" && typeof point.column === "number";
+}
+__name(isPoint, "isPoint");
+function setModule(module2) {
+  C = module2;
+}
+__name(setModule, "setModule");
+var C;
+function newFinalizer(handler) {
+  try {
+    return new FinalizationRegistry(handler);
+  } catch (e) {
+    console.error("Unsupported FinalizationRegistry:", e);
+    return;
+  }
+}
+__name(newFinalizer, "newFinalizer");
+var finalizer = newFinalizer((address) => {
+  C._ts_lookahead_iterator_delete(address);
+});
+var LookaheadIterator = class {
+  static {
+    __name(this, "LookaheadIterator");
+  }
+  /** @internal */
+  [0] = 0;
+  // Internal handle for Wasm
+  /** @internal */
+  language;
+  /** @internal */
+  positioned = false;
+  /** @internal */
+  constructor(internal, address, language) {
+    assertInternal(internal);
+    this[0] = address;
+    this.language = language;
+    finalizer?.register(this, address, this);
+  }
+  /**
+   * Get the current symbol of the lookahead iterator.
+   *
+   * Returns `null` if the iterator is not positioned on a symbol:
+   *
+   * - Before the first iteration step
+   * - After the iterator is exhausted
+   * - After a {@link reset} or {@link resetState} call
+   */
+  get currentTypeId() {
+    return this.positioned ? C._ts_lookahead_iterator_current_symbol(this[0]) : null;
+  }
+  /**
+   * Get the current symbol name of the lookahead iterator.
+   *
+   * Returns `null` if the iterator is not positioned on a symbol.
+   */
+  get currentType() {
+    const id = this.currentTypeId;
+    if (id === null) return null;
+    return this.language.types[id] ?? C.UTF8ToString(C._ts_language_symbol_name(this.language[0], id));
+  }
+  /** Delete the lookahead iterator, freeing its resources. */
+  delete() {
+    finalizer?.unregister(this);
+    C._ts_lookahead_iterator_delete(this[0]);
+    this[0] = 0;
+  }
+  /**
+   * Reset the lookahead iterator.
+   *
+   * This returns `true` if the language was set successfully and `false`
+   * otherwise.
+   */
+  reset(language, stateId) {
+    if (C._ts_lookahead_iterator_reset(this[0], language[0], stateId)) {
+      this.language = language;
+      this.positioned = false;
+      return true;
+    }
+    return false;
+  }
+  /**
+   * Reset the lookahead iterator to another state.
+   *
+   * This returns `true` if the iterator was reset to the given state and
+   * `false` otherwise.
+   */
+  resetState(stateId) {
+    if (!C._ts_lookahead_iterator_reset_state(this[0], stateId)) return false;
+    this.positioned = false;
+    return true;
+  }
+  /**
+   * Returns an iterator that iterates over the symbols of the lookahead iterator.
+   *
+   * The iterator will yield the current symbol name as a string for each step
+   * until there are no more symbols to iterate over.
+   */
+  [Symbol.iterator]() {
+    return {
+      next: /* @__PURE__ */ __name(() => {
+        this.positioned = Boolean(C._ts_lookahead_iterator_next(this[0]));
+        const value = this.currentType;
+        return value === null ? { done: true, value: "" } : { done: false, value };
+      }, "next")
+    };
+  }
+};
+function getText(tree, startIndex, endIndex, startPosition) {
+  const length = endIndex - startIndex;
+  let result = tree.textCallback(startIndex, startPosition);
+  if (result) {
+    startIndex += result.length;
+    while (startIndex < endIndex) {
+      const string = tree.textCallback(startIndex, startPosition);
+      if (string && string.length > 0) {
+        startIndex += string.length;
+        result += string;
+      } else {
+        break;
+      }
+    }
+    if (startIndex > endIndex) {
+      result = result.slice(0, length);
+    }
+  }
+  return result ?? "";
+}
+__name(getText, "getText");
+var finalizer2 = newFinalizer((address) => {
+  C._ts_tree_delete(address);
+});
+var Tree = class _Tree {
+  static {
+    __name(this, "Tree");
+  }
+  /** @internal */
+  [0] = 0;
+  // Internal handle for Wasm
+  /** @internal */
+  textCallback;
+  /** The language that was used to parse the syntax tree. */
+  language;
+  /** @internal */
+  constructor(internal, address, language, textCallback) {
+    assertInternal(internal);
+    this[0] = address;
+    this.language = language;
+    this.textCallback = textCallback;
+    finalizer2?.register(this, address, this);
+  }
+  /** Create a shallow copy of the syntax tree. This is very fast. */
+  copy() {
+    const address = C._ts_tree_copy(this[0]);
+    return new _Tree(INTERNAL, address, this.language, this.textCallback);
+  }
+  /** Delete the syntax tree, freeing its resources. */
+  delete() {
+    finalizer2?.unregister(this);
+    C._ts_tree_delete(this[0]);
+    this[0] = 0;
+  }
+  /** Get the root node of the syntax tree. */
+  get rootNode() {
+    C._ts_tree_root_node_wasm(this[0]);
+    return unmarshalNode(this);
+  }
+  /**
+   * Get the root node of the syntax tree, but with its position shifted
+   * forward by the given offset.
+   */
+  rootNodeWithOffset(offsetBytes, offsetExtent) {
+    const address = TRANSFER_BUFFER + SIZE_OF_NODE;
+    C.setValue(address, offsetBytes, "i32");
+    marshalPoint(address + SIZE_OF_INT, offsetExtent);
+    C._ts_tree_root_node_with_offset_wasm(this[0]);
+    return unmarshalNode(this);
+  }
+  /**
+   * Edit the syntax tree to keep it in sync with source code that has been
+   * edited.
+   *
+   * You must describe the edit both in terms of byte offsets and in terms of
+   * row/column coordinates.
+   */
+  edit(edit) {
+    marshalEdit(edit);
+    C._ts_tree_edit_wasm(this[0]);
+  }
+  /** Create a new {@link TreeCursor} starting from the root of the tree. */
+  walk() {
+    return this.rootNode.walk();
+  }
+  /**
+   * Compare this old edited syntax tree to a new syntax tree representing
+   * the same document, returning a sequence of ranges whose syntactic
+   * structure has changed.
+   *
+   * For this to work correctly, this syntax tree must have been edited such
+   * that its ranges match up to the new tree. Generally, you'll want to
+   * call this method right after calling one of the [`Parser::parse`]
+   * functions. Call it on the old tree that was passed to parse, and
+   * pass the new tree that was returned from `parse`.
+   */
+  getChangedRanges(other) {
+    if (!(other instanceof _Tree)) {
+      throw new TypeError("Argument must be a Tree");
+    }
+    C._ts_tree_get_changed_ranges_wasm(this[0], other[0]);
+    const count = C.getValue(TRANSFER_BUFFER, "i32");
+    const buffer = C.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
+    const result = new Array(count);
+    if (count > 0) {
+      let address = buffer;
+      for (let i2 = 0; i2 < count; i2++) {
+        result[i2] = unmarshalRange(address);
+        address += SIZE_OF_RANGE;
+      }
+      C._free(buffer);
+    }
+    return result;
+  }
+  /** Get the included ranges that were used to parse the syntax tree. */
+  getIncludedRanges() {
+    C._ts_tree_included_ranges_wasm(this[0]);
+    const count = C.getValue(TRANSFER_BUFFER, "i32");
+    const buffer = C.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
+    const result = new Array(count);
+    if (count > 0) {
+      let address = buffer;
+      for (let i2 = 0; i2 < count; i2++) {
+        result[i2] = unmarshalRange(address);
+        address += SIZE_OF_RANGE;
+      }
+      C._free(buffer);
+    }
+    return result;
+  }
+};
+var finalizer3 = newFinalizer((handles) => {
+  marshalTreeCursor({ handles });
+  C._ts_tree_cursor_delete_wasm(0);
+});
+var TreeCursor = class _TreeCursor {
+  static {
+    __name(this, "TreeCursor");
+  }
+  /** @internal */
+  handles = [0, 0, 0, 0];
+  // Internal handles for Wasm, shared with the finalizer.
+  /** @internal */
+  tree;
+  /** @internal */
+  constructor(internal, tree) {
+    assertInternal(internal);
+    this.tree = tree;
+    unmarshalTreeCursor(this);
+    finalizer3?.register(this, this.handles, this);
+  }
+  /** Creates a deep copy of the tree cursor. This allocates new memory. */
+  copy() {
+    marshalTreeCursor(this);
+    C._ts_tree_cursor_copy_wasm(this.tree[0]);
+    return new _TreeCursor(INTERNAL, this.tree);
+  }
+  /** Delete the tree cursor, freeing its resources. */
+  delete() {
+    finalizer3?.unregister(this);
+    marshalTreeCursor(this);
+    C._ts_tree_cursor_delete_wasm(this.tree[0]);
+    this.handles.fill(0);
+  }
+  /** Get the tree cursor's current {@link Node}. */
+  get currentNode() {
+    marshalTreeCursor(this);
+    C._ts_tree_cursor_current_node_wasm(this.tree[0]);
+    return unmarshalNode(this.tree);
+  }
+  /**
+   * Get the numerical field id of this tree cursor's current node.
+   *
+   * See also {@link TreeCursor#currentFieldName}.
+   */
+  get currentFieldId() {
+    marshalTreeCursor(this);
+    return C._ts_tree_cursor_current_field_id_wasm(this.tree[0]);
+  }
+  /** Get the field name of this tree cursor's current node. */
+  get currentFieldName() {
+    return this.tree.language.fields[this.currentFieldId];
+  }
+  /**
+   * Get the depth of the cursor's current node relative to the original
+   * node that the cursor was constructed with.
+   */
+  get currentDepth() {
+    marshalTreeCursor(this);
+    return C._ts_tree_cursor_current_depth_wasm(this.tree[0]);
+  }
+  /**
+   * Get the index of the cursor's current node out of all of the
+   * descendants of the original node that the cursor was constructed with.
+   */
+  get currentDescendantIndex() {
+    marshalTreeCursor(this);
+    return C._ts_tree_cursor_current_descendant_index_wasm(this.tree[0]);
+  }
+  /** Get the type of the cursor's current node. */
+  get nodeType() {
+    return this.tree.language.types[this.nodeTypeId] || "ERROR";
+  }
+  /** Get the type id of the cursor's current node. */
+  get nodeTypeId() {
+    marshalTreeCursor(this);
+    return C._ts_tree_cursor_current_node_type_id_wasm(this.tree[0]);
+  }
+  /** Get the state id of the cursor's current node. */
+  get nodeStateId() {
+    marshalTreeCursor(this);
+    return C._ts_tree_cursor_current_node_state_id_wasm(this.tree[0]);
+  }
+  /** Get the id of the cursor's current node. */
+  get nodeId() {
+    marshalTreeCursor(this);
+    return C._ts_tree_cursor_current_node_id_wasm(this.tree[0]);
+  }
+  /**
+   * Check if the cursor's current node is *named*.
+   *
+   * Named nodes correspond to named rules in the grammar, whereas
+   * *anonymous* nodes correspond to string literals in the grammar.
+   */
+  get nodeIsNamed() {
+    marshalTreeCursor(this);
+    return C._ts_tree_cursor_current_node_is_named_wasm(this.tree[0]) === 1;
+  }
+  /**
+   * Check if the cursor's current node is *missing*.
+   *
+   * Missing nodes are inserted by the parser in order to recover from
+   * certain kinds of syntax errors.
+   */
+  get nodeIsMissing() {
+    marshalTreeCursor(this);
+    return C._ts_tree_cursor_current_node_is_missing_wasm(this.tree[0]) === 1;
+  }
+  /** Get the string content of the cursor's current node. */
+  get nodeText() {
+    marshalTreeCursor(this);
+    const startIndex = C._ts_tree_cursor_start_index_wasm(this.tree[0]);
+    const endIndex = C._ts_tree_cursor_end_index_wasm(this.tree[0]);
+    C._ts_tree_cursor_start_position_wasm(this.tree[0]);
+    const startPosition = unmarshalPoint(TRANSFER_BUFFER);
+    return getText(this.tree, startIndex, endIndex, startPosition);
+  }
+  /** Get the start position of the cursor's current node. */
+  get startPosition() {
+    marshalTreeCursor(this);
+    C._ts_tree_cursor_start_position_wasm(this.tree[0]);
+    return unmarshalPoint(TRANSFER_BUFFER);
+  }
+  /** Get the end position of the cursor's current node. */
+  get endPosition() {
+    marshalTreeCursor(this);
+    C._ts_tree_cursor_end_position_wasm(this.tree[0]);
+    return unmarshalPoint(TRANSFER_BUFFER);
+  }
+  /** Get the start index of the cursor's current node. */
+  get startIndex() {
+    marshalTreeCursor(this);
+    return C._ts_tree_cursor_start_index_wasm(this.tree[0]);
+  }
+  /** Get the end index of the cursor's current node. */
+  get endIndex() {
+    marshalTreeCursor(this);
+    return C._ts_tree_cursor_end_index_wasm(this.tree[0]);
+  }
+  /**
+   * Move this cursor to the first child of its current node.
+   *
+   * This returns `true` if the cursor successfully moved, and returns
+   * `false` if there were no children.
+   */
+  gotoFirstChild() {
+    marshalTreeCursor(this);
+    const result = C._ts_tree_cursor_goto_first_child_wasm(this.tree[0]);
+    unmarshalTreeCursor(this);
+    return result === 1;
+  }
+  /**
+   * Move this cursor to the last child of its current node.
+   *
+   * This returns `true` if the cursor successfully moved, and returns
+   * `false` if there were no children.
+   *
+   * Note that this function may be slower than
+   * {@link TreeCursor#gotoFirstChild} because it needs to
+   * iterate through all the children to compute the child's position.
+   */
+  gotoLastChild() {
+    marshalTreeCursor(this);
+    const result = C._ts_tree_cursor_goto_last_child_wasm(this.tree[0]);
+    unmarshalTreeCursor(this);
+    return result === 1;
+  }
+  /**
+   * Move this cursor to the parent of its current node.
+   *
+   * This returns `true` if the cursor successfully moved, and returns
+   * `false` if there was no parent node (the cursor was already on the
+   * root node).
+   *
+   * Note that the node the cursor was constructed with is considered the root
+   * of the cursor, and the cursor cannot walk outside this node.
+   */
+  gotoParent() {
+    marshalTreeCursor(this);
+    const result = C._ts_tree_cursor_goto_parent_wasm(this.tree[0]);
+    unmarshalTreeCursor(this);
+    return result === 1;
+  }
+  /**
+   * Move this cursor to the next sibling of its current node.
+   *
+   * This returns `true` if the cursor successfully moved, and returns
+   * `false` if there was no next sibling node.
+   *
+   * Note that the node the cursor was constructed with is considered the root
+   * of the cursor, and the cursor cannot walk outside this node.
+   */
+  gotoNextSibling() {
+    marshalTreeCursor(this);
+    const result = C._ts_tree_cursor_goto_next_sibling_wasm(this.tree[0]);
+    unmarshalTreeCursor(this);
+    return result === 1;
+  }
+  /**
+   * Move this cursor to the previous sibling of its current node.
+   *
+   * This returns `true` if the cursor successfully moved, and returns
+   * `false` if there was no previous sibling node.
+   *
+   * Note that this function may be slower than
+   * {@link TreeCursor#gotoNextSibling} due to how node
+   * positions are stored. In the worst case, this will need to iterate
+   * through all the children up to the previous sibling node to recalculate
+   * its position. Also note that the node the cursor was constructed with is
+   * considered the root of the cursor, and the cursor cannot walk outside this node.
+   */
+  gotoPreviousSibling() {
+    marshalTreeCursor(this);
+    const result = C._ts_tree_cursor_goto_previous_sibling_wasm(this.tree[0]);
+    unmarshalTreeCursor(this);
+    return result === 1;
+  }
+  /**
+   * Move the cursor to the node that is the nth descendant of
+   * the original node that the cursor was constructed with, where
+   * zero represents the original node itself.
+   */
+  gotoDescendant(goalDescendantIndex) {
+    marshalTreeCursor(this);
+    C._ts_tree_cursor_goto_descendant_wasm(this.tree[0], goalDescendantIndex);
+    unmarshalTreeCursor(this);
+  }
+  /**
+   * Move this cursor to the first child of its current node that contains or
+   * starts after the given byte offset.
+   *
+   * This returns `true` if the cursor successfully moved to a child node, and returns
+   * `false` if no such child was found.
+   */
+  gotoFirstChildForIndex(goalIndex) {
+    marshalTreeCursor(this);
+    C.setValue(TRANSFER_BUFFER + SIZE_OF_CURSOR, goalIndex, "i32");
+    const result = C._ts_tree_cursor_goto_first_child_for_index_wasm(this.tree[0]);
+    unmarshalTreeCursor(this);
+    return result === 1;
+  }
+  /**
+   * Move this cursor to the first child of its current node that contains or
+   * starts after the given position.
+   *
+   * This returns `true` if the cursor successfully moved to a child node, and returns
+   * `false` if no such child was found.
+   */
+  gotoFirstChildForPosition(goalPosition) {
+    marshalTreeCursor(this);
+    marshalPoint(TRANSFER_BUFFER + SIZE_OF_CURSOR, goalPosition);
+    const result = C._ts_tree_cursor_goto_first_child_for_position_wasm(this.tree[0]);
+    unmarshalTreeCursor(this);
+    return result === 1;
+  }
+  /**
+   * Re-initialize this tree cursor to start at the original node that the
+   * cursor was constructed with.
+   */
+  reset(node) {
+    marshalNode(node);
+    marshalTreeCursor(this, TRANSFER_BUFFER + SIZE_OF_NODE);
+    C._ts_tree_cursor_reset_wasm(node.tree[0]);
+    unmarshalTreeCursor(this);
+    this.tree = node.tree;
+  }
+  /**
+   * Re-initialize a tree cursor to the same position as another cursor.
+   *
+   * Unlike {@link TreeCursor#reset}, this will not lose parent
+   * information and allows reusing already created cursors.
+   */
+  resetTo(cursor) {
+    marshalTreeCursor(this, TRANSFER_BUFFER);
+    marshalTreeCursor(cursor, TRANSFER_BUFFER + SIZE_OF_CURSOR);
+    C._ts_tree_cursor_reset_to_wasm(this.tree[0], cursor.tree[0]);
+    unmarshalTreeCursor(this);
+    this.tree = cursor.tree;
+  }
+};
+var Node = class {
+  static {
+    __name(this, "Node");
+  }
+  /** @internal */
+  // @ts-expect-error: never read
+  [0] = 0;
+  // Internal handle for Wasm
+  /** @internal */
+  _children;
+  /** @internal */
+  _namedChildren;
+  /** @internal */
+  constructor(internal, {
+    id,
+    tree,
+    startIndex,
+    startPosition,
+    other
+  }) {
+    assertInternal(internal);
+    this[0] = other;
+    this.id = id;
+    this.tree = tree;
+    this.startIndex = startIndex;
+    this.startPosition = startPosition;
+  }
+  /**
+   * The numeric id for this node that is unique.
+   *
+   * Within a given syntax tree, no two nodes have the same id. However:
+   *
+   * * If a new tree is created based on an older tree, and a node from the old tree is reused in
+   *   the process, then that node will have the same id in both trees.
+   *
+   * * A node not marked as having changes does not guarantee it was reused.
+   *
+   * * If a node is marked as having changed in the old tree, it will not be reused.
+   */
+  id;
+  /** The byte index where this node starts. */
+  startIndex;
+  /** The position where this node starts. */
+  startPosition;
+  /** The tree that this node belongs to. */
+  tree;
+  /** Get this node's type as a numerical id. */
+  get typeId() {
+    marshalNode(this);
+    return C._ts_node_symbol_wasm(this.tree[0]);
+  }
+  /**
+   * Get the node's type as a numerical id as it appears in the grammar,
+   * ignoring aliases.
+   */
+  get grammarId() {
+    marshalNode(this);
+    return C._ts_node_grammar_symbol_wasm(this.tree[0]);
+  }
+  /** Get this node's type as a string. */
+  get type() {
+    return this.tree.language.types[this.typeId] || "ERROR";
+  }
+  /**
+   * Get this node's symbol name as it appears in the grammar, ignoring
+   * aliases as a string.
+   */
+  get grammarType() {
+    return this.tree.language.types[this.grammarId] || "ERROR";
+  }
+  /**
+   * Check if this node is *named*.
+   *
+   * Named nodes correspond to named rules in the grammar, whereas
+   * *anonymous* nodes correspond to string literals in the grammar.
+   */
+  get isNamed() {
+    marshalNode(this);
+    return C._ts_node_is_named_wasm(this.tree[0]) === 1;
+  }
+  /**
+   * Check if this node is *extra*.
+   *
+   * Extra nodes represent things like comments, which are not required
+   * by the grammar, but can appear anywhere.
+   */
+  get isExtra() {
+    marshalNode(this);
+    return C._ts_node_is_extra_wasm(this.tree[0]) === 1;
+  }
+  /**
+   * Check if this node represents a syntax error.
+   *
+   * Syntax errors represent parts of the code that could not be incorporated
+   * into a valid syntax tree.
+   */
+  get isError() {
+    marshalNode(this);
+    return C._ts_node_is_error_wasm(this.tree[0]) === 1;
+  }
+  /**
+   * Check if this node is *missing*.
+   *
+   * Missing nodes are inserted by the parser in order to recover from
+   * certain kinds of syntax errors.
+   */
+  get isMissing() {
+    marshalNode(this);
+    return C._ts_node_is_missing_wasm(this.tree[0]) === 1;
+  }
+  /** Check if this node has been edited. */
+  get hasChanges() {
+    marshalNode(this);
+    return C._ts_node_has_changes_wasm(this.tree[0]) === 1;
+  }
+  /**
+   * Check if this node represents a syntax error or contains any syntax
+   * errors anywhere within it.
+   */
+  get hasError() {
+    marshalNode(this);
+    return C._ts_node_has_error_wasm(this.tree[0]) === 1;
+  }
+  /** Get the byte index where this node ends. */
+  get endIndex() {
+    marshalNode(this);
+    return C._ts_node_end_index_wasm(this.tree[0]);
+  }
+  /** Get the position where this node ends. */
+  get endPosition() {
+    marshalNode(this);
+    C._ts_node_end_point_wasm(this.tree[0]);
+    return unmarshalPoint(TRANSFER_BUFFER);
+  }
+  /** Get the string content of this node. */
+  get text() {
+    return getText(this.tree, this.startIndex, this.endIndex, this.startPosition);
+  }
+  /** Get this node's parse state. */
+  get parseState() {
+    marshalNode(this);
+    return C._ts_node_parse_state_wasm(this.tree[0]);
+  }
+  /** Get the parse state after this node. */
+  get nextParseState() {
+    marshalNode(this);
+    return C._ts_node_next_parse_state_wasm(this.tree[0]);
+  }
+  /** Check if this node is equal to another node. */
+  equals(other) {
+    return this.tree === other.tree && this.id === other.id;
+  }
+  /**
+   * Get the node's child at the given index, where zero represents the first child.
+   *
+   * This method is fairly fast, but its cost is technically log(n), so if
+   * you might be iterating over a long list of children, you should use
+   * {@link Node#children} instead.
+   */
+  child(index) {
+    marshalNode(this);
+    C._ts_node_child_wasm(this.tree[0], index);
+    return unmarshalNode(this.tree);
+  }
+  /**
+   * Get this node's *named* child at the given index.
+   *
+   * See also {@link Node#isNamed}.
+   * This method is fairly fast, but its cost is technically log(n), so if
+   * you might be iterating over a long list of children, you should use
+   * {@link Node#namedChildren} instead.
+   */
+  namedChild(index) {
+    marshalNode(this);
+    C._ts_node_named_child_wasm(this.tree[0], index);
+    return unmarshalNode(this.tree);
+  }
+  /**
+   * Get this node's child with the given numerical field id.
+   *
+   * See also {@link Node#childForFieldName}. You can
+   * convert a field name to an id using {@link Language#fieldIdForName}.
+   */
+  childForFieldId(fieldId) {
+    marshalNode(this);
+    C._ts_node_child_by_field_id_wasm(this.tree[0], fieldId);
+    return unmarshalNode(this.tree);
+  }
+  /**
+   * Get the first child with the given field name.
+   *
+   * If multiple children may have the same field name, access them using
+   * {@link Node#childrenForFieldName}.
+   */
+  childForFieldName(fieldName) {
+    const fieldId = this.tree.language.fields.indexOf(fieldName);
+    if (fieldId !== -1) return this.childForFieldId(fieldId);
+    return null;
+  }
+  /** Get the field name of this node's child at the given index. */
+  fieldNameForChild(index) {
+    marshalNode(this);
+    const address = C._ts_node_field_name_for_child_wasm(this.tree[0], index);
+    if (!address) return null;
+    return C.AsciiToString(address);
+  }
+  /** Get the field name of this node's named child at the given index. */
+  fieldNameForNamedChild(index) {
+    marshalNode(this);
+    const address = C._ts_node_field_name_for_named_child_wasm(this.tree[0], index);
+    if (!address) return null;
+    return C.AsciiToString(address);
+  }
+  /**
+   * Get an array of this node's children with a given field name.
+   *
+   * See also {@link Node#children}.
+   */
+  childrenForFieldName(fieldName) {
+    const fieldId = this.tree.language.fields.indexOf(fieldName);
+    if (fieldId !== -1 && fieldId !== 0) return this.childrenForFieldId(fieldId);
+    return [];
+  }
+  /**
+    * Get an array of this node's children with a given field id.
+    *
+    * See also {@link Node#childrenForFieldName}.
+    */
+  childrenForFieldId(fieldId) {
+    marshalNode(this);
+    C._ts_node_children_by_field_id_wasm(this.tree[0], fieldId);
+    const count = C.getValue(TRANSFER_BUFFER, "i32");
+    const buffer = C.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
+    const result = new Array(count);
+    if (count > 0) {
+      let address = buffer;
+      for (let i2 = 0; i2 < count; i2++) {
+        result[i2] = unmarshalNode(this.tree, address);
+        address += SIZE_OF_NODE;
+      }
+      C._free(buffer);
+    }
+    return result;
+  }
+  /** Get the node's first child that contains or starts after the given byte offset. */
+  firstChildForIndex(index) {
+    marshalNode(this);
+    const address = TRANSFER_BUFFER + SIZE_OF_NODE;
+    C.setValue(address, index, "i32");
+    C._ts_node_first_child_for_byte_wasm(this.tree[0]);
+    return unmarshalNode(this.tree);
+  }
+  /** Get the node's first named child that contains or starts after the given byte offset. */
+  firstNamedChildForIndex(index) {
+    marshalNode(this);
+    const address = TRANSFER_BUFFER + SIZE_OF_NODE;
+    C.setValue(address, index, "i32");
+    C._ts_node_first_named_child_for_byte_wasm(this.tree[0]);
+    return unmarshalNode(this.tree);
+  }
+  /** Get this node's number of children. */
+  get childCount() {
+    marshalNode(this);
+    return C._ts_node_child_count_wasm(this.tree[0]);
+  }
+  /**
+   * Get this node's number of *named* children.
+   *
+   * See also {@link Node#isNamed}.
+   */
+  get namedChildCount() {
+    marshalNode(this);
+    return C._ts_node_named_child_count_wasm(this.tree[0]);
+  }
+  /** Get this node's first child. */
+  get firstChild() {
+    return this.child(0);
+  }
+  /**
+   * Get this node's first named child.
+   *
+   * See also {@link Node#isNamed}.
+   */
+  get firstNamedChild() {
+    return this.namedChild(0);
+  }
+  /** Get this node's last child. */
+  get lastChild() {
+    return this.child(this.childCount - 1);
+  }
+  /**
+   * Get this node's last named child.
+   *
+   * See also {@link Node#isNamed}.
+   */
+  get lastNamedChild() {
+    return this.namedChild(this.namedChildCount - 1);
+  }
+  /**
+   * Iterate over this node's children.
+   *
+   * If you're walking the tree recursively, you may want to use the
+   * {@link TreeCursor} APIs directly instead.
+   */
+  get children() {
+    if (!this._children) {
+      marshalNode(this);
+      C._ts_node_children_wasm(this.tree[0]);
+      const count = C.getValue(TRANSFER_BUFFER, "i32");
+      const buffer = C.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
+      this._children = new Array(count);
+      if (count > 0) {
+        let address = buffer;
+        for (let i2 = 0; i2 < count; i2++) {
+          this._children[i2] = unmarshalNode(this.tree, address);
+          address += SIZE_OF_NODE;
+        }
+        C._free(buffer);
+      }
+    }
+    return this._children;
+  }
+  /**
+   * Iterate over this node's named children.
+   *
+   * See also {@link Node#children}.
+   */
+  get namedChildren() {
+    if (!this._namedChildren) {
+      marshalNode(this);
+      C._ts_node_named_children_wasm(this.tree[0]);
+      const count = C.getValue(TRANSFER_BUFFER, "i32");
+      const buffer = C.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
+      this._namedChildren = new Array(count);
+      if (count > 0) {
+        let address = buffer;
+        for (let i2 = 0; i2 < count; i2++) {
+          this._namedChildren[i2] = unmarshalNode(this.tree, address);
+          address += SIZE_OF_NODE;
+        }
+        C._free(buffer);
+      }
+    }
+    return this._namedChildren;
+  }
+  /**
+   * Get the descendants of this node that are the given type, or in the given types array.
+   *
+   * The types array should contain node type strings, which can be retrieved from {@link Language#types}.
+   *
+   * Additionally, a `startPosition` and `endPosition` can be passed in to restrict the search to a byte range.
+   */
+  descendantsOfType(types, startPosition = ZERO_POINT, endPosition = ZERO_POINT) {
+    if (!Array.isArray(types)) types = [types];
+    const symbols = [];
+    const typesBySymbol = this.tree.language.types;
+    for (let i2 = 0, n = typesBySymbol.length; i2 < n; i2++) {
+      if (types.includes(typesBySymbol[i2])) {
+        symbols.push(i2);
+      }
+    }
+    if (types.includes("ERROR")) {
+      symbols.push(65535);
+    }
+    const symbolsAddress = C._malloc(SIZE_OF_INT * symbols.length);
+    for (let i2 = 0, n = symbols.length; i2 < n; i2++) {
+      C.setValue(symbolsAddress + i2 * SIZE_OF_INT, symbols[i2], "i32");
+    }
+    marshalNode(this);
+    C._ts_node_descendants_of_type_wasm(
+      this.tree[0],
+      symbolsAddress,
+      symbols.length,
+      startPosition.row,
+      startPosition.column,
+      endPosition.row,
+      endPosition.column
+    );
+    const descendantCount = C.getValue(TRANSFER_BUFFER, "i32");
+    const descendantAddress = C.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
+    const result = new Array(descendantCount);
+    if (descendantCount > 0) {
+      let address = descendantAddress;
+      for (let i2 = 0; i2 < descendantCount; i2++) {
+        result[i2] = unmarshalNode(this.tree, address);
+        address += SIZE_OF_NODE;
+      }
+    }
+    C._free(descendantAddress);
+    C._free(symbolsAddress);
+    return result;
+  }
+  /** Get this node's next sibling. */
+  get nextSibling() {
+    marshalNode(this);
+    C._ts_node_next_sibling_wasm(this.tree[0]);
+    return unmarshalNode(this.tree);
+  }
+  /** Get this node's previous sibling. */
+  get previousSibling() {
+    marshalNode(this);
+    C._ts_node_prev_sibling_wasm(this.tree[0]);
+    return unmarshalNode(this.tree);
+  }
+  /**
+   * Get this node's next *named* sibling.
+   *
+   * See also {@link Node#isNamed}.
+   */
+  get nextNamedSibling() {
+    marshalNode(this);
+    C._ts_node_next_named_sibling_wasm(this.tree[0]);
+    return unmarshalNode(this.tree);
+  }
+  /**
+   * Get this node's previous *named* sibling.
+   *
+   * See also {@link Node#isNamed}.
+   */
+  get previousNamedSibling() {
+    marshalNode(this);
+    C._ts_node_prev_named_sibling_wasm(this.tree[0]);
+    return unmarshalNode(this.tree);
+  }
+  /** Get the node's number of descendants, including one for the node itself. */
+  get descendantCount() {
+    marshalNode(this);
+    return C._ts_node_descendant_count_wasm(this.tree[0]);
+  }
+  /**
+   * Get this node's immediate parent.
+   * Prefer {@link Node#childWithDescendant} for iterating over this node's ancestors.
+   */
+  get parent() {
+    marshalNode(this);
+    C._ts_node_parent_wasm(this.tree[0]);
+    return unmarshalNode(this.tree);
+  }
+  /**
+   * Get the node that contains `descendant`.
+   *
+   * Note that this can return `descendant` itself.
+   */
+  childWithDescendant(descendant) {
+    marshalNode(this);
+    marshalNode(descendant, 1);
+    C._ts_node_child_with_descendant_wasm(this.tree[0]);
+    return unmarshalNode(this.tree);
+  }
+  /** Get the smallest node within this node that spans the given byte range. */
+  descendantForIndex(start22, end = start22) {
+    if (typeof start22 !== "number" || typeof end !== "number") {
+      throw new Error("Arguments must be numbers");
+    }
+    marshalNode(this);
+    const address = TRANSFER_BUFFER + SIZE_OF_NODE;
+    C.setValue(address, start22, "i32");
+    C.setValue(address + SIZE_OF_INT, end, "i32");
+    C._ts_node_descendant_for_index_wasm(this.tree[0]);
+    return unmarshalNode(this.tree);
+  }
+  /** Get the smallest named node within this node that spans the given byte range. */
+  namedDescendantForIndex(start22, end = start22) {
+    if (typeof start22 !== "number" || typeof end !== "number") {
+      throw new Error("Arguments must be numbers");
+    }
+    marshalNode(this);
+    const address = TRANSFER_BUFFER + SIZE_OF_NODE;
+    C.setValue(address, start22, "i32");
+    C.setValue(address + SIZE_OF_INT, end, "i32");
+    C._ts_node_named_descendant_for_index_wasm(this.tree[0]);
+    return unmarshalNode(this.tree);
+  }
+  /** Get the smallest node within this node that spans the given point range. */
+  descendantForPosition(start22, end = start22) {
+    if (!isPoint(start22) || !isPoint(end)) {
+      throw new Error("Arguments must be {row, column} objects");
+    }
+    marshalNode(this);
+    const address = TRANSFER_BUFFER + SIZE_OF_NODE;
+    marshalPoint(address, start22);
+    marshalPoint(address + SIZE_OF_POINT, end);
+    C._ts_node_descendant_for_position_wasm(this.tree[0]);
+    return unmarshalNode(this.tree);
+  }
+  /** Get the smallest named node within this node that spans the given point range. */
+  namedDescendantForPosition(start22, end = start22) {
+    if (!isPoint(start22) || !isPoint(end)) {
+      throw new Error("Arguments must be {row, column} objects");
+    }
+    marshalNode(this);
+    const address = TRANSFER_BUFFER + SIZE_OF_NODE;
+    marshalPoint(address, start22);
+    marshalPoint(address + SIZE_OF_POINT, end);
+    C._ts_node_named_descendant_for_position_wasm(this.tree[0]);
+    return unmarshalNode(this.tree);
+  }
+  /**
+   * Create a new {@link TreeCursor} starting from this node.
+   *
+   * Note that the given node is considered the root of the cursor,
+   * and the cursor cannot walk outside this node.
+   */
+  walk() {
+    marshalNode(this);
+    C._ts_tree_cursor_new_wasm(this.tree[0]);
+    return new TreeCursor(INTERNAL, this.tree);
+  }
+  /**
+   * Edit this node to keep it in-sync with source code that has been edited.
+   *
+   * This function is only rarely needed. When you edit a syntax tree with
+   * the {@link Tree#edit} method, all of the nodes that you retrieve from
+   * the tree afterward will already reflect the edit. You only need to
+   * use {@link Node#edit} when you have a specific {@link Node} instance that
+   * you want to keep and continue to use after an edit.
+   */
+  edit(edit) {
+    const { point, index } = edit.editPoint(this.startPosition, this.startIndex);
+    this.startPosition = point;
+    this.startIndex = index;
+  }
+  /** Get the S-expression representation of this node. */
+  toString() {
+    marshalNode(this);
+    const address = C._ts_node_to_string_wasm(this.tree[0]);
+    const result = C.AsciiToString(address);
+    C._free(address);
+    return result;
+  }
+};
+function unmarshalCaptures(query, tree, address, patternIndex, result) {
+  for (let i2 = 0, n = result.length; i2 < n; i2++) {
+    const captureIndex = C.getValue(address, "i32");
+    address += SIZE_OF_INT;
+    const node = unmarshalNode(tree, address);
+    address += SIZE_OF_NODE;
+    result[i2] = { patternIndex, name: query.captureNames[captureIndex], node };
+  }
+  return address;
+}
+__name(unmarshalCaptures, "unmarshalCaptures");
+function marshalNode(node, index = 0) {
+  let address = TRANSFER_BUFFER + index * SIZE_OF_NODE;
+  C.setValue(address, node.id, "i32");
+  address += SIZE_OF_INT;
+  C.setValue(address, node.startIndex, "i32");
+  address += SIZE_OF_INT;
+  C.setValue(address, node.startPosition.row, "i32");
+  address += SIZE_OF_INT;
+  C.setValue(address, node.startPosition.column, "i32");
+  address += SIZE_OF_INT;
+  C.setValue(address, node[0], "i32");
+}
+__name(marshalNode, "marshalNode");
+function unmarshalNode(tree, address = TRANSFER_BUFFER) {
+  const id = C.getValue(address, "i32");
+  address += SIZE_OF_INT;
+  if (id === 0) return null;
+  const index = C.getValue(address, "i32");
+  address += SIZE_OF_INT;
+  const row = C.getValue(address, "i32");
+  address += SIZE_OF_INT;
+  const column = C.getValue(address, "i32");
+  address += SIZE_OF_INT;
+  const other = C.getValue(address, "i32");
+  const result = new Node(INTERNAL, {
+    id,
+    tree,
+    startIndex: index,
+    startPosition: { row, column },
+    other
+  });
+  return result;
+}
+__name(unmarshalNode, "unmarshalNode");
+function marshalTreeCursor({ handles }, address = TRANSFER_BUFFER) {
+  C.setValue(address + 0 * SIZE_OF_INT, handles[0], "i32");
+  C.setValue(address + 1 * SIZE_OF_INT, handles[1], "i32");
+  C.setValue(address + 2 * SIZE_OF_INT, handles[2], "i32");
+  C.setValue(address + 3 * SIZE_OF_INT, handles[3], "i32");
+}
+__name(marshalTreeCursor, "marshalTreeCursor");
+function unmarshalTreeCursor({ handles }) {
+  handles[0] = C.getValue(TRANSFER_BUFFER + 0 * SIZE_OF_INT, "i32");
+  handles[1] = C.getValue(TRANSFER_BUFFER + 1 * SIZE_OF_INT, "i32");
+  handles[2] = C.getValue(TRANSFER_BUFFER + 2 * SIZE_OF_INT, "i32");
+  handles[3] = C.getValue(TRANSFER_BUFFER + 3 * SIZE_OF_INT, "i32");
+}
+__name(unmarshalTreeCursor, "unmarshalTreeCursor");
+function marshalPoint(address, point) {
+  C.setValue(address, point.row, "i32");
+  C.setValue(address + SIZE_OF_INT, point.column, "i32");
+}
+__name(marshalPoint, "marshalPoint");
+function unmarshalPoint(address) {
+  const result = {
+    row: C.getValue(address, "i32") >>> 0,
+    column: C.getValue(address + SIZE_OF_INT, "i32") >>> 0
+  };
+  return result;
+}
+__name(unmarshalPoint, "unmarshalPoint");
+function marshalRange(address, range) {
+  marshalPoint(address, range.startPosition);
+  address += SIZE_OF_POINT;
+  marshalPoint(address, range.endPosition);
+  address += SIZE_OF_POINT;
+  C.setValue(address, range.startIndex, "i32");
+  address += SIZE_OF_INT;
+  C.setValue(address, range.endIndex, "i32");
+  address += SIZE_OF_INT;
+}
+__name(marshalRange, "marshalRange");
+function unmarshalRange(address) {
+  const result = {};
+  result.startPosition = unmarshalPoint(address);
+  address += SIZE_OF_POINT;
+  result.endPosition = unmarshalPoint(address);
+  address += SIZE_OF_POINT;
+  result.startIndex = C.getValue(address, "i32") >>> 0;
+  address += SIZE_OF_INT;
+  result.endIndex = C.getValue(address, "i32") >>> 0;
+  return result;
+}
+__name(unmarshalRange, "unmarshalRange");
+function marshalEdit(edit, address = TRANSFER_BUFFER) {
+  marshalPoint(address, edit.startPosition);
+  address += SIZE_OF_POINT;
+  marshalPoint(address, edit.oldEndPosition);
+  address += SIZE_OF_POINT;
+  marshalPoint(address, edit.newEndPosition);
+  address += SIZE_OF_POINT;
+  C.setValue(address, edit.startIndex, "i32");
+  address += SIZE_OF_INT;
+  C.setValue(address, edit.oldEndIndex, "i32");
+  address += SIZE_OF_INT;
+  C.setValue(address, edit.newEndIndex, "i32");
+  address += SIZE_OF_INT;
+}
+__name(marshalEdit, "marshalEdit");
+function unmarshalLanguageMetadata(address) {
+  const major_version = C.getValue(address, "i32");
+  const minor_version = C.getValue(address += SIZE_OF_INT, "i32");
+  const patch_version = C.getValue(address += SIZE_OF_INT, "i32");
+  return { major_version, minor_version, patch_version };
+}
+__name(unmarshalLanguageMetadata, "unmarshalLanguageMetadata");
+var LANGUAGE_FUNCTION_REGEX = /^tree_sitter_\w+$/;
+var Language = class _Language {
+  static {
+    __name(this, "Language");
+  }
+  /** @internal */
+  [0] = 0;
+  // Internal handle for Wasm
+  /**
+   * A list of all node types in the language. The index of each type in this
+   * array is its node type id.
+   */
+  types;
+  /**
+   * A list of all field names in the language. The index of each field name in
+   * this array is its field id.
+   */
+  fields;
+  /** @internal */
+  constructor(internal, address) {
+    assertInternal(internal);
+    this[0] = address;
+    this.types = new Array(C._ts_language_symbol_count(this[0]));
+    for (let i2 = 0, n = this.types.length; i2 < n; i2++) {
+      if (C._ts_language_symbol_type(this[0], i2) < 2) {
+        this.types[i2] = C.UTF8ToString(C._ts_language_symbol_name(this[0], i2));
+      }
+    }
+    this.fields = new Array(C._ts_language_field_count(this[0]) + 1);
+    for (let i2 = 0, n = this.fields.length; i2 < n; i2++) {
+      const fieldName = C._ts_language_field_name_for_id(this[0], i2);
+      if (fieldName !== 0) {
+        this.fields[i2] = C.UTF8ToString(fieldName);
+      } else {
+        this.fields[i2] = null;
+      }
+    }
+  }
+  /**
+   * Gets the name of the language.
+   */
+  get name() {
+    const ptr = C._ts_language_name(this[0]);
+    if (ptr === 0) return null;
+    return C.UTF8ToString(ptr);
+  }
+  /**
+   * Gets the ABI version of the language.
+   */
+  get abiVersion() {
+    return C._ts_language_abi_version(this[0]);
+  }
+  /**
+  * Get the metadata for this language. This information is generated by the
+  * CLI, and relies on the language author providing the correct metadata in
+  * the language's `tree-sitter.json` file.
+  */
+  get metadata() {
+    C._ts_language_metadata_wasm(this[0]);
+    const length = C.getValue(TRANSFER_BUFFER, "i32");
+    if (length === 0) return null;
+    return unmarshalLanguageMetadata(TRANSFER_BUFFER + SIZE_OF_INT);
+  }
+  /**
+   * Gets the number of fields in the language.
+   */
+  get fieldCount() {
+    return this.fields.length - 1;
+  }
+  /**
+   * Gets the number of states in the language.
+   */
+  get stateCount() {
+    return C._ts_language_state_count(this[0]);
+  }
+  /**
+   * Get the field id for a field name.
+   */
+  fieldIdForName(fieldName) {
+    const result = this.fields.indexOf(fieldName);
+    return result !== -1 ? result : null;
+  }
+  /**
+   * Get the field name for a field id.
+   */
+  fieldNameForId(fieldId) {
+    return this.fields[fieldId] ?? null;
+  }
+  /**
+   * Get the node type id for a node type name.
+   */
+  idForNodeType(type, named) {
+    const typeLength = C.lengthBytesUTF8(type);
+    const typeAddress = C._malloc(typeLength + 1);
+    C.stringToUTF8(type, typeAddress, typeLength + 1);
+    const result = C._ts_language_symbol_for_name(this[0], typeAddress, typeLength, named ? 1 : 0);
+    C._free(typeAddress);
+    return result || null;
+  }
+  /**
+   * Gets the number of node types in the language.
+   */
+  get nodeTypeCount() {
+    return C._ts_language_symbol_count(this[0]);
+  }
+  /**
+   * Get the node type name for a node type id.
+   */
+  nodeTypeForId(typeId) {
+    const name2 = C._ts_language_symbol_name(this[0], typeId);
+    return name2 ? C.UTF8ToString(name2) : null;
+  }
+  /**
+   * Check if a node type is named.
+   *
+   * @see {@link https://tree-sitter.github.io/tree-sitter/using-parsers/2-basic-parsing.html#named-vs-anonymous-nodes}
+   */
+  nodeTypeIsNamed(typeId) {
+    return C._ts_language_type_is_named_wasm(this[0], typeId) ? true : false;
+  }
+  /**
+   * Check if a node type is visible.
+   */
+  nodeTypeIsVisible(typeId) {
+    return C._ts_language_type_is_visible_wasm(this[0], typeId) ? true : false;
+  }
+  /**
+   * Get the supertypes ids of this language.
+   *
+   * @see {@link https://tree-sitter.github.io/tree-sitter/using-parsers/6-static-node-types.html?highlight=supertype#supertype-nodes}
+   */
+  get supertypes() {
+    C._ts_language_supertypes_wasm(this[0]);
+    const count = C.getValue(TRANSFER_BUFFER, "i32");
+    const buffer = C.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
+    const result = new Array(count);
+    if (count > 0) {
+      let address = buffer;
+      for (let i2 = 0; i2 < count; i2++) {
+        result[i2] = C.getValue(address, "i16");
+        address += SIZE_OF_SHORT;
+      }
+    }
+    return result;
+  }
+  /**
+   * Get the subtype ids for a given supertype node id.
+   */
+  subtypes(supertype) {
+    C._ts_language_subtypes_wasm(this[0], supertype);
+    const count = C.getValue(TRANSFER_BUFFER, "i32");
+    const buffer = C.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
+    const result = new Array(count);
+    if (count > 0) {
+      let address = buffer;
+      for (let i2 = 0; i2 < count; i2++) {
+        result[i2] = C.getValue(address, "i16");
+        address += SIZE_OF_SHORT;
+      }
+    }
+    return result;
+  }
+  /**
+   * Get the next state id for a given state id and node type id.
+   */
+  nextState(stateId, typeId) {
+    return C._ts_language_next_state(this[0], stateId, typeId);
+  }
+  /**
+   * Create a new lookahead iterator for this language and parse state.
+   *
+   * This returns `null` if state is invalid for this language.
+   *
+   * Iterating {@link LookaheadIterator} will yield valid symbols in the given
+   * parse state. A newly created iterator is not positioned on a symbol, so
+   * {@link LookaheadIterator#currentType} returns `null` until the first
+   * iteration step.
+   *
+   * Lookahead iterators can be useful for generating suggestions and improving
+   * syntax error diagnostics. To get symbols valid in an `ERROR` node, use the
+   * lookahead iterator on its first leaf node state. For `MISSING` nodes, a
+   * lookahead iterator created on the previous non-extra leaf node may be
+   * appropriate.
+   */
+  lookaheadIterator(stateId) {
+    const address = C._ts_lookahead_iterator_new(this[0], stateId);
+    if (address) return new LookaheadIterator(INTERNAL, address, this);
+    return null;
+  }
+  /**
+   * Load a language from a WebAssembly module.
+   * The module can be provided as a path to a file, a `URL` to a file, or as a
+   * buffer.
+   */
+  static async load(input) {
+    let binary2;
+    if (input instanceof Uint8Array) {
+      binary2 = input;
+    } else if (globalThis.process?.versions.node) {
+      const fs2 = await import("fs/promises");
+      binary2 = await fs2.readFile(input);
+    } else {
+      const response = await fetch(input);
+      if (!response.ok) {
+        const body2 = await response.text();
+        throw new Error(`Language.load failed with status ${response.status}.
+
+${body2}`);
+      }
+      const retryResp = response.clone();
+      try {
+        binary2 = await WebAssembly.compileStreaming(response);
+      } catch (reason) {
+        console.error("wasm streaming compile failed:", reason);
+        console.error("falling back to ArrayBuffer instantiation");
+        binary2 = new Uint8Array(await retryResp.arrayBuffer());
+      }
+    }
+    const mod = await C.loadWebAssemblyModule(binary2, { loadAsync: true });
+    return _Language.loadFromWasmExports(mod, { sync: false });
+  }
+  static loadFromWasmExports(mod, { sync }) {
+    const symbolNames = Object.keys(mod);
+    const functionName = symbolNames.find((key) => LANGUAGE_FUNCTION_REGEX.test(key) && !key.includes("external_scanner_"));
+    if (!functionName) {
+      console.log(`Couldn't find language function in Wasm file. Symbols:
+${JSON.stringify(symbolNames, null, 2)}`);
+      throw new Error(`Language.${sync ? "loadSync" : "load"} failed: no language function found in Wasm file`);
+    }
+    const languageAddress = mod[functionName]();
+    return new _Language(INTERNAL, languageAddress);
+  }
+  /**
+   * Load a language synchronously from a pre-compiled WebAssembly module.
+   * Use this when the host environment provides a `WebAssembly.Module` directly.
+   */
+  static loadSync(wasmModule) {
+    const mod = C.loadWebAssemblyModule(wasmModule, { loadAsync: false });
+    return _Language.loadFromWasmExports(mod, { sync: true });
+  }
+};
+async function Module22(moduleArg = {}) {
+  var moduleRtn;
+  var Module = moduleArg;
+  var ENVIRONMENT_IS_WEB = typeof window == "object";
+  var ENVIRONMENT_IS_WORKER = typeof WorkerGlobalScope != "undefined";
+  var ENVIRONMENT_IS_NODE = typeof process == "object" && process.versions?.node && process.type != "renderer";
+  if (ENVIRONMENT_IS_NODE) {
+    const { createRequire } = await import("module");
+    var require = createRequire(import.meta.url);
+  }
+  Module.currentQueryProgressCallback = null;
+  Module.currentProgressCallback = null;
+  Module.currentLogCallback = null;
+  Module.currentParseCallback = null;
+  var arguments_ = [];
+  var thisProgram = "./this.program";
+  var quit_ = /* @__PURE__ */ __name((status, toThrow) => {
+    throw toThrow;
+  }, "quit_");
+  var _scriptName = import.meta.url;
+  var scriptDirectory = "";
+  function locateFile(path) {
+    if (Module["locateFile"]) {
+      return Module["locateFile"](path, scriptDirectory);
+    }
+    return scriptDirectory + path;
+  }
+  __name(locateFile, "locateFile");
+  var readAsync, readBinary;
+  if (ENVIRONMENT_IS_NODE) {
+    var fs = require("fs");
+    if (_scriptName.startsWith("file:")) {
+      scriptDirectory = require("path").dirname(require("url").fileURLToPath(_scriptName)) + "/";
+    }
+    readBinary = /* @__PURE__ */ __name((filename) => {
+      filename = isFileURI(filename) ? new URL(filename) : filename;
+      var ret = fs.readFileSync(filename);
+      return ret;
+    }, "readBinary");
+    readAsync = /* @__PURE__ */ __name(async (filename, binary2 = true) => {
+      filename = isFileURI(filename) ? new URL(filename) : filename;
+      var ret = fs.readFileSync(filename, binary2 ? void 0 : "utf8");
+      return ret;
+    }, "readAsync");
+    if (process.argv.length > 1) {
+      thisProgram = process.argv[1].replace(/\\/g, "/");
+    }
+    arguments_ = process.argv.slice(2);
+    quit_ = /* @__PURE__ */ __name((status, toThrow) => {
+      process.exitCode = status;
+      throw toThrow;
+    }, "quit_");
+  } else if (ENVIRONMENT_IS_WEB || ENVIRONMENT_IS_WORKER) {
+    try {
+      scriptDirectory = new URL(".", _scriptName).href;
+    } catch {
+    }
+    {
+      if (ENVIRONMENT_IS_WORKER) {
+        readBinary = /* @__PURE__ */ __name((url) => {
+          var xhr = new XMLHttpRequest();
+          xhr.open("GET", url, false);
+          xhr.responseType = "arraybuffer";
+          xhr.send(null);
+          return new Uint8Array(
+            /** @type{!ArrayBuffer} */
+            xhr.response
+          );
+        }, "readBinary");
+      }
+      readAsync = /* @__PURE__ */ __name(async (url) => {
+        if (isFileURI(url)) {
+          return new Promise((resolve2, reject) => {
+            var xhr = new XMLHttpRequest();
+            xhr.open("GET", url, true);
+            xhr.responseType = "arraybuffer";
+            xhr.onload = () => {
+              if (xhr.status == 200 || xhr.status == 0 && xhr.response) {
+                resolve2(xhr.response);
+                return;
+              }
+              reject(xhr.status);
+            };
+            xhr.onerror = reject;
+            xhr.send(null);
+          });
+        }
+        var response = await fetch(url, {
+          credentials: "same-origin"
+        });
+        if (response.ok) {
+          return response.arrayBuffer();
+        }
+        throw new Error(response.status + " : " + response.url);
+      }, "readAsync");
+    }
+  } else {
+  }
+  var out = console.log.bind(console);
+  var err = console.error.bind(console);
+  var dynamicLibraries = [];
+  var wasmBinary;
+  var ABORT = false;
+  var EXITSTATUS;
+  var isFileURI = /* @__PURE__ */ __name((filename) => filename.startsWith("file://"), "isFileURI");
+  var readyPromiseResolve, readyPromiseReject;
+  var wasmMemory;
+  var HEAP8, HEAPU8, HEAP16, HEAPU16, HEAP32, HEAPU32, HEAPF32, HEAPF64;
+  var HEAP64, HEAPU64;
+  var HEAP_DATA_VIEW;
+  var runtimeInitialized = false;
+  function updateMemoryViews() {
+    var b = wasmMemory.buffer;
+    Module["HEAP8"] = HEAP8 = new Int8Array(b);
+    Module["HEAP16"] = HEAP16 = new Int16Array(b);
+    Module["HEAPU8"] = HEAPU8 = new Uint8Array(b);
+    Module["HEAPU16"] = HEAPU16 = new Uint16Array(b);
+    Module["HEAP32"] = HEAP32 = new Int32Array(b);
+    Module["HEAPU32"] = HEAPU32 = new Uint32Array(b);
+    Module["HEAPF32"] = HEAPF32 = new Float32Array(b);
+    Module["HEAPF64"] = HEAPF64 = new Float64Array(b);
+    Module["HEAP64"] = HEAP64 = new BigInt64Array(b);
+    Module["HEAPU64"] = HEAPU64 = new BigUint64Array(b);
+    Module["HEAP_DATA_VIEW"] = HEAP_DATA_VIEW = new DataView(b);
+    LE_HEAP_UPDATE();
+  }
+  __name(updateMemoryViews, "updateMemoryViews");
+  function initMemory() {
+    if (Module["wasmMemory"]) {
+      wasmMemory = Module["wasmMemory"];
+    } else {
+      var INITIAL_MEMORY = Module["INITIAL_MEMORY"] || 33554432;
+      wasmMemory = new WebAssembly.Memory({
+        "initial": INITIAL_MEMORY / 65536,
+        // In theory we should not need to emit the maximum if we want "unlimited"
+        // or 4GB of memory, but VMs error on that atm, see
+        // https://github.com/emscripten-core/emscripten/issues/14130
+        // And in the pthreads case we definitely need to emit a maximum. So
+        // always emit one.
+        "maximum": 32768
+      });
+    }
+    updateMemoryViews();
+  }
+  __name(initMemory, "initMemory");
+  var __RELOC_FUNCS__ = [];
+  function preRun() {
+    if (Module["preRun"]) {
+      if (typeof Module["preRun"] == "function") Module["preRun"] = [Module["preRun"]];
+      while (Module["preRun"].length) {
+        addOnPreRun(Module["preRun"].shift());
+      }
+    }
+    callRuntimeCallbacks(onPreRuns);
+  }
+  __name(preRun, "preRun");
+  function initRuntime() {
+    runtimeInitialized = true;
+    callRuntimeCallbacks(__RELOC_FUNCS__);
+    wasmExports["__wasm_call_ctors"]();
+    callRuntimeCallbacks(onPostCtors);
+  }
+  __name(initRuntime, "initRuntime");
+  function preMain() {
+  }
+  __name(preMain, "preMain");
+  function postRun() {
+    if (Module["postRun"]) {
+      if (typeof Module["postRun"] == "function") Module["postRun"] = [Module["postRun"]];
+      while (Module["postRun"].length) {
+        addOnPostRun(Module["postRun"].shift());
+      }
+    }
+    callRuntimeCallbacks(onPostRuns);
+  }
+  __name(postRun, "postRun");
+  function abort(what) {
+    Module["onAbort"]?.(what);
+    what = "Aborted(" + what + ")";
+    err(what);
+    ABORT = true;
+    what += ". Build with -sASSERTIONS for more info.";
+    var e = new WebAssembly.RuntimeError(what);
+    readyPromiseReject?.(e);
+    throw e;
+  }
+  __name(abort, "abort");
+  var wasmBinaryFile;
+  function findWasmBinary() {
+    if (Module["locateFile"]) {
+      return locateFile("web-tree-sitter.wasm");
+    }
+    return new URL("web-tree-sitter.wasm", import.meta.url).href;
+  }
+  __name(findWasmBinary, "findWasmBinary");
+  function getBinarySync(file) {
+    if (file == wasmBinaryFile && wasmBinary) {
+      return new Uint8Array(wasmBinary);
+    }
+    if (readBinary) {
+      return readBinary(file);
+    }
+    throw "both async and sync fetching of the wasm failed";
+  }
+  __name(getBinarySync, "getBinarySync");
+  async function getWasmBinary(binaryFile) {
+    if (!wasmBinary) {
+      try {
+        var response = await readAsync(binaryFile);
+        return new Uint8Array(response);
+      } catch {
+      }
+    }
+    return getBinarySync(binaryFile);
+  }
+  __name(getWasmBinary, "getWasmBinary");
+  async function instantiateArrayBuffer(binaryFile, imports) {
+    try {
+      var binary2 = await getWasmBinary(binaryFile);
+      var instance2 = await WebAssembly.instantiate(binary2, imports);
+      return instance2;
+    } catch (reason) {
+      err(`failed to asynchronously prepare wasm: ${reason}`);
+      abort(reason);
+    }
+  }
+  __name(instantiateArrayBuffer, "instantiateArrayBuffer");
+  async function instantiateAsync(binary2, binaryFile, imports) {
+    if (!binary2 && !isFileURI(binaryFile) && !ENVIRONMENT_IS_NODE) {
+      try {
+        var response = fetch(binaryFile, {
+          credentials: "same-origin"
+        });
+        var instantiationResult = await WebAssembly.instantiateStreaming(response, imports);
+        return instantiationResult;
+      } catch (reason) {
+        err(`wasm streaming compile failed: ${reason}`);
+        err("falling back to ArrayBuffer instantiation");
+      }
+    }
+    return instantiateArrayBuffer(binaryFile, imports);
+  }
+  __name(instantiateAsync, "instantiateAsync");
+  function getWasmImports() {
+    return {
+      "env": wasmImports,
+      "wasi_snapshot_preview1": wasmImports,
+      "GOT.mem": new Proxy(wasmImports, GOTHandler),
+      "GOT.func": new Proxy(wasmImports, GOTHandler)
+    };
+  }
+  __name(getWasmImports, "getWasmImports");
+  async function createWasm() {
+    function receiveInstance(instance2, module2) {
+      wasmExports = instance2.exports;
+      wasmExports = relocateExports(wasmExports, 1024);
+      var metadata2 = getDylinkMetadata(module2);
+      if (metadata2.neededDynlibs) {
+        dynamicLibraries = metadata2.neededDynlibs.concat(dynamicLibraries);
+      }
+      mergeLibSymbols(wasmExports, "main");
+      LDSO.init();
+      loadDylibs();
+      __RELOC_FUNCS__.push(wasmExports["__wasm_apply_data_relocs"]);
+      assignWasmExports(wasmExports);
+      return wasmExports;
+    }
+    __name(receiveInstance, "receiveInstance");
+    function receiveInstantiationResult(result2) {
+      return receiveInstance(result2["instance"], result2["module"]);
+    }
+    __name(receiveInstantiationResult, "receiveInstantiationResult");
+    var info2 = getWasmImports();
+    if (Module["instantiateWasm"]) {
+      return new Promise((resolve2, reject) => {
+        Module["instantiateWasm"](info2, (mod, inst) => {
+          resolve2(receiveInstance(mod, inst));
+        });
+      });
+    }
+    wasmBinaryFile ??= findWasmBinary();
+    var result = await instantiateAsync(wasmBinary, wasmBinaryFile, info2);
+    var exports = receiveInstantiationResult(result);
+    return exports;
+  }
+  __name(createWasm, "createWasm");
+  class ExitStatus {
+    static {
+      __name(this, "ExitStatus");
+    }
+    name = "ExitStatus";
+    constructor(status) {
+      this.message = `Program terminated with exit(${status})`;
+      this.status = status;
+    }
+  }
+  var GOT = {};
+  var currentModuleWeakSymbols = /* @__PURE__ */ new Set([]);
+  var GOTHandler = {
+    get(obj, symName) {
+      var rtn = GOT[symName];
+      if (!rtn) {
+        rtn = GOT[symName] = new WebAssembly.Global({
+          "value": "i32",
+          "mutable": true
+        });
+      }
+      if (!currentModuleWeakSymbols.has(symName)) {
+        rtn.required = true;
+      }
+      return rtn;
+    }
+  };
+  var LE_ATOMICS_NATIVE_BYTE_ORDER = [];
+  var LE_HEAP_LOAD_F32 = /* @__PURE__ */ __name((byteOffset) => HEAP_DATA_VIEW.getFloat32(byteOffset, true), "LE_HEAP_LOAD_F32");
+  var LE_HEAP_LOAD_F64 = /* @__PURE__ */ __name((byteOffset) => HEAP_DATA_VIEW.getFloat64(byteOffset, true), "LE_HEAP_LOAD_F64");
+  var LE_HEAP_LOAD_I16 = /* @__PURE__ */ __name((byteOffset) => HEAP_DATA_VIEW.getInt16(byteOffset, true), "LE_HEAP_LOAD_I16");
+  var LE_HEAP_LOAD_I32 = /* @__PURE__ */ __name((byteOffset) => HEAP_DATA_VIEW.getInt32(byteOffset, true), "LE_HEAP_LOAD_I32");
+  var LE_HEAP_LOAD_I64 = /* @__PURE__ */ __name((byteOffset) => HEAP_DATA_VIEW.getBigInt64(byteOffset, true), "LE_HEAP_LOAD_I64");
+  var LE_HEAP_LOAD_U32 = /* @__PURE__ */ __name((byteOffset) => HEAP_DATA_VIEW.getUint32(byteOffset, true), "LE_HEAP_LOAD_U32");
+  var LE_HEAP_STORE_F32 = /* @__PURE__ */ __name((byteOffset, value) => HEAP_DATA_VIEW.setFloat32(byteOffset, value, true), "LE_HEAP_STORE_F32");
+  var LE_HEAP_STORE_F64 = /* @__PURE__ */ __name((byteOffset, value) => HEAP_DATA_VIEW.setFloat64(byteOffset, value, true), "LE_HEAP_STORE_F64");
+  var LE_HEAP_STORE_I16 = /* @__PURE__ */ __name((byteOffset, value) => HEAP_DATA_VIEW.setInt16(byteOffset, value, true), "LE_HEAP_STORE_I16");
+  var LE_HEAP_STORE_I32 = /* @__PURE__ */ __name((byteOffset, value) => HEAP_DATA_VIEW.setInt32(byteOffset, value, true), "LE_HEAP_STORE_I32");
+  var LE_HEAP_STORE_I64 = /* @__PURE__ */ __name((byteOffset, value) => HEAP_DATA_VIEW.setBigInt64(byteOffset, value, true), "LE_HEAP_STORE_I64");
+  var LE_HEAP_STORE_U32 = /* @__PURE__ */ __name((byteOffset, value) => HEAP_DATA_VIEW.setUint32(byteOffset, value, true), "LE_HEAP_STORE_U32");
+  var callRuntimeCallbacks = /* @__PURE__ */ __name((callbacks) => {
+    while (callbacks.length > 0) {
+      callbacks.shift()(Module);
+    }
+  }, "callRuntimeCallbacks");
+  var onPostRuns = [];
+  var addOnPostRun = /* @__PURE__ */ __name((cb) => onPostRuns.push(cb), "addOnPostRun");
+  var onPreRuns = [];
+  var addOnPreRun = /* @__PURE__ */ __name((cb) => onPreRuns.push(cb), "addOnPreRun");
+  var UTF8Decoder = typeof TextDecoder != "undefined" ? new TextDecoder() : void 0;
+  var findStringEnd = /* @__PURE__ */ __name((heapOrArray, idx, maxBytesToRead, ignoreNul) => {
+    var maxIdx = idx + maxBytesToRead;
+    if (ignoreNul) return maxIdx;
+    while (heapOrArray[idx] && !(idx >= maxIdx)) ++idx;
+    return idx;
+  }, "findStringEnd");
+  var UTF8ArrayToString = /* @__PURE__ */ __name((heapOrArray, idx = 0, maxBytesToRead, ignoreNul) => {
+    var endPtr = findStringEnd(heapOrArray, idx, maxBytesToRead, ignoreNul);
+    if (endPtr - idx > 16 && heapOrArray.buffer && UTF8Decoder) {
+      return UTF8Decoder.decode(heapOrArray.subarray(idx, endPtr));
+    }
+    var str = "";
+    while (idx < endPtr) {
+      var u0 = heapOrArray[idx++];
+      if (!(u0 & 128)) {
+        str += String.fromCharCode(u0);
+        continue;
+      }
+      var u1 = heapOrArray[idx++] & 63;
+      if ((u0 & 224) == 192) {
+        str += String.fromCharCode((u0 & 31) << 6 | u1);
+        continue;
+      }
+      var u2 = heapOrArray[idx++] & 63;
+      if ((u0 & 240) == 224) {
+        u0 = (u0 & 15) << 12 | u1 << 6 | u2;
+      } else {
+        u0 = (u0 & 7) << 18 | u1 << 12 | u2 << 6 | heapOrArray[idx++] & 63;
+      }
+      if (u0 < 65536) {
+        str += String.fromCharCode(u0);
+      } else {
+        var ch = u0 - 65536;
+        str += String.fromCharCode(55296 | ch >> 10, 56320 | ch & 1023);
+      }
+    }
+    return str;
+  }, "UTF8ArrayToString");
+  var getDylinkMetadata = /* @__PURE__ */ __name((binary2) => {
+    var offset = 0;
+    var end = 0;
+    function getU8() {
+      return binary2[offset++];
+    }
+    __name(getU8, "getU8");
+    function getLEB() {
+      var ret = 0;
+      var mul = 1;
+      while (1) {
+        var byte = binary2[offset++];
+        ret += (byte & 127) * mul;
+        mul *= 128;
+        if (!(byte & 128)) break;
+      }
+      return ret;
+    }
+    __name(getLEB, "getLEB");
+    function getString() {
+      var len = getLEB();
+      offset += len;
+      return UTF8ArrayToString(binary2, offset - len, len);
+    }
+    __name(getString, "getString");
+    function getStringList() {
+      var count2 = getLEB();
+      var rtn = [];
+      while (count2--) rtn.push(getString());
+      return rtn;
+    }
+    __name(getStringList, "getStringList");
+    function failIf(condition, message) {
+      if (condition) throw new Error(message);
+    }
+    __name(failIf, "failIf");
+    if (binary2 instanceof WebAssembly.Module) {
+      var dylinkSection = WebAssembly.Module.customSections(binary2, "dylink.0");
+      failIf(dylinkSection.length === 0, "need dylink section");
+      binary2 = new Uint8Array(dylinkSection[0]);
+      end = binary2.length;
+    } else {
+      var int32View = new Uint32Array(new Uint8Array(binary2.subarray(0, 24)).buffer);
+      var magicNumberFound = int32View[0] == 1836278016 || int32View[0] == 6386541;
+      failIf(!magicNumberFound, "need to see wasm magic number");
+      failIf(binary2[8] !== 0, "need the dylink section to be first");
+      offset = 9;
+      var section_size = getLEB();
+      end = offset + section_size;
+      var name2 = getString();
+      failIf(name2 !== "dylink.0");
+    }
+    var customSection = {
+      neededDynlibs: [],
+      tlsExports: /* @__PURE__ */ new Set(),
+      weakImports: /* @__PURE__ */ new Set(),
+      runtimePaths: []
+    };
+    var WASM_DYLINK_MEM_INFO = 1;
+    var WASM_DYLINK_NEEDED = 2;
+    var WASM_DYLINK_EXPORT_INFO = 3;
+    var WASM_DYLINK_IMPORT_INFO = 4;
+    var WASM_DYLINK_RUNTIME_PATH = 5;
+    var WASM_SYMBOL_TLS = 256;
+    var WASM_SYMBOL_BINDING_MASK = 3;
+    var WASM_SYMBOL_BINDING_WEAK = 1;
+    while (offset < end) {
+      var subsectionType = getU8();
+      var subsectionSize = getLEB();
+      if (subsectionType === WASM_DYLINK_MEM_INFO) {
+        customSection.memorySize = getLEB();
+        customSection.memoryAlign = getLEB();
+        customSection.tableSize = getLEB();
+        customSection.tableAlign = getLEB();
+      } else if (subsectionType === WASM_DYLINK_NEEDED) {
+        customSection.neededDynlibs = getStringList();
+      } else if (subsectionType === WASM_DYLINK_EXPORT_INFO) {
+        var count = getLEB();
+        while (count--) {
+          var symname = getString();
+          var flags2 = getLEB();
+          if (flags2 & WASM_SYMBOL_TLS) {
+            customSection.tlsExports.add(symname);
+          }
+        }
+      } else if (subsectionType === WASM_DYLINK_IMPORT_INFO) {
+        var count = getLEB();
+        while (count--) {
+          var modname = getString();
+          var symname = getString();
+          var flags2 = getLEB();
+          if ((flags2 & WASM_SYMBOL_BINDING_MASK) == WASM_SYMBOL_BINDING_WEAK) {
+            customSection.weakImports.add(symname);
+          }
+        }
+      } else if (subsectionType === WASM_DYLINK_RUNTIME_PATH) {
+        customSection.runtimePaths = getStringList();
+      } else {
+        offset += subsectionSize;
+      }
+    }
+    return customSection;
+  }, "getDylinkMetadata");
+  function getValue(ptr, type = "i8") {
+    if (type.endsWith("*")) type = "*";
+    switch (type) {
+      case "i1":
+        return HEAP8[ptr];
+      case "i8":
+        return HEAP8[ptr];
+      case "i16":
+        return LE_HEAP_LOAD_I16((ptr >> 1) * 2);
+      case "i32":
+        return LE_HEAP_LOAD_I32((ptr >> 2) * 4);
+      case "i64":
+        return LE_HEAP_LOAD_I64((ptr >> 3) * 8);
+      case "float":
+        return LE_HEAP_LOAD_F32((ptr >> 2) * 4);
+      case "double":
+        return LE_HEAP_LOAD_F64((ptr >> 3) * 8);
+      case "*":
+        return LE_HEAP_LOAD_U32((ptr >> 2) * 4);
+      default:
+        abort(`invalid type for getValue: ${type}`);
+    }
+  }
+  __name(getValue, "getValue");
+  var newDSO = /* @__PURE__ */ __name((name2, handle2, syms) => {
+    var dso = {
+      refcount: Infinity,
+      name: name2,
+      exports: syms,
+      global: true
+    };
+    LDSO.loadedLibsByName[name2] = dso;
+    if (handle2 != void 0) {
+      LDSO.loadedLibsByHandle[handle2] = dso;
+    }
+    return dso;
+  }, "newDSO");
+  var LDSO = {
+    loadedLibsByName: {},
+    loadedLibsByHandle: {},
+    init() {
+      newDSO("__main__", 0, wasmImports);
+    }
+  };
+  var ___heap_base = 82240;
+  var alignMemory = /* @__PURE__ */ __name((size, alignment) => Math.ceil(size / alignment) * alignment, "alignMemory");
+  var getMemory = /* @__PURE__ */ __name((size) => {
+    if (runtimeInitialized) {
+      return _calloc(size, 1);
+    }
+    var ret = ___heap_base;
+    var end = ret + alignMemory(size, 16);
+    ___heap_base = end;
+    GOT["__heap_base"].value = end;
+    return ret;
+  }, "getMemory");
+  var isInternalSym = /* @__PURE__ */ __name((symName) => ["__cpp_exception", "__c_longjmp", "__wasm_apply_data_relocs", "__dso_handle", "__tls_size", "__tls_align", "__set_stack_limits", "_emscripten_tls_init", "__wasm_init_tls", "__wasm_call_ctors", "__start_em_asm", "__stop_em_asm", "__start_em_js", "__stop_em_js"].includes(symName) || symName.startsWith("__em_js__"), "isInternalSym");
+  var uleb128EncodeWithLen = /* @__PURE__ */ __name((arr) => {
+    const n = arr.length;
+    return [n % 128 | 128, n >> 7, ...arr];
+  }, "uleb128EncodeWithLen");
+  var wasmTypeCodes = {
+    "i": 127,
+    // i32
+    "p": 127,
+    // i32
+    "j": 126,
+    // i64
+    "f": 125,
+    // f32
+    "d": 124,
+    // f64
+    "e": 111
+  };
+  var generateTypePack = /* @__PURE__ */ __name((types) => uleb128EncodeWithLen(Array.from(types, (type) => {
+    var code = wasmTypeCodes[type];
+    return code;
+  })), "generateTypePack");
+  var convertJsFunctionToWasm = /* @__PURE__ */ __name((func2, sig) => {
+    var bytes = Uint8Array.of(
+      0,
+      97,
+      115,
+      109,
+      // magic ("\0asm")
+      1,
+      0,
+      0,
+      0,
+      // version: 1
+      1,
+      ...uleb128EncodeWithLen([
+        1,
+        // count: 1
+        96,
+        // param types
+        ...generateTypePack(sig.slice(1)),
+        // return types (for now only supporting [] if `void` and single [T] otherwise)
+        ...generateTypePack(sig[0] === "v" ? "" : sig[0])
+      ]),
+      // The rest of the module is static
+      2,
+      7,
+      // import section
+      // (import "e" "f" (func 0 (type 0)))
+      1,
+      1,
+      101,
+      1,
+      102,
+      0,
+      0,
+      7,
+      5,
+      // export section
+      // (export "f" (func 0 (type 0)))
+      1,
+      1,
+      102,
+      0,
+      0
+    );
+    var module2 = new WebAssembly.Module(bytes);
+    var instance2 = new WebAssembly.Instance(module2, {
+      "e": {
+        "f": func2
+      }
+    });
+    var wrappedFunc = instance2.exports["f"];
+    return wrappedFunc;
+  }, "convertJsFunctionToWasm");
+  var wasmTableMirror = [];
+  var wasmTable = new WebAssembly.Table({
+    "initial": 31,
+    "element": "anyfunc"
+  });
+  var getWasmTableEntry = /* @__PURE__ */ __name((funcPtr) => {
+    var func2 = wasmTableMirror[funcPtr];
+    if (!func2) {
+      wasmTableMirror[funcPtr] = func2 = wasmTable.get(funcPtr);
+    }
+    return func2;
+  }, "getWasmTableEntry");
+  var updateTableMap = /* @__PURE__ */ __name((offset, count) => {
+    if (functionsInTableMap) {
+      for (var i2 = offset; i2 < offset + count; i2++) {
+        var item = getWasmTableEntry(i2);
+        if (item) {
+          functionsInTableMap.set(item, i2);
+        }
+      }
+    }
+  }, "updateTableMap");
+  var functionsInTableMap;
+  var getFunctionAddress = /* @__PURE__ */ __name((func2) => {
+    if (!functionsInTableMap) {
+      functionsInTableMap = /* @__PURE__ */ new WeakMap();
+      updateTableMap(0, wasmTable.length);
+    }
+    return functionsInTableMap.get(func2) || 0;
+  }, "getFunctionAddress");
+  var freeTableIndexes = [];
+  var getEmptyTableSlot = /* @__PURE__ */ __name(() => {
+    if (freeTableIndexes.length) {
+      return freeTableIndexes.pop();
+    }
+    return wasmTable["grow"](1);
+  }, "getEmptyTableSlot");
+  var setWasmTableEntry = /* @__PURE__ */ __name((idx, func2) => {
+    wasmTable.set(idx, func2);
+    wasmTableMirror[idx] = wasmTable.get(idx);
+  }, "setWasmTableEntry");
+  var addFunction = /* @__PURE__ */ __name((func2, sig) => {
+    var rtn = getFunctionAddress(func2);
+    if (rtn) {
+      return rtn;
+    }
+    var ret = getEmptyTableSlot();
+    try {
+      setWasmTableEntry(ret, func2);
+    } catch (err2) {
+      if (!(err2 instanceof TypeError)) {
+        throw err2;
+      }
+      var wrapped = convertJsFunctionToWasm(func2, sig);
+      setWasmTableEntry(ret, wrapped);
+    }
+    functionsInTableMap.set(func2, ret);
+    return ret;
+  }, "addFunction");
+  var updateGOT = /* @__PURE__ */ __name((exports, replace) => {
+    for (var symName in exports) {
+      if (isInternalSym(symName)) {
+        continue;
+      }
+      var value = exports[symName];
+      GOT[symName] ||= new WebAssembly.Global({
+        "value": "i32",
+        "mutable": true
+      });
+      if (replace || GOT[symName].value == 0) {
+        if (typeof value == "function") {
+          GOT[symName].value = addFunction(value);
+        } else if (typeof value == "number") {
+          GOT[symName].value = value;
+        } else {
+          err(`unhandled export type for '${symName}': ${typeof value}`);
+        }
+      }
+    }
+  }, "updateGOT");
+  var relocateExports = /* @__PURE__ */ __name((exports, memoryBase2, replace) => {
+    var relocated = {};
+    for (var e in exports) {
+      var value = exports[e];
+      if (typeof value == "object") {
+        value = value.value;
+      }
+      if (typeof value == "number") {
+        value += memoryBase2;
+      }
+      relocated[e] = value;
+    }
+    updateGOT(relocated, replace);
+    return relocated;
+  }, "relocateExports");
+  var isSymbolDefined = /* @__PURE__ */ __name((symName) => {
+    var existing = wasmImports[symName];
+    if (!existing || existing.stub) {
+      return false;
+    }
+    return true;
+  }, "isSymbolDefined");
+  var dynCall = /* @__PURE__ */ __name((sig, ptr, args2 = [], promising = false) => {
+    var func2 = getWasmTableEntry(ptr);
+    var rtn = func2(...args2);
+    function convert(rtn2) {
+      return rtn2;
+    }
+    __name(convert, "convert");
+    return convert(rtn);
+  }, "dynCall");
+  var stackSave = /* @__PURE__ */ __name(() => _emscripten_stack_get_current(), "stackSave");
+  var stackRestore = /* @__PURE__ */ __name((val) => __emscripten_stack_restore(val), "stackRestore");
+  var createInvokeFunction = /* @__PURE__ */ __name((sig) => (ptr, ...args2) => {
+    var sp = stackSave();
+    try {
+      return dynCall(sig, ptr, args2);
+    } catch (e) {
+      stackRestore(sp);
+      if (e !== e + 0) throw e;
+      _setThrew(1, 0);
+      if (sig[0] == "j") return 0n;
+    }
+  }, "createInvokeFunction");
+  var resolveGlobalSymbol = /* @__PURE__ */ __name((symName, direct = false) => {
+    var sym;
+    if (isSymbolDefined(symName)) {
+      sym = wasmImports[symName];
+    } else if (symName.startsWith("invoke_")) {
+      sym = wasmImports[symName] = createInvokeFunction(symName.split("_")[1]);
+    }
+    return {
+      sym,
+      name: symName
+    };
+  }, "resolveGlobalSymbol");
+  var onPostCtors = [];
+  var addOnPostCtor = /* @__PURE__ */ __name((cb) => onPostCtors.push(cb), "addOnPostCtor");
+  var UTF8ToString = /* @__PURE__ */ __name((ptr, maxBytesToRead, ignoreNul) => ptr ? UTF8ArrayToString(HEAPU8, ptr, maxBytesToRead, ignoreNul) : "", "UTF8ToString");
+  var loadWebAssemblyModule = /* @__PURE__ */ __name((binary, flags, libName, localScope, handle) => {
+    var metadata = getDylinkMetadata(binary);
+    function loadModule() {
+      var memAlign = Math.pow(2, metadata.memoryAlign);
+      var memoryBase = metadata.memorySize ? alignMemory(getMemory(metadata.memorySize + memAlign), memAlign) : 0;
+      var tableBase = metadata.tableSize ? wasmTable.length : 0;
+      if (handle) {
+        HEAP8[handle + 8] = 1;
+        LE_HEAP_STORE_U32((handle + 12 >> 2) * 4, memoryBase);
+        LE_HEAP_STORE_I32((handle + 16 >> 2) * 4, metadata.memorySize);
+        LE_HEAP_STORE_U32((handle + 20 >> 2) * 4, tableBase);
+        LE_HEAP_STORE_I32((handle + 24 >> 2) * 4, metadata.tableSize);
+      }
+      if (metadata.tableSize) {
+        wasmTable.grow(metadata.tableSize);
+      }
+      var moduleExports;
+      function resolveSymbol(sym) {
+        var resolved = resolveGlobalSymbol(sym).sym;
+        if (!resolved && localScope) {
+          resolved = localScope[sym];
+        }
+        if (!resolved) {
+          resolved = moduleExports[sym];
+        }
+        return resolved;
+      }
+      __name(resolveSymbol, "resolveSymbol");
+      var proxyHandler = {
+        get(stubs, prop) {
+          switch (prop) {
+            case "__memory_base":
+              return memoryBase;
+            case "__table_base":
+              return tableBase;
+          }
+          if (prop in wasmImports && !wasmImports[prop].stub) {
+            var res = wasmImports[prop];
+            return res;
+          }
+          if (!(prop in stubs)) {
+            var resolved;
+            stubs[prop] = (...args2) => {
+              resolved ||= resolveSymbol(prop);
+              return resolved(...args2);
+            };
+          }
+          return stubs[prop];
+        }
+      };
+      var proxy = new Proxy({}, proxyHandler);
+      currentModuleWeakSymbols = metadata.weakImports;
+      var info = {
+        "GOT.mem": new Proxy({}, GOTHandler),
+        "GOT.func": new Proxy({}, GOTHandler),
+        "env": proxy,
+        "wasi_snapshot_preview1": proxy
+      };
+      function postInstantiation(module, instance) {
+        updateTableMap(tableBase, metadata.tableSize);
+        moduleExports = relocateExports(instance.exports, memoryBase);
+        if (!flags.allowUndefined) {
+          reportUndefinedSymbols();
+        }
+        function addEmAsm(addr, body) {
+          var args = [];
+          var arity = 0;
+          for (; arity < 16; arity++) {
+            if (body.indexOf("$" + arity) != -1) {
+              args.push("$" + arity);
+            } else {
+              break;
+            }
+          }
+          args = args.join(",");
+          var func = `(${args}) => { ${body} };`;
+          ASM_CONSTS[start] = eval(func);
+        }
+        __name(addEmAsm, "addEmAsm");
+        if ("__start_em_asm" in moduleExports) {
+          var start = moduleExports["__start_em_asm"];
+          var stop = moduleExports["__stop_em_asm"];
+          while (start < stop) {
+            var jsString = UTF8ToString(start);
+            addEmAsm(start, jsString);
+            start = HEAPU8.indexOf(0, start) + 1;
+          }
+        }
+        function addEmJs(name, cSig, body) {
+          var jsArgs = [];
+          cSig = cSig.slice(1, -1);
+          if (cSig != "void") {
+            cSig = cSig.split(",");
+            for (var i in cSig) {
+              var jsArg = cSig[i].split(" ").pop();
+              jsArgs.push(jsArg.replace("*", ""));
+            }
+          }
+          var func = `(${jsArgs}) => ${body};`;
+          moduleExports[name] = eval(func);
+        }
+        __name(addEmJs, "addEmJs");
+        for (var name in moduleExports) {
+          if (name.startsWith("__em_js__")) {
+            var start = moduleExports[name];
+            var jsString = UTF8ToString(start);
+            var parts = jsString.split("<::>");
+            addEmJs(name.replace("__em_js__", ""), parts[0], parts[1]);
+            delete moduleExports[name];
+          }
+        }
+        var applyRelocs = moduleExports["__wasm_apply_data_relocs"];
+        if (applyRelocs) {
+          if (runtimeInitialized) {
+            applyRelocs();
+          } else {
+            __RELOC_FUNCS__.push(applyRelocs);
+          }
+        }
+        var init = moduleExports["__wasm_call_ctors"];
+        if (init) {
+          if (runtimeInitialized) {
+            init();
+          } else {
+            addOnPostCtor(init);
+          }
+        }
+        return moduleExports;
+      }
+      __name(postInstantiation, "postInstantiation");
+      if (flags.loadAsync) {
+        return (async () => {
+          var instance2;
+          if (binary instanceof WebAssembly.Module) {
+            instance2 = new WebAssembly.Instance(binary, info);
+          } else {
+            ({ module: binary, instance: instance2 } = await WebAssembly.instantiate(binary, info));
+          }
+          return postInstantiation(binary, instance2);
+        })();
+      }
+      var module = binary instanceof WebAssembly.Module ? binary : new WebAssembly.Module(binary);
+      var instance = new WebAssembly.Instance(module, info);
+      return postInstantiation(module, instance);
+    }
+    __name(loadModule, "loadModule");
+    flags = {
+      ...flags,
+      rpath: {
+        parentLibPath: libName,
+        paths: metadata.runtimePaths
+      }
+    };
+    if (flags.loadAsync) {
+      return metadata.neededDynlibs.reduce((chain, dynNeeded) => chain.then(() => loadDynamicLibrary(dynNeeded, flags, localScope)), Promise.resolve()).then(loadModule);
+    }
+    metadata.neededDynlibs.forEach((needed) => loadDynamicLibrary(needed, flags, localScope));
+    return loadModule();
+  }, "loadWebAssemblyModule");
+  var mergeLibSymbols = /* @__PURE__ */ __name((exports, libName2) => {
+    for (var [sym, exp] of Object.entries(exports)) {
+      const setImport = /* @__PURE__ */ __name((target) => {
+        if (!isSymbolDefined(target)) {
+          wasmImports[target] = exp;
+        }
+      }, "setImport");
+      setImport(sym);
+      const main_alias = "__main_argc_argv";
+      if (sym == "main") {
+        setImport(main_alias);
+      }
+      if (sym == main_alias) {
+        setImport("main");
+      }
+    }
+  }, "mergeLibSymbols");
+  var asyncLoad = /* @__PURE__ */ __name(async (url) => {
+    var arrayBuffer = await readAsync(url);
+    return new Uint8Array(arrayBuffer);
+  }, "asyncLoad");
+  function loadDynamicLibrary(libName2, flags2 = {
+    global: true,
+    nodelete: true
+  }, localScope2, handle2) {
+    var dso = LDSO.loadedLibsByName[libName2];
+    if (dso) {
+      if (!flags2.global) {
+        if (localScope2) {
+          Object.assign(localScope2, dso.exports);
+        }
+      } else if (!dso.global) {
+        dso.global = true;
+        mergeLibSymbols(dso.exports, libName2);
+      }
+      if (flags2.nodelete && dso.refcount !== Infinity) {
+        dso.refcount = Infinity;
+      }
+      dso.refcount++;
+      if (handle2) {
+        LDSO.loadedLibsByHandle[handle2] = dso;
+      }
+      return flags2.loadAsync ? Promise.resolve(true) : true;
+    }
+    dso = newDSO(libName2, handle2, "loading");
+    dso.refcount = flags2.nodelete ? Infinity : 1;
+    dso.global = flags2.global;
+    function loadLibData() {
+      if (handle2) {
+        var data = LE_HEAP_LOAD_U32((handle2 + 28 >> 2) * 4);
+        var dataSize = LE_HEAP_LOAD_U32((handle2 + 32 >> 2) * 4);
+        if (data && dataSize) {
+          var libData = HEAP8.slice(data, data + dataSize);
+          return flags2.loadAsync ? Promise.resolve(libData) : libData;
+        }
+      }
+      var libFile = locateFile(libName2);
+      if (flags2.loadAsync) {
+        return asyncLoad(libFile);
+      }
+      if (!readBinary) {
+        throw new Error(`${libFile}: file not found, and synchronous loading of external files is not available`);
+      }
+      return readBinary(libFile);
+    }
+    __name(loadLibData, "loadLibData");
+    function getExports() {
+      if (flags2.loadAsync) {
+        return loadLibData().then((libData) => loadWebAssemblyModule(libData, flags2, libName2, localScope2, handle2));
+      }
+      return loadWebAssemblyModule(loadLibData(), flags2, libName2, localScope2, handle2);
+    }
+    __name(getExports, "getExports");
+    function moduleLoaded(exports) {
+      if (dso.global) {
+        mergeLibSymbols(exports, libName2);
+      } else if (localScope2) {
+        Object.assign(localScope2, exports);
+      }
+      dso.exports = exports;
+    }
+    __name(moduleLoaded, "moduleLoaded");
+    if (flags2.loadAsync) {
+      return getExports().then((exports) => {
+        moduleLoaded(exports);
+        return true;
+      });
+    }
+    moduleLoaded(getExports());
+    return true;
+  }
+  __name(loadDynamicLibrary, "loadDynamicLibrary");
+  var reportUndefinedSymbols = /* @__PURE__ */ __name(() => {
+    for (var [symName, entry] of Object.entries(GOT)) {
+      if (entry.value == 0) {
+        var value = resolveGlobalSymbol(symName, true).sym;
+        if (!value && !entry.required) {
+          continue;
+        }
+        if (typeof value == "function") {
+          entry.value = addFunction(value, value.sig);
+        } else if (typeof value == "number") {
+          entry.value = value;
+        } else {
+          throw new Error(`bad export type for '${symName}': ${typeof value}`);
+        }
+      }
+    }
+  }, "reportUndefinedSymbols");
+  var runDependencies = 0;
+  var dependenciesFulfilled = null;
+  var removeRunDependency = /* @__PURE__ */ __name((id) => {
+    runDependencies--;
+    Module["monitorRunDependencies"]?.(runDependencies);
+    if (runDependencies == 0) {
+      if (dependenciesFulfilled) {
+        var callback = dependenciesFulfilled;
+        dependenciesFulfilled = null;
+        callback();
+      }
+    }
+  }, "removeRunDependency");
+  var addRunDependency = /* @__PURE__ */ __name((id) => {
+    runDependencies++;
+    Module["monitorRunDependencies"]?.(runDependencies);
+  }, "addRunDependency");
+  var loadDylibs = /* @__PURE__ */ __name(async () => {
+    if (!dynamicLibraries.length) {
+      reportUndefinedSymbols();
+      return;
+    }
+    addRunDependency("loadDylibs");
+    for (var lib of dynamicLibraries) {
+      await loadDynamicLibrary(lib, {
+        loadAsync: true,
+        global: true,
+        nodelete: true,
+        allowUndefined: true
+      });
+    }
+    reportUndefinedSymbols();
+    removeRunDependency("loadDylibs");
+  }, "loadDylibs");
+  var noExitRuntime = true;
+  function setValue(ptr, value, type = "i8") {
+    if (type.endsWith("*")) type = "*";
+    switch (type) {
+      case "i1":
+        HEAP8[ptr] = value;
+        break;
+      case "i8":
+        HEAP8[ptr] = value;
+        break;
+      case "i16":
+        LE_HEAP_STORE_I16((ptr >> 1) * 2, value);
+        break;
+      case "i32":
+        LE_HEAP_STORE_I32((ptr >> 2) * 4, value);
+        break;
+      case "i64":
+        LE_HEAP_STORE_I64((ptr >> 3) * 8, BigInt(value));
+        break;
+      case "float":
+        LE_HEAP_STORE_F32((ptr >> 2) * 4, value);
+        break;
+      case "double":
+        LE_HEAP_STORE_F64((ptr >> 3) * 8, value);
+        break;
+      case "*":
+        LE_HEAP_STORE_U32((ptr >> 2) * 4, value);
+        break;
+      default:
+        abort(`invalid type for setValue: ${type}`);
+    }
+  }
+  __name(setValue, "setValue");
+  var ___memory_base = new WebAssembly.Global({
+    "value": "i32",
+    "mutable": false
+  }, 1024);
+  var ___stack_high = 82240;
+  var ___stack_low = 16704;
+  var ___stack_pointer = new WebAssembly.Global({
+    "value": "i32",
+    "mutable": true
+  }, 82240);
+  var ___table_base = new WebAssembly.Global({
+    "value": "i32",
+    "mutable": false
+  }, 1);
+  var __abort_js = /* @__PURE__ */ __name(() => abort(""), "__abort_js");
+  __abort_js.sig = "v";
+  var getHeapMax = /* @__PURE__ */ __name(() => (
+    // Stay one Wasm page short of 4GB: while e.g. Chrome is able to allocate
+    // full 4GB Wasm memories, the size will wrap back to 0 bytes in Wasm side
+    // for any code that deals with heap sizes, which would require special
+    // casing all heap size related code to treat 0 specially.
+    2147483648
+  ), "getHeapMax");
+  var growMemory = /* @__PURE__ */ __name((size) => {
+    var oldHeapSize = wasmMemory.buffer.byteLength;
+    var pages = (size - oldHeapSize + 65535) / 65536 | 0;
+    try {
+      wasmMemory.grow(pages);
+      updateMemoryViews();
+      return 1;
+    } catch (e) {
+    }
+  }, "growMemory");
+  var _emscripten_resize_heap = /* @__PURE__ */ __name((requestedSize) => {
+    var oldSize = HEAPU8.length;
+    requestedSize >>>= 0;
+    var maxHeapSize = getHeapMax();
+    if (requestedSize > maxHeapSize) {
+      return false;
+    }
+    for (var cutDown = 1; cutDown <= 4; cutDown *= 2) {
+      var overGrownHeapSize = oldSize * (1 + 0.2 / cutDown);
+      overGrownHeapSize = Math.min(overGrownHeapSize, requestedSize + 100663296);
+      var newSize = Math.min(maxHeapSize, alignMemory(Math.max(requestedSize, overGrownHeapSize), 65536));
+      var replacement = growMemory(newSize);
+      if (replacement) {
+        return true;
+      }
+    }
+    return false;
+  }, "_emscripten_resize_heap");
+  _emscripten_resize_heap.sig = "ip";
+  var _fd_close = /* @__PURE__ */ __name((fd) => 52, "_fd_close");
+  _fd_close.sig = "ii";
+  var INT53_MAX = 9007199254740992;
+  var INT53_MIN = -9007199254740992;
+  var bigintToI53Checked = /* @__PURE__ */ __name((num) => num < INT53_MIN || num > INT53_MAX ? NaN : Number(num), "bigintToI53Checked");
+  function _fd_seek(fd, offset, whence, newOffset) {
+    offset = bigintToI53Checked(offset);
+    return 70;
+  }
+  __name(_fd_seek, "_fd_seek");
+  _fd_seek.sig = "iijip";
+  var printCharBuffers = [null, [], []];
+  var printChar = /* @__PURE__ */ __name((stream, curr) => {
+    var buffer = printCharBuffers[stream];
+    if (curr === 0 || curr === 10) {
+      (stream === 1 ? out : err)(UTF8ArrayToString(buffer));
+      buffer.length = 0;
+    } else {
+      buffer.push(curr);
+    }
+  }, "printChar");
+  var _fd_write = /* @__PURE__ */ __name((fd, iov, iovcnt, pnum) => {
+    var num = 0;
+    for (var i2 = 0; i2 < iovcnt; i2++) {
+      var ptr = LE_HEAP_LOAD_U32((iov >> 2) * 4);
+      var len = LE_HEAP_LOAD_U32((iov + 4 >> 2) * 4);
+      iov += 8;
+      for (var j = 0; j < len; j++) {
+        printChar(fd, HEAPU8[ptr + j]);
+      }
+      num += len;
+    }
+    LE_HEAP_STORE_U32((pnum >> 2) * 4, num);
+    return 0;
+  }, "_fd_write");
+  _fd_write.sig = "iippp";
+  function _tree_sitter_log_callback(isLexMessage, messageAddress) {
+    if (Module.currentLogCallback) {
+      const message = UTF8ToString(messageAddress);
+      Module.currentLogCallback(message, isLexMessage !== 0);
+    }
+  }
+  __name(_tree_sitter_log_callback, "_tree_sitter_log_callback");
+  function _tree_sitter_parse_callback(inputBufferAddress, index, row, column, lengthAddress) {
+    const INPUT_BUFFER_SIZE = 10 * 1024;
+    const string = Module.currentParseCallback(index, {
+      row,
+      column
+    });
+    if (typeof string === "string") {
+      setValue(lengthAddress, string.length, "i32");
+      stringToUTF16(string, inputBufferAddress, INPUT_BUFFER_SIZE);
+    } else {
+      setValue(lengthAddress, 0, "i32");
+    }
+  }
+  __name(_tree_sitter_parse_callback, "_tree_sitter_parse_callback");
+  function _tree_sitter_progress_callback(currentOffset, hasError) {
+    if (Module.currentProgressCallback) {
+      return Module.currentProgressCallback({
+        currentOffset,
+        hasError
+      });
+    }
+    return false;
+  }
+  __name(_tree_sitter_progress_callback, "_tree_sitter_progress_callback");
+  function _tree_sitter_query_progress_callback(currentOffset) {
+    if (Module.currentQueryProgressCallback) {
+      return Module.currentQueryProgressCallback({
+        currentOffset
+      });
+    }
+    return false;
+  }
+  __name(_tree_sitter_query_progress_callback, "_tree_sitter_query_progress_callback");
+  var runtimeKeepaliveCounter = 0;
+  var keepRuntimeAlive = /* @__PURE__ */ __name(() => noExitRuntime || runtimeKeepaliveCounter > 0, "keepRuntimeAlive");
+  var _proc_exit = /* @__PURE__ */ __name((code) => {
+    EXITSTATUS = code;
+    if (!keepRuntimeAlive()) {
+      Module["onExit"]?.(code);
+      ABORT = true;
+    }
+    quit_(code, new ExitStatus(code));
+  }, "_proc_exit");
+  _proc_exit.sig = "vi";
+  var exitJS = /* @__PURE__ */ __name((status, implicit) => {
+    EXITSTATUS = status;
+    _proc_exit(status);
+  }, "exitJS");
+  var handleException = /* @__PURE__ */ __name((e) => {
+    if (e instanceof ExitStatus || e == "unwind") {
+      return EXITSTATUS;
+    }
+    quit_(1, e);
+  }, "handleException");
+  var lengthBytesUTF8 = /* @__PURE__ */ __name((str) => {
+    var len = 0;
+    for (var i2 = 0; i2 < str.length; ++i2) {
+      var c = str.charCodeAt(i2);
+      if (c <= 127) {
+        len++;
+      } else if (c <= 2047) {
+        len += 2;
+      } else if (c >= 55296 && c <= 57343) {
+        len += 4;
+        ++i2;
+      } else {
+        len += 3;
+      }
+    }
+    return len;
+  }, "lengthBytesUTF8");
+  var stringToUTF8Array = /* @__PURE__ */ __name((str, heap, outIdx, maxBytesToWrite) => {
+    if (!(maxBytesToWrite > 0)) return 0;
+    var startIdx = outIdx;
+    var endIdx = outIdx + maxBytesToWrite - 1;
+    for (var i2 = 0; i2 < str.length; ++i2) {
+      var u = str.codePointAt(i2);
+      if (u <= 127) {
+        if (outIdx >= endIdx) break;
+        heap[outIdx++] = u;
+      } else if (u <= 2047) {
+        if (outIdx + 1 >= endIdx) break;
+        heap[outIdx++] = 192 | u >> 6;
+        heap[outIdx++] = 128 | u & 63;
+      } else if (u <= 65535) {
+        if (outIdx + 2 >= endIdx) break;
+        heap[outIdx++] = 224 | u >> 12;
+        heap[outIdx++] = 128 | u >> 6 & 63;
+        heap[outIdx++] = 128 | u & 63;
+      } else {
+        if (outIdx + 3 >= endIdx) break;
+        heap[outIdx++] = 240 | u >> 18;
+        heap[outIdx++] = 128 | u >> 12 & 63;
+        heap[outIdx++] = 128 | u >> 6 & 63;
+        heap[outIdx++] = 128 | u & 63;
+        i2++;
+      }
+    }
+    heap[outIdx] = 0;
+    return outIdx - startIdx;
+  }, "stringToUTF8Array");
+  var stringToUTF8 = /* @__PURE__ */ __name((str, outPtr, maxBytesToWrite) => stringToUTF8Array(str, HEAPU8, outPtr, maxBytesToWrite), "stringToUTF8");
+  var stackAlloc = /* @__PURE__ */ __name((sz) => __emscripten_stack_alloc(sz), "stackAlloc");
+  var stringToUTF8OnStack = /* @__PURE__ */ __name((str) => {
+    var size = lengthBytesUTF8(str) + 1;
+    var ret = stackAlloc(size);
+    stringToUTF8(str, ret, size);
+    return ret;
+  }, "stringToUTF8OnStack");
+  var AsciiToString = /* @__PURE__ */ __name((ptr) => {
+    var str = "";
+    while (1) {
+      var ch = HEAPU8[ptr++];
+      if (!ch) return str;
+      str += String.fromCharCode(ch);
+    }
+  }, "AsciiToString");
+  var stringToUTF16 = /* @__PURE__ */ __name((str, outPtr, maxBytesToWrite) => {
+    maxBytesToWrite ??= 2147483647;
+    if (maxBytesToWrite < 2) return 0;
+    maxBytesToWrite -= 2;
+    var startPtr = outPtr;
+    var numCharsToWrite = maxBytesToWrite < str.length * 2 ? maxBytesToWrite / 2 : str.length;
+    for (var i2 = 0; i2 < numCharsToWrite; ++i2) {
+      var codeUnit = str.charCodeAt(i2);
+      LE_HEAP_STORE_I16((outPtr >> 1) * 2, codeUnit);
+      outPtr += 2;
+    }
+    LE_HEAP_STORE_I16((outPtr >> 1) * 2, 0);
+    return outPtr - startPtr;
+  }, "stringToUTF16");
+  LE_ATOMICS_NATIVE_BYTE_ORDER = new Int8Array(new Int16Array([1]).buffer)[0] === 1 ? [
+    /* little endian */
+    ((x) => x),
+    ((x) => x),
+    void 0,
+    ((x) => x)
+  ] : [
+    /* big endian */
+    ((x) => x),
+    ((x) => ((x & 65280) << 8 | (x & 255) << 24) >> 16),
+    void 0,
+    ((x) => x >> 24 & 255 | x >> 8 & 65280 | (x & 65280) << 8 | (x & 255) << 24)
+  ];
+  function LE_HEAP_UPDATE() {
+    HEAPU16.unsigned = ((x) => x & 65535);
+    HEAPU32.unsigned = ((x) => x >>> 0);
+  }
+  __name(LE_HEAP_UPDATE, "LE_HEAP_UPDATE");
+  {
+    initMemory();
+    if (Module["noExitRuntime"]) noExitRuntime = Module["noExitRuntime"];
+    if (Module["print"]) out = Module["print"];
+    if (Module["printErr"]) err = Module["printErr"];
+    if (Module["dynamicLibraries"]) dynamicLibraries = Module["dynamicLibraries"];
+    if (Module["wasmBinary"]) wasmBinary = Module["wasmBinary"];
+    if (Module["arguments"]) arguments_ = Module["arguments"];
+    if (Module["thisProgram"]) thisProgram = Module["thisProgram"];
+    if (Module["preInit"]) {
+      if (typeof Module["preInit"] == "function") Module["preInit"] = [Module["preInit"]];
+      while (Module["preInit"].length > 0) {
+        Module["preInit"].shift()();
+      }
+    }
+  }
+  Module["setValue"] = setValue;
+  Module["getValue"] = getValue;
+  Module["UTF8ToString"] = UTF8ToString;
+  Module["stringToUTF8"] = stringToUTF8;
+  Module["lengthBytesUTF8"] = lengthBytesUTF8;
+  Module["AsciiToString"] = AsciiToString;
+  Module["stringToUTF16"] = stringToUTF16;
+  Module["loadWebAssemblyModule"] = loadWebAssemblyModule;
+  Module["LE_HEAP_STORE_I64"] = LE_HEAP_STORE_I64;
+  var ASM_CONSTS = {};
+  var _malloc, _calloc, _realloc, _free, _ts_range_edit, _memcmp, _ts_language_symbol_count, _ts_language_state_count, _ts_language_abi_version, _ts_language_name, _ts_language_field_count, _ts_language_next_state, _ts_language_symbol_name, _ts_language_symbol_for_name, _strncmp, _strlen, _ts_language_symbol_type, _ts_language_field_name_for_id, _ts_lookahead_iterator_new, _ts_lookahead_iterator_delete, _ts_lookahead_iterator_reset_state, _ts_lookahead_iterator_reset, _ts_lookahead_iterator_next, _ts_lookahead_iterator_current_symbol, _ts_point_edit, _ts_parser_delete, _ts_parser_reset, _ts_parser_set_language, _ts_parser_set_included_ranges, _ts_query_new, _ts_query_delete, _iswspace, _iswalnum, _ts_query_copy, _ts_query_pattern_count, _ts_query_capture_count, _ts_query_string_count, _ts_query_capture_name_for_id, _ts_query_capture_quantifier_for_id, _ts_query_string_value_for_id, _ts_query_predicates_for_pattern, _ts_query_start_byte_for_pattern, _ts_query_end_byte_for_pattern, _ts_query_is_pattern_rooted, _ts_query_is_pattern_non_local, _ts_query_is_pattern_guaranteed_at_step, _ts_query_disable_capture, _ts_query_disable_pattern, _ts_tree_copy, _ts_tree_delete, _ts_init, _ts_parser_new_wasm, _ts_parser_enable_logger_wasm, _ts_parser_parse_wasm, _ts_parser_included_ranges_wasm, _ts_language_type_is_named_wasm, _ts_language_type_is_visible_wasm, _ts_language_metadata_wasm, _ts_language_supertypes_wasm, _ts_language_subtypes_wasm, _ts_tree_root_node_wasm, _ts_tree_root_node_with_offset_wasm, _ts_tree_edit_wasm, _ts_tree_included_ranges_wasm, _ts_tree_get_changed_ranges_wasm, _ts_tree_cursor_new_wasm, _ts_tree_cursor_copy_wasm, _ts_tree_cursor_delete_wasm, _ts_tree_cursor_reset_wasm, _ts_tree_cursor_reset_to_wasm, _ts_tree_cursor_goto_first_child_wasm, _ts_tree_cursor_goto_last_child_wasm, _ts_tree_cursor_goto_first_child_for_index_wasm, _ts_tree_cursor_goto_first_child_for_position_wasm, _ts_tree_cursor_goto_next_sibling_wasm, _ts_tree_cursor_goto_previous_sibling_wasm, _ts_tree_cursor_goto_descendant_wasm, _ts_tree_cursor_goto_parent_wasm, _ts_tree_cursor_current_node_type_id_wasm, _ts_tree_cursor_current_node_state_id_wasm, _ts_tree_cursor_current_node_is_named_wasm, _ts_tree_cursor_current_node_is_missing_wasm, _ts_tree_cursor_current_node_id_wasm, _ts_tree_cursor_start_position_wasm, _ts_tree_cursor_end_position_wasm, _ts_tree_cursor_start_index_wasm, _ts_tree_cursor_end_index_wasm, _ts_tree_cursor_current_field_id_wasm, _ts_tree_cursor_current_depth_wasm, _ts_tree_cursor_current_descendant_index_wasm, _ts_tree_cursor_current_node_wasm, _ts_node_symbol_wasm, _ts_node_field_name_for_child_wasm, _ts_node_field_name_for_named_child_wasm, _ts_node_children_by_field_id_wasm, _ts_node_first_child_for_byte_wasm, _ts_node_first_named_child_for_byte_wasm, _ts_node_grammar_symbol_wasm, _ts_node_child_count_wasm, _ts_node_named_child_count_wasm, _ts_node_child_wasm, _ts_node_named_child_wasm, _ts_node_child_by_field_id_wasm, _ts_node_next_sibling_wasm, _ts_node_prev_sibling_wasm, _ts_node_next_named_sibling_wasm, _ts_node_prev_named_sibling_wasm, _ts_node_descendant_count_wasm, _ts_node_parent_wasm, _ts_node_child_with_descendant_wasm, _ts_node_descendant_for_index_wasm, _ts_node_named_descendant_for_index_wasm, _ts_node_descendant_for_position_wasm, _ts_node_named_descendant_for_position_wasm, _ts_node_start_point_wasm, _ts_node_end_point_wasm, _ts_node_start_index_wasm, _ts_node_end_index_wasm, _ts_node_to_string_wasm, _ts_node_children_wasm, _ts_node_named_children_wasm, _ts_node_descendants_of_type_wasm, _ts_node_is_named_wasm, _ts_node_has_changes_wasm, _ts_node_has_error_wasm, _ts_node_is_error_wasm, _ts_node_is_missing_wasm, _ts_node_is_extra_wasm, _ts_node_parse_state_wasm, _ts_node_next_parse_state_wasm, _ts_query_matches_wasm, _ts_query_captures_wasm, _memset, _memcpy, _memmove, _iswalpha, _iswblank, _iswdigit, _iswlower, _iswpunct, _iswupper, _iswxdigit, _memchr, _strcmp, _strncat, _strncpy, _towlower, _towupper, _setThrew, __emscripten_stack_restore, __emscripten_stack_alloc, _emscripten_stack_get_current, ___wasm_apply_data_relocs;
+  function assignWasmExports(wasmExports2) {
+    Module["_malloc"] = _malloc = wasmExports2["malloc"];
+    Module["_calloc"] = _calloc = wasmExports2["calloc"];
+    Module["_realloc"] = _realloc = wasmExports2["realloc"];
+    Module["_free"] = _free = wasmExports2["free"];
+    Module["_ts_range_edit"] = _ts_range_edit = wasmExports2["ts_range_edit"];
+    Module["_memcmp"] = _memcmp = wasmExports2["memcmp"];
+    Module["_ts_language_symbol_count"] = _ts_language_symbol_count = wasmExports2["ts_language_symbol_count"];
+    Module["_ts_language_state_count"] = _ts_language_state_count = wasmExports2["ts_language_state_count"];
+    Module["_ts_language_abi_version"] = _ts_language_abi_version = wasmExports2["ts_language_abi_version"];
+    Module["_ts_language_name"] = _ts_language_name = wasmExports2["ts_language_name"];
+    Module["_ts_language_field_count"] = _ts_language_field_count = wasmExports2["ts_language_field_count"];
+    Module["_ts_language_next_state"] = _ts_language_next_state = wasmExports2["ts_language_next_state"];
+    Module["_ts_language_symbol_name"] = _ts_language_symbol_name = wasmExports2["ts_language_symbol_name"];
+    Module["_ts_language_symbol_for_name"] = _ts_language_symbol_for_name = wasmExports2["ts_language_symbol_for_name"];
+    Module["_strncmp"] = _strncmp = wasmExports2["strncmp"];
+    Module["_strlen"] = _strlen = wasmExports2["strlen"];
+    Module["_ts_language_symbol_type"] = _ts_language_symbol_type = wasmExports2["ts_language_symbol_type"];
+    Module["_ts_language_field_name_for_id"] = _ts_language_field_name_for_id = wasmExports2["ts_language_field_name_for_id"];
+    Module["_ts_lookahead_iterator_new"] = _ts_lookahead_iterator_new = wasmExports2["ts_lookahead_iterator_new"];
+    Module["_ts_lookahead_iterator_delete"] = _ts_lookahead_iterator_delete = wasmExports2["ts_lookahead_iterator_delete"];
+    Module["_ts_lookahead_iterator_reset_state"] = _ts_lookahead_iterator_reset_state = wasmExports2["ts_lookahead_iterator_reset_state"];
+    Module["_ts_lookahead_iterator_reset"] = _ts_lookahead_iterator_reset = wasmExports2["ts_lookahead_iterator_reset"];
+    Module["_ts_lookahead_iterator_next"] = _ts_lookahead_iterator_next = wasmExports2["ts_lookahead_iterator_next"];
+    Module["_ts_lookahead_iterator_current_symbol"] = _ts_lookahead_iterator_current_symbol = wasmExports2["ts_lookahead_iterator_current_symbol"];
+    Module["_ts_point_edit"] = _ts_point_edit = wasmExports2["ts_point_edit"];
+    Module["_ts_parser_delete"] = _ts_parser_delete = wasmExports2["ts_parser_delete"];
+    Module["_ts_parser_reset"] = _ts_parser_reset = wasmExports2["ts_parser_reset"];
+    Module["_ts_parser_set_language"] = _ts_parser_set_language = wasmExports2["ts_parser_set_language"];
+    Module["_ts_parser_set_included_ranges"] = _ts_parser_set_included_ranges = wasmExports2["ts_parser_set_included_ranges"];
+    Module["_ts_query_new"] = _ts_query_new = wasmExports2["ts_query_new"];
+    Module["_ts_query_delete"] = _ts_query_delete = wasmExports2["ts_query_delete"];
+    Module["_iswspace"] = _iswspace = wasmExports2["iswspace"];
+    Module["_iswalnum"] = _iswalnum = wasmExports2["iswalnum"];
+    Module["_ts_query_copy"] = _ts_query_copy = wasmExports2["ts_query_copy"];
+    Module["_ts_query_pattern_count"] = _ts_query_pattern_count = wasmExports2["ts_query_pattern_count"];
+    Module["_ts_query_capture_count"] = _ts_query_capture_count = wasmExports2["ts_query_capture_count"];
+    Module["_ts_query_string_count"] = _ts_query_string_count = wasmExports2["ts_query_string_count"];
+    Module["_ts_query_capture_name_for_id"] = _ts_query_capture_name_for_id = wasmExports2["ts_query_capture_name_for_id"];
+    Module["_ts_query_capture_quantifier_for_id"] = _ts_query_capture_quantifier_for_id = wasmExports2["ts_query_capture_quantifier_for_id"];
+    Module["_ts_query_string_value_for_id"] = _ts_query_string_value_for_id = wasmExports2["ts_query_string_value_for_id"];
+    Module["_ts_query_predicates_for_pattern"] = _ts_query_predicates_for_pattern = wasmExports2["ts_query_predicates_for_pattern"];
+    Module["_ts_query_start_byte_for_pattern"] = _ts_query_start_byte_for_pattern = wasmExports2["ts_query_start_byte_for_pattern"];
+    Module["_ts_query_end_byte_for_pattern"] = _ts_query_end_byte_for_pattern = wasmExports2["ts_query_end_byte_for_pattern"];
+    Module["_ts_query_is_pattern_rooted"] = _ts_query_is_pattern_rooted = wasmExports2["ts_query_is_pattern_rooted"];
+    Module["_ts_query_is_pattern_non_local"] = _ts_query_is_pattern_non_local = wasmExports2["ts_query_is_pattern_non_local"];
+    Module["_ts_query_is_pattern_guaranteed_at_step"] = _ts_query_is_pattern_guaranteed_at_step = wasmExports2["ts_query_is_pattern_guaranteed_at_step"];
+    Module["_ts_query_disable_capture"] = _ts_query_disable_capture = wasmExports2["ts_query_disable_capture"];
+    Module["_ts_query_disable_pattern"] = _ts_query_disable_pattern = wasmExports2["ts_query_disable_pattern"];
+    Module["_ts_tree_copy"] = _ts_tree_copy = wasmExports2["ts_tree_copy"];
+    Module["_ts_tree_delete"] = _ts_tree_delete = wasmExports2["ts_tree_delete"];
+    Module["_ts_init"] = _ts_init = wasmExports2["ts_init"];
+    Module["_ts_parser_new_wasm"] = _ts_parser_new_wasm = wasmExports2["ts_parser_new_wasm"];
+    Module["_ts_parser_enable_logger_wasm"] = _ts_parser_enable_logger_wasm = wasmExports2["ts_parser_enable_logger_wasm"];
+    Module["_ts_parser_parse_wasm"] = _ts_parser_parse_wasm = wasmExports2["ts_parser_parse_wasm"];
+    Module["_ts_parser_included_ranges_wasm"] = _ts_parser_included_ranges_wasm = wasmExports2["ts_parser_included_ranges_wasm"];
+    Module["_ts_language_type_is_named_wasm"] = _ts_language_type_is_named_wasm = wasmExports2["ts_language_type_is_named_wasm"];
+    Module["_ts_language_type_is_visible_wasm"] = _ts_language_type_is_visible_wasm = wasmExports2["ts_language_type_is_visible_wasm"];
+    Module["_ts_language_metadata_wasm"] = _ts_language_metadata_wasm = wasmExports2["ts_language_metadata_wasm"];
+    Module["_ts_language_supertypes_wasm"] = _ts_language_supertypes_wasm = wasmExports2["ts_language_supertypes_wasm"];
+    Module["_ts_language_subtypes_wasm"] = _ts_language_subtypes_wasm = wasmExports2["ts_language_subtypes_wasm"];
+    Module["_ts_tree_root_node_wasm"] = _ts_tree_root_node_wasm = wasmExports2["ts_tree_root_node_wasm"];
+    Module["_ts_tree_root_node_with_offset_wasm"] = _ts_tree_root_node_with_offset_wasm = wasmExports2["ts_tree_root_node_with_offset_wasm"];
+    Module["_ts_tree_edit_wasm"] = _ts_tree_edit_wasm = wasmExports2["ts_tree_edit_wasm"];
+    Module["_ts_tree_included_ranges_wasm"] = _ts_tree_included_ranges_wasm = wasmExports2["ts_tree_included_ranges_wasm"];
+    Module["_ts_tree_get_changed_ranges_wasm"] = _ts_tree_get_changed_ranges_wasm = wasmExports2["ts_tree_get_changed_ranges_wasm"];
+    Module["_ts_tree_cursor_new_wasm"] = _ts_tree_cursor_new_wasm = wasmExports2["ts_tree_cursor_new_wasm"];
+    Module["_ts_tree_cursor_copy_wasm"] = _ts_tree_cursor_copy_wasm = wasmExports2["ts_tree_cursor_copy_wasm"];
+    Module["_ts_tree_cursor_delete_wasm"] = _ts_tree_cursor_delete_wasm = wasmExports2["ts_tree_cursor_delete_wasm"];
+    Module["_ts_tree_cursor_reset_wasm"] = _ts_tree_cursor_reset_wasm = wasmExports2["ts_tree_cursor_reset_wasm"];
+    Module["_ts_tree_cursor_reset_to_wasm"] = _ts_tree_cursor_reset_to_wasm = wasmExports2["ts_tree_cursor_reset_to_wasm"];
+    Module["_ts_tree_cursor_goto_first_child_wasm"] = _ts_tree_cursor_goto_first_child_wasm = wasmExports2["ts_tree_cursor_goto_first_child_wasm"];
+    Module["_ts_tree_cursor_goto_last_child_wasm"] = _ts_tree_cursor_goto_last_child_wasm = wasmExports2["ts_tree_cursor_goto_last_child_wasm"];
+    Module["_ts_tree_cursor_goto_first_child_for_index_wasm"] = _ts_tree_cursor_goto_first_child_for_index_wasm = wasmExports2["ts_tree_cursor_goto_first_child_for_index_wasm"];
+    Module["_ts_tree_cursor_goto_first_child_for_position_wasm"] = _ts_tree_cursor_goto_first_child_for_position_wasm = wasmExports2["ts_tree_cursor_goto_first_child_for_position_wasm"];
+    Module["_ts_tree_cursor_goto_next_sibling_wasm"] = _ts_tree_cursor_goto_next_sibling_wasm = wasmExports2["ts_tree_cursor_goto_next_sibling_wasm"];
+    Module["_ts_tree_cursor_goto_previous_sibling_wasm"] = _ts_tree_cursor_goto_previous_sibling_wasm = wasmExports2["ts_tree_cursor_goto_previous_sibling_wasm"];
+    Module["_ts_tree_cursor_goto_descendant_wasm"] = _ts_tree_cursor_goto_descendant_wasm = wasmExports2["ts_tree_cursor_goto_descendant_wasm"];
+    Module["_ts_tree_cursor_goto_parent_wasm"] = _ts_tree_cursor_goto_parent_wasm = wasmExports2["ts_tree_cursor_goto_parent_wasm"];
+    Module["_ts_tree_cursor_current_node_type_id_wasm"] = _ts_tree_cursor_current_node_type_id_wasm = wasmExports2["ts_tree_cursor_current_node_type_id_wasm"];
+    Module["_ts_tree_cursor_current_node_state_id_wasm"] = _ts_tree_cursor_current_node_state_id_wasm = wasmExports2["ts_tree_cursor_current_node_state_id_wasm"];
+    Module["_ts_tree_cursor_current_node_is_named_wasm"] = _ts_tree_cursor_current_node_is_named_wasm = wasmExports2["ts_tree_cursor_current_node_is_named_wasm"];
+    Module["_ts_tree_cursor_current_node_is_missing_wasm"] = _ts_tree_cursor_current_node_is_missing_wasm = wasmExports2["ts_tree_cursor_current_node_is_missing_wasm"];
+    Module["_ts_tree_cursor_current_node_id_wasm"] = _ts_tree_cursor_current_node_id_wasm = wasmExports2["ts_tree_cursor_current_node_id_wasm"];
+    Module["_ts_tree_cursor_start_position_wasm"] = _ts_tree_cursor_start_position_wasm = wasmExports2["ts_tree_cursor_start_position_wasm"];
+    Module["_ts_tree_cursor_end_position_wasm"] = _ts_tree_cursor_end_position_wasm = wasmExports2["ts_tree_cursor_end_position_wasm"];
+    Module["_ts_tree_cursor_start_index_wasm"] = _ts_tree_cursor_start_index_wasm = wasmExports2["ts_tree_cursor_start_index_wasm"];
+    Module["_ts_tree_cursor_end_index_wasm"] = _ts_tree_cursor_end_index_wasm = wasmExports2["ts_tree_cursor_end_index_wasm"];
+    Module["_ts_tree_cursor_current_field_id_wasm"] = _ts_tree_cursor_current_field_id_wasm = wasmExports2["ts_tree_cursor_current_field_id_wasm"];
+    Module["_ts_tree_cursor_current_depth_wasm"] = _ts_tree_cursor_current_depth_wasm = wasmExports2["ts_tree_cursor_current_depth_wasm"];
+    Module["_ts_tree_cursor_current_descendant_index_wasm"] = _ts_tree_cursor_current_descendant_index_wasm = wasmExports2["ts_tree_cursor_current_descendant_index_wasm"];
+    Module["_ts_tree_cursor_current_node_wasm"] = _ts_tree_cursor_current_node_wasm = wasmExports2["ts_tree_cursor_current_node_wasm"];
+    Module["_ts_node_symbol_wasm"] = _ts_node_symbol_wasm = wasmExports2["ts_node_symbol_wasm"];
+    Module["_ts_node_field_name_for_child_wasm"] = _ts_node_field_name_for_child_wasm = wasmExports2["ts_node_field_name_for_child_wasm"];
+    Module["_ts_node_field_name_for_named_child_wasm"] = _ts_node_field_name_for_named_child_wasm = wasmExports2["ts_node_field_name_for_named_child_wasm"];
+    Module["_ts_node_children_by_field_id_wasm"] = _ts_node_children_by_field_id_wasm = wasmExports2["ts_node_children_by_field_id_wasm"];
+    Module["_ts_node_first_child_for_byte_wasm"] = _ts_node_first_child_for_byte_wasm = wasmExports2["ts_node_first_child_for_byte_wasm"];
+    Module["_ts_node_first_named_child_for_byte_wasm"] = _ts_node_first_named_child_for_byte_wasm = wasmExports2["ts_node_first_named_child_for_byte_wasm"];
+    Module["_ts_node_grammar_symbol_wasm"] = _ts_node_grammar_symbol_wasm = wasmExports2["ts_node_grammar_symbol_wasm"];
+    Module["_ts_node_child_count_wasm"] = _ts_node_child_count_wasm = wasmExports2["ts_node_child_count_wasm"];
+    Module["_ts_node_named_child_count_wasm"] = _ts_node_named_child_count_wasm = wasmExports2["ts_node_named_child_count_wasm"];
+    Module["_ts_node_child_wasm"] = _ts_node_child_wasm = wasmExports2["ts_node_child_wasm"];
+    Module["_ts_node_named_child_wasm"] = _ts_node_named_child_wasm = wasmExports2["ts_node_named_child_wasm"];
+    Module["_ts_node_child_by_field_id_wasm"] = _ts_node_child_by_field_id_wasm = wasmExports2["ts_node_child_by_field_id_wasm"];
+    Module["_ts_node_next_sibling_wasm"] = _ts_node_next_sibling_wasm = wasmExports2["ts_node_next_sibling_wasm"];
+    Module["_ts_node_prev_sibling_wasm"] = _ts_node_prev_sibling_wasm = wasmExports2["ts_node_prev_sibling_wasm"];
+    Module["_ts_node_next_named_sibling_wasm"] = _ts_node_next_named_sibling_wasm = wasmExports2["ts_node_next_named_sibling_wasm"];
+    Module["_ts_node_prev_named_sibling_wasm"] = _ts_node_prev_named_sibling_wasm = wasmExports2["ts_node_prev_named_sibling_wasm"];
+    Module["_ts_node_descendant_count_wasm"] = _ts_node_descendant_count_wasm = wasmExports2["ts_node_descendant_count_wasm"];
+    Module["_ts_node_parent_wasm"] = _ts_node_parent_wasm = wasmExports2["ts_node_parent_wasm"];
+    Module["_ts_node_child_with_descendant_wasm"] = _ts_node_child_with_descendant_wasm = wasmExports2["ts_node_child_with_descendant_wasm"];
+    Module["_ts_node_descendant_for_index_wasm"] = _ts_node_descendant_for_index_wasm = wasmExports2["ts_node_descendant_for_index_wasm"];
+    Module["_ts_node_named_descendant_for_index_wasm"] = _ts_node_named_descendant_for_index_wasm = wasmExports2["ts_node_named_descendant_for_index_wasm"];
+    Module["_ts_node_descendant_for_position_wasm"] = _ts_node_descendant_for_position_wasm = wasmExports2["ts_node_descendant_for_position_wasm"];
+    Module["_ts_node_named_descendant_for_position_wasm"] = _ts_node_named_descendant_for_position_wasm = wasmExports2["ts_node_named_descendant_for_position_wasm"];
+    Module["_ts_node_start_point_wasm"] = _ts_node_start_point_wasm = wasmExports2["ts_node_start_point_wasm"];
+    Module["_ts_node_end_point_wasm"] = _ts_node_end_point_wasm = wasmExports2["ts_node_end_point_wasm"];
+    Module["_ts_node_start_index_wasm"] = _ts_node_start_index_wasm = wasmExports2["ts_node_start_index_wasm"];
+    Module["_ts_node_end_index_wasm"] = _ts_node_end_index_wasm = wasmExports2["ts_node_end_index_wasm"];
+    Module["_ts_node_to_string_wasm"] = _ts_node_to_string_wasm = wasmExports2["ts_node_to_string_wasm"];
+    Module["_ts_node_children_wasm"] = _ts_node_children_wasm = wasmExports2["ts_node_children_wasm"];
+    Module["_ts_node_named_children_wasm"] = _ts_node_named_children_wasm = wasmExports2["ts_node_named_children_wasm"];
+    Module["_ts_node_descendants_of_type_wasm"] = _ts_node_descendants_of_type_wasm = wasmExports2["ts_node_descendants_of_type_wasm"];
+    Module["_ts_node_is_named_wasm"] = _ts_node_is_named_wasm = wasmExports2["ts_node_is_named_wasm"];
+    Module["_ts_node_has_changes_wasm"] = _ts_node_has_changes_wasm = wasmExports2["ts_node_has_changes_wasm"];
+    Module["_ts_node_has_error_wasm"] = _ts_node_has_error_wasm = wasmExports2["ts_node_has_error_wasm"];
+    Module["_ts_node_is_error_wasm"] = _ts_node_is_error_wasm = wasmExports2["ts_node_is_error_wasm"];
+    Module["_ts_node_is_missing_wasm"] = _ts_node_is_missing_wasm = wasmExports2["ts_node_is_missing_wasm"];
+    Module["_ts_node_is_extra_wasm"] = _ts_node_is_extra_wasm = wasmExports2["ts_node_is_extra_wasm"];
+    Module["_ts_node_parse_state_wasm"] = _ts_node_parse_state_wasm = wasmExports2["ts_node_parse_state_wasm"];
+    Module["_ts_node_next_parse_state_wasm"] = _ts_node_next_parse_state_wasm = wasmExports2["ts_node_next_parse_state_wasm"];
+    Module["_ts_query_matches_wasm"] = _ts_query_matches_wasm = wasmExports2["ts_query_matches_wasm"];
+    Module["_ts_query_captures_wasm"] = _ts_query_captures_wasm = wasmExports2["ts_query_captures_wasm"];
+    Module["_memset"] = _memset = wasmExports2["memset"];
+    Module["_memcpy"] = _memcpy = wasmExports2["memcpy"];
+    Module["_memmove"] = _memmove = wasmExports2["memmove"];
+    Module["_iswalpha"] = _iswalpha = wasmExports2["iswalpha"];
+    Module["_iswblank"] = _iswblank = wasmExports2["iswblank"];
+    Module["_iswdigit"] = _iswdigit = wasmExports2["iswdigit"];
+    Module["_iswlower"] = _iswlower = wasmExports2["iswlower"];
+    Module["_iswpunct"] = _iswpunct = wasmExports2["iswpunct"];
+    Module["_iswupper"] = _iswupper = wasmExports2["iswupper"];
+    Module["_iswxdigit"] = _iswxdigit = wasmExports2["iswxdigit"];
+    Module["_memchr"] = _memchr = wasmExports2["memchr"];
+    Module["_strcmp"] = _strcmp = wasmExports2["strcmp"];
+    Module["_strncat"] = _strncat = wasmExports2["strncat"];
+    Module["_strncpy"] = _strncpy = wasmExports2["strncpy"];
+    Module["_towlower"] = _towlower = wasmExports2["towlower"];
+    Module["_towupper"] = _towupper = wasmExports2["towupper"];
+    _setThrew = wasmExports2["setThrew"];
+    __emscripten_stack_restore = wasmExports2["_emscripten_stack_restore"];
+    __emscripten_stack_alloc = wasmExports2["_emscripten_stack_alloc"];
+    _emscripten_stack_get_current = wasmExports2["emscripten_stack_get_current"];
+    ___wasm_apply_data_relocs = wasmExports2["__wasm_apply_data_relocs"];
+  }
+  __name(assignWasmExports, "assignWasmExports");
+  var wasmImports = {
+    /** @export */
+    __heap_base: ___heap_base,
+    /** @export */
+    __indirect_function_table: wasmTable,
+    /** @export */
+    __memory_base: ___memory_base,
+    /** @export */
+    __stack_high: ___stack_high,
+    /** @export */
+    __stack_low: ___stack_low,
+    /** @export */
+    __stack_pointer: ___stack_pointer,
+    /** @export */
+    __table_base: ___table_base,
+    /** @export */
+    _abort_js: __abort_js,
+    /** @export */
+    emscripten_resize_heap: _emscripten_resize_heap,
+    /** @export */
+    fd_close: _fd_close,
+    /** @export */
+    fd_seek: _fd_seek,
+    /** @export */
+    fd_write: _fd_write,
+    /** @export */
+    memory: wasmMemory,
+    /** @export */
+    tree_sitter_log_callback: _tree_sitter_log_callback,
+    /** @export */
+    tree_sitter_parse_callback: _tree_sitter_parse_callback,
+    /** @export */
+    tree_sitter_progress_callback: _tree_sitter_progress_callback,
+    /** @export */
+    tree_sitter_query_progress_callback: _tree_sitter_query_progress_callback
+  };
+  function callMain(args2 = []) {
+    var entryFunction = resolveGlobalSymbol("main").sym;
+    if (!entryFunction) return;
+    args2.unshift(thisProgram);
+    var argc = args2.length;
+    var argv = stackAlloc((argc + 1) * 4);
+    var argv_ptr = argv;
+    args2.forEach((arg) => {
+      LE_HEAP_STORE_U32((argv_ptr >> 2) * 4, stringToUTF8OnStack(arg));
+      argv_ptr += 4;
+    });
+    LE_HEAP_STORE_U32((argv_ptr >> 2) * 4, 0);
+    try {
+      var ret = entryFunction(argc, argv);
+      exitJS(
+        ret,
+        /* implicit = */
+        true
+      );
+      return ret;
+    } catch (e) {
+      return handleException(e);
+    }
+  }
+  __name(callMain, "callMain");
+  function run(args2 = arguments_) {
+    if (runDependencies > 0) {
+      dependenciesFulfilled = run;
+      return;
+    }
+    preRun();
+    if (runDependencies > 0) {
+      dependenciesFulfilled = run;
+      return;
+    }
+    function doRun() {
+      Module["calledRun"] = true;
+      if (ABORT) return;
+      initRuntime();
+      preMain();
+      readyPromiseResolve?.(Module);
+      Module["onRuntimeInitialized"]?.();
+      var noInitialRun = Module["noInitialRun"] || false;
+      if (!noInitialRun) callMain(args2);
+      postRun();
+    }
+    __name(doRun, "doRun");
+    if (Module["setStatus"]) {
+      Module["setStatus"]("Running...");
+      setTimeout(() => {
+        setTimeout(() => Module["setStatus"](""), 1);
+        doRun();
+      }, 1);
+    } else {
+      doRun();
+    }
+  }
+  __name(run, "run");
+  var wasmExports;
+  wasmExports = await createWasm();
+  run();
+  if (runtimeInitialized) {
+    moduleRtn = Module;
+  } else {
+    moduleRtn = new Promise((resolve2, reject) => {
+      readyPromiseResolve = resolve2;
+      readyPromiseReject = reject;
+    });
+  }
+  return moduleRtn;
+}
+__name(Module22, "Module");
+var web_tree_sitter_default = Module22;
+var Module32 = null;
+async function initializeBinding(moduleOptions) {
+  return Module32 ??= await web_tree_sitter_default(moduleOptions);
+}
+__name(initializeBinding, "initializeBinding");
+function checkModule() {
+  return !!Module32;
+}
+__name(checkModule, "checkModule");
+var TRANSFER_BUFFER;
+var LANGUAGE_VERSION;
+var MIN_COMPATIBLE_VERSION;
+var finalizer4 = newFinalizer((addresses) => {
+  C._ts_parser_delete(addresses[0]);
+  C._free(addresses[1]);
+});
+var Parser2 = class {
+  static {
+    __name(this, "Parser");
+  }
+  /** @internal */
+  [0] = 0;
+  // Internal handle for Wasm
+  /** @internal */
+  [1] = 0;
+  // Internal handle for Wasm
+  /** @internal */
+  logCallback = null;
+  /** The parser's current language. */
+  language = null;
+  /**
+   * This must always be called before creating a Parser.
+   *
+   * You can optionally pass in options to configure the Wasm module, the most common
+   * one being `locateFile` to help the module find the `.wasm` file.
+   */
+  static async init(moduleOptions) {
+    setModule(await initializeBinding(moduleOptions));
+    TRANSFER_BUFFER = C._ts_init();
+    LANGUAGE_VERSION = C.getValue(TRANSFER_BUFFER, "i32");
+    MIN_COMPATIBLE_VERSION = C.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
+  }
+  /**
+   * Create a new parser.
+   */
+  constructor() {
+    this.initialize();
+    finalizer4?.register(this, [this[0], this[1]], this);
+  }
+  /** @internal */
+  initialize() {
+    if (!checkModule()) {
+      throw new Error("cannot construct a Parser before calling `init()`");
+    }
+    C._ts_parser_new_wasm();
+    this[0] = C.getValue(TRANSFER_BUFFER, "i32");
+    this[1] = C.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
+  }
+  /** Delete the parser, freeing its resources. */
+  delete() {
+    finalizer4?.unregister(this);
+    C._ts_parser_delete(this[0]);
+    C._free(this[1]);
+    this[0] = 0;
+    this[1] = 0;
+  }
+  /**
+   * Set the language that the parser should use for parsing.
+   *
+   * If the language was not successfully assigned, an error will be thrown.
+   * This happens if the language was generated with an incompatible
+   * version of the Tree-sitter CLI. Check the language's version using
+   * {@link Language#version} and compare it to this library's
+   * {@link LANGUAGE_VERSION} and {@link MIN_COMPATIBLE_VERSION} constants.
+   */
+  setLanguage(language) {
+    let address;
+    if (!language) {
+      address = 0;
+      this.language = null;
+    } else if (language.constructor === Language) {
+      address = language[0];
+      const version = C._ts_language_abi_version(address);
+      if (version < MIN_COMPATIBLE_VERSION || LANGUAGE_VERSION < version) {
+        throw new Error(
+          `Incompatible language version ${version}. Compatibility range ${MIN_COMPATIBLE_VERSION} through ${LANGUAGE_VERSION}.`
+        );
+      }
+      this.language = language;
+    } else {
+      throw new Error("Argument must be a Language");
+    }
+    C._ts_parser_set_language(this[0], address);
+    return this;
+  }
+  /**
+   * Parse a slice of UTF8 text.
+   *
+   * @param {string | ParseCallback} callback - The UTF8-encoded text to parse or a callback function.
+   *
+   * @param {Tree | null} [oldTree] - A previous syntax tree parsed from the same document. If the text of the
+   *   document has changed since `oldTree` was created, then you must edit `oldTree` to match
+   *   the new text using {@link Tree#edit}.
+   *
+   * @param {ParseOptions} [options] - Options for parsing the text.
+   *  This can be used to set the included ranges, or a progress callback.
+   *
+   * @returns {Tree | null} A {@link Tree} if parsing succeeded, or `null` if:
+   *  - The parser has not yet had a language assigned with {@link Parser#setLanguage}.
+   *  - The progress callback returned true.
+   */
+  parse(callback, oldTree, options) {
+    if (typeof callback === "string") {
+      C.currentParseCallback = (index) => callback.slice(index);
+    } else if (typeof callback === "function") {
+      C.currentParseCallback = callback;
+    } else {
+      throw new Error("Argument must be a string or a function");
+    }
+    if (options?.progressCallback) {
+      C.currentProgressCallback = options.progressCallback;
+    } else {
+      C.currentProgressCallback = null;
+    }
+    if (this.logCallback) {
+      C.currentLogCallback = this.logCallback;
+      C._ts_parser_enable_logger_wasm(this[0], 1);
+    } else {
+      C.currentLogCallback = null;
+      C._ts_parser_enable_logger_wasm(this[0], 0);
+    }
+    let rangeCount = 0;
+    let rangeAddress = 0;
+    if (options?.includedRanges) {
+      rangeCount = options.includedRanges.length;
+      rangeAddress = C._calloc(rangeCount, SIZE_OF_RANGE);
+      let address = rangeAddress;
+      for (let i2 = 0; i2 < rangeCount; i2++) {
+        marshalRange(address, options.includedRanges[i2]);
+        address += SIZE_OF_RANGE;
+      }
+    }
+    const treeAddress = C._ts_parser_parse_wasm(
+      this[0],
+      this[1],
+      oldTree ? oldTree[0] : 0,
+      rangeAddress,
+      rangeCount
+    );
+    if (!treeAddress) {
+      C.currentParseCallback = null;
+      C.currentLogCallback = null;
+      C.currentProgressCallback = null;
+      return null;
+    }
+    if (!this.language) {
+      throw new Error("Parser must have a language to parse");
+    }
+    const result = new Tree(INTERNAL, treeAddress, this.language, C.currentParseCallback);
+    C.currentParseCallback = null;
+    C.currentLogCallback = null;
+    C.currentProgressCallback = null;
+    return result;
+  }
+  /**
+   * Instruct the parser to start the next parse from the beginning.
+   *
+   * If the parser previously failed because of a callback, 
+   * then by default, it will resume where it left off on the
+   * next call to {@link Parser#parse} or other parsing functions.
+   * If you don't want to resume, and instead intend to use this parser to
+   * parse some other document, you must call `reset` first.
+   */
+  reset() {
+    C._ts_parser_reset(this[0]);
+  }
+  /** Get the ranges of text that the parser will include when parsing. */
+  getIncludedRanges() {
+    C._ts_parser_included_ranges_wasm(this[0]);
+    const count = C.getValue(TRANSFER_BUFFER, "i32");
+    const buffer = C.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
+    const result = new Array(count);
+    if (count > 0) {
+      let address = buffer;
+      for (let i2 = 0; i2 < count; i2++) {
+        result[i2] = unmarshalRange(address);
+        address += SIZE_OF_RANGE;
+      }
+      C._free(buffer);
+    }
+    return result;
+  }
+  /** Set the logging callback that a parser should use during parsing. */
+  setLogger(callback) {
+    if (!callback) {
+      this.logCallback = null;
+    } else if (typeof callback !== "function") {
+      throw new Error("Logger callback must be a function");
+    } else {
+      this.logCallback = callback;
+    }
+    return this;
+  }
+  /** Get the parser's current logger. */
+  getLogger() {
+    return this.logCallback;
+  }
+};
+var PREDICATE_STEP_TYPE_CAPTURE = 1;
+var PREDICATE_STEP_TYPE_STRING = 2;
+var QUERY_WORD_REGEX = /[\w-]+/g;
+var CaptureQuantifier = {
+  Zero: 0,
+  ZeroOrOne: 1,
+  ZeroOrMore: 2,
+  One: 3,
+  OneOrMore: 4
+};
+var isCaptureStep = /* @__PURE__ */ __name((step) => step.type === "capture", "isCaptureStep");
+var isStringStep = /* @__PURE__ */ __name((step) => step.type === "string", "isStringStep");
+var QueryErrorKind = {
+  Syntax: 1,
+  NodeName: 2,
+  FieldName: 3,
+  CaptureName: 4,
+  PatternStructure: 5
+};
+var QueryError = class _QueryError extends Error {
+  constructor(kind, info2, index, length) {
+    super(_QueryError.formatMessage(kind, info2));
+    this.kind = kind;
+    this.info = info2;
+    this.index = index;
+    this.length = length;
+    this.name = "QueryError";
+  }
+  kind;
+  info;
+  index;
+  length;
+  static {
+    __name(this, "QueryError");
+  }
+  /** Formats an error message based on the error kind and info */
+  static formatMessage(kind, info2) {
+    switch (kind) {
+      case QueryErrorKind.NodeName:
+        return `Bad node name '${info2.word}'`;
+      case QueryErrorKind.FieldName:
+        return `Bad field name '${info2.word}'`;
+      case QueryErrorKind.CaptureName:
+        return `Bad capture name @${info2.word}`;
+      case QueryErrorKind.PatternStructure:
+        return `Bad pattern structure at offset ${info2.suffix}`;
+      case QueryErrorKind.Syntax:
+        return `Bad syntax at offset ${info2.suffix}`;
+    }
+  }
+};
+function parseAnyPredicate(steps2, index, operator, textPredicates) {
+  if (steps2.length !== 3) {
+    throw new Error(
+      `Wrong number of arguments to \`#${operator}\` predicate. Expected 2, got ${steps2.length - 1}`
+    );
+  }
+  if (!isCaptureStep(steps2[1])) {
+    throw new Error(
+      `First argument of \`#${operator}\` predicate must be a capture. Got "${steps2[1].value}"`
+    );
+  }
+  const isPositive = operator === "eq?" || operator === "any-eq?";
+  const matchAll = !operator.startsWith("any-");
+  if (isCaptureStep(steps2[2])) {
+    const captureName1 = steps2[1].name;
+    const captureName2 = steps2[2].name;
+    textPredicates[index].push((captures) => {
+      const nodes1 = [];
+      const nodes2 = [];
+      for (const c of captures) {
+        if (c.name === captureName1) nodes1.push(c.node);
+        if (c.name === captureName2) nodes2.push(c.node);
+      }
+      const compare = /* @__PURE__ */ __name((n1, n2, positive) => {
+        return positive ? n1.text === n2.text : n1.text !== n2.text;
+      }, "compare");
+      return matchAll ? nodes1.every((n1) => nodes2.some((n2) => compare(n1, n2, isPositive))) : nodes1.some((n1) => nodes2.some((n2) => compare(n1, n2, isPositive)));
+    });
+  } else {
+    const captureName = steps2[1].name;
+    const stringValue = steps2[2].value;
+    const matches = /* @__PURE__ */ __name((n) => n.text === stringValue, "matches");
+    const doesNotMatch = /* @__PURE__ */ __name((n) => n.text !== stringValue, "doesNotMatch");
+    textPredicates[index].push((captures) => {
+      const nodes = [];
+      for (const c of captures) {
+        if (c.name === captureName) nodes.push(c.node);
+      }
+      const test = isPositive ? matches : doesNotMatch;
+      return matchAll ? nodes.every(test) : nodes.some(test);
+    });
+  }
+}
+__name(parseAnyPredicate, "parseAnyPredicate");
+function parseMatchPredicate(steps2, index, operator, textPredicates) {
+  if (steps2.length !== 3) {
+    throw new Error(
+      `Wrong number of arguments to \`#${operator}\` predicate. Expected 2, got ${steps2.length - 1}.`
+    );
+  }
+  if (steps2[1].type !== "capture") {
+    throw new Error(
+      `First argument of \`#${operator}\` predicate must be a capture. Got "${steps2[1].value}".`
+    );
+  }
+  if (steps2[2].type !== "string") {
+    throw new Error(
+      `Second argument of \`#${operator}\` predicate must be a string. Got @${steps2[2].name}.`
+    );
+  }
+  const isPositive = operator === "match?" || operator === "any-match?";
+  const matchAll = !operator.startsWith("any-");
+  const captureName = steps2[1].name;
+  const regex = new RegExp(steps2[2].value);
+  textPredicates[index].push((captures) => {
+    const nodes = [];
+    for (const c of captures) {
+      if (c.name === captureName) nodes.push(c.node.text);
+    }
+    const test = /* @__PURE__ */ __name((text, positive) => {
+      return positive ? regex.test(text) : !regex.test(text);
+    }, "test");
+    if (nodes.length === 0) return !isPositive;
+    return matchAll ? nodes.every((text) => test(text, isPositive)) : nodes.some((text) => test(text, isPositive));
+  });
+}
+__name(parseMatchPredicate, "parseMatchPredicate");
+function parseAnyOfPredicate(steps2, index, operator, textPredicates) {
+  if (steps2.length < 2) {
+    throw new Error(
+      `Wrong number of arguments to \`#${operator}\` predicate. Expected at least 1. Got ${steps2.length - 1}.`
+    );
+  }
+  if (steps2[1].type !== "capture") {
+    throw new Error(
+      `First argument of \`#${operator}\` predicate must be a capture. Got "${steps2[1].value}".`
+    );
+  }
+  const isPositive = operator === "any-of?";
+  const captureName = steps2[1].name;
+  const stringSteps = steps2.slice(2);
+  if (!stringSteps.every(isStringStep)) {
+    throw new Error(
+      `Arguments to \`#${operator}\` predicate must be strings.".`
+    );
+  }
+  const values = stringSteps.map((s) => s.value);
+  textPredicates[index].push((captures) => {
+    const nodes = [];
+    for (const c of captures) {
+      if (c.name === captureName) nodes.push(c.node.text);
+    }
+    if (nodes.length === 0) return !isPositive;
+    return nodes.every((text) => values.includes(text)) === isPositive;
+  });
+}
+__name(parseAnyOfPredicate, "parseAnyOfPredicate");
+function parseIsPredicate(steps2, index, operator, assertedProperties, refutedProperties) {
+  if (steps2.length < 2 || steps2.length > 3) {
+    throw new Error(
+      `Wrong number of arguments to \`#${operator}\` predicate. Expected 1 or 2. Got ${steps2.length - 1}.`
+    );
+  }
+  if (!steps2.every(isStringStep)) {
+    throw new Error(
+      `Arguments to \`#${operator}\` predicate must be strings.".`
+    );
+  }
+  const properties = operator === "is?" ? assertedProperties : refutedProperties;
+  if (!properties[index]) properties[index] = {};
+  properties[index][steps2[1].value] = steps2[2]?.value ?? null;
+}
+__name(parseIsPredicate, "parseIsPredicate");
+function parseSetDirective(steps2, index, setProperties) {
+  if (steps2.length < 2 || steps2.length > 3) {
+    throw new Error(`Wrong number of arguments to \`#set!\` predicate. Expected 1 or 2. Got ${steps2.length - 1}.`);
+  }
+  if (!steps2.every(isStringStep)) {
+    throw new Error(`Arguments to \`#set!\` predicate must be strings.".`);
+  }
+  if (!setProperties[index]) setProperties[index] = {};
+  setProperties[index][steps2[1].value] = steps2[2]?.value ?? null;
+}
+__name(parseSetDirective, "parseSetDirective");
+function parsePattern(index, stepType, stepValueId, captureNames, stringValues, steps2, textPredicates, predicates, setProperties, assertedProperties, refutedProperties) {
+  if (stepType === PREDICATE_STEP_TYPE_CAPTURE) {
+    const name2 = captureNames[stepValueId];
+    steps2.push({ type: "capture", name: name2 });
+  } else if (stepType === PREDICATE_STEP_TYPE_STRING) {
+    steps2.push({ type: "string", value: stringValues[stepValueId] });
+  } else if (steps2.length > 0) {
+    if (steps2[0].type !== "string") {
+      throw new Error("Predicates must begin with a literal value");
+    }
+    const operator = steps2[0].value;
+    switch (operator) {
+      case "any-not-eq?":
+      case "not-eq?":
+      case "any-eq?":
+      case "eq?":
+        parseAnyPredicate(steps2, index, operator, textPredicates);
+        break;
+      case "any-not-match?":
+      case "not-match?":
+      case "any-match?":
+      case "match?":
+        parseMatchPredicate(steps2, index, operator, textPredicates);
+        break;
+      case "not-any-of?":
+      case "any-of?":
+        parseAnyOfPredicate(steps2, index, operator, textPredicates);
+        break;
+      case "is?":
+      case "is-not?":
+        parseIsPredicate(steps2, index, operator, assertedProperties, refutedProperties);
+        break;
+      case "set!":
+        parseSetDirective(steps2, index, setProperties);
+        break;
+      default:
+        predicates[index].push({ operator, operands: steps2.slice(1) });
+    }
+    steps2.length = 0;
+  }
+}
+__name(parsePattern, "parsePattern");
+function indexForByteOffset(source, byteOffset) {
+  return new TextEncoder().encodeInto(source, new Uint8Array(byteOffset)).read;
+}
+__name(indexForByteOffset, "indexForByteOffset");
+var finalizer5 = newFinalizer((address) => {
+  C._ts_query_delete(address);
+});
+var Query = class {
+  static {
+    __name(this, "Query");
+  }
+  /** @internal */
+  [0] = 0;
+  // Internal handle for Wasm
+  /** @internal */
+  exceededMatchLimit;
+  /** @internal */
+  textPredicates;
+  /** @internal */
+  source;
+  /** The names of the captures used in the query. */
+  captureNames;
+  /** The quantifiers of the captures used in the query. */
+  captureQuantifiers;
+  /**
+   * The other user-defined predicates associated with the given index.
+   *
+   * This includes predicates with operators other than:
+   * - `match?`
+   * - `eq?` and `not-eq?`
+   * - `any-of?` and `not-any-of?`
+   * - `is?` and `is-not?`
+   * - `set!`
+   */
+  predicates;
+  /** The properties for predicates with the operator `set!`. */
+  setProperties;
+  /** The properties for predicates with the operator `is?`. */
+  assertedProperties;
+  /** The properties for predicates with the operator `is-not?`. */
+  refutedProperties;
+  /** The maximum number of in-progress matches for this cursor. */
+  matchLimit;
+  /**
+   * Create a new query from a string containing one or more S-expression
+   * patterns.
+   *
+   * The query is associated with a particular language, and can only be run
+   * on syntax nodes parsed with that language. References to Queries can be
+   * shared between multiple threads.
+   *
+   * @link {@see https://tree-sitter.github.io/tree-sitter/using-parsers/queries}
+   */
+  constructor(language, source) {
+    const sourceLength = C.lengthBytesUTF8(source);
+    const sourceAddress = C._malloc(sourceLength + 1);
+    C.stringToUTF8(source, sourceAddress, sourceLength + 1);
+    const address = C._ts_query_new(
+      language[0],
+      sourceAddress,
+      sourceLength,
+      TRANSFER_BUFFER,
+      TRANSFER_BUFFER + SIZE_OF_INT
+    );
+    if (!address) {
+      const errorId = C.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
+      const errorByte = C.getValue(TRANSFER_BUFFER, "i32");
+      const errorIndex = C.UTF8ToString(sourceAddress, errorByte).length;
+      const suffix = source.slice(errorIndex, errorIndex + 100).split("\n")[0];
+      const word = suffix.match(QUERY_WORD_REGEX)?.[0] ?? "";
+      C._free(sourceAddress);
+      switch (errorId) {
+        case QueryErrorKind.Syntax:
+          throw new QueryError(QueryErrorKind.Syntax, { suffix: `${errorIndex}: '${suffix}'...` }, errorIndex, 0);
+        case QueryErrorKind.NodeName:
+          throw new QueryError(errorId, { word }, errorIndex, word.length);
+        case QueryErrorKind.FieldName:
+          throw new QueryError(errorId, { word }, errorIndex, word.length);
+        case QueryErrorKind.CaptureName:
+          throw new QueryError(errorId, { word }, errorIndex, word.length);
+        case QueryErrorKind.PatternStructure:
+          throw new QueryError(errorId, { suffix: `${errorIndex}: '${suffix}'...` }, errorIndex, 0);
+      }
+    }
+    const stringCount = C._ts_query_string_count(address);
+    const captureCount = C._ts_query_capture_count(address);
+    const patternCount = C._ts_query_pattern_count(address);
+    const captureNames = new Array(captureCount);
+    const captureQuantifiers = new Array(patternCount);
+    const stringValues = new Array(stringCount);
+    for (let i2 = 0; i2 < captureCount; i2++) {
+      const nameAddress = C._ts_query_capture_name_for_id(
+        address,
+        i2,
+        TRANSFER_BUFFER
+      );
+      const nameLength = C.getValue(TRANSFER_BUFFER, "i32");
+      captureNames[i2] = C.UTF8ToString(nameAddress, nameLength);
+    }
+    for (let i2 = 0; i2 < patternCount; i2++) {
+      const captureQuantifiersArray = new Array(captureCount);
+      for (let j = 0; j < captureCount; j++) {
+        const quantifier = C._ts_query_capture_quantifier_for_id(address, i2, j);
+        captureQuantifiersArray[j] = quantifier;
+      }
+      captureQuantifiers[i2] = captureQuantifiersArray;
+    }
+    for (let i2 = 0; i2 < stringCount; i2++) {
+      const valueAddress = C._ts_query_string_value_for_id(
+        address,
+        i2,
+        TRANSFER_BUFFER
+      );
+      const nameLength = C.getValue(TRANSFER_BUFFER, "i32");
+      stringValues[i2] = C.UTF8ToString(valueAddress, nameLength);
+    }
+    const setProperties = new Array(patternCount);
+    const assertedProperties = new Array(patternCount);
+    const refutedProperties = new Array(patternCount);
+    const predicates = new Array(patternCount);
+    const textPredicates = new Array(patternCount);
+    for (let i2 = 0; i2 < patternCount; i2++) {
+      const predicatesAddress = C._ts_query_predicates_for_pattern(address, i2, TRANSFER_BUFFER);
+      const stepCount = C.getValue(TRANSFER_BUFFER, "i32");
+      predicates[i2] = [];
+      textPredicates[i2] = [];
+      const steps2 = new Array();
+      let stepAddress = predicatesAddress;
+      for (let j = 0; j < stepCount; j++) {
+        const stepType = C.getValue(stepAddress, "i32");
+        stepAddress += SIZE_OF_INT;
+        const stepValueId = C.getValue(stepAddress, "i32");
+        stepAddress += SIZE_OF_INT;
+        parsePattern(
+          i2,
+          stepType,
+          stepValueId,
+          captureNames,
+          stringValues,
+          steps2,
+          textPredicates,
+          predicates,
+          setProperties,
+          assertedProperties,
+          refutedProperties
+        );
+      }
+      Object.freeze(textPredicates[i2]);
+      Object.freeze(predicates[i2]);
+      Object.freeze(setProperties[i2]);
+      Object.freeze(assertedProperties[i2]);
+      Object.freeze(refutedProperties[i2]);
+    }
+    C._free(sourceAddress);
+    this[0] = address;
+    this.captureNames = captureNames;
+    this.captureQuantifiers = captureQuantifiers;
+    this.textPredicates = textPredicates;
+    this.source = source;
+    this.predicates = predicates;
+    this.setProperties = setProperties;
+    this.assertedProperties = assertedProperties;
+    this.refutedProperties = refutedProperties;
+    this.exceededMatchLimit = false;
+    finalizer5?.register(this, address, this);
+  }
+  /** Delete the query, freeing its resources. */
+  delete() {
+    finalizer5?.unregister(this);
+    C._ts_query_delete(this[0]);
+    this[0] = 0;
+  }
+  /**
+   * Iterate over all of the matches in the order that they were found.
+   *
+   * Each match contains the index of the pattern that matched, and a list of
+   * captures. Because multiple patterns can match the same set of nodes,
+   * one match may contain captures that appear *before* some of the
+   * captures from a previous match.
+   *
+   * @param {Node} node - The node to execute the query on.
+   *
+   * @param {QueryOptions} options - Options for query execution.
+   */
+  matches(node, options = {}) {
+    const startPosition = options.startPosition ?? ZERO_POINT;
+    const endPosition = options.endPosition ?? ZERO_POINT;
+    const startIndex = options.startIndex ?? 0;
+    const endIndex = options.endIndex ?? 0;
+    const startContainingPosition = options.startContainingPosition ?? ZERO_POINT;
+    const endContainingPosition = options.endContainingPosition ?? ZERO_POINT;
+    const startContainingIndex = options.startContainingIndex ?? 0;
+    const endContainingIndex = options.endContainingIndex ?? 0;
+    const matchLimit = options.matchLimit ?? 4294967295;
+    const maxStartDepth = options.maxStartDepth ?? 4294967295;
+    const progressCallback = options.progressCallback;
+    if (typeof matchLimit !== "number") {
+      throw new Error("Arguments must be numbers");
+    }
+    this.matchLimit = matchLimit;
+    if (endIndex !== 0 && startIndex > endIndex) {
+      throw new Error("`startIndex` cannot be greater than `endIndex`");
+    }
+    if (endPosition !== ZERO_POINT && (startPosition.row > endPosition.row || startPosition.row === endPosition.row && startPosition.column > endPosition.column)) {
+      throw new Error("`startPosition` cannot be greater than `endPosition`");
+    }
+    if (endContainingIndex !== 0 && startContainingIndex > endContainingIndex) {
+      throw new Error("`startContainingIndex` cannot be greater than `endContainingIndex`");
+    }
+    if (endContainingPosition !== ZERO_POINT && (startContainingPosition.row > endContainingPosition.row || startContainingPosition.row === endContainingPosition.row && startContainingPosition.column > endContainingPosition.column)) {
+      throw new Error("`startContainingPosition` cannot be greater than `endContainingPosition`");
+    }
+    if (progressCallback) {
+      C.currentQueryProgressCallback = progressCallback;
+    }
+    marshalNode(node);
+    C._ts_query_matches_wasm(
+      this[0],
+      node.tree[0],
+      startPosition.row,
+      startPosition.column,
+      endPosition.row,
+      endPosition.column,
+      startIndex,
+      endIndex,
+      startContainingPosition.row,
+      startContainingPosition.column,
+      endContainingPosition.row,
+      endContainingPosition.column,
+      startContainingIndex,
+      endContainingIndex,
+      matchLimit,
+      maxStartDepth
+    );
+    const rawCount = C.getValue(TRANSFER_BUFFER, "i32");
+    const startAddress = C.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
+    const didExceedMatchLimit = C.getValue(TRANSFER_BUFFER + 2 * SIZE_OF_INT, "i32");
+    const result = new Array(rawCount);
+    this.exceededMatchLimit = Boolean(didExceedMatchLimit);
+    let filteredCount = 0;
+    let address = startAddress;
+    for (let i2 = 0; i2 < rawCount; i2++) {
+      const patternIndex = C.getValue(address, "i32");
+      address += SIZE_OF_INT;
+      const captureCount = C.getValue(address, "i32");
+      address += SIZE_OF_INT;
+      const captures = new Array(captureCount);
+      address = unmarshalCaptures(this, node.tree, address, patternIndex, captures);
+      if (this.textPredicates[patternIndex].every((p) => p(captures))) {
+        result[filteredCount] = { patternIndex, captures };
+        const setProperties = this.setProperties[patternIndex];
+        result[filteredCount].setProperties = setProperties;
+        const assertedProperties = this.assertedProperties[patternIndex];
+        result[filteredCount].assertedProperties = assertedProperties;
+        const refutedProperties = this.refutedProperties[patternIndex];
+        result[filteredCount].refutedProperties = refutedProperties;
+        filteredCount++;
+      }
+    }
+    result.length = filteredCount;
+    C._free(startAddress);
+    C.currentQueryProgressCallback = null;
+    return result;
+  }
+  /**
+   * Iterate over all of the individual captures in the order that they
+   * appear.
+   *
+   * This is useful if you don't care about which pattern matched, and just
+   * want a single, ordered sequence of captures.
+   *
+   * @param {Node} node - The node to execute the query on.
+   *
+   * @param {QueryOptions} options - Options for query execution.
+   */
+  captures(node, options = {}) {
+    const startPosition = options.startPosition ?? ZERO_POINT;
+    const endPosition = options.endPosition ?? ZERO_POINT;
+    const startIndex = options.startIndex ?? 0;
+    const endIndex = options.endIndex ?? 0;
+    const startContainingPosition = options.startContainingPosition ?? ZERO_POINT;
+    const endContainingPosition = options.endContainingPosition ?? ZERO_POINT;
+    const startContainingIndex = options.startContainingIndex ?? 0;
+    const endContainingIndex = options.endContainingIndex ?? 0;
+    const matchLimit = options.matchLimit ?? 4294967295;
+    const maxStartDepth = options.maxStartDepth ?? 4294967295;
+    const progressCallback = options.progressCallback;
+    if (typeof matchLimit !== "number") {
+      throw new Error("Arguments must be numbers");
+    }
+    this.matchLimit = matchLimit;
+    if (endIndex !== 0 && startIndex > endIndex) {
+      throw new Error("`startIndex` cannot be greater than `endIndex`");
+    }
+    if (endPosition !== ZERO_POINT && (startPosition.row > endPosition.row || startPosition.row === endPosition.row && startPosition.column > endPosition.column)) {
+      throw new Error("`startPosition` cannot be greater than `endPosition`");
+    }
+    if (endContainingIndex !== 0 && startContainingIndex > endContainingIndex) {
+      throw new Error("`startContainingIndex` cannot be greater than `endContainingIndex`");
+    }
+    if (endContainingPosition !== ZERO_POINT && (startContainingPosition.row > endContainingPosition.row || startContainingPosition.row === endContainingPosition.row && startContainingPosition.column > endContainingPosition.column)) {
+      throw new Error("`startContainingPosition` cannot be greater than `endContainingPosition`");
+    }
+    if (progressCallback) {
+      C.currentQueryProgressCallback = progressCallback;
+    }
+    marshalNode(node);
+    C._ts_query_captures_wasm(
+      this[0],
+      node.tree[0],
+      startPosition.row,
+      startPosition.column,
+      endPosition.row,
+      endPosition.column,
+      startIndex,
+      endIndex,
+      startContainingPosition.row,
+      startContainingPosition.column,
+      endContainingPosition.row,
+      endContainingPosition.column,
+      startContainingIndex,
+      endContainingIndex,
+      matchLimit,
+      maxStartDepth
+    );
+    const count = C.getValue(TRANSFER_BUFFER, "i32");
+    const startAddress = C.getValue(TRANSFER_BUFFER + SIZE_OF_INT, "i32");
+    const didExceedMatchLimit = C.getValue(TRANSFER_BUFFER + 2 * SIZE_OF_INT, "i32");
+    const result = new Array();
+    this.exceededMatchLimit = Boolean(didExceedMatchLimit);
+    const captures = new Array();
+    let address = startAddress;
+    for (let i2 = 0; i2 < count; i2++) {
+      const patternIndex = C.getValue(address, "i32");
+      address += SIZE_OF_INT;
+      const captureCount = C.getValue(address, "i32");
+      address += SIZE_OF_INT;
+      const captureIndex = C.getValue(address, "i32");
+      address += SIZE_OF_INT;
+      captures.length = captureCount;
+      address = unmarshalCaptures(this, node.tree, address, patternIndex, captures);
+      if (this.textPredicates[patternIndex].every((p) => p(captures))) {
+        const capture = captures[captureIndex];
+        const setProperties = this.setProperties[patternIndex];
+        capture.setProperties = setProperties;
+        const assertedProperties = this.assertedProperties[patternIndex];
+        capture.assertedProperties = assertedProperties;
+        const refutedProperties = this.refutedProperties[patternIndex];
+        capture.refutedProperties = refutedProperties;
+        result.push(capture);
+      }
+    }
+    C._free(startAddress);
+    C.currentQueryProgressCallback = null;
+    return result;
+  }
+  /** Get the predicates for a given pattern. */
+  predicatesForPattern(patternIndex) {
+    return this.predicates[patternIndex];
+  }
+  /**
+   * Disable a certain capture within a query.
+   *
+   * This prevents the capture from being returned in matches, and also
+   * avoids any resource usage associated with recording the capture.
+   */
+  disableCapture(captureName) {
+    const captureNameLength = C.lengthBytesUTF8(captureName);
+    const captureNameAddress = C._malloc(captureNameLength + 1);
+    C.stringToUTF8(captureName, captureNameAddress, captureNameLength + 1);
+    C._ts_query_disable_capture(this[0], captureNameAddress, captureNameLength);
+    C._free(captureNameAddress);
+  }
+  /**
+   * Disable a certain pattern within a query.
+   *
+   * This prevents the pattern from matching, and also avoids any resource
+   * usage associated with the pattern. This throws an error if the pattern
+   * index is out of bounds.
+   */
+  disablePattern(patternIndex) {
+    if (patternIndex >= this.predicates.length) {
+      throw new Error(
+        `Pattern index is ${patternIndex} but the pattern count is ${this.predicates.length}`
+      );
+    }
+    C._ts_query_disable_pattern(this[0], patternIndex);
+  }
+  /**
+   * Check if, on its last execution, this cursor exceeded its maximum number
+   * of in-progress matches.
+   */
+  didExceedMatchLimit() {
+    return this.exceededMatchLimit;
+  }
+  /** Get the index where the given pattern starts in the query's source. */
+  startIndexForPattern(patternIndex) {
+    if (patternIndex >= this.predicates.length) {
+      throw new Error(
+        `Pattern index is ${patternIndex} but the pattern count is ${this.predicates.length}`
+      );
+    }
+    const byteOffset = C._ts_query_start_byte_for_pattern(this[0], patternIndex);
+    return indexForByteOffset(this.source, byteOffset);
+  }
+  /** Get the index where the given pattern ends in the query's source. */
+  endIndexForPattern(patternIndex) {
+    if (patternIndex >= this.predicates.length) {
+      throw new Error(
+        `Pattern index is ${patternIndex} but the pattern count is ${this.predicates.length}`
+      );
+    }
+    const byteOffset = C._ts_query_end_byte_for_pattern(this[0], patternIndex);
+    return indexForByteOffset(this.source, byteOffset);
+  }
+  /** Get the number of patterns in the query. */
+  patternCount() {
+    return C._ts_query_pattern_count(this[0]);
+  }
+  /** Get the index for a given capture name. */
+  captureIndexForName(captureName) {
+    return this.captureNames.indexOf(captureName);
+  }
+  /** Check if a given pattern within a query has a single root node. */
+  isPatternRooted(patternIndex) {
+    return C._ts_query_is_pattern_rooted(this[0], patternIndex) === 1;
+  }
+  /** Check if a given pattern within a query has a single root node. */
+  isPatternNonLocal(patternIndex) {
+    return C._ts_query_is_pattern_non_local(this[0], patternIndex) === 1;
+  }
+  /**
+   * Check if the step at the given index in the query's source is 'definite'.
+   *
+   * A query step is 'definite' if its parent pattern will be guaranteed to
+   * match successfully once it reaches the step.
+   */
+  isPatternGuaranteedAtStep(index) {
+    const byteOffset = C.lengthBytesUTF8(this.source.slice(0, index));
+    return C._ts_query_is_pattern_guaranteed_at_step(this[0], byteOffset) === 1;
+  }
+};
+
+// ../pi/permissions/shell/parse.ts
+var PARSE_TIMEOUT_MS = 1e3;
+var parsers = /* @__PURE__ */ new Map();
+function loadZsh(wasmDir) {
+  let parser = parsers.get(wasmDir);
+  if (!parser) {
+    parser = (async () => {
+      await Parser2.init({ locateFile: (name2) => `${wasmDir}/${name2}` });
+      const zsh = new Parser2();
+      zsh.setLanguage(await Language.load(`${wasmDir}/zsh.wasm`));
+      return zsh;
+    })();
+    parsers.set(wasmDir, parser);
+    parser.catch(() => parsers.delete(wasmDir));
+  }
+  return parser;
+}
+function parse3(parser, src, timeoutMs = PARSE_TIMEOUT_MS) {
+  const start3 = Date.now();
+  const tree = parser.parse(src, null, { progressCallback: () => Date.now() - start3 > timeoutMs });
+  if (!tree) return { ok: false, cause: misparseCause("unparsed", src, 0, src.length, "the parse timed out") };
+  const refusal = misparse(tree.rootNode, src);
+  if (refusal) {
+    tree.delete();
+    return { ok: false, cause: refusal };
+  }
+  return { ok: true, tree };
+}
+function misparseCause(code, src, start3, end, detail) {
+  return cause(code, { range: utf8Range(src, start3, end), ...detail ? { detail } : {} });
+}
+function descendants(root) {
+  const nodes = [];
+  const cursor = root.walk();
+  for (; ; ) {
+    nodes.push(cursor.currentNode);
+    if (cursor.gotoFirstChild()) continue;
+    while (!cursor.gotoNextSibling()) {
+      if (!cursor.gotoParent()) {
+        cursor.delete();
+        return nodes;
+      }
+    }
+  }
+}
+function misparse(root, src) {
+  const nodes = descendants(root);
+  if (root.hasError) {
+    const bad = nodes.find((n) => n.isError || n.isMissing) ?? root;
+    return misparseCause("unparsed", src, bad.startIndex, bad.endIndex);
+  }
+  const glued = nodes.find(isGluedRedirect);
+  if (glued) return misparseCause("redirect", src, glued.startIndex, glued.endIndex, "a redirect glued to a glob or brace");
+  if (/[`\\]/.test(src)) {
+    const literal = literalSpans(nodes);
+    const hidden = hiddenBacktick(nodes, src, literal);
+    if (hidden !== void 0) {
+      return misparseCause("unparsed", src, hidden, hidden + 1, "a backtick substitution the parse does not show");
+    }
+    const continuation = continuationInWord(nodes, src, literal);
+    if (continuation !== void 0) {
+      return misparseCause("unparsed", src, continuation, continuation + 2, "a line continuation inside a word");
+    }
+  }
+  const effect = nodes.find((n) => hasSideEffect(n, src));
+  if (effect) return misparseCause("unparsed", src, effect.startIndex, effect.endIndex, "an expansion that runs code or assigns a parameter");
+  return void 0;
+}
+function isGluedRedirect(node) {
+  if (node.type !== "glob_pattern" && node.type !== "brace_expression") return false;
+  const text = node.text.replace(/<\d*-\d*>/g, "");
+  let quote;
+  for (let i2 = 0; i2 < text.length; i2++) {
+    const c = text[i2];
+    if (quote) {
+      if (c === quote) quote = void 0;
+      else if (c === "\\" && quote === '"') i2++;
+    } else if (c === "\\") i2++;
+    else if (c === "'" || c === '"') quote = c;
+    else if (c === ">" || c === "<") return true;
+  }
+  return false;
+}
+function ascendingCover(spans) {
+  const merged = [];
+  for (const [s, e] of spans) {
+    const last = merged.at(-1);
+    if (last && s <= last[1]) last[1] = Math.max(last[1], e);
+    else merged.push([s, e]);
+  }
+  let k = 0;
+  return (i2) => {
+    while (k < merged.length && merged[k][1] <= i2) k++;
+    return k < merged.length && i2 >= merged[k][0];
+  };
+}
+function isEscaped(src, i2) {
+  let n = 0;
+  while (i2 - n > 0 && src[i2 - n - 1] === "\\") n++;
+  return n % 2 === 1;
+}
+function heredocIsLiteral(body2) {
+  const start3 = body2.parent?.children.find((c) => c.type === "heredoc_start");
+  return start3 !== void 0 && /['"\\]/.test(start3.text);
+}
+function literalSpans(nodes) {
+  return nodes.filter(
+    (n) => n.type === "raw_string" || n.type === "ansi_c_string" || n.type === "comment" || n.type === "heredoc_body" && heredocIsLiteral(n)
+  ).map((n) => [n.startIndex, n.endIndex]);
+}
+function hiddenBacktick(nodes, src, literal) {
+  if (!src.includes("`")) return void 0;
+  const delimiters = /* @__PURE__ */ new Set();
+  const bodies = [];
+  for (const n of nodes) {
+    if (n.type === "command_substitution" && src[n.startIndex] === "`") {
+      delimiters.add(n.startIndex);
+      delimiters.add(n.endIndex - 1);
+      bodies.push([n.startIndex + 1, n.endIndex - 1]);
+    }
+  }
+  const inBody = ascendingCover(bodies);
+  const inLiteral = ascendingCover(literal);
+  for (let i2 = src.indexOf("`"); i2 >= 0; i2 = src.indexOf("`", i2 + 1)) {
+    if (inBody(i2)) return i2;
+    if (!delimiters.has(i2) && !inLiteral(i2) && !isEscaped(src, i2)) return i2;
+  }
+  return void 0;
+}
+function continuationInWord(nodes, src, literal) {
+  if (!src.includes("\\\n")) return void 0;
+  const inLiteral = ascendingCover(literal);
+  const inQuoted = ascendingCover(
+    nodes.filter((n) => n.type === "string_content" || n.type === "heredoc_body").map((n) => [n.startIndex, n.endIndex])
+  );
+  for (let i2 = src.indexOf("\\\n"); i2 >= 0; i2 = src.indexOf("\\\n", i2 + 1)) {
+    if (i2 > 0 && (!/[\s|&;]/.test(src[i2 - 1]) || isEscaped(src, i2 - 1)) && !isEscaped(src, i2) && !inLiteral(i2) && !inQuoted(i2)) return i2;
+  }
+  return void 0;
+}
+function subscriptReadsValue2(node, src) {
+  let open;
+  for (const child of node.children) {
+    if (child.type === "[" && !child.isNamed) open = child.endIndex;
+    else if (child.type === "]" && !child.isNamed && open !== void 0) {
+      if (readsValue(src.slice(open, child.startIndex))) return true;
+      open = void 0;
+    }
+  }
+  return false;
+}
+var ARITHMETIC_TEST_OPERATORS = /* @__PURE__ */ new Set(["-eq", "-ne", "-lt", "-le", "-gt", "-ge"]);
+function comparisonReadsValue(node) {
+  let test = node.parent;
+  while (test && test.type !== "test_command") test = test.parent;
+  if (test?.child(0)?.type !== "[[") return false;
+  let arithmetic = false;
+  let reads = false;
+  for (const child of node.children) {
+    if (child.type === "test_operator") arithmetic = ARITHMETIC_TEST_OPERATORS.has(child.text);
+    else if (child.isNamed && readsValue(child.text)) reads = true;
+  }
+  return arithmetic && reads;
+}
+var SIDE_EFFECT_SYNTAX = {
+  // `e` re-expands the value, `P` reads it as a parameter name (whose subscript
+  // runs substitutions), `#`/`l`/`r`/`I` evaluate arithmetic, and `%`
+  // prompt-expands, which runs substitutions under PROMPT_SUBST.
+  expansion_flags: (n) => /[ePlrI#%]/.test(n.text),
+  // `+cmd`, `e…` and `oe…` run code, `[…]` evaluates arithmetic, and zsh
+  // substitutes a `$` or backtick in an argument (`P:…:`, `:s/…/…/`).
+  zsh_glob_qualifier: (n) => /[e[$`]|\+[A-Za-z_]/.test(n.text),
+  // `~` (GLOB_SUBST) applies glob qualifiers in the value, code-running ones included.
+  expansion_style: (n) => n.text.includes("~"),
+  arithmetic_expansion: (n) => readsValue(n.text.slice(1)),
+  expansion_substring: (n) => ["offset", "length"].some((field) => {
+    const part = n.childForFieldName(field);
+    return part !== null && readsValue(part.text);
+  }),
+  // An element's `[key]=` index, which the grammar parses as a glob.
+  array: (n) => n.children.some((c) => {
+    const key = /^\[(.*?)\]=/.exec(c.text)?.[1];
+    return key !== void 0 && readsValue(key);
+  }),
+  binary_expression: comparisonReadsValue,
+  // `[[ -v name[sub] ]]` evaluates the subscript as arithmetic, `[[ -t fd ]]` the operand.
+  unary_expression: (n) => {
+    const operands = n.namedChildren.filter((c) => c.type !== "test_operator");
+    if (n.child(0)?.text === "-t") return operands.some((c) => readsValue(c.text));
+    return n.child(0)?.text === "-v" && operands.some((c) => readsValue(/\[(.*)\]/s.exec(c.text)?.[1] ?? ""));
+  },
+  // `=`, `:=` and `::=` assign the parameter, and the name may be one that
+  // changes execution (`${path::=…}`).
+  expansion_default: (n) => n.children.some((c) => c.type === "=" || c.type === ":=" || c.type === "::=")
+};
+function hasSideEffect(node, src) {
+  const t = node.type;
+  if (SIDE_EFFECT_SYNTAX[t]?.(node)) return true;
+  return (t === "subscript" || t === "variable_ref" || t.startsWith("expansion")) && subscriptReadsValue2(node, src);
+}
+
+// ../pi/permissions/shell/words.ts
+import { homedir as homedir3 } from "node:os";
+function isSafeLiteral(text) {
+  return /^[\w\-./=:+@,]+$/.test(text);
+}
+function deliver(node, env, arithmeticStatic = false) {
+  const known = knownValue(node, env);
+  if (known !== void 0) return { text: known, knowledge: "static" };
+  const lead = leadingWord(node);
+  if (lead !== void 0 && (/^~(?![/]|$)/.test(lead) || /^=./.test(lead))) return { text: node.text, knowledge: "dynamic" };
+  const t = node.type;
+  if (t === "concatenation") {
+    const joined = resolvedConcatenation(node, env);
+    if (joined !== void 0) return { text: joined, knowledge: "static" };
+  }
+  if (t === "arithmetic_expansion" || t === "string" || t === "concatenation" || DYNAMIC_TYPES.has(t)) {
+    if (isDynamic(node, arithmeticStatic)) {
+      return { text: node.text, knowledge: t === "string" && isSingleWord(node) ? "single" : "dynamic" };
+    }
+    if (node.descendantsOfType("arithmetic_expansion").length > 0) return { text: node.text, knowledge: "static" };
+  }
+  const text = literalText(node);
+  return text === void 0 ? void 0 : { text, knowledge: "static" };
+}
+var DYNAMIC_TYPES = /* @__PURE__ */ new Set([
+  "glob_pattern",
+  "brace_expression",
+  "variable_ref",
+  "simple_expansion",
+  "expansion",
+  "command_substitution",
+  "process_substitution"
+]);
+function isDynamic(node, arithmeticStatic) {
+  const t = node.type;
+  if (t === "arithmetic_expansion") return !arithmeticStatic;
+  if (DYNAMIC_TYPES.has(t)) return true;
+  if (t === "string") {
+    return node.namedChildren.some((c) => !(c.type === "string_content" || c.type === "arithmetic_expansion" && arithmeticStatic));
+  }
+  if (t === "concatenation") return node.namedChildren.some((c) => isDynamic(c, arithmeticStatic));
+  return false;
+}
+function literalText(node, leading = true) {
+  switch (node.type) {
+    case "word":
+      return leading && /^~(\/|$)/.test(node.text) ? homedir3() + unescapeUnquoted(node.text.slice(1)) : unescapeUnquoted(node.text);
+    case "number":
+      return node.text;
+    case "raw_string":
+      return node.text.slice(1, -1);
+    case "ansi_c_string":
+      return ansiCText(node.text);
+    case "string":
+      return isStaticString(node) ? staticStringText(node) : void 0;
+    case "concatenation": {
+      let text = "";
+      for (const [i2, part] of node.namedChildren.entries()) {
+        const partText = literalText(part, i2 === 0);
+        if (partText === void 0) return void 0;
+        text += partText;
+      }
+      return text;
+    }
+    default:
+      return void 0;
+  }
+}
+function leadingWord(node) {
+  const first = node.type === "concatenation" ? node.namedChild(0) : node;
+  return first?.type === "word" && first.startIndex === node.startIndex ? first.text : void 0;
+}
+function plainVariableName(node) {
+  const t = node.type;
+  if (t === "variable_ref" || t === "expansion" || t === "simple_expansion") {
+    const only = node.namedChildCount === 1 ? node.namedChild(0) : null;
+    return only?.type === "simple_variable_name" ? only.text : void 0;
+  }
+  if (t === "string" && node.namedChildCount === 1) return plainVariableName(node.namedChild(0));
+  return void 0;
+}
+function knownValue(node, env) {
+  const name2 = plainVariableName(node);
+  return name2 === void 0 ? void 0 : env.get(name2);
+}
+function resolvedConcatenation(node, env) {
+  let text = "";
+  for (const [i2, part] of node.namedChildren.entries()) {
+    const partText = literalText(part, i2 === 0) ?? knownValue(part, env);
+    if (partText === void 0 || !isSafeLiteral(partText)) return void 0;
+    text += partText;
+  }
+  return text;
+}
+function isSingleWord(node) {
+  if (!node.text.startsWith('"')) return false;
+  const first = node.namedChildren.find((c) => c.type !== "string_content");
+  if (!first) return false;
+  if (!node.namedChildren.every((c) => c.type === "string_content" || plainVariableName(c) !== void 0)) return false;
+  const prefix = unescapeDoubleQuoted(node.text.slice(1, first.startIndex - node.startIndex));
+  return prefix !== "" && !prefix.startsWith("-");
+}
+function unescapeUnquoted(text) {
+  return text.replace(/\\([\s\S])/g, (_, c) => c === "\n" ? "" : c);
+}
+function unescapeDoubleQuoted(text) {
+  return text.replace(/\\([\s\S])/g, (_, c) => c === "\n" ? "" : /[$`"\\]/.test(c) ? c : `\\${c}`);
+}
+function isStaticString(node) {
+  return node.namedChildren.every((c) => c.type === "string_content");
+}
+function staticStringText(node) {
+  const text = node.text;
+  if (text.length < 2 || !text.startsWith('"') || !text.endsWith('"')) return void 0;
+  let gapStart = 1;
+  for (const child of node.namedChildren) {
+    const start3 = child.startIndex - node.startIndex;
+    if (!/^[$\s]*$/.test(text.slice(gapStart, start3))) return void 0;
+    gapStart = child.endIndex - node.startIndex;
+  }
+  if (!/^[$\s]*$/.test(text.slice(gapStart, -1))) return void 0;
+  return unescapeDoubleQuoted(text.slice(1, -1));
+}
+var ANSI_C_ESCAPES = {
+  a: "\x07",
+  b: "\b",
+  e: "\x1B",
+  E: "\x1B",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "	",
+  v: "\v",
+  "\\": "\\",
+  "'": "'",
+  '"': '"',
+  "?": "?"
+};
+function ansiCText(text) {
+  const body2 = text.slice(2, -1);
+  let out2 = "";
+  for (let i2 = 0; i2 < body2.length; ) {
+    if (body2[i2] !== "\\") {
+      out2 += body2[i2++];
+      continue;
+    }
+    const rest = body2.slice(i2 + 1);
+    const single = ANSI_C_ESCAPES[rest[0] ?? ""];
+    const octal = /^[0-7]{1,3}/.exec(rest)?.[0];
+    const hex = /^x([0-9A-Fa-f]{1,2})/.exec(rest)?.[1];
+    if (single !== void 0) {
+      out2 += single;
+      i2 += 2;
+    } else if (octal !== void 0) {
+      out2 += String.fromCharCode(Number.parseInt(octal, 8) % 256);
+      i2 += 1 + octal.length;
+    } else if (hex !== void 0) {
+      out2 += String.fromCharCode(Number.parseInt(hex, 16));
+      i2 += 2 + hex.length;
+    } else {
+      return void 0;
+    }
+  }
+  return out2.includes("\0") ? void 0 : out2;
+}
+
+// ../pi/permissions/shell/redirect.ts
+var WRITE_OPERATORS = /* @__PURE__ */ new Set([">", ">>", ">|", ">>|", "&>", "&>|", "&>>", "&>>|", "<>", ">&"]);
+var DESCRIPTOR_OPERATORS = /* @__PURE__ */ new Set([">&", "<&"]);
+var UNMODELLED = { kind: "unmodelled" };
+function classifyRedirect(node, env) {
+  if (node.type === "herestring_redirect" || node.type === "heredoc_redirect") return { kind: "safe" };
+  if (node.type !== "file_redirect") return UNMODELLED;
+  const operator = node.children.find((c) => !c.isNamed)?.type;
+  const targets = node.childrenForFieldName("destination");
+  if (operator === ">&-" || operator === "<&-") return targets.length === 0 ? { kind: "safe" } : UNMODELLED;
+  if (operator === void 0 || targets.length !== 1) return UNMODELLED;
+  const target = targets[0];
+  if (DESCRIPTOR_OPERATORS.has(operator) && (target.type === "number" || target.type === "file_descriptor")) return { kind: "safe" };
+  const word = deliver(target, env);
+  const path = word?.knowledge === "static" ? word.text : void 0;
+  if (operator === "<") return path === void 0 ? { kind: "read" } : { kind: "read", path };
+  if (!WRITE_OPERATORS.has(operator) || path === void 0) return UNMODELLED;
+  if (path === "/dev/null") return { kind: "safe" };
+  return { kind: "write", path, truncate: operator === ">" };
+}
+
+// ../pi/permissions/shell/redirected.ts
+var LOOSER_THAN_PIPE = /* @__PURE__ */ new Set(["list", "negated_command"]);
+function chainElements(node, op) {
+  const elements = [];
+  for (const child of node.children) {
+    if (!child.isNamed) {
+      if (child.type !== op) return void 0;
+    } else if (child.type === node.type) {
+      const inner2 = chainElements(child, op);
+      if (!inner2) return void 0;
+      elements.push(...inner2);
+    } else if (child.type === "comment" || op === "|" && child.type === "list") {
+      return void 0;
+    } else {
+      elements.push(child);
+    }
+  }
+  return elements;
+}
+function destinations(redirect) {
+  return redirect.childrenForFieldName("destination");
+}
+function redirectedParts(node) {
+  const parts2 = { body: node.childForFieldName("body") ?? void 0, redirects: [], words: [], rest: [], restOp: void 0 };
+  const addFileRedirect = (fr) => {
+    parts2.redirects.push(fr);
+    parts2.words.push(...destinations(fr).slice(1));
+  };
+  const addHeredocLine = (hr) => {
+    let op;
+    for (const [i2, child] of hr.children.entries()) {
+      const field = hr.fieldNameForChild(i2);
+      const t = child.type;
+      if (field === "operator") {
+        op = t;
+      } else if (!child.isNamed || field === "descriptor" || t === "heredoc_start" || t === "heredoc_body" || t === "heredoc_end") {
+      } else if (field === "argument") {
+        parts2.words.push(child);
+      } else if (t === "file_redirect") {
+        addFileRedirect(child);
+      } else if (t === "herestring_redirect") {
+        parts2.redirects.push(child);
+      } else if (field === "right" || t === "pipeline") {
+        if (child.endPosition.row !== hr.startPosition.row || parts2.rest.length > 0 || field === "right" && op === void 0) return false;
+        const restOp = field === "right" ? op : "|";
+        if (restOp !== "&&" && restOp !== "||" && restOp !== "|") return false;
+        const chainType = field === "right" ? "list" : "pipeline";
+        const chain = t === chainType ? chainElements(child, restOp) : [child];
+        if (!chain || restOp === "|" && parts2.body && LOOSER_THAN_PIPE.has(parts2.body.type)) return false;
+        parts2.restOp = restOp;
+        parts2.rest = chain;
+      } else {
+        return false;
+      }
+    }
+    return true;
+  };
+  for (const r of node.childrenForFieldName("redirect")) {
+    if (r.type === "file_redirect") addFileRedirect(r);
+    else parts2.redirects.push(r);
+    if (r.type === "heredoc_redirect" && !addHeredocLine(r)) return void 0;
+  }
+  return parts2;
+}
+function heredocText(hr, src) {
+  const body2 = hr.children.find((c) => c.type === "heredoc_body");
+  const end = hr.children.find((c) => c.type === "heredoc_end");
+  if (!body2 || !end) return { text: "", dynamic: false };
+  return { text: src.slice(body2.startIndex, end.startIndex), dynamic: body2.namedChildCount > 0 };
+}
+
+// ../pi/permissions/shell/walk.ts
+var NESTED_MAX_DEPTH = 3;
+var FOR_UNROLL_CAP = 64;
+var MAX_CWDS = 8;
+var MAX_STEPS = 5e4;
+var XARGS_STDIN = "$__xargs_stdin";
+var DYNAMIC_ASK = "a word in it has no value until it runs, and may match an ask or deny rule";
+function leafKey(leaf) {
+  return JSON.stringify([leaf.name, ...leaf.words.flatMap((w) => [w.text, w.knowledge])]);
+}
+function analyse(src, options) {
+  if (src.trim() === "") return { leaves: [], effects: [], refusals: [cause("unparsed", { detail: "an empty command" })] };
+  const parsed = parse3(options.parser, src);
+  if (!parsed.ok) return { leaves: [], effects: [], refusals: [parsed.cause] };
+  try {
+    const shadowed = /* @__PURE__ */ new Set();
+    const memo = /* @__PURE__ */ new Map();
+    for (; ; ) {
+      const n = shadowed.size;
+      const walker = new Walker(options, shadowed, memo, src);
+      const frame = { src, place: { offset: 0, clip: [0, src.length] }, depth: 0, readCode: false, readFiles: true };
+      const start3 = options.cwd === void 0 ? void 0 : [posix5.normalize(options.cwd)];
+      walker.sequence(parsed.tree.rootNode, frame, newScope(), start3);
+      if (shadowed.size === n) return walker.analysis();
+    }
+  } finally {
+    parsed.tree.delete();
+  }
+}
+function newScope(env, forBudget = FOR_UNROLL_CAP) {
+  return { env: new Map(env), funcs: /* @__PURE__ */ new Map(), forBudget };
+}
+var isStatic3 = (w) => w.knowledge === "static";
+function union(...sets) {
+  const dirs = /* @__PURE__ */ new Set();
+  for (const set of sets) {
+    if (set === void 0) return void 0;
+    for (const d of set) dirs.add(d);
+  }
+  return dirs.size > MAX_CWDS ? void 0 : [...dirs];
+}
+function sameCwds(a, b) {
+  if (a === void 0 || b === void 0) return a === b;
+  return a.length === b.length && a.every((d) => b.includes(d));
+}
+function enter(before, target) {
+  if (target === false) return void 0;
+  if (target.startsWith("/")) return [target];
+  if (before === void 0) return void 0;
+  return union(before.map((d) => posix5.normalize(posix5.join(d, target))));
+}
+var DIR_CHANGERS = /* @__PURE__ */ new Set(["cd", "chdir", "pushd", "popd"]);
+var SAME_SHELL_PREFIXES = /* @__PURE__ */ new Set(["builtin", "exec", "noglob", "nocorrect", "time"]);
+var SUBSHELL_TYPES = /* @__PURE__ */ new Set(["subshell", "command_substitution", "process_substitution"]);
+function substitutionsIn(node) {
+  if (SUBSHELL_TYPES.has(node.type) && node.type !== "subshell") return [node];
+  return node.namedChildren.flatMap(substitutionsIn);
+}
+function openedPath(word) {
+  return isStatic3(word) && word.text.startsWith("~") ? `./${word.text}` : word.text;
+}
+function functionNames(node) {
+  const nodes = node.childrenForFieldName("name");
+  if (nodes.length === 0 || nodes.some((n) => n.type !== "word")) return void 0;
+  return nodes.map((n) => n.text.replace(/\\([\s\S])/g, "$1"));
+}
+var Walker = class _Walker {
+  results = { leaves: /* @__PURE__ */ new Map(), effects: /* @__PURE__ */ new Map(), refusals: /* @__PURE__ */ new Map() };
+  /** Something that may have changed files has run: no code is read from disk. */
+  taint = false;
+  /** The bytes that writes earlier in the command leave in each resolved path, false when not known. */
+  written = /* @__PURE__ */ new Map();
+  options;
+  /** Function names that a definition with an unsafe body redefines, for the whole command. */
+  shadowed;
+  memo;
+  /** Statements visited, shared with the walks of function bodies. */
+  budget;
+  /** The top-level source, which every range indexes. */
+  top;
+  constructor(options, shadowed, memo, top, budget = { steps: 0 }) {
+    this.options = options;
+    this.budget = budget;
+    this.shadowed = shadowed;
+    this.memo = memo;
+    this.top = top;
+  }
+  analysis() {
+    return {
+      leaves: [...this.results.leaves.values()],
+      effects: [...this.results.effects.values()],
+      refusals: [...this.results.refusals.values()]
+    };
+  }
+  // ── Results ────────────────────────────────────────────────────────────────
+  /** The place of a node in the top-level source. */
+  range(node, frame) {
+    const place = frame.place;
+    if ("range" in place) return place.range;
+    const clip = (i2) => Math.min(Math.max(place.offset + i2, place.clip[0]), place.clip[1]);
+    return utf8Range(this.top, clip(node.startIndex), clip(node.endIndex));
+  }
+  /** Records a refusal at a node. Equal refusals are recorded once. */
+  refuse(code, node, frame, detail, subject) {
+    const c = cause(code, { range: this.range(node, frame), ...detail ? { detail } : {}, ...subject ? { subject } : {} });
+    this.results.refusals.set(JSON.stringify([c.code, c.range, c.detail, c.subject]), c);
+  }
+  /** Records an effect on `path` from each of `cwds`. A relative path stays as written when the cwds are unknown. */
+  effect(kind, path, cwds) {
+    const paths = path.startsWith("/") ? [posix5.normalize(path)] : cwds === void 0 ? [path] : cwds.map((d) => posix5.join(d, path));
+    for (const p of paths) this.results.effects.set(`${kind}\0${p}`, { kind, path: p });
+  }
+  /**
+   * The canonical form of a path: the parent resolved by the file system, the
+   * last component as written. Undefined for a relative path with no cwd.
+   */
+  resolve(path, cwd) {
+    if (!path.startsWith("/")) {
+      if (cwd === void 0) return void 0;
+      path = posix5.join(cwd, path);
+    }
+    const base = posix5.basename(path);
+    const parent = posix5.dirname(path);
+    if (base === "" || base === "." || base === "..") return this.options.fs.realpath(path) ?? posix5.normalize(path);
+    const real = this.options.fs.realpath(parent);
+    return real === void 0 ? posix5.normalize(path) : posix5.join(real, base);
+  }
+  /** Records that `paths` hold `content` after this point; a second write, or a write under several cwds, holds bytes that are not known. */
+  recordWrites(paths, content, cwds) {
+    for (const path of paths) {
+      const keys = path.startsWith("/") ? [this.resolve(path, void 0)] : cwds === void 0 ? [] : cwds.map((d) => this.resolve(path, d));
+      for (const key of keys) {
+        if (key === void 0) continue;
+        this.written.set(key, keys.length === 1 && !this.written.has(key) && content !== void 0 ? content : false);
+      }
+    }
+  }
+  // ── Statements ─────────────────────────────────────────────────────────────
+  /**
+   * Walks statements in order (`program`, `list`, a brace group, a `do_group`),
+   * with the operators between them. A sequence with a background statement
+   * runs unordered.
+   */
+  sequence(node, frame, scope, cwds) {
+    const once = () => {
+      let ok = cwds;
+      let fail = cwds;
+      let op;
+      let first = true;
+      for (const child of node.children) {
+        if (!child.isNamed) {
+          op = child.type;
+          continue;
+        }
+        if (child.type === "comment") continue;
+        const from = first ? cwds : op === "&&" ? ok : op === "||" ? fail : union(ok, fail);
+        let exit = this.statement(child, frame, scope, from);
+        if (isBackground(child)) exit = { ok: from, fail: from };
+        if (first || op !== "&&" && op !== "||") [ok, fail] = [exit.ok, exit.fail];
+        else if (op === "&&") [ok, fail] = [exit.ok, union(fail, exit.fail)];
+        else [ok, fail] = [union(ok, exit.ok), exit.fail];
+        first = false;
+        op = void 0;
+        updateEnv(scope, child, this.shadowed);
+      }
+      return { ok, fail };
+    };
+    return node.namedChildren.some(isBackground) ? this.unordered(once) : once();
+  }
+  /**
+   * Walks statements that may run after a write that the walk reaches later:
+   * loop iterations, pipeline elements, a background statement and the ones
+   * after it. When the first walk sets the taint, they are walked again with
+   * the taint set from the start.
+   */
+  unordered(once) {
+    const tainted = this.taint;
+    const result = once();
+    return tainted || !this.taint ? result : once();
+  }
+  /**
+   * Walks one statement. Each statement counts toward `MAX_STEPS`. A node type
+   * that the walk does not model is refused, and the commands in it are still
+   * walked.
+   */
+  statement(node, frame, scope, cwds) {
+    if (++this.budget.steps > MAX_STEPS) {
+      this.refuse("structure", node, frame, "a command too large to check");
+      return { ok: void 0, fail: void 0 };
+    }
+    const same = { ok: cwds, fail: cwds };
+    if (node.type === "declaration_command" && this.isPlainExport(node)) {
+      for (const child of node.namedChildren) if (child.type === "variable_assignment") this.assignment(child, frame, scope, cwds);
+      return same;
+    }
+    switch (node.type) {
+      case "command":
+        return this.command(node, frame, scope, cwds);
+      case "redirected_statement":
+        return this.redirected(node, frame, scope, cwds);
+      case "variable_assignment":
+        this.assignment(node, frame, scope, cwds);
+        return same;
+      case "variable_assignments":
+        for (const child of node.namedChildren) this.statement(child, frame, scope, cwds);
+        return same;
+      case "function_definition":
+        return this.functionDefinition(node, frame, scope, cwds);
+      case "list":
+      case "compound_statement":
+        return this.sequence(node, frame, inner(scope), cwds);
+      case "subshell":
+        this.sequence(node, frame, inner(scope), cwds);
+        return same;
+      case "negated_command": {
+        const exit = this.sequence(node, frame, inner(scope), cwds);
+        return { ok: exit.fail, fail: exit.ok };
+      }
+      case "pipeline":
+        return this.pipeline(
+          node.namedChildren.filter((c) => c.type !== "comment"),
+          frame,
+          scope,
+          cwds
+        );
+      case "test_command":
+        this.substitutions(node, frame, scope, cwds);
+        return same;
+      case "if_statement": {
+        const after = this.ifStatement(node, frame, scope, cwds);
+        return { ok: after, fail: after };
+      }
+      case "case_statement": {
+        const after = this.caseStatement(node, frame, scope, cwds);
+        return { ok: after, fail: after };
+      }
+      case "for_statement":
+        return this.loop(node, cwds, (start3) => this.forStatement(node, frame, scope, start3));
+      case "while_statement":
+        return this.loop(node, cwds, (start3) => this.whileStatement(node, frame, scope, start3));
+      default:
+        this.refuse("structure", node, frame, `a ${node.type.replaceAll("_", " ")}`);
+        for (const part of runnableParts(node)) {
+          if (SUBSHELL_TYPES.has(part.type)) this.sequence(part, frame, inner(scope), void 0);
+          else this.statement(part, frame, inner(scope), void 0);
+        }
+        return { ok: void 0, fail: void 0 };
+    }
+  }
+  /**
+   * Walks a loop from `cwds`. When the body may change directory, walks it
+   * once from unknown cwds. When the body ends in other cwds than it started
+   * from, walks it again from unknown cwds, and the cwds after the loop are
+   * unknown.
+   */
+  loop(node, cwds, walk) {
+    const unknown = { ok: void 0, fail: void 0 };
+    if (changesDir(node)) {
+      this.unordered(() => walk(void 0));
+      return unknown;
+    }
+    const end = this.unordered(() => walk(cwds));
+    if (sameCwds(end, cwds)) return { ok: cwds, fail: cwds };
+    this.unordered(() => walk(void 0));
+    return unknown;
+  }
+  /** Walks the elements of a pipeline, each from `cwds`. */
+  pipeline(elements, frame, scope, cwds) {
+    return this.unordered(() => {
+      let exit = { ok: cwds, fail: cwds };
+      for (const element of elements) exit = this.statement(element, frame, inner(scope), cwds);
+      return { ok: union(cwds, exit.ok), fail: union(cwds, exit.fail) };
+    });
+  }
+  /** Walks every substitution in a subtree. Their output is data; their commands run. */
+  substitutions(node, frame, scope, cwds) {
+    for (const s of substitutionsIn(node)) this.sequence(s, frame, inner(scope), cwds);
+  }
+  /**
+   * Walks an `if` statement. The bindings of a condition reach its branch and
+   * every later clause.
+   *
+   * Returns:
+   *     The cwds after any branch, and after the last condition fails when
+   *     there is no `else`.
+   */
+  ifStatement(node, frame, scope, cwds) {
+    const split = (n) => {
+      const condition2 = [];
+      const body3 = [];
+      const clauses2 = [];
+      let part = condition2;
+      for (const child of n.children) {
+        if (child.type === "then") part = body3;
+        else if (child.type === "elif_clause" || child.type === "else_clause") clauses2.push(child);
+        else part.push(child);
+      }
+      return { condition: condition2, body: body3, clauses: clauses2 };
+    };
+    let reached = inner(scope);
+    const run3 = (nodes, start3, into) => this.sequenceOf(nodes, frame, into, start3);
+    const { condition, body: body2, clauses } = split(node);
+    const cond = run3(condition, cwds, reached);
+    let after = union(...Object.values(run3(body2, cond.ok, inner(reached))));
+    let failure = cond.fail;
+    let hasElse = false;
+    for (const clause of clauses) {
+      if (clause.type === "else_clause") {
+        hasElse = true;
+        after = union(after, ...Object.values(run3(clause.children, failure, inner(reached))));
+      } else {
+        const c = split(clause);
+        reached = inner(reached);
+        const e = run3(c.condition, failure, reached);
+        after = union(after, ...Object.values(run3(c.body, e.ok, inner(reached))));
+        failure = e.fail;
+      }
+    }
+    return hasElse ? after : union(after, failure);
+  }
+  /**
+   * Walks statement nodes in order, each from the union of the cwds after the
+   * previous statement's success and failure. For the parts of an `if`,
+   * `case` or `while` that keywords separate.
+   */
+  sequenceOf(nodes, frame, scope, cwds) {
+    const statements = nodes.filter((n) => n.isNamed && n.type !== "comment");
+    let exit = { ok: cwds, fail: cwds };
+    for (const s of statements) {
+      exit = this.statement(s, frame, scope, union(exit.ok, exit.fail));
+      updateEnv(scope, s, this.shadowed);
+    }
+    return exit;
+  }
+  /** Walks a `case` statement: the substitutions of the value and the patterns, and each item's body. Returns the cwds after any body or none. */
+  caseStatement(node, frame, scope, cwds) {
+    let after = cwds;
+    for (const [i2, child] of node.children.entries()) {
+      if (node.fieldNameForChild(i2) === "value") {
+        this.substitutions(child, frame, scope, cwds);
+      } else if (child.type === "case_item") {
+        const body2 = [];
+        for (const [j, part] of child.children.entries()) {
+          const field = child.fieldNameForChild(j);
+          if (field === "value") this.substitutions(part, frame, scope, cwds);
+          else if (field !== "termination" && field !== "fallthrough") body2.push(part);
+        }
+        after = union(after, ...Object.values(this.sequenceOf(body2, frame, inner(scope), after)));
+      } else if (child.isNamed && child.type !== "comment") {
+        this.refuse("structure", child, frame, "an unknown part of a case statement");
+      }
+    }
+    return after;
+  }
+  /**
+   * Walks a `for` body. A loop over at most `forBudget` literal values is
+   * unrolled: the body is walked once for each value.
+   *
+   * Returns:
+   *     The cwds after the last iteration when the loop is unrolled, else
+   *     after one iteration.
+   */
+  forStatement(node, frame, scope, cwds) {
+    const variable = node.childForFieldName("variable");
+    const body2 = node.childForFieldName("body");
+    const items = node.childrenForFieldName("value").filter((c) => c.isNamed);
+    const name2 = variable?.text;
+    if (!body2 || name2 === void 0 || !isSafeVarName(name2)) {
+      this.refuse("structure", variable ?? node, frame, "a loop variable that may change what runs");
+      this.substitutions(node, frame, scope, cwds);
+      return void 0;
+    }
+    const values = items.map((item) => deliver(item, scope.env));
+    const literal = values.every((w) => w !== void 0 && isStatic3(w) && isSafeLiteral(w.text));
+    if (/^\w+$/.test(name2) && items.length > 0 && literal && values.length <= scope.forBudget) {
+      const budget = Math.max(1, Math.floor(scope.forBudget / values.length));
+      let end = cwds;
+      for (const v of values) {
+        const seeded = newScope(void 0, budget);
+        seeded.env.set(name2, v.text);
+        const exit2 = this.sequence(body2, frame, seeded, end);
+        end = union(exit2.ok, exit2.fail);
+      }
+      return end;
+    }
+    for (const item of items) this.substitutions(item, frame, scope, cwds);
+    const exit = this.sequence(body2, frame, newScope(void 0, scope.forBudget), cwds);
+    return union(exit.ok, exit.fail);
+  }
+  /** Walks a `while` loop: the condition, then the body from the condition's success. Returns the cwds after the condition fails or the body ends. */
+  whileStatement(node, frame, scope, cwds) {
+    const condition = node.childrenForFieldName("condition").filter((c) => c.isNamed);
+    const body2 = node.childForFieldName("body");
+    if (condition.length === 0 || !body2) {
+      this.refuse("structure", node, frame, "a loop without a condition or body");
+      this.substitutions(node, frame, scope, cwds);
+      return void 0;
+    }
+    const cond = this.sequenceOf(condition, frame, newScope(void 0, scope.forBudget), cwds);
+    const exit = this.sequence(body2, frame, newScope(void 0, scope.forBudget), cond.ok);
+    return union(cond.fail, exit.ok, exit.fail);
+  }
+  /**
+   * Whether a declaration command is `export` with no options, whose every
+   * argument is an assignment or a safe variable name: it sets and exports
+   * variables, as the assignments alone would, and runs nothing else.
+   */
+  isPlainExport(node) {
+    if (node.child(0)?.text !== "export") return false;
+    return node.namedChildren.every((c) => c.type === "variable_assignment" || c.type === "word" && isSafeVarName(c.text));
+  }
+  /** Walks an assignment statement: refuses a name that may change what runs, and walks the substitutions of the value. */
+  assignment(node, frame, scope, cwds) {
+    const name2 = node.childForFieldName("name");
+    if (!name2 || !isSafeVarName(name2.text)) this.refuse("structure", node, frame, "an assignment to a variable that may change what runs");
+    const value = node.childForFieldName("value");
+    if (value) this.substitutions(value, frame, scope, cwds);
+  }
+  /**
+   * Walks a function definition. Defining a named function runs nothing: its
+   * body is walked separately, and decides how a later call is judged. A clean body
+   * (no refusal, no effect, no unsafe redirect on the definition) records the
+   * name in the sequence; any other body shadows the name for the whole
+   * command. An anonymous function runs at once, in the current shell.
+   */
+  functionDefinition(node, frame, scope, cwds) {
+    const body2 = node.childForFieldName("body");
+    if (node.childrenForFieldName("name").length === 0) {
+      if (!body2) return { ok: void 0, fail: void 0 };
+      const writes = node.childrenForFieldName("redirect").flatMap((r) => this.redirect(r, frame, scope, cwds) ?? []);
+      this.recordWrites(
+        writes.map((w) => w.path),
+        void 0,
+        cwds
+      );
+      const exit = this.sequence(body2, frame, inner(scope), cwds);
+      this.addWrites(writes, cwds);
+      return exit;
+    }
+    const names = functionNames(node);
+    if (!names || names.some(runsWithoutCall)) {
+      this.refuse("structure", node, frame, "a function that zsh calls by its name, or a name that is not a word");
+      return { ok: cwds, fail: cwds };
+    }
+    const scratch = new _Walker(this.options, this.shadowed, this.memo, this.top, this.budget);
+    scratch.taint = true;
+    const bodyFrame = { ...frame, readFiles: false };
+    if (body2) scratch.sequence(body2, bodyFrame, newScope(), void 0);
+    const redirectsSafe = node.childrenForFieldName("redirect").every((r) => {
+      const kind = classifyRedirect(r, scope.env).kind;
+      return kind === "safe" || kind === "read";
+    });
+    const result = scratch.analysis();
+    const clean = body2 !== null && redirectsSafe && result.refusals.length === 0 && result.effects.length === 0;
+    for (const name2 of names) {
+      if (clean) scope.funcs.set(name2, { readOnly: result.leaves.every((l) => l.class.readOnly) });
+      else this.shadowed.add(name2);
+    }
+    const after = body2 && changesDir(body2) ? void 0 : cwds;
+    return { ok: after, fail: after };
+  }
+  // ── Redirected statements ──────────────────────────────────────────────────
+  /**
+   * Walks the substitutions of one redirect and refuses an unmodelled one.
+   * Returns the written path and whether the redirect truncates it, or
+   * undefined when it does not write.
+   */
+  redirect(r, frame, scope, cwds) {
+    const expanded = r.type === "heredoc_redirect" ? r.children.filter((c2) => c2.type === "heredoc_body") : [r];
+    for (const e of expanded) this.substitutions(e, frame, scope, cwds);
+    const c = classifyRedirect(r, scope.env);
+    if (c.kind === "unmodelled") this.refuse("redirect", r, frame);
+    return c.kind === "write" ? { path: c.path, truncate: c.truncate } : void 0;
+  }
+  /** Adds a write effect for each written path, and marks the command's files as changed (`taint`) when there is one. */
+  addWrites(writes, cwds) {
+    for (const w of writes) this.effect("write", w.path, cwds);
+    if (writes.length > 0) this.taint = true;
+  }
+  /**
+   * Walks a `redirected_statement` as zsh reads it (`redirectedParts`): the
+   * body with its redirects, then the chain or pipeline that a heredoc's line
+   * continues into. A line that zsh may group otherwise is refused, and the
+   * commands in it are still walked.
+   */
+  redirected(node, frame, scope, cwds) {
+    const parts2 = redirectedParts(node);
+    if (!parts2) {
+      this.refuse("structure", node, frame, "a heredoc line that zsh may group otherwise");
+      for (const part of runnableParts(node)) {
+        if (SUBSHELL_TYPES.has(part.type)) this.sequence(part, frame, inner(scope), void 0);
+        else this.statement(part, frame, inner(scope), void 0);
+      }
+      return { ok: void 0, fail: void 0 };
+    }
+    for (const w of parts2.words) this.refuse("redirect", w, frame, "a word after a redirect target");
+    const once = () => {
+      let exit;
+      const body2 = parts2.body;
+      const kids = body2?.type === "list" ? body2.namedChildren.filter((c) => c.type !== "comment") : [];
+      if (kids.length === 2) {
+        const op = body2.children.find((c) => !c.isNamed && (c.type === "&&" || c.type === "||"))?.type;
+        const left = this.statement(kids[0], frame, scope, cwds);
+        updateEnv(scope, kids[0], this.shadowed);
+        const from = op === "&&" ? left.ok : op === "||" ? left.fail : union(left.ok, left.fail);
+        const e = this.redirectedBody(parts2, kids[1], frame, scope, from);
+        exit = op === "&&" ? { ok: e.ok, fail: union(left.fail, e.fail) } : op === "||" ? { ok: union(left.ok, e.ok), fail: e.fail } : e;
+      } else {
+        exit = this.redirectedBody(parts2, body2, frame, scope, cwds);
+      }
+      if (parts2.restOp === "|") return this.pipeline(parts2.rest, frame, scope, cwds);
+      for (const element of parts2.rest) {
+        if (parts2.restOp === "&&") {
+          const e = this.statement(element, frame, scope, exit.ok);
+          exit = { ok: e.ok, fail: union(exit.fail, e.fail) };
+        } else {
+          const e = this.statement(element, frame, scope, exit.fail);
+          exit = { ok: union(exit.ok, e.ok), fail: e.fail };
+        }
+      }
+      return exit;
+    };
+    return parts2.restOp === "|" ? this.unordered(once) : once();
+  }
+  /**
+   * Walks the redirects of a redirected statement, then `body`, which they
+   * apply to. For `cat > f <<'EOF'`, records the heredoc as the bytes of f.
+   */
+  redirectedBody(parts2, body2, frame, scope, cwds) {
+    const writes = parts2.redirects.flatMap((r) => this.redirect(r, frame, scope, cwds) ?? []);
+    const heredocs = parts2.redirects.filter((r) => r.type === "heredoc_redirect");
+    const only = heredocs.length === 1 && parts2.redirects.length === 2 && writes.length === 1 ? heredocContent(heredocs[0], frame.src) : void 0;
+    const catIsCat = !scope.funcs.has("cat") && !this.shadowed.has("cat");
+    const content = only !== void 0 && catIsCat && writes[0].truncate && parts2.words.length === 0 && parts2.restOp !== "||" && parts2.restOp !== "|" && isBareCat(body2) ? only : void 0;
+    this.recordWrites(
+      writes.map((w) => w.path),
+      content,
+      cwds
+    );
+    const exit = body2 ? this.statement(body2, frame, scope, cwds) : { ok: cwds, fail: cwds };
+    this.addWrites(writes, cwds);
+    return exit;
+  }
+  // ── Commands ───────────────────────────────────────────────────────────────
+  /**
+   * The words of a command's arguments. A substitution argument (`$(…)`,
+   * `"$(…)"`, a quoted string of text and substitutions) runs its commands and
+   * gives one dynamic word; a process substitution gives the static word
+   * `/dev/fd`. Byte-adjacent nodes (`--include=*.{ts,tsx}`) are one dynamic
+   * word. A refused argument gives a dynamic word of its text.
+   *
+   * Returns:
+   *     The words, and the node of each word (the first node of a joined
+   *     word). Undefined when a child is not an argument or a prefix
+   *     assignment.
+   */
+  words(node, frame, scope, cwds) {
+    let broken = false;
+    const words2 = [];
+    const nodes = [];
+    for (const [i2, child] of node.children.entries()) {
+      const field = node.fieldNameForChild(i2);
+      if (!child.isNamed || child.type === "comment" || field === "name") continue;
+      if (child.type === "variable_assignment") {
+        const name2 = child.childForFieldName("name");
+        const value = child.childForFieldName("value");
+        if (!name2 || !isSafeVarName(name2.text)) this.refuse("structure", child, frame, "an assignment to a variable that may change what runs");
+        if (value && substitutionsIn(value).length > 0) {
+          this.refuse("dirty-subst", child, frame, "a substitution in a prefix assignment");
+          this.substitutions(value, frame, scope, cwds);
+        }
+        continue;
+      }
+      if (field !== "argument") {
+        this.refuse("structure", child, frame, `a ${child.type.replaceAll("_", " ")} in a command`);
+        this.substitutions(child, frame, scope, cwds);
+        broken = true;
+        continue;
+      }
+      const subs = substitutionsIn(child);
+      if (subs.length > 0) {
+        for (const s of subs) this.sequence(s, frame, inner(scope), cwds);
+        if (child.type === "process_substitution") words2.push({ text: "/dev/fd", knowledge: "static" });
+        else if (isSubstitutionWord(child)) words2.push({ text: child.text, knowledge: "dynamic" });
+        else {
+          this.refuse("dirty-subst", child, frame, "a substitution joined to other text");
+          words2.push({ text: child.text, knowledge: "dynamic" });
+        }
+        nodes.push(child);
+        continue;
+      }
+      const word = deliver(child, scope.env, true);
+      if (!word) this.refuse("structure", child, frame, "a word whose text the check cannot read");
+      words2.push(word ?? { text: child.text, knowledge: "dynamic" });
+      nodes.push(child);
+    }
+    if (broken) return void 0;
+    const joinedWords = [];
+    const joinedNodes = [];
+    for (let i2 = 0; i2 < nodes.length; ) {
+      let j = i2;
+      while (j + 1 < nodes.length && nodes[j].endIndex === nodes[j + 1].startIndex) j++;
+      joinedNodes.push(nodes[i2]);
+      joinedWords.push(j === i2 ? words2[i2] : { text: frame.src.slice(nodes[i2].startIndex, nodes[j].endIndex), knowledge: "dynamic" });
+      i2 = j + 1;
+    }
+    return { words: joinedWords, nodes: joinedNodes };
+  }
+  /**
+   * Walks a simple command. Code that it runs (a `-c` body, a wrapped command,
+   * code that it reads from a file) is walked in place of the command. Else
+   * the command is judged and recorded as a leaf, after the walk of an action
+   * host's actions.
+   */
+  command(node, frame, scope, cwds) {
+    const unknown = { ok: void 0, fail: void 0 };
+    const nameNode = node.childForFieldName("name")?.namedChild(0) ?? null;
+    if (nameNode) this.substitutions(nameNode, frame, scope, cwds);
+    const extracted = this.words(node, frame, scope, cwds);
+    const nameWord = nameNode ? deliver(nameNode, scope.env) : void 0;
+    if (!nameNode || !nameWord || !isStatic3(nameWord)) {
+      this.refuse("dynamic", nameNode ?? node, frame, "a command name with no value until it runs");
+      return unknown;
+    }
+    const written = nameWord.text;
+    const name2 = stripCommandPath(written);
+    if (!extracted) return DIR_CHANGERS.has(name2) || name2 === "source" || name2 === "." ? unknown : { ok: cwds, fail: cwds };
+    const { words: words2, nodes } = extracted;
+    const text = [written, ...words2.map((w) => w.text)].join(" ");
+    const script = scriptFileSource(name2, words2);
+    const targets = builtinBindTargets(name2, words2);
+    if (CODE_TAKING_BUILTINS.has(name2) && script === void 0 || builtinArgsReadValue(name2, words2) || targets === void 0 || !targets.every(isSafeVarName) || this.shadowed.has(written)) {
+      this.refuse("code-builtin", node, frame, void 0, text);
+      return name2 === "source" || name2 === "." || name2 === "eval" || DIR_CHANGERS.has(name2) ? unknown : { ok: cwds, fail: cwds };
+    }
+    const func2 = scope.funcs.get(written);
+    if (func2) {
+      if (!func2.readOnly) this.taint = true;
+      return { ok: cwds, fail: cwds };
+    }
+    if (frame.depth < NESTED_MAX_DEPTH) {
+      const inner2 = this.innerSource(name2, node, words2, nodes, frame);
+      if (inner2) {
+        const exit = this.nested(inner2.src, inner2.place, frame, node, name2 === "time" ? inner2.scope(scope) : newScope(), cwds, frame.readFiles);
+        return name2 === "time" ? exit : { ok: cwds, fail: cwds };
+      }
+    }
+    const leaf = { name: name2, words: words2 };
+    const key = leafKey(leaf);
+    const remembered = this.options.remembered?.has(key) ?? false;
+    let c = this.options.classify(leaf);
+    const userAllow = c.userAllow || remembered;
+    const reader = this.options.readers?.get(name2);
+    if (reader && !userAllow && frame.readFiles && frame.depth < NESTED_MAX_DEPTH) {
+      const bodies = this.readCode(reader, words2, cwds);
+      if (bodies) {
+        const place = { range: this.range(node, frame) };
+        let after = cwds;
+        for (const body2 of bodies) {
+          const start3 = body2.dir === void 0 ? void 0 : [body2.dir];
+          const exit = this.nested(body2.src, place, { ...frame, readCode: true }, node, newScope(), start3, true);
+          if (name2 === "source" || name2 === ".") after = sameCwds(exit.ok, start3) && sameCwds(exit.fail, start3) ? after : void 0;
+        }
+        return { ok: after, fail: after };
+      }
+    }
+    let hostWords = words2;
+    if (frame.depth < NESTED_MAX_DEPTH) {
+      const actions = hostActions(name2, words2);
+      const tree = actions && parse3(this.options.parser, actions.inner);
+      if (actions && tree?.ok) {
+        tree.tree.delete();
+        const effects = this.results.effects.size;
+        const place = { range: this.range(node, frame) };
+        this.nested(actions.inner, place, frame, node, newScope(), actions.foreignCwd ? void 0 : cwds, frame.readFiles && !actions.foreignCwd);
+        if (actions.foreignCwd && this.results.effects.size > effects) this.refuse("inner-code", node, frame, "an action that writes outside the current directory");
+        hostWords = actions.words;
+        c = this.options.classify({ name: name2, words: hostWords });
+      }
+    }
+    const approved = this.judge(name2, hostWords, hostWords === words2, c, userAllow, remembered, node, frame, cwds, text);
+    const record = { name: name2, words: hostWords, class: c, range: this.range(node, frame), readCode: frame.readCode, approved, key };
+    const shows = name2 === "uv" ? wrapperOperands(name2, words2, true) : void 0;
+    const shown = shows && !shows.code ? words2[shows.inner] : void 0;
+    if (shown && isStatic3(shown)) record.shows = { name: stripCommandPath(shown.text), words: words2.slice(shows.inner + 1) };
+    this.results.leaves.set(JSON.stringify([record.range, key]), record);
+    if (name2 === "cd" || name2 === "chdir" || name2 === "pushd") return { ok: enter(cwds, cdTarget(name2, words2)), fail: cwds };
+    if (name2 === "popd") return unknown;
+    return { ok: cwds, fail: cwds };
+  }
+  /**
+   * Judges a classified simple command: refuses it, or approves it and adds
+   * its effects. An `rm` of literal files is a delete effect per operand,
+   * not a refusal. A user allow skips the `rm` and `writes` effects and the
+   * `runs` check. A command that is not read-only marks the command's files as
+   * changed (`taint`), approved or not.
+   *
+   * Returns:
+   *     Whether the command is approved.
+   */
+  judge(name2, words2, ownWords, c, userAllow, remembered, node, frame, cwds, text) {
+    try {
+      return this.verdict(name2, words2, ownWords, c, userAllow, remembered, node, frame, cwds, text);
+    } finally {
+      if (!c.readOnly) this.taint = true;
+    }
+  }
+  /** `judge` without its taint update for a command that is not read-only. */
+  verdict(name2, words2, ownWords, c, userAllow, remembered, node, frame, cwds, text) {
+    if (c.deny === "every") {
+      if (frame.readCode) this.refuse("ask", node, frame, "a deny rule matches code it runs", text);
+      else this.refuse("deny", node, frame, void 0, text);
+      return false;
+    }
+    if (name2 === "rm" && !userAllow && c.deny === void 0 && !c.userAsk) {
+      const { operands, recursive } = rmOperands(words2);
+      if (!recursive && operands.length > 0 && operands.every((o) => !o.dynamic && !o.path.endsWith("/"))) {
+        for (const o of operands) this.effect("delete", o.path, cwds);
+        this.taint = true;
+        return true;
+      }
+    }
+    if (c.deny === "some" || c.ask) {
+      const detail = this.dynamicReason(name2, words2, true) ? DYNAMIC_ASK : void 0;
+      this.refuse("ask", node, frame, detail, text);
+      return false;
+    }
+    const kind = allowKind(c, this.options.tier);
+    if (!kind && !remembered) {
+      const code = c.readOnly || c.safeWrite ? "tier" : this.dynamicReason(name2, words2, false) ? "dynamic" : "no-allow";
+      this.refuse(code, node, frame, void 0, text);
+      return false;
+    }
+    if (userAllow) return true;
+    if (c.runs.length > 0 && (this.taint || cwds === void 0 || cwds.some((d) => this.options.runsCode?.(c.runs, words2, d) ?? true))) {
+      this.refuse("inner-code", node, frame, "a config file may make it run code", text);
+      return false;
+    }
+    if (c.writes === void 0) {
+      this.refuse(words2.some((w) => !isStatic3(w)) ? "dynamic" : "opaque-write", node, frame, void 0, text);
+      return false;
+    }
+    if (c.writes.length > 0 && !ownWords) {
+      this.refuse("opaque-write", node, frame, "a write option beside find -exec actions", text);
+      return false;
+    }
+    const paths = c.writes.map((w) => w.value.startsWith("~") ? `./${w.value}` : w.value);
+    this.recordWrites(paths, void 0, cwds);
+    for (const p of paths) this.effect("write", p, cwds);
+    if (paths.length > 0) this.taint = true;
+    return true;
+  }
+  /**
+   * Whether the words that are not static are why a command is not approved:
+   * read as written, they would clear its deny and ask gates, or match an
+   * allow gate.
+   *
+   * Args:
+   *     name: The command name.
+   *     words: The command's words.
+   *     gated: A deny or ask rule matched. Then the question is whether static
+   *         words would clear it, else whether they would match a read-only
+   *         or safe-write allow.
+   */
+  dynamicReason(name2, words2, gated) {
+    if (words2.every(isStatic3)) return false;
+    const c = this.options.classify({ name: name2, words: words2.map((w) => ({ text: w.text, knowledge: "static" })) });
+    return gated ? c.deny === void 0 && !c.ask : c.readOnly || c.safeWrite;
+  }
+  /**
+   * The code that a shell runs from `-c`, or the command that an exec-wrapper
+   * runs. A single-quoted `-c` body and a wrapped command map to their place
+   * in the source; any other quoting changes the body's text from the source,
+   * so its parts map to the whole command.
+   *
+   * Returns:
+   *     The source, its place, and the scope it runs in. Undefined when the
+   *     command runs no such code, the code word is not static, or xargs
+   *     replaces a string in the command.
+   */
+  innerSource(name2, node, words2, nodes, frame) {
+    const host = { range: this.range(node, frame) };
+    const code = (i2) => {
+      const w = i2 === void 0 ? void 0 : words2[i2];
+      if (!w || !isStatic3(w)) return void 0;
+      const n = nodes[i2];
+      const place = n.type === "raw_string" ? this.shift(frame, n.startIndex + 1, node) : host;
+      return { src: w.text, place, scope: () => newScope() };
+    };
+    const shell = shellCodeIndex(name2, words2);
+    if (shell !== void 0) return code(shell);
+    const operands = wrapperOperands(name2, words2);
+    if (!operands) return void 0;
+    if (name2 === "xargs" && words2.slice(0, operands.inner).some((w) => /^-[Ii]|^--replace/.test(w.text))) return void 0;
+    if (operands.code) return code(operands.inner);
+    const first = nodes[operands.inner];
+    if (!first) return void 0;
+    let src = frame.src.slice(first.startIndex, node.endIndex);
+    if (name2 === "xargs") src += ` ${XARGS_STDIN}`;
+    return { src, place: this.shift(frame, first.startIndex, node), scope: (s) => inner(s) };
+  }
+  /** The place of a nested source that starts at index `start` of the frame's source, clipped to `node`. */
+  shift(frame, start3, node) {
+    const place = frame.place;
+    if ("range" in place) return place;
+    const clip = (i2) => Math.min(Math.max(place.offset + i2, place.clip[0]), place.clip[1]);
+    return { offset: place.offset + start3, clip: [clip(node.startIndex), clip(node.endIndex)] };
+  }
+  /** Parses and walks a nested source one level deeper. A source that does not parse is refused at `node`. */
+  nested(src, place, frame, node, scope, cwds, readFiles) {
+    const parsed = parse3(this.options.parser, src);
+    if (!parsed.ok) {
+      this.refuse("unparsed", node, frame, parsed.cause.detail);
+      return { ok: void 0, fail: void 0 };
+    }
+    try {
+      const child = { src, place, depth: frame.depth + 1, readCode: frame.readCode, readFiles };
+      return this.sequence(parsed.tree.rootNode, child, scope, cwds);
+    } finally {
+      parsed.tree.delete();
+    }
+  }
+  /**
+   * The code a command reads, from every directory it may run in. Undefined
+   * when the reader declines in some directory or finds no command: zero
+   * commands would approve with nothing checked.
+   */
+  readCode(reader, words2, cwds) {
+    const given = words2.map((w) => isStatic3(w) ? { text: openedPath(w), knowledge: w.knowledge } : w);
+    const read = this.fileReader();
+    const bodies = [];
+    const take = (cwd) => {
+      const code = reader(given, cwd, read, this.memo);
+      if (!code) return false;
+      for (const src of code.commands) bodies.push({ src, dir: code.dir });
+      return true;
+    };
+    const took = cwds === void 0 ? take(void 0) : cwds.every(take);
+    return took && bodies.length > 0 ? bodies : void 0;
+  }
+  /** A file reader that sees writes earlier in the command, and nothing from disk once the taint is set. */
+  fileReader() {
+    return (path) => {
+      const key = this.resolve(path, void 0);
+      if (key === void 0) return false;
+      const bytes = this.written.get(key);
+      if (bytes !== void 0) return bytes;
+      if (this.taint) return false;
+      if (!this.options.fs.exists(key)) return void 0;
+      return this.options.fs.readFile(key) ?? false;
+    };
+  }
+};
+function inner(scope) {
+  return newScope(scope.env, scope.forBudget);
+}
+function runnableParts(node) {
+  return node.namedChildren.flatMap(
+    (c) => c.type === "command" || c.type === "redirected_statement" || SUBSHELL_TYPES.has(c.type) ? [c] : runnableParts(c)
+  );
+}
+function heredocContent(hr, src) {
+  const { text, dynamic } = heredocText(hr, src);
+  const quoted = /['"\\]/.test(hr.children.find((c) => c.type === "heredoc_start")?.text ?? "");
+  if (dynamic || !quoted && text.includes("\\")) return void 0;
+  return hr.children.some((c) => c.type === "<<-") ? text.replace(/^\t+/gm, "") : text;
+}
+function isBackground(node) {
+  const next = node.nextSibling;
+  return next !== null && (next.type === "&" || next.type === "&|" || next.type === "&!");
+}
+function isSubstitutionWord(node) {
+  if (node.type === "command_substitution") return true;
+  if (node.type !== "string") return false;
+  const kids = node.namedChildren;
+  return kids.some((k) => k.type === "command_substitution") && kids.every((k) => k.type === "string_content" || k.type === "command_substitution");
+}
+function isBareCat(body2) {
+  if (body2?.type !== "command" || body2.namedChildCount !== 1) return false;
+  return posix5.basename(body2.childForFieldName("name")?.text ?? "") === "cat";
+}
+function changesDir(node) {
+  if (SUBSHELL_TYPES.has(node.type)) return false;
+  if (node.type === "command") {
+    const words2 = [node.childForFieldName("name"), ...node.childrenForFieldName("argument")].map((n) => n?.namedChild(0) ?? n);
+    for (const w of words2) {
+      if (!w || /[$`*?[{]/.test(w.text)) return true;
+      const name2 = stripCommandPath(w.text.replace(/^['"]|['"]$/g, ""));
+      if (DIR_CHANGERS.has(name2) || name2 === "source" || name2 === "." || name2 === "eval") return true;
+      if (!SAME_SHELL_PREFIXES.has(name2)) break;
+    }
+  }
+  return node.namedChildren.some(changesDir);
+}
+var NAMESPACE_MUTATING = /* @__PURE__ */ new Set([
+  "read",
+  "print",
+  "mapfile",
+  "readarray",
+  "getopts",
+  "set",
+  "unset",
+  "export",
+  "eval",
+  "source",
+  ".",
+  "let",
+  "declare",
+  "typeset",
+  "local",
+  "readonly"
+]);
+var STATEMENT_CONTAINERS = /* @__PURE__ */ new Set([
+  "if_statement",
+  "elif_clause",
+  "else_clause",
+  "list",
+  "pipeline",
+  "do_group",
+  "compound_statement",
+  "negated_command"
+]);
+function bindings(node, out2, isFunction) {
+  const t = node.type;
+  const recurse = (c) => bindings(c, out2, isFunction);
+  const fields = (only) => node.children.every((c, i2) => !c.isNamed || c.type === "comment" || only && !only.includes(node.fieldNameForChild(i2) ?? "") || recurse(c));
+  if (SUBSHELL_TYPES.has(t) || t === "comment") return true;
+  if (t === "test_command") return !node.text.includes("=~");
+  if (t === "variable_assignment") {
+    const name2 = node.childForFieldName("name")?.text;
+    if (name2 === void 0 || !/^\w+$/.test(name2)) return false;
+    out2.add(name2);
+    return true;
+  }
+  if (t === "for_statement") {
+    const name2 = node.childForFieldName("variable")?.text;
+    if (name2 === void 0 || !/^\w+$/.test(name2)) return false;
+    out2.add(name2);
+    return fields(["body"]);
+  }
+  if (t === "while_statement") return fields(["condition", "body"]);
+  if (t === "case_statement") return node.namedChildren.filter((c) => c.type === "case_item").every(recurse);
+  if (t === "case_item") return node.children.every((c, i2) => !c.isNamed || c.type === "comment" || node.fieldNameForChild(i2) === "value" || recurse(c));
+  if (t === "redirected_statement") {
+    const parts2 = redirectedParts(node);
+    return parts2 !== void 0 && [parts2.body, ...parts2.rest].every((s) => s === void 0 || recurse(s));
+  }
+  if (t === "command") {
+    const words2 = [node.childForFieldName("name"), ...node.childrenForFieldName("argument")].map((n) => n?.text);
+    let i2 = 0;
+    while (words2[i2] !== void 0 && (SAME_SHELL_PREFIXES.has(stripCommandPath(words2[i2])) || words2[i2] === "command" || words2[i2] === "-")) i2++;
+    const name2 = words2[i2];
+    if (name2 === void 0 || /[$`*?[{'"\\]/.test(name2) || isFunction(name2)) return false;
+    const stripped = stripCommandPath(name2);
+    if (stripped === "printf") {
+      for (let j = i2 + 1; j < words2.length; j++) {
+        const a = words2[j];
+        if (a === "--" || !a.startsWith("-")) break;
+        if (a === "-v") {
+          const target = words2[j + 1];
+          if (target === void 0 || !/^\w+$/.test(target)) return false;
+          out2.add(target);
+          j++;
+        } else if (a.includes("v")) return false;
+      }
+      return true;
+    }
+    return !NAMESPACE_MUTATING.has(stripped);
+  }
+  if (t === "function_definition") return node.childrenForFieldName("name").length > 0;
+  if (STATEMENT_CONTAINERS.has(t)) return fields();
+  return false;
+}
+function updateEnv(scope, node, shadowed) {
+  const env = scope.env;
+  if (node.type === "variable_assignment") {
+    const nameNode = node.childForFieldName("name");
+    if (!nameNode) return;
+    const partial = nameNode.type === "subscript" || node.children.some((c) => c.type === "+=");
+    const name2 = nameNode.text.replace(/\[.*$/s, "");
+    const value = node.childForFieldName("value");
+    const word = !partial && value ? deliver(value, /* @__PURE__ */ new Map()) : void 0;
+    if (word && isStatic3(word) && isSafeLiteral(word.text)) env.set(name2, word.text);
+    else env.delete(name2);
+    return;
+  }
+  const names = /* @__PURE__ */ new Set();
+  const isFunction = (name2) => scope.funcs.has(name2) || (shadowed?.has(name2) ?? false);
+  if (bindings(node, names, isFunction)) for (const n of names) env.delete(n);
+  else env.clear();
+}
+
+// ../pi/permissions/tools.ts
+import { homedir as homedir4 } from "node:os";
+import { isAbsolute as isAbsolute2, join as join3, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+var OTHER = { kind: "other", paths: [] };
+var PATH_TOOLS = {
+  read: { kind: "read", optional: false },
+  edit: { kind: "edit", optional: false },
+  write: { kind: "write", optional: false },
+  grep: { kind: "search", optional: true },
+  find: { kind: "search", optional: true },
+  ls: { kind: "search", optional: true }
+};
+function toolTarget(toolName, input, cwd) {
+  if (toolName === "bash") {
+    return typeof input.command === "string" ? { kind: "execute", command: input.command, paths: [] } : OTHER;
+  }
+  const tool = Object.hasOwn(PATH_TOOLS, toolName) ? PATH_TOOLS[toolName] : void 0;
+  if (!tool) return OTHER;
+  const path = input.path;
+  if (typeof path === "string") return { kind: tool.kind, paths: [resolveToolPath(path, cwd)] };
+  return path === void 0 && tool.optional ? { kind: tool.kind, paths: [cwd] } : OTHER;
+}
+function approvedInput(toolName, input) {
+  return toolName === "bash" ? input.command : input;
+}
+function resolveToolPath(path, cwd) {
+  let normalized = path.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ");
+  if (normalized.startsWith("@")) normalized = normalized.slice(1);
+  if (normalized === "~") normalized = homedir4();
+  else if (normalized.startsWith("~/")) normalized = join3(homedir4(), normalized.slice(2));
+  else if (normalized.startsWith("file://")) normalized = fileURLToPath(normalized);
+  return isAbsolute2(normalized) ? resolve(normalized) : resolve(cwd, normalized);
+}
+
+// ../pi/permissions/decide.ts
+var ALLOW_CODES = ["read-only", "safe-write", "session-allow"];
+function stableJson(value) {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+function callKey(toolName, target, input) {
+  if (target.kind === "execute") return `execute\0${target.command}`;
+  if (target.kind === "edit" || target.kind === "write") return `file\0${target.paths[0]}`;
+  return `call\0${toolName}\0${stableJson(input)}`;
+}
+function replacements(input) {
+  const edits = input.edits;
+  const valid = Array.isArray(edits) && edits.length > 0 && edits.every((e) => typeof e === "object" && e !== null && typeof e.oldText === "string" && typeof e.newText === "string");
+  return valid ? edits : void 0;
+}
+var undecided = (causes) => ({ allow: void 0, causes });
+var failed = (error) => cause("error", { detail: `the permission check failed: ${error?.message ?? error}` });
+async function decide(toolName, input, state, ctx) {
+  let key = `call\0${toolName}\0${stableJson(input)}`;
+  let analysis;
+  const done = (verdict2) => ({ verdict: verdict2, key, analysis, flags: state.flags });
+  let verdict;
+  try {
+    const target = toolTarget(toolName, input, ctx.cwd);
+    key = callKey(toolName, target, input);
+    if (target.kind === "execute") {
+      if (ctx.shellMismatch !== void 0) return done(undecided([cause("structure", { subject: target.command, detail: ctx.shellMismatch })]));
+      const shell = await ctx.loadShell();
+      const prefix = ctx.shellPrefix ? `${ctx.shellPrefix}
+` : "";
+      analysis = analyse(prefix + target.command, {
+        parser: shell.parser,
+        classify: (leaf) => classify(leaf, shell.rules),
+        tier: ctx.options.tier,
+        cwd: ctx.cwd,
+        remembered: state.remembered,
+        readers: READERS,
+        runsCode,
+        fs: nodeFileAccess
+      });
+      if (prefix) analysis = withoutPrefix(analysis, Buffer.byteLength(prefix));
+      const denied = analysis.refusals.filter((r) => r.code === "deny");
+      if (denied.length > 0) return done({ allow: false, causes: denied });
+    }
+    verdict = await checkVerdict(target, input, key, analysis, state, ctx);
+  } catch (error) {
+    return done(undecided([failed(error)]));
+  }
+  if (verdict.allow !== void 0 || !ctx.options.autoMode || verdict.causes.some((c) => c.code === "ask")) return done(verdict);
+  const auto = autoModeVerdict(ctx.safeguard, state.flags);
+  const causes = auto.allow === void 0 ? [...verdict.causes, ...auto.cause ? [auto.cause] : []] : [auto.cause];
+  return { verdict: { allow: auto.allow, causes }, key, analysis, flags: auto.counts };
+}
+function withoutPrefix(analysis, offset) {
+  const shift = (r) => [Math.max(0, r[0] - offset), Math.max(0, r[1] - offset)];
+  return {
+    leaves: analysis.leaves.filter((l) => l.range[0] >= offset).map((l) => ({ ...l, range: shift(l.range) })),
+    effects: analysis.effects,
+    refusals: analysis.refusals.map((c) => {
+      if (!c.range) return c;
+      if (c.range[1] <= offset) {
+        const { range: _, ...rest } = c;
+        return { ...rest, text: `pi's shellCommandPrefix: ${c.text}` };
+      }
+      return { ...c, range: shift(c.range) };
+    })
+  };
+}
+async function checkVerdict(target, input, key, analysis, state, ctx) {
+  const cached = state.cache.get(key);
+  if (cached === false) return { allow: false, causes: [cause("session-reject")] };
+  const changed = [...target.paths, ...analysis?.effects.map((e) => e.path) ?? []];
+  if (cached && !changed.some((p) => isProtectedPath(p, ctx.protectedPaths))) return { allow: true, causes: [cause("session-allow")] };
+  if (ctx.options.approvedKinds.includes(target.kind)) return { allow: true, causes: [cause("kind", { subject: target.kind })] };
+  const env = {
+    scopes: state.scopes.values(),
+    tmpRoots: ctx.tmpRoots,
+    protectedPaths: ctx.protectedPaths,
+    edits: [...state.edits.values()].flat(),
+    tmpCleanup: ctx.options.tmpCleanup
+  };
+  if (analysis) {
+    if (analysis.refusals.length > 0) return undecided(analysis.refusals);
+    const refusal = await grantRefusal(analysis.effects, env);
+    if (refusal) return undecided([refusal]);
+    const codes = /* @__PURE__ */ new Set();
+    for (const leaf of analysis.leaves) {
+      if (state.remembered.has(leaf.key)) codes.add("session-allow");
+      const kind = allowKind(leaf.class, ctx.options.tier);
+      if (kind) codes.add(kind === "read_only" ? "read-only" : "safe-write");
+    }
+    const causes = ALLOW_CODES.filter((c) => codes.has(c)).map((c) => cause(c));
+    return { allow: true, causes: [...causes, ...analysis.effects.map((e) => cause("grant", { subject: e.path }))] };
+  }
+  if (target.kind === "edit" || target.kind === "write") {
+    const path = target.paths[0];
+    const edits = target.kind === "edit" ? replacements(input) : void 0;
+    if (target.kind === "edit" && !edits) return undecided([cause("grant", { subject: path, detail: "the edit has no replacements" })]);
+    const change = { kind: target.kind, path, edits };
+    const refusal = await grantRefusal([change], env);
+    return refusal ? undecided([refusal]) : { allow: true, causes: [cause("grant", { subject: path })] };
+  }
+  return undecided([cause("kind", { subject: target.kind })]);
+}
+function withoutPrompt(verdict) {
+  return verdict.allow === void 0 ? { ...verdict, allow: false } : verdict;
+}
+
+// ../pi/permissions/gate.ts
+var GATE_CHANNEL = "gate:check";
+async function gateBlock(events, event, ctx) {
+  const check = { event, ctx, gates: [] };
+  events.emit(GATE_CHANNEL, check);
+  for (const gate of check.gates) {
+    let result;
+    try {
+      result = await gate();
+    } catch (error) {
+      return { block: true, reason: error instanceof Error ? error.message : String(error) };
+    }
+    if (result?.block) return result;
+  }
+  return void 0;
+}
+
+// ../pi/permissions/grants/command.ts
+import { existsSync as existsSync2 } from "node:fs";
+import { homedir as homedir5 } from "node:os";
+function addGrant(scopes, input, cwd, tmpRoots2) {
+  const resolved = resolveScopeInput(input, cwd);
+  if ("error" in resolved) return [{ text: `/grant ${input}: ${resolved.error}`, level: "error" }];
+  const scope = compileScope(resolved.pattern, input);
+  const notices = [];
+  if (!existsSync2(scope.root)) notices.push({ text: `/grant: ${scope.root} does not exist yet`, level: "warning" });
+  if (scopes.has(scope.key)) return [...notices, { text: `already granted: ${scope.display}`, level: "info" }];
+  scopes.set(scope.key, scope);
+  notices.push({ text: `granted: ${scope.display}`, level: "info" });
+  const wide = wideScopeReason(scope, tmpRoots2);
+  if (wide) notices.push({ text: `Wide grant (${wide}): ${scope.display} \u2014 approves edits, writes and deletes in it`, level: "warning" });
+  return notices;
+}
+function addGrantsQuietly(scopes, inputs, cwd) {
+  for (const input of inputs) {
+    const resolved = resolveScopeInput(input, cwd);
+    if ("error" in resolved) continue;
+    const scope = compileScope(resolved.pattern, input);
+    if (!scopes.has(scope.key)) scopes.set(scope.key, scope);
+  }
+}
+function grantToggles(scopes, cwd) {
+  const toggles = [];
+  const add = (input, key) => {
+    if (toggles.some((t) => t.key === key)) return;
+    const active = scopes.has(key);
+    const dir = key.startsWith(`${homedir5()}/`) ? `~${key.slice(homedir5().length)}` : key;
+    const shown = input === "." || input === "root" ? `${input} (${dir})` : input;
+    toggles.push({ label: `${active ? "\u2713 " : ""}${shown}`, input, key, active });
+  };
+  for (const input of [".", "root"]) {
+    const resolved = resolveScopeInput(input, cwd);
+    if ("pattern" in resolved) add(input, compileScope(resolved.pattern, input).key);
+  }
+  for (const scope of scopes.values()) add(scope.display, scope.key);
+  return toggles;
+}
+
+// ../pi/permissions/records.ts
+var REQUEST_ENTRY = "agentic-permission-request";
+var DECISION_ENTRY = "agentic-permission";
+function decisionRecord(toolCallId, allow, causes, input, analysis) {
+  const leaves = (analysis?.leaves ?? []).map((l) => l.shows ?? l);
+  const readOnly = analysis !== void 0 && analysis.refusals.length === 0 && analysis.effects.length === 0 && analysis.leaves.every((l) => allowKind(l.class, "read_only") === "read_only");
+  return {
+    toolCallId,
+    allow,
+    causes,
+    input,
+    readOnly,
+    leaves: leaves.map((l) => ({
+      name: l.name,
+      argv: l.words.map((w) => w.text),
+      argvDynamic: l.words.map((w) => w.knowledge !== "static")
+    })),
+    effects: analysis?.effects ?? []
+  };
+}
+function rejectReason(causes) {
+  const lines = causes.map((c) => c.subject !== void 0 && c.subject !== c.text ? `${c.subject}: ${c.text}` : c.text);
+  return lines.length > 0 ? lines.join("\n") : "the permission check rejected it";
+}
+
+// ../pi/permissions/rules.json
+var rules_default = {
+  "*": {
+    read_only: [
+      {
+        leading_options: [
+          "help",
+          "version"
+        ]
+      }
+    ]
+  },
+  ls: {
+    read_only: [
+      {}
+    ]
+  },
+  tree: {
+    read_only: [
+      {}
+    ]
+  },
+  du: {
+    read_only: [
+      {}
+    ]
+  },
+  df: {
+    read_only: [
+      {}
+    ]
+  },
+  file: {
+    read_only: [
+      {}
+    ]
+  },
+  stat: {
+    read_only: [
+      {}
+    ]
+  },
+  nm: {
+    read_only: [
+      {}
+    ]
+  },
+  wc: {
+    read_only: [
+      {}
+    ]
+  },
+  column: {
+    read_only: [
+      {}
+    ]
+  },
+  eza: {
+    read_only: [
+      {}
+    ]
+  },
+  lsd: {
+    read_only: [
+      {}
+    ]
+  },
+  bat: {
+    read_only: [
+      {}
+    ]
+  },
+  mdfind: {
+    read_only: [
+      {}
+    ]
+  },
+  locate: {
+    read_only: [
+      {}
+    ]
+  },
+  "fc-list": {
+    safe_write: [
+      {}
+    ]
+  },
+  "fc-match": {
+    safe_write: [
+      {}
+    ]
+  },
+  which: {
+    read_only: [
+      {}
+    ]
+  },
+  whereis: {
+    read_only: [
+      {}
+    ]
+  },
+  type: {
+    read_only: [
+      {}
+    ]
+  },
+  whence: {
+    read_only: [
+      {}
+    ]
+  },
+  realpath: {
+    read_only: [
+      {}
+    ]
+  },
+  readlink: {
+    read_only: [
+      {}
+    ]
+  },
+  dirname: {
+    read_only: [
+      {}
+    ]
+  },
+  basename: {
+    read_only: [
+      {}
+    ]
+  },
+  command: {
+    read_only: [
+      {
+        leading_options: [
+          "v",
+          "V"
+        ]
+      }
+    ],
+    arity: {
+      "": {
+        booleans: [
+          "-p",
+          "-v"
+        ]
+      }
+    }
+  },
+  cat: {
+    read_only: [
+      {}
+    ]
+  },
+  head: {
+    read_only: [
+      {}
+    ]
+  },
+  tail: {
+    read_only: [
+      {}
+    ]
+  },
+  nl: {
+    read_only: [
+      {}
+    ]
+  },
+  less: {
+    read_only: [
+      {}
+    ]
+  },
+  zless: {
+    read_only: [
+      {}
+    ]
+  },
+  gzip: {
+    read_only: [
+      {
+        options: [
+          "c",
+          "stdout",
+          "to-stdout",
+          "t",
+          "test",
+          "l",
+          "list"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        takers: [
+          "-S",
+          "--suffix"
+        ],
+        booleans: [
+          "-d"
+        ]
+      }
+    }
+  },
+  gunzip: {
+    read_only: [
+      {
+        options: [
+          "c",
+          "stdout",
+          "to-stdout",
+          "t",
+          "test",
+          "l",
+          "list"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        takers: [
+          "-S",
+          "--suffix"
+        ],
+        booleans: [
+          "-d"
+        ]
+      }
+    }
+  },
+  gzcat: {
+    read_only: [
+      {}
+    ]
+  },
+  bzcat: {
+    read_only: [
+      {}
+    ]
+  },
+  xzcat: {
+    read_only: [
+      {}
+    ]
+  },
+  lz4cat: {
+    read_only: [
+      {}
+    ]
+  },
+  zstdcat: {
+    read_only: [
+      {}
+    ]
+  },
+  tar: {
+    read_only: [
+      {
+        options: [
+          "t",
+          "list",
+          "d",
+          "diff",
+          "compare"
+        ]
+      },
+      {
+        bundle: [
+          "t"
+        ]
+      }
+    ],
+    ask: [
+      {
+        options: [
+          "c",
+          "create",
+          "x",
+          "extract",
+          "get",
+          "r",
+          "append",
+          "u",
+          "update",
+          "A",
+          "catenate",
+          "concatenate",
+          "delete",
+          "I",
+          "use-compress-program",
+          "to-command",
+          "checkpoint-action",
+          "rmt-command",
+          "rsh-command",
+          "index-file",
+          "volno-file",
+          "F",
+          "info-script",
+          "new-volume-script",
+          "W"
+        ]
+      },
+      {
+        bundle: [
+          "c",
+          "x",
+          "r",
+          "u",
+          "A",
+          "I",
+          "F",
+          "W"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        booleans: [
+          "-v"
+        ]
+      }
+    }
+  },
+  bsdtar: {
+    read_only: [
+      {
+        options: [
+          "t",
+          "list",
+          "d",
+          "diff",
+          "compare"
+        ]
+      },
+      {
+        bundle: [
+          "t"
+        ]
+      }
+    ],
+    ask: [
+      {
+        options: [
+          "c",
+          "create",
+          "x",
+          "extract",
+          "get",
+          "r",
+          "append",
+          "u",
+          "update",
+          "A",
+          "catenate",
+          "concatenate",
+          "delete",
+          "I",
+          "use-compress-program",
+          "to-command",
+          "checkpoint-action",
+          "rmt-command",
+          "rsh-command",
+          "index-file",
+          "volno-file",
+          "F",
+          "info-script",
+          "new-volume-script",
+          "W"
+        ]
+      },
+      {
+        bundle: [
+          "c",
+          "x",
+          "r",
+          "u",
+          "A",
+          "I",
+          "F",
+          "W"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        booleans: [
+          "-v"
+        ]
+      }
+    }
+  },
+  cd: {
+    read_only: [
+      {}
+    ]
+  },
+  set: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "0",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8",
+          "9",
+          "A",
+          "B",
+          "C",
+          "D",
+          "E",
+          "F",
+          "G",
+          "H",
+          "I",
+          "J",
+          "K",
+          "L",
+          "M",
+          "N",
+          "O",
+          "P",
+          "Q",
+          "R",
+          "S",
+          "T",
+          "U",
+          "V",
+          "W",
+          "X",
+          "Y",
+          "Z",
+          "b",
+          "c",
+          "d",
+          "f",
+          "g",
+          "h",
+          "i",
+          "j",
+          "k",
+          "l",
+          "m",
+          "n",
+          "o",
+          "p",
+          "q",
+          "r",
+          "s",
+          "t",
+          "w",
+          "y",
+          "z"
+        ]
+      },
+      {
+        positionals: [
+          "+*o*"
+        ]
+      },
+      {
+        positionals: [
+          "+*A*"
+        ]
+      },
+      {
+        positionals: [
+          "+*",
+          "+*"
+        ]
+      }
+    ]
+  },
+  pwd: {
+    read_only: [
+      {}
+    ]
+  },
+  echo: {
+    read_only: [
+      {}
+    ]
+  },
+  printf: {
+    read_only: [
+      {}
+    ]
+  },
+  seq: {
+    read_only: [
+      {}
+    ]
+  },
+  true: {
+    read_only: [
+      {}
+    ]
+  },
+  ":": {
+    read_only: [
+      {}
+    ]
+  },
+  false: {
+    read_only: [
+      {}
+    ]
+  },
+  help: {
+    read_only: [
+      {}
+    ]
+  },
+  sleep: {
+    read_only: [
+      {}
+    ]
+  },
+  break: {
+    read_only: [
+      {}
+    ]
+  },
+  continue: {
+    read_only: [
+      {}
+    ]
+  },
+  return: {
+    read_only: [
+      {}
+    ]
+  },
+  exit: {
+    read_only: [
+      {}
+    ]
+  },
+  shift: {
+    read_only: [
+      {}
+    ]
+  },
+  read: {
+    read_only: [
+      {}
+    ]
+  },
+  print: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "s",
+          "S",
+          "z",
+          "p",
+          "u",
+          "v",
+          "P"
+        ]
+      }
+    ]
+  },
+  grep: {
+    read_only: [
+      {}
+    ]
+  },
+  zgrep: {
+    read_only: [
+      {}
+    ]
+  },
+  rg: {
+    read_only: [
+      {}
+    ]
+  },
+  ag: {
+    read_only: [
+      {}
+    ]
+  },
+  ack: {
+    read_only: [
+      {}
+    ]
+  },
+  pdfgrep: {
+    read_only: [
+      {}
+    ]
+  },
+  pdfinfo: {
+    read_only: [
+      {}
+    ]
+  },
+  "ast-grep": {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "U",
+          "update-all",
+          "i",
+          "interactive"
+        ]
+      },
+      {
+        positionals: [
+          "new"
+        ]
+      }
+    ]
+  },
+  pdftotext: {
+    read_only: [
+      {
+        positionals: [
+          "*.pdf",
+          "-"
+        ]
+      }
+    ]
+  },
+  find: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "exec",
+          "execdir",
+          "ok",
+          "okdir",
+          "fprint",
+          "fprint0",
+          "fprintf",
+          "fls"
+        ]
+      }
+    ],
+    deny: [
+      {
+        options: [
+          "delete"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        booleans: [
+          "-delete"
+        ]
+      }
+    }
+  },
+  fd: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "x",
+          "X",
+          "exec",
+          "exec-batch"
+        ]
+      }
+    ]
+  },
+  diff: {
+    read_only: [
+      {}
+    ]
+  },
+  cmp: {
+    read_only: [
+      {}
+    ]
+  },
+  comm: {
+    read_only: [
+      {}
+    ]
+  },
+  git: {
+    read_only: [
+      {
+        positionals: [
+          "diff"
+        ]
+      },
+      {
+        positionals: [
+          "log"
+        ]
+      },
+      {
+        positionals: [
+          "show"
+        ]
+      },
+      {
+        positionals: [
+          "status"
+        ]
+      },
+      {
+        positionals: [
+          "blame"
+        ]
+      },
+      {
+        positionals: [
+          "rev-parse"
+        ]
+      },
+      {
+        positionals: [
+          "branch"
+        ]
+      },
+      {
+        positionals: [
+          "remote"
+        ]
+      },
+      {
+        positionals: [
+          "tag"
+        ]
+      },
+      {
+        positionals: [
+          "ls-files"
+        ]
+      },
+      {
+        positionals: [
+          "ls-tree"
+        ]
+      },
+      {
+        positionals: [
+          "check-ignore"
+        ]
+      },
+      {
+        positionals: [
+          "cat-file"
+        ]
+      },
+      {
+        positionals: [
+          "grep"
+        ]
+      },
+      {
+        positionals: [
+          "config"
+        ],
+        options: [
+          "get"
+        ]
+      },
+      {
+        positionals: [
+          "config"
+        ],
+        options: [
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "config",
+          "get"
+        ]
+      },
+      {
+        positionals: [
+          "config",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "stash",
+          "list"
+        ]
+      }
+    ],
+    ask: [
+      {
+        positionals: [
+          "branch"
+        ],
+        options: [
+          "d",
+          "D",
+          "m",
+          "M",
+          "c",
+          "C",
+          "f",
+          "u",
+          "delete",
+          "move",
+          "copy",
+          "force",
+          "set-upstream-to",
+          "unset-upstream",
+          "edit-description"
+        ]
+      },
+      {
+        positionals: [
+          "branch",
+          "*"
+        ]
+      },
+      {
+        positionals: [
+          "tag",
+          "*"
+        ]
+      },
+      {
+        positionals: [
+          "remote",
+          "add"
+        ]
+      },
+      {
+        positionals: [
+          "remote",
+          "remove"
+        ]
+      },
+      {
+        positionals: [
+          "remote",
+          "rm"
+        ]
+      },
+      {
+        positionals: [
+          "remote",
+          "rename"
+        ]
+      },
+      {
+        positionals: [
+          "remote",
+          "set-url"
+        ]
+      },
+      {
+        positionals: [
+          "remote",
+          "set-head"
+        ]
+      },
+      {
+        positionals: [
+          "remote",
+          "set-branches"
+        ]
+      },
+      {
+        positionals: [
+          "remote",
+          "prune"
+        ]
+      },
+      {
+        positionals: [
+          "remote",
+          "update"
+        ]
+      },
+      {
+        positionals: [
+          "config",
+          "set"
+        ]
+      },
+      {
+        positionals: [
+          "config",
+          "unset"
+        ]
+      },
+      {
+        positionals: [
+          "config",
+          "edit"
+        ]
+      },
+      {
+        positionals: [
+          "config",
+          "remove-section"
+        ]
+      },
+      {
+        positionals: [
+          "config",
+          "rename-section"
+        ]
+      },
+      {
+        positionals: [
+          "config"
+        ],
+        options: [
+          "unset",
+          "unset-all",
+          "add",
+          "replace-all",
+          "remove-section",
+          "rename-section",
+          "edit",
+          "e"
+        ]
+      },
+      {
+        positionals: [
+          "stash",
+          "drop"
+        ]
+      },
+      {
+        positionals: [
+          "stash",
+          "clear"
+        ]
+      },
+      {
+        positionals: [
+          "checkout"
+        ]
+      },
+      {
+        positionals: [
+          "reset"
+        ]
+      },
+      {
+        positionals: [
+          "push"
+        ]
+      },
+      {
+        positionals: [
+          "commit"
+        ]
+      },
+      {
+        leading_options: [
+          "c",
+          "config-env"
+        ]
+      }
+    ],
+    arity: {
+      "": {
+        takers: [
+          "-C",
+          "-c",
+          "--git-dir",
+          "--work-tree",
+          "--namespace",
+          "--super-prefix",
+          "--attr-source"
+        ],
+        booleans: [
+          "--no-pager"
+        ]
+      },
+      config: {
+        booleans: [
+          "--global"
+        ]
+      }
+    },
+    writes: [
+      {
+        options: [
+          "output"
+        ],
+        not_files: [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr"
+        ]
+      }
+    ]
+  },
+  sort: {
+    read_only: [
+      {}
+    ],
+    writes: [
+      {
+        options: [
+          "o",
+          "output"
+        ]
+      }
+    ]
+  },
+  shuf: {
+    read_only: [
+      {}
+    ],
+    writes: [
+      {
+        options: [
+          "o",
+          "output"
+        ]
+      }
+    ]
+  },
+  uniq: {
+    read_only: [
+      {}
+    ]
+  },
+  cut: {
+    read_only: [
+      {}
+    ]
+  },
+  tr: {
+    read_only: [
+      {}
+    ]
+  },
+  jq: {
+    read_only: [
+      {}
+    ]
+  },
+  yq: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "i",
+          "inplace",
+          "in-place"
+        ]
+      }
+    ]
+  },
+  xq: {
+    read_only: [
+      {}
+    ]
+  },
+  sqlite3: {
+    read_only: [
+      {
+        options: [
+          "readonly"
+        ],
+        leading_options: [
+          "safe"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        booleans: [
+          "--safe",
+          "--readonly"
+        ]
+      }
+    }
+  },
+  xmllint: {
+    read_only: [
+      {}
+    ]
+  },
+  xxd: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        positionals: [
+          "*",
+          "*"
+        ]
+      }
+    ]
+  },
+  hexdump: {
+    read_only: [
+      {}
+    ]
+  },
+  od: {
+    read_only: [
+      {}
+    ]
+  },
+  strings: {
+    read_only: [
+      {}
+    ]
+  },
+  base64: {
+    read_only: [
+      {}
+    ],
+    writes: [
+      {
+        options: [
+          "o",
+          "output"
+        ]
+      }
+    ]
+  },
+  base32: {
+    read_only: [
+      {}
+    ]
+  },
+  basenc: {
+    read_only: [
+      {}
+    ]
+  },
+  md5: {
+    read_only: [
+      {}
+    ]
+  },
+  md5sum: {
+    read_only: [
+      {}
+    ]
+  },
+  shasum: {
+    read_only: [
+      {}
+    ]
+  },
+  sha256sum: {
+    read_only: [
+      {}
+    ]
+  },
+  cksum: {
+    read_only: [
+      {}
+    ]
+  },
+  uuidgen: {
+    read_only: [
+      {}
+    ]
+  },
+  man: {
+    read_only: [
+      {}
+    ]
+  },
+  info: {
+    read_only: [
+      {}
+    ]
+  },
+  apropos: {
+    read_only: [
+      {}
+    ]
+  },
+  whatis: {
+    read_only: [
+      {}
+    ]
+  },
+  tldr: {
+    read_only: [
+      {}
+    ]
+  },
+  uname: {
+    read_only: [
+      {}
+    ]
+  },
+  hostname: {
+    read_only: [
+      {}
+    ]
+  },
+  date: {
+    read_only: [
+      {}
+    ],
+    deny: [
+      {
+        options: [
+          "s",
+          "set"
+        ]
+      }
+    ]
+  },
+  cal: {
+    read_only: [
+      {}
+    ]
+  },
+  uptime: {
+    read_only: [
+      {}
+    ]
+  },
+  id: {
+    read_only: [
+      {}
+    ]
+  },
+  whoami: {
+    read_only: [
+      {}
+    ]
+  },
+  groups: {
+    read_only: [
+      {}
+    ]
+  },
+  who: {
+    read_only: [
+      {}
+    ]
+  },
+  w: {
+    read_only: [
+      {}
+    ]
+  },
+  nproc: {
+    read_only: [
+      {}
+    ]
+  },
+  sw_vers: {
+    read_only: [
+      {}
+    ]
+  },
+  lsblk: {
+    read_only: [
+      {}
+    ]
+  },
+  lscpu: {
+    read_only: [
+      {}
+    ]
+  },
+  lspci: {
+    read_only: [
+      {}
+    ]
+  },
+  timedatectl: {
+    read_only: [
+      {}
+    ]
+  },
+  localectl: {
+    read_only: [
+      {}
+    ]
+  },
+  loginctl: {
+    read_only: [
+      {}
+    ]
+  },
+  free: {
+    read_only: [
+      {}
+    ]
+  },
+  dmesg: {
+    read_only: [
+      {}
+    ]
+  },
+  vulkaninfo: {
+    read_only: [
+      {}
+    ]
+  },
+  ps: {
+    read_only: [
+      {}
+    ]
+  },
+  pgrep: {
+    read_only: [
+      {}
+    ]
+  },
+  pidof: {
+    read_only: [
+      {}
+    ]
+  },
+  pstree: {
+    read_only: [
+      {}
+    ]
+  },
+  lsof: {
+    read_only: [
+      {}
+    ]
+  },
+  dig: {
+    read_only: [
+      {}
+    ]
+  },
+  host: {
+    read_only: [
+      {}
+    ]
+  },
+  nslookup: {
+    read_only: [
+      {}
+    ]
+  },
+  ping: {
+    read_only: [
+      {}
+    ]
+  },
+  traceroute: {
+    read_only: [
+      {}
+    ]
+  },
+  ss: {
+    read_only: [
+      {}
+    ]
+  },
+  netstat: {
+    read_only: [
+      {}
+    ]
+  },
+  mount: {
+    read_only: [
+      {}
+    ]
+  },
+  printenv: {
+    read_only: [
+      {}
+    ]
+  },
+  defaults: {
+    read_only: [
+      {
+        positionals: [
+          "read"
+        ]
+      }
+    ]
+  },
+  xattr: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "w",
+          "d",
+          "c"
+        ]
+      }
+    ]
+  },
+  log: {
+    read_only: [
+      {
+        positionals: [
+          "show"
+        ]
+      }
+    ]
+  },
+  launchctl: {
+    read_only: [
+      {
+        positionals: [
+          "list"
+        ]
+      }
+    ]
+  },
+  sed: {
+    read_only: [
+      {
+        unless: [
+          {
+            options: [
+              "i",
+              "in-place"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  awk: {
+    read_only: [
+      {}
+    ],
+    deny: [
+      {
+        positionals: [
+          "*system*"
+        ]
+      }
+    ],
+    ask: [
+      {
+        any_positionals: [
+          "*|*",
+          "*system*"
+        ]
+      },
+      {
+        options: [
+          "e",
+          "source",
+          "f",
+          "file",
+          "i",
+          "include",
+          "l",
+          "load"
+        ]
+      }
+    ]
+  },
+  bc: {
+    read_only: [
+      {}
+    ]
+  },
+  getent: {
+    read_only: [
+      {}
+    ]
+  },
+  h5dump: {
+    read_only: [
+      {}
+    ]
+  },
+  h5ls: {
+    read_only: [
+      {}
+    ]
+  },
+  ncdump: {
+    read_only: [
+      {}
+    ]
+  },
+  journalctl: {
+    read_only: [
+      {}
+    ]
+  },
+  systemctl: {
+    read_only: [
+      {
+        positionals: [
+          "is-active"
+        ]
+      },
+      {
+        positionals: [
+          "is-enabled"
+        ]
+      },
+      {
+        positionals: [
+          "list-*"
+        ]
+      },
+      {
+        positionals: [
+          "status"
+        ]
+      }
+    ]
+  },
+  sysctl: {
+    read_only: [
+      {}
+    ]
+  },
+  "xdg-mime": {
+    read_only: [
+      {
+        positionals: [
+          "query"
+        ]
+      }
+    ]
+  },
+  luac: {
+    read_only: [
+      {
+        leading_options: [
+          "p"
+        ],
+        options: [
+          "l"
+        ]
+      }
+    ],
+    ask: [
+      {
+        options: [
+          "o"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        booleans: [
+          "-p",
+          "-l"
+        ]
+      }
+    }
+  },
+  luajit: {
+    read_only: [
+      {
+        leading_options: [
+          "h"
+        ]
+      },
+      {
+        leading_options: [
+          "b"
+        ],
+        options: [
+          "l"
+        ]
+      }
+    ],
+    ask: [
+      {
+        leading_options: [
+          "b"
+        ],
+        positionals: [
+          "*",
+          "*"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        booleans: [
+          "-b"
+        ]
+      }
+    }
+  },
+  typst: {
+    read_only: [
+      {
+        positionals: [
+          "query"
+        ]
+      }
+    ],
+    safe_write: [
+      {}
+    ]
+  },
+  tlmgr: {
+    read_only: [
+      {
+        positionals: [
+          "info"
+        ]
+      }
+    ],
+    safe_write: [
+      {
+        positionals: [
+          "install"
+        ]
+      },
+      {
+        positionals: [
+          "update"
+        ]
+      }
+    ]
+  },
+  kpsewhich: {
+    read_only: [
+      {}
+    ]
+  },
+  javap: {
+    read_only: [
+      {}
+    ]
+  },
+  pkgconf: {
+    read_only: [
+      {}
+    ],
+    writes: [
+      {
+        options: [
+          "log-file"
+        ]
+      }
+    ]
+  },
+  "pkg-config": {
+    read_only: [
+      {}
+    ],
+    writes: [
+      {
+        options: [
+          "log-file"
+        ]
+      }
+    ]
+  },
+  brew: {
+    read_only: [
+      {
+        leading_options: [
+          "prefix",
+          "cellar",
+          "cache",
+          "repository",
+          "repo",
+          "caskroom",
+          "taps",
+          "env",
+          "config",
+          "version",
+          "S"
+        ]
+      },
+      {
+        positionals: [
+          "info"
+        ]
+      },
+      {
+        positionals: [
+          "abv"
+        ]
+      },
+      {
+        positionals: [
+          "desc"
+        ]
+      },
+      {
+        positionals: [
+          "deps"
+        ]
+      },
+      {
+        positionals: [
+          "uses"
+        ]
+      },
+      {
+        positionals: [
+          "leaves"
+        ]
+      },
+      {
+        positionals: [
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "ls"
+        ]
+      },
+      {
+        positionals: [
+          "search"
+        ]
+      },
+      {
+        positionals: [
+          "options"
+        ]
+      },
+      {
+        positionals: [
+          "missing"
+        ]
+      },
+      {
+        positionals: [
+          "vulns"
+        ]
+      },
+      {
+        positionals: [
+          "tap-info"
+        ]
+      },
+      {
+        positionals: [
+          "which-formula"
+        ]
+      },
+      {
+        positionals: [
+          "commands"
+        ]
+      },
+      {
+        positionals: [
+          "command"
+        ]
+      },
+      {
+        positionals: [
+          "config"
+        ]
+      },
+      {
+        positionals: [
+          "doctor"
+        ]
+      },
+      {
+        positionals: [
+          "dr"
+        ]
+      },
+      {
+        positionals: [
+          "environment"
+        ]
+      },
+      {
+        positionals: [
+          "shellenv"
+        ]
+      },
+      {
+        positionals: [
+          "formulae"
+        ]
+      },
+      {
+        positionals: [
+          "casks"
+        ]
+      },
+      {
+        positionals: [
+          "log"
+        ]
+      },
+      {
+        positionals: [
+          "services",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "services",
+          "info"
+        ]
+      },
+      {
+        positionals: [
+          "analytics",
+          "state"
+        ]
+      },
+      {
+        positionals: [
+          "completions",
+          "state"
+        ]
+      },
+      {
+        positionals: [
+          "developer",
+          "state"
+        ]
+      },
+      {
+        positionals: [
+          "cleanup"
+        ],
+        options: [
+          "n",
+          "dry-run"
+        ]
+      },
+      {
+        positionals: [
+          "autoremove"
+        ],
+        options: [
+          "n",
+          "dry-run"
+        ]
+      }
+    ],
+    safe_write: [
+      {
+        positionals: [
+          "outdated"
+        ]
+      },
+      {
+        positionals: [
+          "update"
+        ]
+      },
+      {
+        positionals: [
+          "up"
+        ]
+      },
+      {
+        positionals: [
+          "fetch"
+        ]
+      }
+    ]
+  },
+  cargo: {
+    read_only: [
+      {
+        positionals: [
+          "locate-project"
+        ]
+      },
+      {
+        positionals: [
+          "metadata"
+        ]
+      },
+      {
+        positionals: [
+          "pkgid"
+        ]
+      },
+      {
+        positionals: [
+          "report"
+        ]
+      },
+      {
+        positionals: [
+          "search"
+        ]
+      },
+      {
+        positionals: [
+          "tree"
+        ]
+      },
+      {
+        positionals: [
+          "verify-project"
+        ]
+      }
+    ],
+    safe_write: [
+      {
+        positionals: [
+          "fetch"
+        ]
+      },
+      {
+        positionals: [
+          "fmt"
+        ]
+      },
+      {
+        positionals: [
+          "generate-lockfile"
+        ]
+      },
+      {
+        positionals: [
+          "update"
+        ]
+      }
+    ],
+    ask: [
+      {
+        options: [
+          "config",
+          "Z"
+        ]
+      }
+    ],
+    runs: [
+      {
+        path: "rust-toolchain",
+        format: "toml",
+        up: true,
+        keys: [
+          "toolchain.path"
+        ]
+      },
+      {
+        path: "rust-toolchain.toml",
+        format: "toml",
+        up: true,
+        keys: [
+          "toolchain.path"
+        ]
+      },
+      {
+        path: ".cargo/config",
+        format: "toml",
+        up: true,
+        except_keys: [
+          "build.jobs",
+          "build.target",
+          "build.target-dir",
+          "term.*",
+          "net.offline",
+          "net.retry"
+        ]
+      },
+      {
+        path: ".cargo/config.toml",
+        format: "toml",
+        up: true,
+        except_keys: [
+          "build.jobs",
+          "build.target",
+          "build.target-dir",
+          "term.*",
+          "net.offline",
+          "net.retry"
+        ]
+      }
+    ]
+  },
+  conda: {
+    read_only: [
+      {
+        positionals: [
+          "info"
+        ]
+      },
+      {
+        positionals: [
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "search"
+        ]
+      },
+      {
+        positionals: [
+          "env"
+        ]
+      }
+    ]
+  },
+  flatpak: {
+    read_only: [
+      {
+        positionals: [
+          "info"
+        ]
+      },
+      {
+        positionals: [
+          "list"
+        ]
+      }
+    ]
+  },
+  npm: {
+    read_only: [
+      {
+        positionals: [
+          "root"
+        ]
+      },
+      {
+        positionals: [
+          "info"
+        ]
+      },
+      {
+        positionals: [
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "ls"
+        ]
+      },
+      {
+        positionals: [
+          "view"
+        ]
+      }
+    ]
+  },
+  opencode: {
+    read_only: [
+      {
+        positionals: [
+          "models"
+        ]
+      }
+    ],
+    ask: [
+      {
+        positionals: [
+          "models"
+        ],
+        options: [
+          "refresh"
+        ]
+      }
+    ],
+    arity: {
+      models: {
+        booleans: [
+          "--verbose",
+          "--pure",
+          "--print-logs"
+        ],
+        takers: [
+          "--log-level"
+        ]
+      }
+    }
+  },
+  pacman: {
+    read_only: [
+      {
+        options: [
+          "Q"
+        ]
+      },
+      {
+        leading_options: [
+          "S"
+        ],
+        options: [
+          "i",
+          "s"
+        ]
+      }
+    ],
+    ask: [
+      {
+        options: [
+          "R",
+          "U",
+          "D",
+          "F",
+          "T",
+          "y",
+          "w"
+        ]
+      }
+    ],
+    arity: {
+      "": {
+        booleans: [
+          "-S"
+        ]
+      }
+    }
+  },
+  pip: {
+    read_only: [
+      {
+        positionals: [
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "show"
+        ]
+      }
+    ]
+  },
+  pip3: {
+    read_only: [
+      {
+        positionals: [
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "show"
+        ]
+      }
+    ]
+  },
+  pnpm: {
+    read_only: [
+      {
+        positionals: [
+          "info"
+        ]
+      }
+    ]
+  },
+  uv: {
+    read_only: [
+      {
+        positionals: [
+          "pip",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "pip",
+          "search"
+        ]
+      },
+      {
+        positionals: [
+          "pip",
+          "show"
+        ]
+      }
+    ]
+  },
+  luarocks: {
+    read_only: [
+      {
+        positionals: [
+          "search"
+        ]
+      }
+    ]
+  },
+  basedpyright: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "createstub",
+          "writebaseline",
+          "gitlabcodequality"
+        ]
+      }
+    ]
+  },
+  pyright: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "createstub"
+        ]
+      }
+    ]
+  },
+  mypy: {
+    safe_write: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "install-types",
+          "python-executable",
+          "config-file"
+        ]
+      }
+    ],
+    runs: [
+      {
+        path: "mypy.ini",
+        format: "ini",
+        up: true,
+        keys: [
+          "mypy.plugins",
+          "mypy.python_executable",
+          "mypy.install_types"
+        ]
+      },
+      {
+        path: ".mypy.ini",
+        format: "ini",
+        up: true,
+        keys: [
+          "mypy.plugins",
+          "mypy.python_executable",
+          "mypy.install_types"
+        ]
+      },
+      {
+        path: "setup.cfg",
+        format: "ini",
+        up: true,
+        keys: [
+          "mypy.plugins",
+          "mypy.python_executable",
+          "mypy.install_types"
+        ]
+      },
+      {
+        path: "pyproject.toml",
+        format: "toml",
+        up: true,
+        keys: [
+          "tool.mypy.plugins",
+          "tool.mypy.python_executable",
+          "tool.mypy.install_types"
+        ]
+      }
+    ]
+  },
+  shellcheck: {
+    read_only: [
+      {}
+    ]
+  },
+  luacheck: {
+    read_only: [
+      {}
+    ]
+  },
+  "lua-language-server": {
+    read_only: [
+      {}
+    ],
+    runs: [
+      {
+        path: ".luarc.json",
+        format: "json",
+        anchor: "operand",
+        keys: [
+          "runtime.plugin",
+          "Lua.runtime.plugin"
+        ]
+      },
+      {
+        path: ".luarc.jsonc",
+        format: "json",
+        anchor: "operand",
+        keys: [
+          "runtime.plugin",
+          "Lua.runtime.plugin"
+        ]
+      }
+    ]
+  },
+  "bash-language-server": {
+    read_only: [
+      {}
+    ]
+  },
+  "harper-ls": {
+    read_only: [
+      {}
+    ]
+  },
+  texlab: {
+    read_only: [
+      {}
+    ]
+  },
+  chktex: {
+    read_only: [
+      {}
+    ]
+  },
+  pylint: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "init-hook",
+          "load-plugins",
+          "rcfile"
+        ]
+      }
+    ],
+    runs: [
+      {
+        path: "pylintrc",
+        up: true,
+        format: "ini",
+        keys: [
+          "*.init-hook",
+          "*.load-plugins"
+        ]
+      },
+      {
+        path: ".pylintrc",
+        up: true,
+        format: "ini",
+        keys: [
+          "*.init-hook",
+          "*.load-plugins"
+        ]
+      },
+      {
+        path: "setup.cfg",
+        up: true,
+        format: "ini",
+        keys: [
+          "*.init-hook",
+          "*.load-plugins"
+        ]
+      },
+      {
+        path: "tox.ini",
+        up: true,
+        format: "ini",
+        keys: [
+          "*.init-hook",
+          "*.load-plugins"
+        ]
+      },
+      {
+        path: "pyproject.toml",
+        up: true,
+        format: "toml",
+        keys: [
+          "tool.pylint.*.init-hook",
+          "tool.pylint.*.load-plugins"
+        ]
+      }
+    ]
+  },
+  flake8: {
+    read_only: [
+      {}
+    ],
+    runs: [
+      {
+        path: ".flake8",
+        up: true,
+        format: "ini",
+        keys: [
+          "flake8:local-plugins"
+        ]
+      },
+      {
+        path: "setup.cfg",
+        up: true,
+        format: "ini",
+        keys: [
+          "flake8:local-plugins"
+        ]
+      },
+      {
+        path: "tox.ini",
+        up: true,
+        format: "ini",
+        keys: [
+          "flake8:local-plugins"
+        ]
+      }
+    ]
+  },
+  bandit: {
+    read_only: [
+      {}
+    ]
+  },
+  yamllint: {
+    read_only: [
+      {}
+    ]
+  },
+  vale: {
+    read_only: [
+      {}
+    ]
+  },
+  hadolint: {
+    read_only: [
+      {}
+    ]
+  },
+  actionlint: {
+    read_only: [
+      {}
+    ]
+  },
+  lintr: {
+    read_only: [
+      {}
+    ],
+    runs: [
+      {
+        path: ".lintr",
+        up: true
+      }
+    ]
+  },
+  markdownlint: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "fix"
+        ]
+      }
+    ]
+  },
+  typos: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "w",
+          "write-changes"
+        ]
+      }
+    ]
+  },
+  codespell: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "w",
+          "write-changes"
+        ]
+      }
+    ]
+  },
+  "clang-tidy": {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "fix",
+          "fix-errors",
+          "fix-notes"
+        ]
+      }
+    ]
+  },
+  "golangci-lint": {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "fix"
+        ]
+      }
+    ]
+  },
+  sqlfluff: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        positionals: [
+          "fix"
+        ]
+      },
+      {
+        positionals: [
+          "format"
+        ]
+      }
+    ]
+  },
+  shfmt: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "w"
+        ]
+      }
+    ]
+  },
+  "clang-format": {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "i"
+        ]
+      }
+    ]
+  },
+  gofmt: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "w"
+        ]
+      }
+    ]
+  },
+  goimports: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "w"
+        ]
+      }
+    ]
+  },
+  latexindent: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "w",
+          "o",
+          "overwrite",
+          "output",
+          "outputfile"
+        ]
+      }
+    ]
+  },
+  typstyle: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "i",
+          "inplace"
+        ]
+      }
+    ]
+  },
+  prettier: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "w",
+          "write"
+        ]
+      }
+    ],
+    runs: [
+      {
+        path: "prettier.config.*",
+        up: true
+      },
+      {
+        path: ".prettierrc.{js,cjs,mjs,ts,cts,mts,yaml,yml,json5}",
+        up: true
+      },
+      {
+        path: ".prettierrc.toml",
+        up: true,
+        format: "toml",
+        keys: [
+          "plugins"
+        ]
+      },
+      {
+        path: ".prettierrc",
+        up: true,
+        format: "json",
+        keys: [
+          "plugins"
+        ]
+      },
+      {
+        path: ".prettierrc.json",
+        up: true,
+        format: "json",
+        keys: [
+          "plugins"
+        ]
+      },
+      {
+        path: "package.json",
+        up: true,
+        format: "json",
+        keys: [
+          "prettier"
+        ]
+      }
+    ]
+  },
+  prettierd: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "w",
+          "write"
+        ]
+      }
+    ],
+    runs: [
+      {
+        path: "prettier.config.*",
+        up: true
+      },
+      {
+        path: ".prettierrc.{js,cjs,mjs,ts,cts,mts,yaml,yml,json5}",
+        up: true
+      },
+      {
+        path: ".prettierrc.toml",
+        up: true,
+        format: "toml",
+        keys: [
+          "plugins"
+        ]
+      },
+      {
+        path: ".prettierrc",
+        up: true,
+        format: "json",
+        keys: [
+          "plugins"
+        ]
+      },
+      {
+        path: ".prettierrc.json",
+        up: true,
+        format: "json",
+        keys: [
+          "plugins"
+        ]
+      },
+      {
+        path: "package.json",
+        up: true,
+        format: "json",
+        keys: [
+          "prettier"
+        ]
+      }
+    ]
+  },
+  eslint: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "fix"
+        ]
+      }
+    ],
+    runs: [
+      {
+        path: "eslint.config.*",
+        up: true
+      },
+      {
+        path: ".eslintrc",
+        up: true
+      },
+      {
+        path: ".eslintrc.*",
+        up: true
+      },
+      {
+        path: "package.json",
+        up: true,
+        format: "json",
+        keys: [
+          "eslintConfig"
+        ]
+      }
+    ]
+  },
+  eslint_d: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "fix"
+        ]
+      }
+    ],
+    runs: [
+      {
+        path: "eslint.config.*",
+        up: true
+      },
+      {
+        path: ".eslintrc",
+        up: true
+      },
+      {
+        path: ".eslintrc.*",
+        up: true
+      },
+      {
+        path: "package.json",
+        up: true,
+        format: "json",
+        keys: [
+          "eslintConfig"
+        ]
+      }
+    ]
+  },
+  biome: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "write",
+          "fix",
+          "apply",
+          "apply-unsafe"
+        ]
+      }
+    ]
+  },
+  rustfmt: {
+    safe_write: [
+      {}
+    ],
+    runs: [
+      {
+        path: "rust-toolchain",
+        format: "toml",
+        up: true,
+        keys: [
+          "toolchain.path"
+        ]
+      },
+      {
+        path: "rust-toolchain.toml",
+        format: "toml",
+        up: true,
+        keys: [
+          "toolchain.path"
+        ]
+      }
+    ]
+  },
+  black: {
+    safe_write: [
+      {}
+    ]
+  },
+  isort: {
+    safe_write: [
+      {}
+    ]
+  },
+  yamlfmt: {
+    safe_write: [
+      {}
+    ]
+  },
+  mdformat: {
+    safe_write: [
+      {}
+    ]
+  },
+  typstfmt: {
+    safe_write: [
+      {}
+    ]
+  },
+  styler: {
+    safe_write: [
+      {}
+    ]
+  },
+  tsc: {
+    safe_write: [
+      {}
+    ]
+  },
+  taplo: {
+    read_only: [
+      {
+        positionals: [
+          "lint"
+        ]
+      },
+      {
+        positionals: [
+          "get"
+        ]
+      }
+    ],
+    safe_write: [
+      {
+        positionals: [
+          "format"
+        ]
+      },
+      {
+        positionals: [
+          "fmt"
+        ]
+      }
+    ]
+  },
+  tinymist: {
+    read_only: [
+      {
+        positionals: [
+          "lsp"
+        ]
+      }
+    ]
+  },
+  docker: {
+    read_only: [
+      {
+        positionals: [
+          "images"
+        ]
+      }
+    ]
+  },
+  go: {
+    read_only: [
+      {
+        positionals: [
+          "vet"
+        ]
+      }
+    ]
+  },
+  air: {
+    read_only: [
+      {
+        positionals: [
+          "check"
+        ]
+      }
+    ],
+    safe_write: [
+      {
+        positionals: [
+          "format"
+        ]
+      }
+    ]
+  },
+  gh: {
+    read_only: [
+      {
+        positionals: [
+          "alias",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "api"
+        ]
+      },
+      {
+        positionals: [
+          "auth",
+          "status"
+        ]
+      },
+      {
+        positionals: [
+          "cache",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "config",
+          "get"
+        ]
+      },
+      {
+        positionals: [
+          "config",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "extension",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "gist",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "gist",
+          "view"
+        ]
+      },
+      {
+        positionals: [
+          "issue",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "issue",
+          "status"
+        ]
+      },
+      {
+        positionals: [
+          "issue",
+          "view"
+        ]
+      },
+      {
+        positionals: [
+          "label",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "org",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "pr",
+          "checks"
+        ]
+      },
+      {
+        positionals: [
+          "pr",
+          "diff"
+        ]
+      },
+      {
+        positionals: [
+          "pr",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "pr",
+          "status"
+        ]
+      },
+      {
+        positionals: [
+          "pr",
+          "view"
+        ]
+      },
+      {
+        positionals: [
+          "project",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "project",
+          "view"
+        ]
+      },
+      {
+        positionals: [
+          "release",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "release",
+          "view"
+        ]
+      },
+      {
+        positionals: [
+          "repo",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "repo",
+          "view"
+        ]
+      },
+      {
+        positionals: [
+          "ruleset"
+        ]
+      },
+      {
+        positionals: [
+          "run",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "run",
+          "view"
+        ]
+      },
+      {
+        positionals: [
+          "search"
+        ]
+      },
+      {
+        positionals: [
+          "status"
+        ]
+      },
+      {
+        positionals: [
+          "workflow",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "workflow",
+          "view"
+        ]
+      }
+    ],
+    ask: [
+      {
+        positionals: [
+          "api"
+        ],
+        options: [
+          "X",
+          "method",
+          "f",
+          "raw-field"
+        ],
+        unless: [
+          {
+            option_values: {
+              options: [
+                "X",
+                "method"
+              ],
+              values: [
+                "GET"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        positionals: [
+          "api"
+        ],
+        options: [
+          "F",
+          "field",
+          "input",
+          "hostname"
+        ]
+      },
+      {
+        positionals: [
+          "api",
+          "graphql"
+        ],
+        options: [
+          "f",
+          "raw-field"
+        ]
+      },
+      {
+        positionals: [
+          "issue",
+          "create"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        takers: [
+          "-R",
+          "--repo",
+          "--hostname"
+        ]
+      },
+      api: {
+        takers: [
+          "-X",
+          "--method",
+          "-f",
+          "--raw-field",
+          "-F",
+          "--field",
+          "-H",
+          "--header",
+          "-q",
+          "--jq",
+          "-t",
+          "--template",
+          "--input",
+          "-p",
+          "--preview",
+          "--cache"
+        ],
+        booleans: [
+          "-i",
+          "--include",
+          "--paginate",
+          "--slurp",
+          "--silent",
+          "--verbose",
+          "--allow-escape-sequences"
+        ]
+      }
+    }
+  },
+  aws: {
+    read_only: [
+      {
+        positionals: [
+          "s3",
+          "ls"
+        ]
+      },
+      {
+        positionals: [
+          "*",
+          "get-*"
+        ]
+      },
+      {
+        positionals: [
+          "*",
+          "describe-*"
+        ]
+      },
+      {
+        positionals: [
+          "*",
+          "list-*"
+        ]
+      },
+      {
+        positionals: [
+          "*",
+          "head-*"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        takers: [
+          "--region",
+          "--profile",
+          "--endpoint-url",
+          "--output",
+          "--cli-binary-format",
+          "--ca-bundle",
+          "--cli-read-timeout",
+          "--cli-connect-timeout"
+        ]
+      }
+    }
+  },
+  kitty: {
+    read_only: [
+      {
+        positionals: [
+          "@",
+          "get-colors"
+        ]
+      },
+      {
+        positionals: [
+          "@",
+          "get-text"
+        ]
+      },
+      {
+        positionals: [
+          "@",
+          "ls"
+        ]
+      }
+    ],
+    ask: [
+      {
+        positionals: [
+          "@",
+          "close-tab"
+        ]
+      },
+      {
+        positionals: [
+          "@",
+          "close-window"
+        ]
+      },
+      {
+        positionals: [
+          "@",
+          "launch"
+        ]
+      }
+    ]
+  },
+  hyprctl: {
+    read_only: [
+      {
+        positionals: [
+          "activewindow"
+        ]
+      },
+      {
+        positionals: [
+          "activeworkspace"
+        ]
+      },
+      {
+        positionals: [
+          "animations"
+        ]
+      },
+      {
+        positionals: [
+          "binds"
+        ]
+      },
+      {
+        positionals: [
+          "clients"
+        ]
+      },
+      {
+        positionals: [
+          "configerrors"
+        ]
+      },
+      {
+        positionals: [
+          "cursorpos"
+        ]
+      },
+      {
+        positionals: [
+          "decorations"
+        ]
+      },
+      {
+        positionals: [
+          "devices"
+        ]
+      },
+      {
+        positionals: [
+          "get*"
+        ]
+      },
+      {
+        positionals: [
+          "globalshortcuts"
+        ]
+      },
+      {
+        positionals: [
+          "instances"
+        ]
+      },
+      {
+        positionals: [
+          "layers"
+        ]
+      },
+      {
+        positionals: [
+          "layouts"
+        ]
+      },
+      {
+        positionals: [
+          "monitors"
+        ]
+      },
+      {
+        positionals: [
+          "rollinglog"
+        ]
+      },
+      {
+        positionals: [
+          "splash"
+        ]
+      },
+      {
+        positionals: [
+          "systeminfo"
+        ]
+      },
+      {
+        positionals: [
+          "version"
+        ]
+      },
+      {
+        positionals: [
+          "workspacerules"
+        ]
+      },
+      {
+        positionals: [
+          "workspaces"
+        ]
+      }
+    ]
+  },
+  mlr: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "I",
+          "in-place"
+        ]
+      },
+      {
+        any_positionals: [
+          "split",
+          "tee",
+          "*system*",
+          "*exec*",
+          "*tee*>*",
+          "*emit*>*",
+          "*print*>*",
+          "*dump*>*",
+          "*tee*|*",
+          "*emit*|*",
+          "*print*|*",
+          "*dump*|*"
+        ]
+      },
+      {
+        leading_options: [
+          "prepipe",
+          "prepipex",
+          "load",
+          "mload",
+          "s"
+        ]
+      },
+      {
+        options_after: {
+          positionals: [
+            "put",
+            "filter"
+          ],
+          options: [
+            "f"
+          ]
+        }
+      }
+    ]
+  },
+  qalc: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "s",
+          "set"
+        ]
+      }
+    ]
+  },
+  paste: {
+    read_only: [
+      {}
+    ]
+  },
+  tac: {
+    read_only: [
+      {}
+    ]
+  },
+  col: {
+    read_only: [
+      {}
+    ]
+  },
+  curl: {
+    read_only: [
+      {
+        unless: [
+          {
+            options: [
+              "O",
+              "remote-name",
+              "remote-name-all",
+              "remote-header-name",
+              "J",
+              "output-dir",
+              "create-dirs",
+              "no-clobber",
+              "K",
+              "config",
+              "T",
+              "upload-file",
+              "d",
+              "data",
+              "data-ascii",
+              "data-binary",
+              "data-raw",
+              "data-urlencode",
+              "F",
+              "form",
+              "X",
+              "request",
+              "json",
+              "hsts",
+              "alt-svc",
+              "ssl-sessions",
+              "form-string",
+              "Q",
+              "quote",
+              "expand-output",
+              "expand-output-dir",
+              "expand-dump-header",
+              "expand-trace",
+              "expand-trace-ascii",
+              "expand-config",
+              "expand-upload-file",
+              "expand-data",
+              "expand-data-ascii",
+              "expand-data-binary",
+              "expand-data-raw",
+              "expand-data-urlencode",
+              "expand-form",
+              "expand-form-string",
+              "expand-request",
+              "expand-json",
+              "expand-cookie-jar",
+              "expand-libcurl",
+              "expand-etag-save",
+              "expand-stderr",
+              "expand-hsts",
+              "expand-alt-svc",
+              "expand-ssl-sessions",
+              "expand-write-out",
+              "expand-quote"
+            ]
+          }
+        ]
+      }
+    ],
+    writes: [
+      {
+        options: [
+          "o",
+          "output"
+        ],
+        not_files: [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr",
+          "-"
+        ],
+        opaque: [
+          "*#*"
+        ]
+      },
+      {
+        options: [
+          "D",
+          "dump-header",
+          "c",
+          "cookie-jar",
+          "stderr"
+        ],
+        not_files: [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr",
+          "-"
+        ]
+      },
+      {
+        options: [
+          "trace",
+          "trace-ascii"
+        ],
+        not_files: [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr",
+          "-",
+          "%"
+        ]
+      },
+      {
+        options: [
+          "libcurl",
+          "etag-save"
+        ],
+        not_files: [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr"
+        ]
+      },
+      {
+        options: [
+          "w",
+          "write-out"
+        ],
+        not_files: [
+          "*"
+        ],
+        opaque: [
+          "@*",
+          "*%output{*"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        takers: [
+          "-o",
+          "--output",
+          "-D",
+          "--dump-header",
+          "-w",
+          "--write-out",
+          "-H",
+          "--header",
+          "-A",
+          "--user-agent",
+          "-e",
+          "--referer",
+          "-u",
+          "--user",
+          "-m",
+          "--max-time",
+          "--connect-timeout",
+          "--retry",
+          "-b",
+          "--cookie",
+          "-X",
+          "--request"
+        ],
+        booleans: [
+          "-s",
+          "--silent",
+          "-S",
+          "--show-error",
+          "-L",
+          "--location",
+          "-f",
+          "--fail",
+          "-I",
+          "--head",
+          "-i",
+          "--include",
+          "-k",
+          "--insecure",
+          "-v",
+          "--verbose",
+          "-G",
+          "--get",
+          "--compressed"
+        ]
+      }
+    }
+  },
+  wget: {
+    read_only: [
+      {
+        options: [
+          "O",
+          "output-document"
+        ],
+        unless: [
+          {
+            options: [
+              "o",
+              "output-file",
+              "a",
+              "append-output",
+              "rejected-log",
+              "b",
+              "background",
+              "P",
+              "directory-prefix",
+              "x",
+              "force-directories",
+              "r",
+              "recursive",
+              "m",
+              "mirror",
+              "p",
+              "page-requisites",
+              "k",
+              "convert-links",
+              "K",
+              "backup-converted",
+              "backups",
+              "delete-after",
+              "no-remove-listing",
+              "save-cookies",
+              "warc-file",
+              "warc-cdx",
+              "warc-tempdir",
+              "e",
+              "execute",
+              "config",
+              "use-askpass",
+              "i",
+              "input-file",
+              "B",
+              "base",
+              "input-metalink",
+              "metalink-over-http",
+              "metalink-index",
+              "preferred-location",
+              "post-data",
+              "post-file",
+              "method",
+              "body-data",
+              "body-file",
+              "hsts-file"
+            ]
+          }
+        ]
+      }
+    ],
+    writes: [
+      {
+        options: [
+          "O",
+          "output-document"
+        ],
+        not_files: [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr",
+          "-"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        takers: [
+          "-e",
+          "--execute",
+          "-o",
+          "--output-file",
+          "-a",
+          "--append-output",
+          "--report-speed",
+          "-i",
+          "--input-file",
+          "-B",
+          "--base",
+          "--config",
+          "--rejected-log",
+          "-t",
+          "--tries",
+          "--retry-on-http-error",
+          "-O",
+          "--output-document",
+          "--start-pos",
+          "--progress",
+          "-T",
+          "--timeout",
+          "--dns-timeout",
+          "--connect-timeout",
+          "--read-timeout",
+          "-w",
+          "--wait",
+          "--waitretry",
+          "-Q",
+          "--quota",
+          "--bind-address",
+          "--limit-rate",
+          "--restrict-file-names",
+          "--prefer-family",
+          "--user",
+          "--password",
+          "--local-encoding",
+          "--remote-encoding",
+          "-n",
+          "-P",
+          "--directory-prefix",
+          "--cut-dirs",
+          "--http-user",
+          "--http-password",
+          "--default-page",
+          "--header",
+          "--compression",
+          "--max-redirect",
+          "--proxy-user",
+          "--proxy-password",
+          "--referer",
+          "-U",
+          "--user-agent",
+          "--load-cookies",
+          "--save-cookies",
+          "--post-data",
+          "--post-file",
+          "--method",
+          "--body-data",
+          "--body-file",
+          "--secure-protocol",
+          "--certificate",
+          "--certificate-type",
+          "--private-key",
+          "--private-key-type",
+          "--ca-certificate",
+          "--ca-directory",
+          "--crl-file",
+          "--pinnedpubkey",
+          "--random-file",
+          "--ciphers",
+          "--hsts-file",
+          "--ftp-user",
+          "--ftp-password",
+          "--warc-file",
+          "--warc-header",
+          "--warc-max-size",
+          "--warc-dedup",
+          "--warc-tempdir",
+          "-l",
+          "--level",
+          "--backups",
+          "-A",
+          "--accept",
+          "-R",
+          "--reject",
+          "--accept-regex",
+          "--reject-regex",
+          "--regex-type",
+          "-D",
+          "--domains",
+          "--exclude-domains",
+          "--follow-tags",
+          "--ignore-tags",
+          "-I",
+          "--include-directories",
+          "-X",
+          "--exclude-directories"
+        ],
+        booleans: [
+          "-q",
+          "--quiet",
+          "-v",
+          "--verbose",
+          "-S",
+          "--server-response",
+          "-N",
+          "--timestamping",
+          "-c",
+          "--continue",
+          "-4",
+          "-6",
+          "--no-hsts",
+          "--spider",
+          "--no-check-certificate"
+        ]
+      }
+    }
+  },
+  http: {
+    read_only: [
+      {}
+    ],
+    writes: [
+      {
+        options: [
+          "o",
+          "output"
+        ],
+        not_files: [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr",
+          "-"
+        ]
+      }
+    ],
+    ask: [
+      {
+        options: [
+          "d",
+          "download"
+        ]
+      },
+      {
+        positionals: [
+          "POST"
+        ]
+      },
+      {
+        positionals: [
+          "post"
+        ]
+      },
+      {
+        positionals: [
+          "PUT"
+        ]
+      },
+      {
+        positionals: [
+          "put"
+        ]
+      },
+      {
+        positionals: [
+          "DELETE"
+        ]
+      },
+      {
+        positionals: [
+          "delete"
+        ]
+      },
+      {
+        positionals: [
+          "PATCH"
+        ]
+      },
+      {
+        positionals: [
+          "patch"
+        ]
+      }
+    ]
+  },
+  mktemp: {
+    safe_write: [
+      {}
+    ]
+  },
+  ruff: {
+    safe_write: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "fix",
+          "fix-only"
+        ]
+      }
+    ]
+  },
+  selene: {
+    read_only: [
+      {}
+    ]
+  },
+  stylua: {
+    safe_write: [
+      {}
+    ],
+    ask: [
+      {
+        options: [
+          "replace"
+        ]
+      }
+    ]
+  },
+  claude: {
+    read_only: [
+      {
+        positionals: [
+          "config",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "mcp",
+          "list"
+        ]
+      }
+    ]
+  },
+  flyte: {
+    read_only: [
+      {
+        positionals: [
+          "get"
+        ]
+      }
+    ]
+  },
+  flytectl: {
+    read_only: [
+      {
+        positionals: [
+          "get"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        takers: [
+          "--config",
+          "--admin-endpoint"
+        ]
+      }
+    }
+  },
+  zsh: {
+    read_only: [
+      {
+        options: [
+          "n"
+        ]
+      }
+    ],
+    ask: [
+      {
+        options: [
+          "c",
+          "i",
+          "s",
+          "f",
+          "o",
+          "exec"
+        ]
+      },
+      {
+        positionals: [
+          "+*"
+        ]
+      }
+    ]
+  },
+  rm: {
+    ask: [
+      {}
+    ],
+    deny: [
+      {
+        options: [
+          "f",
+          "force"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        booleans: [
+          "-r",
+          "-R",
+          "-f",
+          "-i",
+          "-I",
+          "-d",
+          "-v"
+        ]
+      }
+    }
+  },
+  magick: {
+    read_only: [
+      {
+        positionals: [
+          "identify"
+        ]
+      }
+    ],
+    ask: [
+      {
+        any_positionals: [
+          "msl:*",
+          "msL:*",
+          "mSl:*",
+          "mSL:*",
+          "Msl:*",
+          "MsL:*",
+          "MSl:*",
+          "MSL:*",
+          "@*"
+        ]
+      }
+    ]
+  },
+  identify: {
+    read_only: [
+      {}
+    ],
+    ask: [
+      {
+        any_positionals: [
+          "msl:*",
+          "msL:*",
+          "mSl:*",
+          "mSL:*",
+          "Msl:*",
+          "MsL:*",
+          "MSl:*",
+          "MSL:*",
+          "@*"
+        ]
+      }
+    ]
+  }
+};
+
+// ../pi/permissions/state.ts
+var REMEMBERABLE_CODES = /* @__PURE__ */ new Set(["no-allow", "tier"]);
+var SessionState = class {
+  cache = /* @__PURE__ */ new Map();
+  remembered = /* @__PURE__ */ new Set();
+  scopes = /* @__PURE__ */ new Map();
+  edits = /* @__PURE__ */ new Map();
+  flags = { consecutive: 0, total: 0 };
+  /** The records of edits that were allowed and have not ended, by tool call. */
+  pendingEdits = /* @__PURE__ */ new Map();
+  /**
+   * Keeps an `allow_always` or `reject_always` answer for later calls. A
+   * shell allow remembers each simple command whose only refusal is a
+   * missing allow rule. It also caches the whole command when it has no
+   * refusals, or when a refusal has no such simple command.
+   *
+   * Args:
+   *     decision: The decision the user answered.
+   *     allow: True for `allow_always`, false for `reject_always`.
+   */
+  remember(decision, allow) {
+    const analysis = decision.analysis;
+    if (!allow || !analysis) {
+      this.cache.set(decision.key, allow);
+      return;
+    }
+    const leaves = analysis.leaves.filter(
+      (l) => !l.approved && !l.readCode && l.class.deny === void 0 && !l.class.ask && l.words.every((w) => w.knowledge === "static")
+    );
+    let whole = analysis.refusals.length === 0;
+    for (const r of analysis.refusals) {
+      const own2 = leaves.filter((l) => REMEMBERABLE_CODES.has(r.code) && l.range[0] === r.range?.[0] && l.range[1] === r.range[1]);
+      if (own2.length === 0) whole = true;
+      for (const l of own2) this.remembered.add(l.key);
+    }
+    if (whole) this.cache.set(decision.key, true);
+  }
+  /**
+   * Holds the records of an edit until it ends.
+   *
+   * Args:
+   *     toolCallId: The edit's tool call.
+   *     records: The lines it will write.
+   */
+  recordPendingEdit(toolCallId, records) {
+    this.pendingEdits.set(toolCallId, records);
+  }
+  /**
+   * Ends an edit: its records count for the session when it applied, and are
+   * dropped when it did not.
+   *
+   * Args:
+   *     toolCallId: The edit's tool call.
+   *     applied: The edit reached the file.
+   */
+  endEdit(toolCallId, applied) {
+    const records = this.pendingEdits.get(toolCallId);
+    this.pendingEdits.delete(toolCallId);
+    if (records && applied) this.edits.set(toolCallId, records);
+  }
+};
+
+// ../pi/permissions/index.ts
+var LABELS = {
+  allow_once: "Allow once",
+  allow_always: "Allow always",
+  reject_once: "Reject once",
+  reject_always: "Reject always"
+};
+var BACKGROUND_FLAG = "agentic-background";
+var WASM_DIR = fileURLToPath2(new URL("../dist/", import.meta.url));
+function shellMismatch(shellPath) {
+  if (shellPath === void 0 || basename(shellPath) !== "zsh") return `pi runs commands with ${shellPath ?? "its default shell"}, and the check models zsh`;
+  return void 0;
+}
+function promptTitle(toolName, input) {
+  const target = typeof input.command === "string" ? input.command : typeof input.path === "string" ? input.path : JSON.stringify(input);
+  return `Allow ${toolName}: ${target}`;
+}
+function backgroundOptions(options) {
+  return { ...options, tier: "read_only", approvedKinds: ["read", "search"] };
+}
+function pendingEditRecords(input, cwd) {
+  const target = toolTarget("edit", input, cwd);
+  const path = target.kind === "edit" ? resolvePath(target.paths[0]) : void 0;
+  if (path === void 0 || !Array.isArray(input.edits)) return [];
+  try {
+    return editRecords(path, editableText(readFileSync3(path, "utf8")), input.edits);
+  } catch {
+    return [];
+  }
+}
+function index_default(pi) {
+  pi.registerFlag(BACKGROUND_FLAG, {
+    description: "Reject the tool calls that would prompt, and approve only reads, searches and read-only shell commands",
+    type: "boolean",
+    default: false
+  });
+  const agentDir = getAgentDir();
+  const settingsPath = configPath(agentDir);
+  const roots = tmpRoots();
+  let state = new SessionState();
+  const safeguards = /* @__PURE__ */ new Map();
+  const approved = /* @__PURE__ */ new Map();
+  const background = () => pi.getFlag(BACKGROUND_FLAG) === true;
+  const config = () => {
+    const loaded = loadConfig(rules_default, settingsPath);
+    return background() ? { ...loaded, options: backgroundOptions(loaded.options) } : loaded;
+  };
+  pi.on("session_start", (_event, ctx) => {
+    state = new SessionState();
+    safeguards.clear();
+    approved.clear();
+    if (background()) {
+      for (const root of roots) state.scopes.set(root, compileScope(root, root));
+      return;
+    }
+    try {
+      addGrantsQuietly(state.scopes, config().options.defaultGrant, ctx.cwd);
+    } catch (error) {
+      ctx.ui.notify(`agentic permissions: no default grants: ${error.message}`, "error");
+    }
+  });
+  pi.events.on("claude-bridge:safeguard", (data) => {
+    const { toolCallId, outcome, citedRule } = data;
+    safeguards.set(toolCallId, { outcome, ...citedRule ? { citedRule } : {} });
+  });
+  pi.on("turn_end", () => safeguards.clear());
+  pi.on("tool_call", async (event, ctx) => {
+    const id = event.toolCallId;
+    const safeguard = safeguards.get(id);
+    safeguards.delete(id);
+    const input = event.input;
+    const record = (allow2, causes2, decision2) => pi.appendEntry(DECISION_ENTRY, decisionRecord(id, allow2, causes2, input, decision2?.analysis));
+    const block = await gateBlock(pi.events, event, ctx);
+    if (block) {
+      record(false, [cause("gate", { ...block.reason ? { detail: block.reason } : {} })]);
+      return block;
+    }
+    let decision;
+    let verdict;
+    try {
+      const { rules, options } = config();
+      const settings2 = pi.getSettings();
+      decision = await decide(event.toolName, input, state, {
+        cwd: ctx.cwd,
+        options,
+        loadShell: async () => ({ parser: await loadZsh(WASM_DIR), rules }),
+        shellMismatch: shellMismatch(settings2.shellPath),
+        shellPrefix: settings2.shellCommandPrefix,
+        tmpRoots: roots,
+        protectedPaths: [agentDir, settingsPath],
+        safeguard
+      });
+      state.flags = decision.flags;
+      verdict = decision.verdict;
+    } catch (error) {
+      verdict = { allow: void 0, causes: [cause("error", { detail: `the permission config does not load: ${error.message}` })] };
+    }
+    if (background() || !ctx.hasUI) verdict = withoutPrompt(verdict);
+    let { allow, causes } = verdict;
+    if (allow === void 0) {
+      const request = {
+        toolCallId: id,
+        toolName: event.toolName,
+        input,
+        cwd: ctx.cwd,
+        causes,
+        ...safeguard?.citedRule ? { citedRule: safeguard.citedRule } : {}
+      };
+      pi.appendEntry(REQUEST_ENTRY, request);
+      const answer = await ctx.ui.select(promptTitle(event.toolName, input), Object.values(LABELS), {
+        signal: ctx.signal,
+        blockedKind: "permission"
+      });
+      allow = answer === LABELS.allow_once || answer === LABELS.allow_always;
+      causes = [cause(answer === void 0 ? "prompt-cancel" : allow ? "prompt-allow" : "prompt-reject")];
+      if (decision && (answer === LABELS.allow_always || answer === LABELS.reject_always)) state.remember(decision, allow);
+    }
+    record(allow, causes, decision);
+    if (!allow) return { block: true, reason: rejectReason(causes) };
+    if (event.toolName === "edit") state.recordPendingEdit(id, pendingEditRecords(input, ctx.cwd));
+    approved.set(id, { toolName: event.toolName, copy: structuredClone(approvedInput(event.toolName, input)), live: input });
+    return void 0;
+  });
+  pi.on("tool_execution_end", (event, ctx) => {
+    const id = event.toolCallId;
+    const ran = event.durationMs !== void 0;
+    state.endEdit(id, ran && !event.isError);
+    const entry = approved.get(id);
+    approved.delete(id);
+    if (!ran || entry && isDeepStrictEqual(entry.copy, approvedInput(entry.toolName, entry.live))) return;
+    const what = entry ? "ran with input that differs from the approved input" : "ran with no permission decision";
+    ctx.ui.notify(`Tool call ${id} (${event.toolName}) ${what}`, "error");
+    if (background()) {
+      ctx.abort();
+      ctx.shutdown();
+    }
+  });
+  pi.registerCommand("grant", {
+    description: "Grant edits, writes and deletes in a path or glob: /grant <path|glob|root>, /grant off, or /grant to pick",
+    handler: async (args2, ctx) => {
+      const arg = args2.trim();
+      const notify = (notices) => {
+        for (const n of notices) ctx.ui.notify(n.text, n.level);
+      };
+      if (arg === "off") {
+        state.scopes.clear();
+        ctx.ui.notify("grants cleared", "info");
+        return;
+      }
+      if (arg !== "") {
+        notify(addGrant(state.scopes, arg, ctx.cwd, roots));
+        return;
+      }
+      const toggles = grantToggles(state.scopes, ctx.cwd);
+      if (!ctx.hasUI) {
+        ctx.ui.notify(toggles.map((t) => t.label).join("\n"), "info");
+        return;
+      }
+      const path = "Path or glob\u2026";
+      const off = "Off";
+      const choice = await ctx.ui.select("Grant", [...toggles.map((t) => t.label), path, off]);
+      const toggle = toggles.find((t) => t.label === choice);
+      if (choice === off) {
+        state.scopes.clear();
+        ctx.ui.notify("grants cleared", "info");
+      } else if (choice === path) {
+        const typed = (await ctx.ui.input("Path or glob"))?.trim();
+        if (typed) notify(addGrant(state.scopes, typed, ctx.cwd, roots));
+      } else if (toggle?.active) {
+        state.scopes.delete(toggle.key);
+        ctx.ui.notify(`grant removed: ${toggle.input}`, "info");
+      } else if (toggle) {
+        notify(addGrant(state.scopes, toggle.input, ctx.cwd, roots));
+      }
+    }
+  });
+}
+export {
+  BACKGROUND_FLAG,
+  LABELS,
+  index_default as default,
+  shellMismatch
+};
+/*! Bundled license information:
+
+smol-toml/dist/error.js:
+smol-toml/dist/primitive.js:
+smol-toml/dist/date.js:
+smol-toml/dist/extract.js:
+smol-toml/dist/util.js:
+smol-toml/dist/struct.js:
+smol-toml/dist/parse.js:
+smol-toml/dist/stringify.js:
+smol-toml/dist/index.js:
+  (*!
+   * Copyright (c) Squirrel Chat et al., All rights reserved.
+   * SPDX-License-Identifier: BSD-3-Clause
+   *
+   * Redistribution and use in source and binary forms, with or without
+   * modification, are permitted provided that the following conditions are met:
+   *
+   * 1. Redistributions of source code must retain the above copyright notice, this
+   *    list of conditions and the following disclaimer.
+   * 2. Redistributions in binary form must reproduce the above copyright notice,
+   *    this list of conditions and the following disclaimer in the
+   *    documentation and/or other materials provided with the distribution.
+   * 3. Neither the name of the copyright holder nor the names of its contributors
+   *    may be used to endorse or promote products derived from this software without
+   *    specific prior written permission.
+   *
+   * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+   * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+   * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+   * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+   * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+   * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+   * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+   * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+   * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+   * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+   *)
+*/

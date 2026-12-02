@@ -20,8 +20,6 @@ local EnvironmentInfo = require("agentic.environment_info")
 local FileSystem = require("agentic.utils.file_system")
 local FileTail = require("agentic.utils.file_tail")
 local Glyphs = require("agentic.glyphs")
-local GrantCommand = require("agentic.grant_command")
-local GrantSafety = require("agentic.utils.grant_safety")
 local InfoPanel = require("agentic.ui.info_panel")
 local Json = require("agentic.utils.json")
 local Listeners = require("agentic.utils.listeners")
@@ -34,7 +32,6 @@ local Recovery = require("agentic.session_recovery")
 local RunClocks = require("agentic.ui.run_clocks")
 local SessionRegistry = require("agentic.session_registry")
 local SessionResume = require("agentic.session_resume")
-local ShellParse = require("agentic.utils.shell_parse")
 local SideRecords = require("agentic.ui.side_records")
 local SlashCommands = require("agentic.slash_commands")
 local States = require("agentic.states")
@@ -112,7 +109,6 @@ end
 --- @field main_view agentic.ui.AgentView The chat's. Its response boundary is never reset: every session starts with the writer's prose run closed and history ending on a user message, where a stale verdict writes no break
 --- @field message_writer agentic.ui.MessageWriter `main_view.writer`
 --- @field permission_manager agentic.ui.PermissionManager
---- @field _grant_command agentic.GrantCommand
 --- @field tail_lines agentic.ui.TailLines `main_view.tail_lines`
 --- @field _run_clocks? agentic.ui.RunClocks How long each live tool call runs. Nil when `tool_call_display.elapsed_threshold_ms` is false
 --- @field _output_tails table<string, agentic.utils.FileTail> toolCallId -> tail of the output file of a command still running
@@ -566,29 +562,9 @@ function SessionManager:new(create_opts)
         title_for = function()
             return self:_chat_title()
         end,
-        on_decided = function(tool_call_id, causes)
-            self:_on_permission_decided(tool_call_id, causes)
-        end,
     }
-    self.permission_manager = PermissionManager:new(
-        self.message_writer,
-        self._permission_owner,
-        function()
-            return self.agent:claude_config_dir()
-        end
-    )
-    self._grant_command = GrantCommand:new(
-        function()
-            return permissions(self)
-        end,
-        self.message_writer,
-        function()
-            return self._cwd
-        end,
-        function()
-            return self:_turn_open()
-        end
-    )
+    self.permission_manager =
+        PermissionManager:new(self.message_writer, self._permission_owner)
 
     self.config_options = AgentConfigOptions:new(function(mode_id, opts)
         self:_handle_mode_change(mode_id, opts)
@@ -1411,6 +1387,10 @@ function SessionManager:_build_handlers()
             self:_on_request_permission(request, callback)
         end,
 
+        on_permission_decided = function(decision)
+            self:_on_permission_decided(decision)
+        end,
+
         on_disconnect = function()
             if not self.destroyed then
                 -- No command end can arrive any more.
@@ -1481,18 +1461,13 @@ function SessionManager:_on_tool_call(tool_call)
         self._held_tool_call_updates[id] = nil
         tool_call = vim.tbl_extend("force", tool_call, held) --[[@as agentic.ui.MessageWriter.ToolCallBlock]]
     end
-    tool_call = self.main_view:write_tool_call(
-        self.chat_history,
-        tool_call,
-        permissions(self):take_causes(id)
-    )
+    tool_call = self.main_view:write_tool_call(self.chat_history, tool_call)
     if self._run_clocks and not has_ended(tool_call.status) then
         self._run_clocks:start(id)
     end
     self:_sync_job_stop(id)
     self:_history_changed(self.chat_history)
 
-    self:_try_record_edit_range(tool_call.tool_call_id)
     self:_record_file_op(tool_call.tool_call_id)
 
     -- A call can be first reported already ended; see `_on_tool_call_update`.
@@ -1501,87 +1476,27 @@ function SessionManager:_on_tool_call(tool_call)
     end
 end
 
---- Show what decided the permission of one of this session's tool calls on
---- its block and in the history, and take the causes from the permission
---- manager that decided once shown. No-op once the session is destroyed.
---- @param tool_call_id string
---- @param causes agentic.PermissionCause[]
-function SessionManager:_on_permission_decided(tool_call_id, causes)
+--- Show what decided the permission of one of this session's tool calls,
+--- and what it found in a shell call, on its block and in the history. No-op
+--- once the session is destroyed.
+--- @param decision agentic.PermissionDecision
+function SessionManager:_on_permission_decided(decision)
     if self.destroyed then
         return
     end
-    if self.main_view:show_causes(self.chat_history, tool_call_id, causes) then
-        permissions(self):take_causes(tool_call_id)
-        self:_history_changed(self.chat_history)
-    end
-end
-
---- Record the pre-edit line range of an Edit from its merged tool call
---- tracker. The `diff` can arrive on the tool call or on a later update, so
---- the tracker is read, not one update.
----
---- Idempotent: skips an Edit whose range is pending or final. Skips a
---- completed tool call, because the file then holds the edit and `diff.old`
---- no longer matches.
----
---- The range is recorded now, not searched for when a grant is checked: pi's
---- edit tool sends no line numbers, and a later search for `diff.new` is
---- ambiguous for short replacements such as `}`, `end` or a blank line.
---- @param tool_call_id string
-function SessionManager:_try_record_edit_range(tool_call_id)
-    if not tool_call_id then
-        return
-    end
-    if permissions(self):has_edit_range(tool_call_id) then
-        return
-    end
-    local tracker = self.message_writer.tool_call_blocks[tool_call_id]
-    if not tracker or ToolKind.normalise(tracker.kind) ~= "edit" then
-        return
-    end
-    if tracker.status == "completed" or tracker.status == "failed" then
-        return
-    end
-    local diff = tracker.diff
-    if not diff or diff.all then
-        return
-    end
-    local old_lines = diff.old
-    local new_lines = diff.new
-    if not old_lines or #old_lines == 0 or not new_lines then
-        return
-    end
-    if not tracker.argument then
-        return
-    end
-    -- Resolved: `PermissionManager:_kind_args` reads an edited file's state,
-    -- and looks up its edit records, by the resolved path.
-    local path = GrantSafety.resolve(vim.fn.fnamemodify(tracker.argument, ":p"))
-    if not path then
-        return
-    end
-    local file_lines, err = FileSystem.read_from_disk(path)
-    if not file_lines then
-        Logger.debug("grant: pre-edit read failed for", path, err)
-        return
-    end
-    local start_line =
-        GrantSafety.find_unique_subsequence(file_lines, old_lines)
-    if not start_line then
-        return
-    end
-    permissions(self):record_pending_edit(
-        tool_call_id,
-        path,
-        start_line,
-        new_lines
+    local fields = {
+        tool_call_id = decision.tool_call_id,
+        causes = decision.causes,
+        shell_facts = decision.shell,
+    }
+    self:_apply_side_tool_call(
+        fields --[[@as agentic.ui.MessageWriter.ToolCallBase]]
     )
 end
 
 --- Append a completed file mutation to the session's activity tally.
 ---
---- Called from both tool-call handlers, like `_try_record_edit_range`, and
---- self-gating so neither site needs to know when a mutation is final. Reads
+--- Called from both tool-call handlers, and self-gating so neither site needs to know when a mutation is final. Reads
 --- the accumulated `MessageWriter` tracker rather than the update that
 --- triggered it: `argument` arrives on an early update and is absent from the
 --- `completed` one.
@@ -1637,13 +1552,12 @@ function SessionManager:_record_file_op(tool_call_id)
     })
 end
 
---- Append the files a shell command's text writes or deletes to the activity
---- tally, marked `parsed`.
+--- Append the files a shell command writes or deletes, as its permission
+--- decision found them, to the activity tally, marked `parsed`.
 ---
---- Recorded once the command ran (`CanonicalToolCall.ran`). No per-call cwd
---- reaches a tool call's events, so a relative path resolves against the
---- session's working directory, where its pi process started. pi's tools run
---- in `ctx.cwd`, which can differ from it after a `--session` load.
+--- Recorded once the command ran (`CanonicalToolCall.ran`). A path whose
+--- directory the decision did not know is relative; it resolves against the
+--- session's working directory.
 --- @param tool_call_id string
 --- @param tracker agentic.ui.MessageWriter.ToolCallBlock
 function SessionManager:_record_shell_ops(tool_call_id, tracker)
@@ -1655,11 +1569,12 @@ function SessionManager:_record_shell_ops(tool_call_id, tracker)
         return
     end
 
-    local effects = ShellParse.file_effects(tracker.argument, self._cwd)
+    local effects = tracker.shell_facts and tracker.shell_facts.effects or {}
     for _, effect in ipairs(effects) do
         self.file_activity:record({
             tool_call_id = tool_call_id,
-            path = effect.path,
+            path = vim.startswith(effect.path, "/") and effect.path
+                or vim.fs.joinpath(self._cwd, effect.path),
             op = effect.kind == "delete" and "delete" or "edit",
             source = "parsed",
         })
@@ -1929,15 +1844,19 @@ function SessionManager:_drain_side_records()
     self:_history_changed(self.chat_history)
 end
 
---- Add fields a side record gave a tool call to its block and its history
---- record, or hold them until the call is reported: a provider can record a
---- call before reporting it.
+--- Add fields a side record or a permission decision gave a tool call to its
+--- block and its history record, or hold them until the call is reported: a
+--- provider can record a call before reporting it.
 --- @param update agentic.ui.MessageWriter.ToolCallBase
 function SessionManager:_apply_side_tool_call(update)
     local id = update.tool_call_id
     local writer = self.message_writer
     if not writer.tool_call_blocks[id] then
-        self._held_tool_call_updates[id] = update
+        self._held_tool_call_updates[id] = vim.tbl_extend(
+            "force",
+            self._held_tool_call_updates[id] or {},
+            update
+        ) --[[@as agentic.ui.MessageWriter.ToolCallBase]]
         return
     end
     AgentView.merge_tool_call_fields(writer, self.chat_history, update)
@@ -1987,7 +1906,6 @@ function SessionManager:_on_tool_call_update(tool_call_update)
     local writer = self.message_writer
     tool_call_update =
         self.main_view:update_tool_call(self.chat_history, tool_call_update)
-    self:_try_record_edit_range(id)
     self:_record_file_op(id)
     self:_sync_job_stop(id)
     self:_history_changed(self.chat_history)
@@ -1995,11 +1913,6 @@ function SessionManager:_on_tool_call_update(tool_call_update)
     -- Remove the permission request if the tool call failed before user granted it
     if tool_call_update.status == "failed" then
         permissions(self):remove_request_by_tool_call_id(id)
-        permissions(self):drop_pending_edit(id)
-    end
-
-    if tool_call_update.status == "completed" then
-        permissions(self):finalize_edit_range(id)
     end
 
     -- Debounce: rapid tool_call_update completions (e.g. hook retry cycles)
@@ -2383,13 +2296,6 @@ function SessionManager:_command_rename(arg)
     self:_rename_session(arg)
 end
 
---- `/grant`. See `GrantCommand:run`.
---- @param arg string
---- @param on_done fun()|nil
-function SessionManager:_command_grant(arg, on_done)
-    self._grant_command:run(arg, on_done)
-end
-
 --- `/compact [instructions]`: compact the conversation. `arg` is what the
 --- summary must focus on, "" for none. Notifies the user when the request
 --- does not reach the agent.
@@ -2484,13 +2390,6 @@ local LOCAL_COMMANDS = {
         session_ending = false,
         takes_turn = false,
         method = "_command_rename",
-    },
-    grant = {
-        takes_arg = true,
-        async = true,
-        session_ending = false,
-        takes_turn = false,
-        method = "_command_grant",
     },
     delete = {
         takes_arg = false,
@@ -3487,8 +3386,7 @@ function SessionManager:_end_turn(state)
 end
 
 --- Make the just-created agent session `session_id` this session's: take its
---- id, clear the name, give the history its id, apply the grant defaults,
---- announce the change, and apply and show the mode and model options of
+--- id, clear the name, give the history its id, announce the change, and apply and show the mode and model options of
 --- `response`.
 --- @param session_id string
 --- @param response table The `create_session` result
@@ -3503,12 +3401,11 @@ function SessionManager:_adopt_session(session_id, response, continued)
     self:render_info()
 end
 
---- Start the session `session_id` on the grant defaults, fire
---- `AgenticSessionChanged` and emit `session_changed`.
+--- Fire `AgenticSessionChanged` and emit `session_changed` for the session
+--- `session_id`.
 --- @param session_id string
 --- @param continued boolean The conversation carries on in the new session
 function SessionManager:_session_changed(session_id, continued)
-    self._grant_command:apply_defaults()
     vim.api.nvim_exec_autocmds("User", {
         pattern = "AgenticSessionChanged",
         data = { session_id = session_id },
@@ -3893,12 +3790,7 @@ function SessionManager:_reset_conversation()
     end
 
     self.session_id = nil
-    if self.parent_id then
-        -- The permission state is the root's.
-        self:cancel_permission_requests()
-    else
-        self.permission_manager:clear(self._permission_owner)
-    end
+    permissions(self):cancel_requests(self._permission_owner)
     self:_set_available_commands({})
     self._last_edited_md = nil
     self._held_tool_call_updates = {}

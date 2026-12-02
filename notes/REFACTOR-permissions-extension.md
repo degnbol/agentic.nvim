@@ -105,8 +105,9 @@ skill show today's form.
    dynamic tokens, known variables, for-loop unrolling, arithmetic,
    transparent prefixes, `find -exec`/`fd -x`, substitutions,
    `uv run` unwrapping in the reported leaves). Plus:
-   - With `shellPath` other than zsh, or a `shellCommandPrefix`, every
-     shell call is undecided.
+   - With `shellPath` other than zsh, every shell call is undecided. A
+     `shellCommandPrefix` is checked with the command, as pi runs it
+     (`${prefix}\n${command}`); a refusal in it has no range.
    - A word glued to a leading `>`, `>>`, `<`, `&>` and a glob or brace
      is a redirect and is unmodelled.
    - A redirect is `safe`, a `write` with a literal path, or unmodelled;
@@ -274,8 +275,7 @@ agent's chat.
   `REFACTOR-leaf-classification`, `REFACTOR-redirect-effect`,
   `REFACTOR-redirect-expansions`, `REFACTOR-grant-target`,
   `REFACTOR-substitution-word`, `REFACTOR-one-shell-walk`,
-  `FEAT-claude-auto-mode`. `FEAT-any-positionals-gate` and
-  `FIX-mlr-code-options` are untracked: ask before deleting them.
+  `FEAT-claude-auto-mode`.
 - Retargeted to the extension (features added after the port):
   `FEAT-sed-in-place-grant`, `FEAT-permission-resolve-known-vars`,
   `FEAT-stale-read-warning` (uses the `tool_execution_end` handler),

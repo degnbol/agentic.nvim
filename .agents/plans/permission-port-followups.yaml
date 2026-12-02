@@ -1,0 +1,58 @@
+title: Follow-ups from the review of the permission port
+kind: refactor
+priority: 3
+summary: "Small fixes the code review of the pi permission extension found and
+  the wrap-up left: duplicate reason format, highlight wash, relative effects,
+  tests."
+background: The code review of the port of the permission decision to
+  `pi/permissions/` (notes/REFACTOR-permissions-extension.md) found these after
+  the port was otherwise done. The wrap-up fixed the tripwire abort, `WASM_DIR`
+  and the executed-input check (`approvedInput`); these remain.
+decisions:
+  - id: d-reason
+    issue: "`background_session.lua` `_on_permission_decided` formats `subject:
+      text` itself; `rejectReason` (`records.ts`) leaves out a subject equal to
+      the text. Two formats of one reason. Proposed: the decision record carries
+      the formatted reason and Lua stops formatting."
+    provenance: inferred_from_research
+  - id: d-wash
+    issue: "`permission_manager.lua` maps every cause to `range or false`, so one
+      cause with no range (auto-mode flag limit, a grant refusal, a prefix
+      refusal) washes the whole command although other causes have ranges.
+      Proposed: wash only when no cause has a range."
+    provenance: inferred_from_research
+  - id: d-relative
+    issue: "`SessionManager:_record_shell_ops` joins a relative `Effect.path` to the
+      session cwd. A relative path means the walk did not know the command's
+      directory, so file activity may name the wrong file. Skip such effects, or
+      mark them as of unknown directory?"
+    provenance: inferred_from_research
+  - id: d-bg-auto
+    issue: "`backgroundOptions` (`index.ts`) keeps `autoMode`, so in the skeptic
+      session a `not_flagged` verdict allows a call the read_only tier leaves
+      undecided, writes outside the temp roots included. The Lua version did the
+      same. Intended, or set `autoMode: false` there?"
+    provenance: inferred_from_research
+  - id: d-config-fail
+    issue: When the permission config does not load, `decision` is undefined and an
+      "Allow always"/"Reject always" answer keeps nothing, with no message
+      (`index.ts` tool_call handler). Remember by `callKey`, or notify?
+    provenance: inferred_from_research
+  - id: d-pin
+    issue: "`pi/package.json` pins `@earendil-works/pi-coding-agent` 1.6.1 for types
+      and the test stub; pi 1.7.0 is installed. Bump the dev dependency to the
+      installed version?"
+    provenance: inferred_from_research
+  - id: d-tests
+    what: Add `index.test.ts` cases for the paths the extension entry has no test of.
+    issue: Test gaps in the extension entry.
+    reason: The code review found these paths not driven by any test.
+    provenance: inferred_from_research
+    changes:
+      - id: c1
+        kind: modify
+        path: pi/permissions/index.test.ts
+        what: "Cover: `claude-bridge:safeguard` to the request's `citedRule` and the
+          flag counts; a config load failure; pending edit records kept at
+          `tool_execution_end`; the reset on `session_start`;
+          `shellCommandPrefix` from `getSettings`."

@@ -394,6 +394,10 @@ class Walker {
       return { ok: undefined, fail: undefined };
     }
     const same = { ok: cwds, fail: cwds };
+    if (node.type === "declaration_command" && this.isPlainExport(node)) {
+      for (const child of node.namedChildren) if (child.type === "variable_assignment") this.assignment(child, frame, scope, cwds);
+      return same;
+    }
     switch (node.type) {
       case "command":
         return this.command(node, frame, scope, cwds);
@@ -612,6 +616,16 @@ class Walker {
     const cond = this.sequenceOf(condition, frame, newScope(undefined, scope.forBudget), cwds);
     const exit = this.sequence(body, frame, newScope(undefined, scope.forBudget), cond.ok);
     return union(cond.fail, exit.ok, exit.fail);
+  }
+
+  /**
+   * Whether a declaration command is `export` with no options, whose every
+   * argument is an assignment or a safe variable name: it sets and exports
+   * variables, as the assignments alone would, and runs nothing else.
+   */
+  private isPlainExport(node: Node): boolean {
+    if (node.child(0)?.text !== "export") return false;
+    return node.namedChildren.every((c) => c.type === "variable_assignment" || (c.type === "word" && isSafeVarName(c.text)));
   }
 
   /** Walks an assignment statement: refuses a name that may change what runs, and walks the substitutions of the value. */

@@ -456,6 +456,7 @@ local TOOL_CALL_FIELDS = {
     "skill_path",
     "subagent",
     "causes",
+    "shell_facts",
     "rejection",
     "ended_as",
     "background_job_id",

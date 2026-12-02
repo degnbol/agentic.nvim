@@ -1,6 +1,6 @@
 import type { Parser } from "web-tree-sitter";
 import { type AutoModeResult, autoModeVerdict, type FlagCounts, type Safeguard } from "./automode.ts";
-import { type Cause, type CauseCode, cause, type Verdict } from "./cause.ts";
+import { type Cause, type CauseCode, cause, type Range, type Verdict } from "./cause.ts";
 import { type Change, grantRefusal, isProtectedPath } from "./grants/check.ts";
 import type { EditRecord, Replacement } from "./grants/edits.ts";
 import type { Scope } from "./grants/scope.ts";
@@ -45,8 +45,10 @@ export type DecideContext = {
   options: DecideOptions;
   /** Loads the parser and the rules. Throws when it cannot. */
   loadShell: () => Promise<Shell>;
-  /** Why pi's shell is not the one the shell check models (not zsh, or with a command prefix). Undefined when it is. */
+  /** Why pi's shell is not the one the shell check models (not zsh). Undefined when it is. */
   shellMismatch?: string;
+  /** Code pi runs before every shell command, on its own line (pi's `shellCommandPrefix`). */
+  shellPrefix?: string;
   /** The temp roots, in literal and resolved form. */
   tmpRoots: readonly string[];
   /** Paths that no grant and no cached answer cover, with what is below them. */
@@ -146,7 +148,8 @@ export async function decide(toolName: string, input: Record<string, unknown>, s
       // With no deny check, no other check may decide.
       if (ctx.shellMismatch !== undefined) return done(undecided([cause("structure", { subject: target.command, detail: ctx.shellMismatch })]));
       const shell = await ctx.loadShell();
-      analysis = analyse(target.command!, {
+      const prefix = ctx.shellPrefix ? `${ctx.shellPrefix}\n` : "";
+      analysis = analyse(prefix + target.command!, {
         parser: shell.parser,
         classify: (leaf) => classify(leaf, shell.rules),
         tier: ctx.options.tier,
@@ -156,6 +159,7 @@ export async function decide(toolName: string, input: Record<string, unknown>, s
         runsCode,
         fs: nodeFileAccess,
       });
+      if (prefix) analysis = withoutPrefix(analysis, Buffer.byteLength(prefix));
       const denied = analysis.refusals.filter((r) => r.code === "deny");
       if (denied.length > 0) return done({ allow: false, causes: denied });
     }
@@ -167,6 +171,36 @@ export async function decide(toolName: string, input: Record<string, unknown>, s
   const auto: AutoModeResult = autoModeVerdict(ctx.safeguard, state.flags);
   const causes = auto.allow === undefined ? [...verdict.causes, ...(auto.cause ? [auto.cause] : [])] : [auto.cause!];
   return { verdict: { allow: auto.allow, causes }, key, analysis, flags: auto.counts };
+}
+
+/**
+ * The analysis of a command that runs after a prefix, as an analysis of the
+ * command: ranges move to the command's text, and a range that starts in the
+ * prefix starts at 0. The prefix's leaves are left out. A refusal in the
+ * prefix keeps no range, as no part of the command holds it, and its text
+ * starts with `pi's shellCommandPrefix: `.
+ *
+ * Args:
+ *     analysis: The analysis of the prefix and the command as one source.
+ *     offset: The UTF-8 bytes of the prefix, with its line end.
+ *
+ * Returns:
+ *     The analysis of the command.
+ */
+function withoutPrefix(analysis: Analysis, offset: number): Analysis {
+  const shift = (r: Range): Range => [Math.max(0, r[0] - offset), Math.max(0, r[1] - offset)];
+  return {
+    leaves: analysis.leaves.filter((l) => l.range[0] >= offset).map((l) => ({ ...l, range: shift(l.range) })),
+    effects: analysis.effects,
+    refusals: analysis.refusals.map((c) => {
+      if (!c.range) return c;
+      if (c.range[1] <= offset) {
+        const { range: _, ...rest } = c;
+        return { ...rest, text: `pi's shellCommandPrefix: ${c.text}` };
+      }
+      return { ...c, range: shift(c.range) };
+    }),
+  };
 }
 
 /** The checks of `decide` after the deny check, up to the auto mode verdict. */

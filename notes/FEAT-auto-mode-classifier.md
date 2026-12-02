@@ -1,7 +1,7 @@
 # Plan: a configurable auto mode classifier for every model
 Status: draft
 Priority: P3
-Depends: FEAT-claude-auto-mode.md
+Depends:
 
 ## Relevant files
 - `FEAT-claude-auto-mode.md` — the verdict on the permission request

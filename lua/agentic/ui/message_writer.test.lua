@@ -94,6 +94,7 @@ describe("agentic.ui.MessageWriter", function()
             status = status,
             kind = "execute",
             argument = "ls",
+            shell_facts = { read_only = true, leaves = {}, effects = {} },
             body = body or { "output" },
         }
     end
@@ -904,11 +905,11 @@ describe("agentic.ui.MessageWriter", function()
         it("honours an explicit glyph highlight", function()
             writer:write_notice({
                 glyph = GLYPH,
-                glyph_hl = Theme.HL_GROUPS.GLYPH_OFF,
-                title = "grant cleared",
+                glyph_hl = Theme.HL_GROUPS.GLYPH_AGENT,
+                title = "repo",
             })
 
-            assert.equal(Theme.HL_GROUPS.GLYPH_OFF, action_marks()[1][3])
+            assert.equal(Theme.HL_GROUPS.GLYPH_AGENT, action_marks()[1][3])
         end)
 
         it("keeps a title wider than wrap_width on one heading row", function()
@@ -4224,7 +4225,7 @@ describe("agentic.ui.MessageWriter", function()
         for word, fields in pairs({
             rejected = {
                 status = "failed",
-                causes = { { code = "prompt-reject" } },
+                rejection = "the user rejected it",
             },
             interrupted = { status = "failed", ended_as = "interrupted" },
         }) do
@@ -4942,6 +4943,17 @@ describe("agentic.ui.MessageWriter", function()
                 status = "pending",
                 kind = "execute",
                 argument = "grep -n foo f",
+                shell_facts = {
+                    read_only = true,
+                    leaves = {
+                        {
+                            name = "grep",
+                            argv = { "-n", "foo", "f" },
+                            argvDynamic = { false, false, false },
+                        },
+                    },
+                    effects = {},
+                },
             })
             writer:update_tool_call_block({
                 tool_call_id = "grep-shift",
@@ -4965,6 +4977,17 @@ describe("agentic.ui.MessageWriter", function()
                 status = "pending",
                 kind = "execute",
                 argument = "grep -n foo f",
+                shell_facts = {
+                    read_only = true,
+                    leaves = {
+                        {
+                            name = "grep",
+                            argv = { "-n", "foo", "f" },
+                            argvDynamic = { false, false, false },
+                        },
+                    },
+                    effects = {},
+                },
             })
             writer:update_tool_call_block({
                 tool_call_id = "grep-twice",
@@ -5871,6 +5894,7 @@ describe("agentic.ui.MessageWriter", function()
                 tool_call_id = "unreported",
                 kind = "execute",
                 argument = "ls",
+                shell_facts = { read_only = true, leaves = {}, effects = {} },
             })
 
             local ids = writer:nonfinal_tool_call_ids()
@@ -6178,6 +6202,7 @@ describe("agentic.ui.MessageWriter", function()
                 status = "completed",
                 kind = "execute",
                 argument = "ls",
+                shell_facts = { read_only = true, leaves = {}, effects = {} },
                 body = long_execute_body(),
             })
 
@@ -6299,6 +6324,7 @@ describe("agentic.ui.MessageWriter", function()
                 status = "completed",
                 kind = "execute",
                 argument = "ls",
+                shell_facts = { read_only = true, leaves = {}, effects = {} },
                 body = long_execute_body(),
             })
             local fold = execute_folds()[1]
@@ -6320,6 +6346,7 @@ describe("agentic.ui.MessageWriter", function()
                 status = "in_progress",
                 kind = "execute",
                 argument = "ls",
+                shell_facts = { read_only = true, leaves = {}, effects = {} },
                 body = { "out 1", "out 2" },
             })
             local fold = execute_folds()[1]
@@ -6665,6 +6692,11 @@ describe("agentic.ui.MessageWriter", function()
                         status = "completed",
                         kind = "execute",
                         argument = "ls",
+                        shell_facts = {
+                            read_only = true,
+                            leaves = {},
+                            effects = {},
+                        },
                         body = long_execute_body(),
                     })
                     local exec_fence = fence_lines("foldnext")[1]
@@ -6726,6 +6758,11 @@ describe("agentic.ui.MessageWriter", function()
                             status = "completed",
                             kind = "execute",
                             argument = "ls",
+                            shell_facts = {
+                                read_only = true,
+                                leaves = {},
+                                effects = {},
+                            },
                             body = { "out" },
                         })
                     end
@@ -6758,6 +6795,7 @@ describe("agentic.ui.MessageWriter", function()
                 status = "completed",
                 kind = "execute",
                 argument = "ls",
+                shell_facts = { read_only = true, leaves = {}, effects = {} },
                 body = long_execute_body(),
             })
             writer:write_tool_call_block({
@@ -7044,7 +7082,7 @@ describe("agentic.ui.MessageWriter", function()
                 writer:update_tool_call_block({
                     tool_call_id = "diff-reject",
                     status = "pending",
-                    causes = { { code = "prompt-reject" } },
+                    rejection = "the user rejected it",
                 })
             end)
 
@@ -7058,7 +7096,7 @@ describe("agentic.ui.MessageWriter", function()
                     local reason_fence = closing_fence_after(fence) + 1
                     assert.is_not_nil(lines[reason_fence]:match("^`+console$"))
                     assert.equal(
-                        "Rejected at the prompt",
+                        "the user rejected it",
                         lines[reason_fence + 1]
                     )
                     assert.same({ reason_fence - 1 }, titled_rows())
@@ -7205,6 +7243,11 @@ describe("agentic.ui.MessageWriter", function()
                     status = "in_progress",
                     kind = "execute",
                     argument = "ls",
+                    shell_facts = {
+                        read_only = true,
+                        leaves = {},
+                        effects = {},
+                    },
                     description = "Demo execute folding",
                 })
                 -- Completion: output arrives, already stripped of the bridge's
@@ -7352,6 +7395,7 @@ describe("agentic.ui.MessageWriter", function()
                 status = "completed",
                 kind = "execute",
                 argument = "ls",
+                shell_facts = { read_only = true, leaves = {}, effects = {} },
                 body = { "output" },
             }
             writer:write_tool_call_block(exec)
@@ -7889,6 +7933,7 @@ describe("agentic.ui.MessageWriter wrapped table rows", function()
             status = "completed",
             kind = "execute",
             argument = "ls",
+            shell_facts = { read_only = true, leaves = {}, effects = {} },
             body = { "output" },
         })
         writer:write_message_chunk(update("after the call"))

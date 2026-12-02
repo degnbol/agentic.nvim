@@ -37,6 +37,7 @@ CONTENTS                                                    *agentic-contents*
        8.2 Auto-approval .......................... |agentic-permissions-auto|
        8.3 Grants ................................ |agentic-permissions-grant|
        8.4 Shell commands ........................ |agentic-permissions-shell|
+       8.5 Config file ........................... |agentic-permissions-config|
     9. Chat behaviour ......................................... |agentic-chat|
        9.1 Sessions and buffers ............................ |agentic-buffers|
        9.2 Follow ........................................... |agentic-follow|
@@ -70,6 +71,8 @@ This is a fork of carlos-algms/agentic.nvim.
 >
     npm install -g @earendil-works/pi-coding-agent
 <
+- pi's `shellPath` setting set to a `zsh` path. Under any other shell,
+  every shell command prompts (|agentic-permissions-auto|).
 
 TREESITTER PARSERS                              *agentic-requirements-parsers*
 
@@ -79,9 +82,8 @@ ship bundled with Neovim 0.12+.
 
 Highlighting in shell command blocks needs the `bash` or `zsh` parser.
 
-Shell command auto-approval (|agentic-permissions-shell|) requires the
-`zsh` parser specifically. Without it, no command auto-approves through
-that path and every Bash command raises a permission prompt.
+Shell command auto-approval (|agentic-permissions-shell|) brings its own
+`zsh` parser: it runs in pi, not in Neovim.
 
 Install via nvim-treesitter
 (https://github.com/nvim-treesitter/nvim-treesitter) with `:TSInstall bash`
@@ -190,7 +192,7 @@ All options with defaults are in `lua/agentic/config_default.lua`.
 
     An execute or search block with output has two folds: one over its
     output, and one over its command and output. The outer fold is closed
-    when the call did not fail and is a search or a command that structured
+    when the call did not fail and is a search or a command that
     `read_only` rules alone approve (|agentic-permissions-shell|).
 
     The thresholds do not apply to a rejected call: its command or diff and
@@ -227,39 +229,11 @@ All options with defaults are in `lua/agentic/config_default.lua`.
 
                                               *agentic-config-permissions-tbl*
 `permissions` table
-    Tool call auto-approval. The shell rule layers, their precedence and the
-    `structured` format are described in |agentic-permissions-shell|.
+    The permission decision runs in pi and has its own config file
+    (|agentic-permissions-config|).
 
-    `use_plugin_defaults`   boolean (default: true)
-        Load the bundled rules from `permissions.json`.
-    `use_claude_settings`   boolean (default: true)
-        Use the `Bash(...)` rules in Claude's settings.json files.
-                                       *agentic-config-auto_approve_kinds*
-    `auto_approve_kinds`    string list
-                            (default: { "read", "search", "skill" })
-        Tool kinds approved without a prompt, whatever the target path. A
-        kind is the one shown in a tool call's heading: a protocol kind or
-        one the adapter adds, such as `skill` or `websearch`. Compared
-        case-insensitively. A shell `deny` rule or a "Reject always"
-        decision still rejects a call of a listed kind.
-    `auto_approve_tier`     "safe_write" | "read_only" | nil
-                            (default: "safe_write")
-        Selects which allow rules auto-approve an execute call.
-    `structured`            table (default: {})
-        Cmd-keyed rules merged over the bundled rules.
     `highlight_unapproved`  boolean (default: true)
         Enable |AgenticUnapprovedCommand|.
-    `default_grant`         string list
-                            (default: { "/tmp", "$TMPDIR", ".", "root" })
-        Paths or globs granted at session start. `{}` starts a session
-        without grants. See |agentic-permissions-grant|.
-    `tmp_cleanup`           boolean (default: true)
-        Auto-approve `rm` of a tmp file redirected to earlier in the same
-        command. See |agentic-permissions-grant|.
-    `auto_mode`             boolean (default: true)
-        Approve a call that no rule decides and no `ask` rule matches when
-        Claude Code's auto mode classifier does not flag it. See
-        |agentic-permissions-auto|.
 
                                             *agentic-config-permission_float*
 `permission_float` table
@@ -707,7 +681,8 @@ advertises them, and appear in slash-command completion.
                        chat shows a notice at the start and at the end,
                        with the summary folded under the end notice. This
                        also applies to a compaction that pi starts itself.
-    `/grant [path]`    Grant a path for auto-approval. See
+    `/grant [path]`    Grant a path for auto-approval. A command of the
+                       permission extension, which pi runs. See
                        |agentic-permissions-grant|.
     `/skeptic [on|off]`
                        Background claim checks. See |agentic-skeptic|.
@@ -723,8 +698,9 @@ completion. pi skills run as `/skill:<name>`.
 ------------------------------------------------------------------------------
 7.3 COMMAND NOTICES                                          *agentic-notices*
 
-`/grant`, `/rename`, `/context`, `/compact`, a model switch and a resumed
-session report back in the chat as a notice heading. `[[` and `]]` stop on
+`/rename`, `/context`, `/compact`, a model switch and a resumed session
+report back in the chat as a notice heading. `/grant` reports with a
+notification. `[[` and `]]` stop on
 notices as well as prompts (|agentic-keymaps-agent|).
 
 ------------------------------------------------------------------------------
@@ -766,10 +742,10 @@ the chat at the top of its parent chain. While no window shows the agent's
 chat, the float shows on that chat's window. "Reject all" and a stop cancel
 only the requests of their own chat.
 
-The options come from the provider; the plugin inserts "Reject all" ahead of
-the provider's "Reject always", or appends it when there is none. When the agent leaves
-plan mode, the plugin adds "Clear context & implement plan" first. Keys:
-|agentic-keymaps-permission|.
+The permission extension offers "Allow once", "Allow always", "Reject once"
+and "Reject always"; the plugin inserts "Reject all" before "Reject always".
+When the agent leaves plan mode, the plugin adds "Clear context & implement
+plan" first. Keys: |agentic-keymaps-permission|.
 
     Option          Effect ~
     Clear context & Accept the plan, then start a new session and send it
@@ -783,8 +759,14 @@ plan mode, the plugin adds "Clear context & implement plan" first. Keys:
     Reject always   Reject, and reject the same operation for the rest of
                     the session without prompting.
 
-An always-decision applies to calls with the same file path, command, URL
-or query.
+An always-decision lasts until the pi session ends. It applies to an edit or
+write of the same file, and to another tool's call with the same input. On a
+shell command, "Allow always" remembers each simple command in it that only
+lacked an allow rule, so a later command made of remembered and allowed
+parts runs. When a part has any other refusal (an `ask` rule, a construct
+the check does not model, a write outside the grants), or nothing is
+refused, "Allow always" remembers the exact command. "Reject always"
+remembers the exact command.
 
 Execute prompts highlight unapproved command parts:
 |AgenticUnapprovedCommand|.
@@ -792,36 +774,53 @@ Execute prompts highlight unapproved command parts:
 ------------------------------------------------------------------------------
 8.2 AUTO-APPROVAL                                   *agentic-permissions-auto*
 
-A tool call runs without a prompt when any of these holds. The word after
-each item is what the call's status footer shows (`✔ completed · grant`).
+Every tool call goes through the permission extension, a pi extension that
+the plugin starts pi with (`pi/dist/permissions.js`). It decides each call
+and asks only about a call it leaves undecided. pi's own TUI applies the
+same decision when it loads `pi/dist/permissions.js`. The extension
+writes the outcome of each call to the session, and the chat shows it in
+the call's status footer (`✔ completed · grant`). The first check that
+decides wins:
 
-- Its kind is in `permissions.auto_approve_kinds`. The kind, such as `read`
-- It is a shell command every leaf of which is allowed
-  (|agentic-permissions-shell|), by a `read_only` rule (`read-only`), a
-  `safe_write` rule (`safe-write`), a settings.json `Bash(...)` pattern
-  (`glob-allow`) or a leaf remembered by "Allow always" (`session-allow`).
-  A redirect or `rm` under a granted path adds `grant`.
-- It matches a cached "Allow always" decision
-  (|agentic-permissions-prompt|). `session-allow`
+- A `deny` rule matches a part of a shell command. `deny`
+- A remembered "Reject always" or "Allow always" answer
+  (|agentic-permissions-prompt|). `session-reject`, `session-allow`
+- Its kind is in `approvedKinds` (|agentic-permissions-config|). `kind`
+- It is a shell command every part of which a rule allows
+  (|agentic-permissions-shell|): a `read_only` rule (`read-only`), a
+  `safe_write` rule (`safe-write`) or a command remembered by "Allow
+  always" (`session-allow`). Each file it writes or deletes must pass the
+  grants (`grant`).
 - It is a recoverable change under a granted path
   (|agentic-permissions-grant|). `grant`
 - No rule above decides it, no `ask` rule matches it, and Claude Code's auto
-  mode classifier does not flag it (`permissions.auto_mode`). Requires a
+  mode classifier returns not flagged (`autoMode`). Requires a
   pi-claude-bridge that sends auto mode verdicts. `auto-mode-allow`
+  A flagged call is rejected with Claude Code's denial text
+  (`auto-mode-reject`); after 3 flags in a row or 20 in the session, a
+  flagged call prompts. With no verdict, the call prompts.
 
-Several words mean each was needed. `deny`, `glob-deny` and `session-reject`
-name what rejected a call. A prompted call shows `prompt-allow` or
-`prompt-reject`, or `prompt-cancel` when its prompt closed unanswered. A call
-with no word was decided by the provider.
+A check that fails, or a shell other than zsh (pi's `shellPath`), leaves a
+call undecided, and the auto mode classifier does not decide it. A shell
+construct the check does not model leaves a call undecided, and the auto
+mode verdict then applies, unless an `ask` rule matches. pi's
+`shellCommandPrefix` is checked with each command, as pi runs it. A
+prompted call shows `prompt-allow` or `prompt-reject`, or `prompt-cancel` when its prompt closed unanswered. A
+rejected call shows the text the agent got as its result. With no UI (pi's
+print and JSON modes) and in a background session (|agentic-skeptic|), a
+call that would prompt is rejected.
+
+A call that runs with input that differs from the approved input, or with
+no decision, is reported; a background session then stops.
 
 ------------------------------------------------------------------------------
 8.3 GRANTS                                         *agentic-permissions-grant*
 
-`/grant` adds a path to the session's grants. Under a granted path, file
-tool calls (edit, write, create, delete, move), shell redirects (`>`, `>>`),
-the files a `writes` option names (`curl -o`, |agentic-permissions-shell|)
-and `rm` auto-approve when the change is recoverable. Grants last until the
-session ends.
+`/grant` adds a path to the session's grants. Under a granted path, edits,
+writes, shell redirects (`>`, `>>`), the files a `writes` option names
+(`curl -o`, |agentic-permissions-shell|) and `rm` auto-approve when the
+change is recoverable. Grants last until the pi session ends: a new, loaded
+or restarted session starts again from `defaultGrant`.
 
     `/grant .`        The session's working directory.
     `/grant root`     The git root of the working directory.
@@ -837,6 +836,7 @@ A path covers everything below it. A glob covers the paths it matches. Below
 the granted directory, a file or directory whose name starts with `.`
 (`.git`, `.env`) is excluded unless the path names it: `/grant .github`, or
 `/grant **/.github/**`. A symlink needs both the link and its target granted.
+pi's agent directory is never granted.
 
 A change is recoverable when:
 - the file does not exist,
@@ -848,132 +848,67 @@ A delete needs a tracked file with no uncommitted change.
 
 An untracked file under `/tmp` or `$TMPDIR` can always be written, created
 or edited. An `rm` of one needs the file written earlier in the same
-command, and `permissions.tmp_cleanup` on.
+command, and `tmpCleanup` on.
 
-A redirect, `writes` option or `rm` target must be an absolute path with no
-`..` segment.
-
-`permissions.default_grant` is granted at session start. An entry naming an
-unset variable is skipped.
+A redirect, `writes` option or `rm` target must resolve to an absolute path.
 
 ------------------------------------------------------------------------------
 8.4 SHELL COMMANDS                                 *agentic-permissions-shell*
 
-Every Bash command is parsed with the `zsh` treesitter grammar
-(|agentic-requirements-parsers|) and its leaf commands are matched one by
-one, so `cd /path && git status` matches a `git` rule on its `git` leaf.
-
-Leaves inside command and process substitution (`$(...)`, backticks,
-`<(...)`), loops, conditionals, subshells and functions are matched too.
-A missing parser, a parse error, a file-writing redirect outside a grant
-(|agentic-permissions-grant|; `/dev/null` and fd duplication such as `2>&1`
-are not file-writing), a dynamic command name, `eval`, or a `source` or `.`
-whose file is dynamic or holds no `/` prompts.
+Every Bash command is parsed with the `zsh` grammar, and each simple
+command in it is matched on its own, so `cd /path && git status` matches a
+`git` rule on its `git` part. Commands inside substitutions, loops,
+conditionals, subshells, functions, `find -exec` and wrappers (`timeout`,
+`time`, `stdbuf`, `command`, `xargs`) are matched too. A parse error, a
+dynamic command name, `eval`, or a redirect that writes a file outside a
+grant leaves the command undecided.
 
 The commands that a script (`zsh run.sh`, `source ./x.sh`), a makefile
-(`make lint`) or a justfile (`just lint`) runs are read and matched, once for
-every directory the command may be in at that point. A file that is not read
-leaves the leaf matched as written. A leaf that a settings.json `allow` or
-"Allow always" matches is not read.
+(`make lint`) or a justfile (`just lint`) runs are read and matched, from
+every directory the command may be in at that point.
 
-Each remaining leaf is stripped of a `stdbuf` wrapper and a system
-binary-dir prefix, then checked against two layers:
+A rule entry is keyed by command name, without a system bin directory
+(`/usr/bin/git` is `git`). It holds gate lists: `read_only` and
+`safe_write` allow, `ask` withholds approval, `deny` rejects with no
+prompt. Gates match option identifiers and positionals, so option
+clustering (`sort -uo out`) and GNU abbreviation (`sort --out=x`) are
+matched. The format, with `arity`, `writes` and `runs`, is documented in
+`pi/permissions/rules/schema.ts`; the bundled rules are
+`pi/permissions/rules.json`.
 
-- Structured rules: the bundled `permissions.json` plus
-  `permissions.structured`. These match on tokenised flag identifiers, so
-  option clustering (`sort -uo out`), GNU abbreviation (`sort --out=x`)
-  and glued arguments (`sort -oFILE`) are matched.
-- Claude's settings: the `Bash(...)` entries of the `allow`, `deny` and
-  `ask` lists in `settings.json` in Claude's config directory
-  (`CLAUDE_CONFIG_DIR` from the provider's `env` or the environment, else
-  `~/.claude`) and in `.claude/settings.json`.
+------------------------------------------------------------------------------
+8.5 CONFIG FILE                                   *agentic-permissions-config*
 
-A leaf auto-approves when a layer allows it and no layer denies or asks.
-`deny` rejects the command immediately, with no prompt and no execution;
-`ask` withholds approval so the command prompts. Which allow rules count
-follows `permissions.auto_approve_tier`, the highest rule kind that counts:
-`"safe_write"` admits `safe_write` and `read_only` rules, `"read_only"`
-admits `read_only` rules, nil admits none. A settings.json `allow` entry
-counts unless `auto_approve_tier` is nil.
-
-Structured rules are a cmd-keyed table. Each command maps to up to four
-gate-kind arrays, `read_only`, `safe_write`, `ask` and `deny`, and each
-gate constrains `options` (literal flag identifiers) and/or `positionals`
-(literal or glob, matched in order). An identifier is a letter for a short
-option (`o`, also inside a cluster `-uo`) or a name for a long option
-(`output` for `--output`). `ask` and `deny` also match an abbreviation
-(`--out`); `read_only` and `safe_write` match only the exact identifier.
-An option of unknown arity may or may not take the next word as its
-value, and a `read_only` or `safe_write` gate must match in every
-combination of these readings.
-A gate also takes `unless`, a list of gates, and `option_values = {
-options = {...}, values = {...} }`: a listed option occurs and every value
-of a listed option matches a glob in `values` (`*` also matches `/`).
-`deny` gates take neither.
-A command's optional `arity` field lists, per scope, the literal option
-tokens that take a value (`takers`) and that take none (`booleans`).
-A token is a letter (`-x`, also inside a cluster) or a long name
-(`--name`); other tokens are ignored with a warning. Scope `""` is before
-the first positional, a literal first positional (`config`) is after it,
-and `"*"` is every scope. A missing hint only adds prompts; a wrong hint
-can auto-approve a write.
-A command's optional `writes` field lists gates `{ options = {...},
-not_files = {...}, opaque = {...} }`. The value of a listed option is a
-file the command writes, checked as a redirect target is
-(|agentic-permissions-grant|). A value that matches a `not_files` glob
-(`-`, `/dev/null`) names no file. A value that matches an `opaque` glob
-(`#1`) withholds approval.
-
-A command's optional `runs` field lists config files that make it load code.
-While an item matches, after an earlier part of the command may have changed
-files, or when the command's directory is unknown, the command's `read_only`
-and `safe_write` gates do not approve; a settings.json `allow` or "Allow
-always" still does. Each item has these fields:
-
-    `path`          Glob relative to the anchor directory, matched ignoring
-                    case; glob syntax only in the last segment.
-    `anchor`        `"cwd"` (default) or `"operand"`: the argument that is
-                    a directory. Unless exactly one argument is and none is
-                    dynamic, the item matches.
-    `up`            boolean (default: false). Also each parent directory.
-    `format`        `"toml"` | `"ini"` | `"json"`. Required with `keys` or
-                    `except_keys`. INI keys are lowercase.
-    `keys`          Dotted key paths, `*` matching one segment. The item
-                    matches a file holding a key at or below one of them.
-    `except_keys`   Dotted key paths, as `keys`. The item matches a file
-                    holding a key outside all of them.
-
-An item with neither `keys` nor `except_keys` matches when the file exists. A
-file that does not parse as `format`, or is larger than 64 KB, matches.
-
-`permissions.structured` is deep-merged over the bundled defaults: a kind-array
-or `writes` replaces the bundled one, fields you omit stay bundled, `arity`
-merges per scope and field, `runs` adds to the bundled items, and `vim.NIL`
-disables the bundled entry. >lua
-    require("agentic").setup({
-        permissions = {
-            structured = {
-                -- Auto-approve `tee` when writing (safe_write kind).
-                tee = { safe_write = { {} } },
-                -- Remove the bundled `rm` entry (`nil` or `{}` keep it).
-                rm = vim.NIL,
-                -- Silence pacman's destructive-flag ask.
-                pacman = { ask = {} },
-                -- `-o` takes a value, `-n` takes none.
-                foo = {
-                    arity = { ["*"] = { takers = { "-o" }, booleans = { "-n" } } },
-                },
-                -- Withhold `bar` approval while `bar.toml` sets `plugins`.
-                bar = {
-                    read_only = { {} },
-                    runs = {
-                        { path = "bar.toml", format = "toml", keys = { "plugins" } },
-                    },
-                },
-            },
-        },
-    })
+`<pi agent dir>/agentic/permissions.json` (`~/.pi/agent/agentic/` unless
+`PI_CODING_AGENT_DIR` moves it). There is no project file: a cloned
+repository cannot add rules. A file that does not load leaves every call
+undecided. >json
+    {
+      "rules": {
+        "tee": { "safe_write": [{}] },
+        "rm": null
+      },
+      "options": { "tier": "read_only", "defaultGrant": ["/tmp", "."] }
+    }
 <
+`rules` merge over the bundled rules: a gate list, `writes` or an `arity`
+scope replaces the bundled one, `runs` items add to the bundled ones, and
+`null` removes the entry. `options`:
+
+    `tier`           "safe_write" | "read_only" | null (default: "safe_write")
+        The highest allow kind of shell rule that approves a command.
+        `null` approves no shell command; `deny` and `ask` still apply.
+    `approvedKinds`  string list (default: ["read", "search"])
+        Tool kinds approved whatever their path: `read`, `search`, `edit`,
+        `write`, `execute`.
+    `defaultGrant`   string list (default: ["/tmp", "$TMPDIR", ".", "root"])
+        Granted at session start. An entry that does not resolve is
+        skipped.
+    `tmpCleanup`     boolean (default: true)
+        See |agentic-permissions-grant|.
+    `autoMode`       boolean (default: true)
+        Apply Claude Code's auto mode verdict (|agentic-permissions-auto|).
+
 ==============================================================================
 9. CHAT BEHAVIOUR                                               *agentic-chat*
 
@@ -1200,9 +1135,10 @@ window of an agent's chat does not end the agent. `/new` and `/clear` wait
 while a child agent of the chat works, at any depth, and then end its agents.
 `/new` or a load in an agent's chat also makes it an ordinary chat: its
 reports stop. A fork of it, and a resumed agent chat, are ordinary chats too.
-An agent uses the grants (|agentic-permissions-grant|), always-decisions and
-edit records of the chat at the top of its parent chain; `/grant` in it
-changes those.
+Each agent has its own grants (|agentic-permissions-grant|), from
+`defaultGrant`, and its own always-decisions and edit records; `/grant` in an
+agent's chat changes only its grants. The prompts of all agents go to the
+permission queue of the chat at the top of the parent chain.
 
                                                         *agentic-agents-panel*
 The agents panel has a row for each agent the session spawned, in aligned
@@ -1309,7 +1245,6 @@ Chat text ~
 Sign-column glyphs ~
     AgenticGlyphUser          `Prompt`, else |hl-Normal|   User rows
     AgenticGlyphAgent         |hl-Normal|                 Agent rows
-    AgenticGlyphOff           user glyph fg, struck     Cleared setting
 
 Grep output ~
     AgenticGrepPath           `@string.special.path`   File path
@@ -1345,15 +1280,11 @@ Permission prompt ~
     AgenticUnapprovedCommand  |hl-DiagnosticVirtualTextWarn|
 
                                                     *AgenticUnapprovedCommand*
-`AgenticUnapprovedCommand` washes the leaves and structural parts of an
-execute permission prompt that are not known-safe (anything not matching an
-allow rule or a leaf remembered by allow always, or matching a `deny`/`ask`
-rule, plus
-substitutions and unsafe redirects) while the prompt is shown. It is gated by
-`permissions.highlight_unapproved`.
-
-`AgenticGlyphOff` falls back to `AgenticGlyphUser` unstruck when that group
-leaves its foreground to the terminal.
+`AgenticUnapprovedCommand` washes the parts of an execute permission prompt
+that the permission extension gives as the reasons for the prompt, while the
+prompt is shown: commands no rule allows, `ask` matches, unsafe redirects and
+constructs it does not model. It washes the whole command for a reason with
+no place in it. It is gated by `permissions.highlight_unapproved`.
 
 ==============================================================================
 11. AUTOCMDS                                                *agentic-autocmds*

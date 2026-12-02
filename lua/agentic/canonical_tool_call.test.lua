@@ -128,66 +128,13 @@ describe("agentic.CanonicalToolCall", function()
         end)
     end)
 
-    describe("causes_line", function()
-        it("gives the line of each rejecting cause", function()
-            assert.equal(
-                "Rejected at the prompt",
-                CanonicalToolCall.causes_line({ { code = "prompt-reject" } })
-            )
-            assert.equal(
-                "Rejected for this session",
-                CanonicalToolCall.causes_line({ { code = "session-reject" } })
-            )
-            assert.equal(
-                "Rejected by a permission rule",
-                CanonicalToolCall.causes_line({ { code = "deny" } })
-            )
-            assert.equal(
-                "Rejected by a permission rule",
-                CanonicalToolCall.causes_line({ { code = "glob-deny" } })
-            )
-            assert.equal(
-                "Cancelled at the prompt",
-                CanonicalToolCall.causes_line({ { code = "prompt-cancel" } })
-            )
-        end)
-
-        it("gives nil for allowing causes and for none", function()
-            assert.is_nil(CanonicalToolCall.causes_line({
-                { code = "read-only" },
-                { code = "grant" },
-            }))
-            assert.is_nil(CanonicalToolCall.causes_line(nil))
-        end)
-
-        it("finds the rejecting cause among others", function()
-            assert.equal(
-                "Rejected at the prompt",
-                CanonicalToolCall.causes_line({
-                    { code = "read-only" },
-                    { code = "prompt-reject" },
-                })
-            )
-        end)
-    end)
-
     describe("rejection_line", function()
-        it("prefers the causes' line over the provider's", function()
+        it("is the provider's line", function()
             assert.equal(
-                "Rejected at the prompt",
+                "the user rejected it",
                 CanonicalToolCall.rejection_line({
                     causes = { { code = "prompt-reject" } },
-                    rejection = "Rejected by the auto-mode classifier",
-                })
-            )
-        end)
-
-        it("falls back to the provider's line", function()
-            assert.equal(
-                "Rejected by the permission mode",
-                CanonicalToolCall.rejection_line({
-                    causes = { { code = "read-only" } },
-                    rejection = "Rejected by the permission mode",
+                    rejection = "the user rejected it",
                 })
             )
         end)
@@ -210,13 +157,6 @@ describe("agentic.CanonicalToolCall", function()
             assert.is_false(CanonicalToolCall.ran({
                 status = "failed",
                 rejection = "Rejected",
-            }))
-        end)
-
-        it("does not count a failed call with causes", function()
-            assert.is_false(CanonicalToolCall.ran({
-                status = "failed",
-                causes = { { code = "prompt-reject" } },
             }))
         end)
     end)

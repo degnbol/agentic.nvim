@@ -1,4 +1,3 @@
-import { readFileSync, statSync } from "node:fs";
 import Value from "typebox/value";
 import { type DenyGate, type Entry, type Gate, type GateKind, type Rules, RulesFile } from "./schema.ts";
 
@@ -117,56 +116,5 @@ export function rulesFrom(bundled: unknown, user: unknown = {}, sources = { bund
     if (entry.runs) merged.runs = [...(base.runs ?? []), ...entry.runs];
     rules.set(name, { entry: merged, userKinds });
   }
-  return rules;
-}
-
-/** A file's version: mtime and size, or `missing`. */
-function versionOf(path: string): string {
-  const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
-  return stat ? `${stat.mtimeNs}:${stat.size}` : "missing";
-}
-
-/** The parsed JSON of a file, or undefined when it does not exist. */
-function readJson(path: string): unknown {
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    throw new Error(`${path}: ${(error as Error).message}`);
-  }
-}
-
-let cache: { key: string; rules: Rules } | undefined;
-
-/**
- * Loads the rules from the bundled rules file and the `rules` field of the
- * user config file. The rules are kept until either file changes.
- *
- * Args:
- *     bundledPath: The bundled rules file.
- *     userConfigPath: The user config file. It may not exist.
- *
- * Returns:
- *     The rules.
- *
- * Throws:
- *     When a file cannot be read or parsed, or holds invalid rules.
- */
-export function loadRules(bundledPath: string, userConfigPath: string): Rules {
-  const key = `${bundledPath}:${versionOf(bundledPath)}:${userConfigPath}:${versionOf(userConfigPath)}`;
-  if (cache?.key === key) return cache.rules;
-  const config = readJson(userConfigPath) ?? {};
-  if (typeof config !== "object" || config === null || Array.isArray(config)) throw new Error(`${userConfigPath}: must be an object`);
-  const rules = rulesFrom(readJson(bundledPath), (config as { rules?: unknown }).rules ?? {}, {
-    bundled: bundledPath,
-    user: `${userConfigPath} rules`,
-  });
-  cache = { key, rules };
   return rules;
 }

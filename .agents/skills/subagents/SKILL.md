@@ -23,7 +23,7 @@ is the vocabulary and the cross-file map. User-facing behaviour:
 | Term | Meaning | Defined at |
 | --- | --- | --- |
 | child agent | A chat session that pi's `spawn_agent` started, on its own pi process. Linked to its parent by `SessionManager.parent_id` until `/new`, `/clear` or a load | `SessionManager:_spawn_agent` |
-| root | The session reached by following `parent_id` to its end. Its grants, always-decisions, edit records and permission queue serve every agent below it | `SessionRegistry.root`, `permissions` in `session_manager.lua` |
+| root | The session reached by following `parent_id` to its end. Its permission queue serves every agent below it; each agent's pi process keeps its own grants and always-decisions | `SessionRegistry.root`, `permissions` in `session_manager.lua` |
 | children, descendants | The live child agents of a session, directly or at any depth | `SessionRegistry.children`, `SessionRegistry.descendants` |
 | agent note | A report (`agent-report`, a run's last reply to its parent) or a message (`agent-message`, from `send_message`). Saved as an `agent_note` history row | `agentic.pi.PiAgents.Note`, `SessionManager:_on_agent_note` |
 | waiting | A session with no run while one of its descendants works or has a report on its way to it (`_report_due`) | `SessionManager:_waiting` |

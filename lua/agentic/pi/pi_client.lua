@@ -15,9 +15,10 @@ local PI_DIR = vim.fs.joinpath(
     "pi"
 )
 
---- The pi extensions that every pi process loads.
+--- The pi extensions that every pi process loads. The permission extension
+--- is a bundle (`make pi-build`), so it needs no `npm install`.
 local EXTENSIONS = {
-    vim.fs.joinpath(PI_DIR, "agentic.ts"),
+    vim.fs.joinpath(PI_DIR, "dist", "permissions.js"),
     vim.fs.joinpath(PI_DIR, "agents.ts"),
     vim.fs.joinpath(PI_DIR, "bash.ts"),
     vim.fs.joinpath(PI_DIR, "compaction.ts"),
@@ -80,6 +81,7 @@ end
 --- @field options agentic.pi.PiClient.Options
 --- @field file_copies agentic.pi.PiSystemPrompt.FileCopy[] The file copies in the system prompt, as `prompt.ts` last listed them
 --- @field leading_prompt_due? boolean The session's first system message is still to come: the session is new
+--- @field permission_request? agentic.pi.PiPermission.Request The last request record, until its prompt comes
 
 --- The client of pi in RPC mode (`pi --mode rpc`). Every session runs its own
 --- pi process, so `unsubscribe` stops that process.
@@ -299,6 +301,18 @@ function PiClient:_open(cwd, extra_args, timeout_ms, callback)
             return
         end
         local opened_id = setup.state.sessionId
+        local has_permissions = vim.iter(setup.commands):any(function(c)
+            return c.name == PiPermission.COMMAND
+        end)
+        if not has_permissions then
+            fail({
+                code = AgentClient.ERROR_CODES.INTERNAL_ERROR,
+                message = "the permission extension did not load in pi (no /"
+                    .. PiPermission.COMMAND
+                    .. " command): see pi's extension errors",
+            })
+            return
+        end
         if self._sessions[opened_id] then
             fail({
                 code = AgentClient.ERROR_CODES.INTERNAL_ERROR,
@@ -676,6 +690,13 @@ function PiClient:_on_event(session_id, process, event, line)
         session.message_count = session.message_count + 1
     end
     self:_apply_signals(session_id, session, session.turns:on_event(event))
+    if
+        event.type == "entry_appended"
+        and event.entry.customType == PiPermission.REQUEST_ENTRY
+    then
+        session.permission_request = event.entry.data
+        return
+    end
 
     local subscriber = self.subscribers[session_id]
     if not subscriber then
@@ -705,6 +726,21 @@ function PiClient:_on_event(session_id, process, event, line)
         and event.entry.customType == FILE_COPIES_ENTRY
     then
         session.file_copies = event.entry.data.files
+    elseif
+        event.type == "entry_appended"
+        and event.entry.customType == PiPermission.DECISION_ENTRY
+    then
+        local record = event.entry.data --[[@as agentic.pi.PiPermission.Decision]]
+        if subscriber.on_permission_decided then
+            --- @type agentic.PermissionDecision
+            local decision = {
+                tool_call_id = record.toolCallId,
+                allow = record.allow,
+                causes = record.causes,
+                shell = PiPermission.shell_facts(record),
+            }
+            subscriber.on_permission_decided(decision)
+        end
     elseif event.type == "message_end" and event.message.role == "system" then
         if subscriber.on_system_message then
             subscriber.on_system_message(
@@ -761,10 +797,11 @@ function PiClient:_on_event(session_id, process, event, line)
     end
 end
 
---- Answer an extension UI request. A permission request or an agent
---- operation goes to the subscriber, and is refused when the session has no
---- subscriber, its process is not `process`, or the subscriber takes no
---- agent operations. Other dialogs go to the user.
+--- Answer an extension UI request. A permission prompt (a `select` paired
+--- with the session's last request record) or an agent operation goes to the
+--- subscriber, and is refused when the session has no subscriber, its process
+--- is not `process`, or the subscriber takes no agent operations. Other
+--- dialogs go to the user.
 --- @param session_id string|nil Nil while the session is being set up
 --- @param process agentic.pi.PiProcess
 --- @param request table An `extension_ui_request`
@@ -793,36 +830,39 @@ function PiClient:_on_ui_request(session_id, process, request, shown_notices)
         end)
         return
     end
-    local call = PiPermission.parse(request)
-    if not call then
+    local record = session and session.permission_request
+    if not PiPermission.is_prompt(request, record) then
         PiDialogs.show(request, function(response)
             process:respond_ui(request.id, response)
         end, shown_notices)
         return
     end
-    if not (session and subscriber and session.process == process) then
+    --- @cast session agentic.pi.PiClient.Session
+    --- @cast record agentic.pi.PiPermission.Request
+    session.permission_request = nil
+    if not (subscriber and session.process == process) then
         process:respond_ui(request.id, PiPermission.to_response(nil))
         return
     end
 
-    if call.toolName == "edit" then
-        local diff = PiToolCalls.edit_diff(call.input, call.cwd or session.cwd)
+    if record.toolName == "edit" then
+        local diff = PiToolCalls.edit_diff(record.input, record.cwd)
         if diff then
             subscriber.on_tool_call_update({
-                tool_call_id = call.toolCallId,
+                tool_call_id = record.toolCallId,
                 status = "pending",
                 diff = diff,
             })
         end
     end
     subscriber.on_request_permission(
-        PiPermission.to_request(session_id, call, session.cwd),
+        PiPermission.to_request(session_id --[[@as string]], record),
         function(option_id)
             process:respond_ui(request.id, PiPermission.to_response(option_id))
             local allowed = option_id and option_id:match("^allow_")
             if allowed and self.subscribers[session_id] == subscriber then
                 subscriber.on_tool_call_update({
-                    tool_call_id = call.toolCallId,
+                    tool_call_id = record.toolCallId,
                     status = "in_progress",
                 })
             end
@@ -997,11 +1037,10 @@ function PiClient:system_prompt_preset(model_id)
     return on_bridge(model_id) and CLAUDE_CODE or nil
 end
 
---- @param _env table<string, string|nil>
---- @return table<string, string> env
-function PiClient:unattended_env(_env)
-    -- The extension already sends every tool call to the client.
-    return {}
+--- The permission extension's flag for a session that no one answers.
+--- @return string[] args
+function PiClient:unattended_args()
+    return { "--agentic-background" }
 end
 
 return PiClient

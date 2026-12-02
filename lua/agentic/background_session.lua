@@ -1,28 +1,12 @@
-local ToolKind = require("agentic.utils.tool_kind")
 local AgentClient = require("agentic.agent_client")
 local AgentInstance = require("agentic.agent_instance")
 local BufHelpers = require("agentic.utils.buf_helpers")
 local CanonicalToolCall = require("agentic.canonical_tool_call")
 local ChatHistory = require("agentic.ui.chat_history")
 local Config = require("agentic.config")
-local GrantSafety = require("agentic.utils.grant_safety")
 local Logger = require("agentic.utils.logger")
-local PermissionManager = require("agentic.ui.permission_manager")
 local SessionResume = require("agentic.session_resume")
 local SubagentTranscript = require("agentic.ui.subagent_transcript")
-
---- Kinds whose run without a permission request trips the session. pi's
---- `agentic.ts` extension asks about every call, so such a run is an
---- escalation.
---- @type table<string, true>
-local GUARDED_KINDS = { edit = true, execute = true }
-
---- @type agentic.ui.PermissionManager.Policy
-local POLICY = {
-    tier = "read_only",
-    settings_allow = false,
-    kinds = { "read", "search" },
-}
 
 --- Stop and close a timer from `vim.defer_fn`, unless it fired and closed.
 --- @param timer uv.uv_timer_t|nil
@@ -48,7 +32,6 @@ end
 --- @field kind agentic.BufferNames.Kind The kind segment of its transcript's name
 --- @field cwd string Working directory of the session
 --- @field widget agentic.ui.ChatWidget The widget the transcript opens on
---- @field get_config_dir fun(): string Claude's config directory, whose settings.json deny and ask rules apply
 --- @field turn_timeout_ms integer Per turn, and for the session to become ready
 --- @field max_refusals integer Refusal prompts per `prompt` call before it gives up
 --- @field refusal_text string `string.format` pattern; `%s` receives the reason lines
@@ -85,10 +68,8 @@ end
 --- @field _jobs agentic.BackgroundSession.Job[] Waiting for the session or the current job
 --- @field _job? agentic.BackgroundSession.Job
 --- @field _turn? agentic.BackgroundSession.Turn
---- @field _asked table<string, true> Tool call ids with a permission request
 --- @field _transcript? agentic.ui.SubagentTranscript
 --- @field _history agentic.ui.ChatHistory In memory, never persisted
---- @field _permissions? agentic.ui.PermissionManager
 --- @field _start_timer? uv.uv_timer_t Fails the start when the session is not ready in time
 local BackgroundSession = {}
 BackgroundSession.__index = BackgroundSession
@@ -103,7 +84,6 @@ function BackgroundSession:new(opts)
         _ready = false,
         _destroyed = false,
         _jobs = {},
-        _asked = {},
         _history = ChatHistory:new(),
     }, self)
 
@@ -233,21 +213,6 @@ function BackgroundSession:_open_transcript()
     self._transcript = transcript
     self.bufnr = transcript.bufnr
 
-    local writer = transcript.view.writer
-    local permissions = PermissionManager:new(writer, {
-        buf_nrs = { agent = transcript.bufnr },
-        writer_for = function()
-            return writer
-        end,
-        on_decided = function(tool_call_id, causes)
-            self:_show_causes(tool_call_id, causes)
-        end,
-    }, self._opts.get_config_dir)
-    permissions:set_policy(POLICY)
-    for _, root in ipairs(GrantSafety.tmp_roots()) do
-        permissions:add_grant_scope(GrantSafety.compile_scope(root, root))
-    end
-    self._permissions = permissions
     self:_mark_unmodified()
 end
 
@@ -308,11 +273,13 @@ function BackgroundSession:_handlers()
                 self:_mark_unmodified()
             end
         end,
-        on_request_permission = function(request, callback)
+        -- The session's pi rejects every call that would prompt.
+        on_request_permission = function(_request, callback)
+            callback(nil)
+        end,
+        on_permission_decided = function(decision)
             if live() then
-                self:_on_request_permission(request, callback)
-            else
-                callback(nil)
+                self:_on_permission_decided(decision)
             end
         end,
         on_prompt_taken = function()
@@ -376,34 +343,32 @@ end
 
 --- @param tool_call agentic.ui.MessageWriter.ToolCallBlock
 function BackgroundSession:_on_tool_call(tool_call)
-    local id = tool_call.tool_call_id
-    self._transcript.view:write_tool_call(
-        self._history,
-        tool_call,
-        self._permissions:take_causes(id)
-    )
-    self:_check_tripwire(id)
+    self._transcript.view:write_tool_call(self._history, tool_call)
 end
 
 --- @param update agentic.ui.MessageWriter.ToolCallBase
 function BackgroundSession:_on_tool_call_update(update)
     self._transcript.view:update_tool_call(self._history, update)
-    self:_check_tripwire(update.tool_call_id)
 end
 
---- Show a tool call's causes on its block and in the history, and take them
---- from the permission manager once shown. No-op once destroyed.
---- @param tool_call_id string
---- @param causes agentic.PermissionCause[]
-function BackgroundSession:_show_causes(tool_call_id, causes)
-    if self._destroyed then
-        return
-    end
-    if
-        self._transcript.view:show_causes(self._history, tool_call_id, causes)
-    then
-        self._permissions:take_causes(tool_call_id)
-        self:_mark_unmodified()
+--- Show a tool call's causes on its block and in the history, and keep the
+--- causes of a rejection in the counted turn's `reasons`.
+--- @param decision agentic.PermissionDecision
+function BackgroundSession:_on_permission_decided(decision)
+    self._transcript.view:show_causes(
+        self._history,
+        decision.tool_call_id,
+        decision.causes
+    )
+    local turn = self:_counted_turn()
+    if not decision.allow and turn then
+        for _, cause in ipairs(decision.causes) do
+            local text = cause.text or cause.code
+            table.insert(
+                turn.reasons,
+                cause.subject and ("%s: %s"):format(cause.subject, text) or text
+            )
+        end
     end
 end
 
@@ -413,89 +378,6 @@ end
 function BackgroundSession:_counted_turn()
     local turn = self._turn
     return turn and not turn.abandoned and turn or nil
-end
-
---- Approve what the policy approves, reject the rest and keep the causes
---- for the turn's refusal prompt. A request without the needed option is
---- cancelled, which the provider treats as a rejection, and gets a reason
---- line of its own.
---- @param request agentic.RequestPermission
---- @param callback fun(option_id: string|nil)
-function BackgroundSession:_on_request_permission(request, callback)
-    local permissions = self._permissions --[[@as agentic.ui.PermissionManager]]
-    local id = request.toolCall.toolCallId
-    self._asked[id] = true
-    local kind, tool_call, diff, cwd = permissions:resolve_request(request)
-    local verdict = tool_call
-            and PermissionManager.apply_safeguard(
-                permissions:decide(kind, tool_call, diff, cwd),
-                request.safeguard
-            )
-        or { causes = {} }
-    local approved = verdict.allow == true
-    local sent, reasons
-    if approved then
-        sent = PermissionManager.approve(request, callback)
-        reasons = {}
-    else
-        sent = PermissionManager.reject(request, callback)
-        reasons = vim.tbl_map(PermissionManager.cause_line, verdict.causes)
-    end
-    if not sent then
-        callback(nil)
-        reasons =
-            { id .. ": cancelled, the request offers no option to answer it" }
-    elseif #reasons == 0 and not approved then
-        reasons = { id .. ": rejected, the request names no tool call" }
-    end
-    local turn = self:_counted_turn()
-    if turn then
-        vim.list_extend(turn.reasons, reasons)
-    end
-    permissions:record_causes(id, verdict.causes)
-end
-
---- Stop the session when a guarded call ran (`CanonicalToolCall.ran`)
---- without a permission request and the policy would not have approved it:
---- the provider's own configuration let it through.
----
---- The command is judged with no start directory. The call already ran, so a
---- script it runs may have rewritten itself: reading a relative script from
---- the session's working directory now could approve a call whose script
---- was unsafe when it ran. An absolute script path is still read from disk,
---- so it has the same gap. `decide` has no option to read no file.
---- @param tool_call_id string
-function BackgroundSession:_check_tripwire(tool_call_id)
-    local tracker = self._transcript.view.writer.tool_call_blocks[tool_call_id]
-    if
-        not tracker
-        or self._asked[tool_call_id]
-        or not CanonicalToolCall.ran(tracker)
-    then
-        return
-    end
-    local kind = ToolKind.normalise(tracker.kind)
-    if not GUARDED_KINDS[kind] then
-        return
-    end
-    local raw_input = kind == "execute" and { command = tracker.argument }
-        or { path = tracker.argument }
-    local verdict = self._permissions:decide(kind, {
-        toolCallId = tool_call_id,
-        kind = kind,
-        rawInput = raw_input,
-    } --[[@as agentic.ToolCall]], tracker.diff, nil)
-    if verdict.allow == true then
-        return
-    end
-    Logger.notify(
-        ("Background session %q stopped: pi ran a %s call without asking; another pi extension may allow it."):format(
-            self._opts.label,
-            kind
-        ),
-        vim.log.levels.ERROR
-    )
-    self:destroy()
 end
 
 --- Send `text`, after the session is ready (created, model set). `on_done`

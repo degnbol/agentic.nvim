@@ -184,8 +184,7 @@ Glyphs.INFO = "󰋼"
 --- visible today; they are listed so the vocabulary stays complete if that
 --- changes. Grant uses a handshake rather than a lock or shield because adding
 --- a scope *grants* auto-approval — the guarding metaphors read the wrong way
---- round. Removing it reuses the same glyph struck through, Nerd Fonts having
---- no struck-through variant.
+--- round.
 --- @type table<string, string>
 Glyphs.COMMAND = {
     -- Session

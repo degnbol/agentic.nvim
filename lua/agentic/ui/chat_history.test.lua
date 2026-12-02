@@ -559,10 +559,11 @@ describe("ChatHistory", function()
                     argument = "rm -rf build",
                     body = { "Permission denied: no" },
                     causes = { { code = "prompt-reject" } },
+                    rejection = "the user rejected it",
                 },
             }):prepend_history_messages(prompt)
             assert.equal(
-                "Tool call (execute): rm -rf build\nResult: Rejected at the prompt",
+                "Tool call (execute): rm -rf build\nResult: the user rejected it",
                 prompt[1].text
             )
         end)

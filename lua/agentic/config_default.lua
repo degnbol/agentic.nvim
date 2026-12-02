@@ -441,26 +441,12 @@ local ConfigDefault = {
         bell = true,
     },
 
+    --- The permission decision is the pi extension's, configured in
+    --- `<pi agent dir>/agentic/permissions.json` (`:h agentic-permissions`).
     --- @class agentic.UserConfig.Permissions
-    --- @field use_plugin_defaults boolean Load the bundled structured rules from permissions.json
-    --- @field use_claude_settings boolean Match the Bash(...) allow/deny/ask patterns in the global and project Claude settings.json
-    --- @field auto_approve_kinds string[] tool kinds approved without a prompt, whatever the target path
-    --- @field auto_approve_tier agentic.PermAutoApproveTier Which allow rules auto-approve execute calls. Settings.json allow patterns count under either tier. nil approves none (deny/ask still apply).
-    --- @field structured agentic.StructuredEntries Cmd-keyed structured rules merged over the bundled permissions.json (deep-extend "force"). A user kind-array replaces the bundled array of that kind; kinds the user omits stay bundled. Set a cmd to vim.NIL to disable the bundled entry.
-    --- @field highlight_unapproved boolean Highlight the non-known-safe parts of an execute permission prompt while it is shown (independent of `auto_approve_tier`).
-    --- @field tmp_cleanup boolean In a granted path under a tmp root, auto-approve a plain `rm` of an untracked tmp file redirected to earlier in the same Bash command.
-    --- @field default_grant string[] Paths or globs granted at session start, as with `/grant`. `$VAR` and `~` expand (an entry naming an unset var is skipped), and a relative entry resolves against the session cwd. `{}` starts a session without grants.
-    --- @field auto_mode boolean Approve a call no rule decides and no ask rule matches when Claude Code's auto mode classifier does not flag it.
+    --- @field highlight_unapproved boolean Highlight the parts of an execute permission prompt that no rule approves while it is shown.
     permissions = {
-        use_plugin_defaults = true,
-        use_claude_settings = true,
-        auto_approve_kinds = { "read", "search", "skill" },
-        auto_approve_tier = "safe_write",
-        structured = {},
         highlight_unapproved = true,
-        tmp_cleanup = true,
-        default_grant = { "/tmp", "$TMPDIR", ".", "root" },
-        auto_mode = true,
     },
 
     --- Control various behaviors and features of the plugin

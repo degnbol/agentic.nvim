@@ -60,14 +60,12 @@ end
 --- Write a new tool call's block and record it in `history`.
 --- @param history agentic.ui.ChatHistory
 --- @param call agentic.ui.MessageWriter.ToolCallBlock
---- @param causes agentic.PermissionCause[]|nil
 --- @return agentic.ui.MessageWriter.ToolCallBlock written The normalised block, pending when `call` has no status
-function AgentView:write_tool_call(history, call, causes)
+function AgentView:write_tool_call(history, call)
     local written = CanonicalToolCall.normalise(call, call.kind)
     -- ACP leaves `status` optional on a new call, defaulting to pending
     -- (https://agentclientprotocol.com/protocol/v2/tool-calls#status).
     written.status = written.status or "pending"
-    written.causes = causes
     self.writer:write_tool_call_block(written)
     self.tail_lines:reposition()
 

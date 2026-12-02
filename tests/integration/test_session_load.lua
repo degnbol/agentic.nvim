@@ -77,7 +77,7 @@ _G.Pi.last():answer_setup("acp-2")
         )
     end)
 
-    it("records an edit range for a live edit after a load", function()
+    it("prompts for a live edit after a load", function()
         child.lua([[
 _G.path = vim.fn.tempname()
 vim.fn.writefile({ "a", "z" }, _G.path)
@@ -92,11 +92,14 @@ local pi = _G.Pi.of("sid-x")
 pi:emit({ {
     type = "tool_execution_start", toolCallId = "live", toolName = "edit", args = input,
 } })
-pi:ask_permission("u1", { agentId = "sid-x", toolCallId = "live", toolName = "edit", input = input })
+pi:ask_permission("u1", { toolCallId = "live", toolName = "edit", input = input, cwd = "/tmp" })
 ]])
 
-        assert.is_true(
-            child.lua_get([[_G.s.permission_manager:has_edit_range("live")]])
+        assert.equal(
+            "live",
+            child.lua_get(
+                [[_G.s.permission_manager.current_request.toolCallId]]
+            )
         )
         child.lua([[vim.fs.rm(_G.path)]])
     end)

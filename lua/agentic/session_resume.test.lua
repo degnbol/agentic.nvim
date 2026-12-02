@@ -294,7 +294,7 @@ describe("SessionResume", function()
             interrupted = { status = "failed", ended_as = "interrupted" },
             rejected = {
                 status = "failed",
-                causes = { { code = "prompt-reject" } },
+                rejection = "the user rejected it",
             },
         }) do
             it("shows the " .. icon_key .. " icon", function()

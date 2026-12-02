@@ -1,0 +1,15 @@
+title: Notes still describe the removed Lua permission code
+kind: refactor
+priority: 3
+summary: "Do the notes edits that the Notes section of the port's plan lists:
+  retarget four notes to the extension, remove permission items from six."
+background: "notes/REFACTOR-permissions-extension.md § Notes lists notes to
+  retarget to `pi/permissions/` and notes whose permission items go when the
+  port lands. The port deleted the absorbed notes but did not do these edits.
+  Counts of references to removed Lua modules at wrap-up:
+  FEAT-sed-in-place-grant 7 (an untracked note),
+  FEAT-permission-resolve-known-vars 14, AUDIT-edge-cases 16,
+  FEAT-record-bare-name 6, REFACTOR-acp-kind-normalisation 3, FIX-silent-errors
+  1. TODO.md still points at `shell_parse`. When this is done, delete
+  notes/REFACTOR-permissions-extension.md and update its references (TODO.md,
+  notes/REFACTOR-pi-only.md, three plans in the store)."

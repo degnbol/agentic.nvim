@@ -11,7 +11,7 @@ AgentInstance._instances = {}
 
 --- The pi client, created on first use.
 --- @param on_ready fun(client: agentic.AgentClient)|nil Called when the client is ready
---- @param unattended boolean|nil Use the separate client that leaves every tool call's permission to the plugin
+--- @param unattended boolean|nil Use the separate client whose sessions reject every tool call that would prompt
 --- @return agentic.AgentClient|nil client Nil with a notify when that client cannot be configured
 function AgentInstance.get_instance(on_ready, unattended)
     local key = unattended and "unattended" or "attended"
@@ -28,13 +28,13 @@ function AgentInstance.get_instance(on_ready, unattended)
     local config = Config.pi
 
     if unattended then
-        local env, err = PiClient:unattended_env(config.env or {})
-        if not env then
+        local args, err = PiClient:unattended_args()
+        if not args then
             Logger.notify(config.name .. ": " .. err, vim.log.levels.ERROR)
             return nil
         end
         config = vim.deepcopy(config)
-        config.env = vim.tbl_extend("force", config.env or {}, env)
+        config.args = vim.list_extend(config.args or {}, args)
     end
 
     Logger.debug("Creating new agent instance: " .. key)

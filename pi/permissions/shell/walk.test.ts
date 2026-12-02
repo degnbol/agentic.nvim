@@ -113,6 +113,19 @@ describe("structure", () => {
     for (const [src, expected] of cases) assert.equal(outcome(run(src, { user: { read: { read_only: [{}] } } })), expected, src);
   });
 
+  test("a plain export is an assignment; any other declaration is refused", () => {
+    const cases: [string, string][] = [
+      ["export PYTHONUNBUFFERED=1\nls", "allow"],
+      ["export A=1 B; ls", "allow"],
+      ["export A=$(frob)", "no-allow"],
+      ["export PATH=/x", "structure"],
+      ["export -n A", "structure"],
+      ["typeset A=1", "structure"],
+      ["local A=$(rm -f x)", "reject"],
+    ];
+    for (const [src, expected] of cases) assert.equal(outcome(run(src)), expected, src);
+  });
+
   test("a source that is empty or does not parse is one refusal", () => {
     assert.equal(outcome(run("ls |")), "unparsed");
     assert.equal(outcome(run(" \n")), "unparsed");

@@ -2,11 +2,6 @@
 local assert = require("tests.helpers.assert")
 local deferred_helper = require("tests.helpers.deferred")
 local spy = require("tests.helpers.spy")
-local MiniTest = require("mini.test")
-
---- The `cwd` of the permission requests built here: a directory that does
---- not exist, so no script is read from it.
-local REQUEST_CWD = vim.fn.tempname()
 
 describe("agentic.BackgroundSession", function()
     local AgentInstance = require("agentic.agent_instance")
@@ -124,9 +119,6 @@ describe("agentic.BackgroundSession", function()
             kind = "skeptic",
             cwd = vim.fn.getcwd(),
             widget = widget,
-            get_config_dir = function()
-                return vim.fn.tempname()
-            end,
             turn_timeout_ms = 1000,
             max_refusals = 1,
             refusal_text = "Refused:\n%s",
@@ -173,23 +165,25 @@ describe("agentic.BackgroundSession", function()
         })
     end
 
+    --- Decide a shell call: allowed, or rejected because no rule allows it.
     --- @param id string
     --- @param command string
-    --- @return agentic.RequestPermission
-    local function shell_request(id, command)
-        return {
-            sessionId = "bg-1",
-            cwd = REQUEST_CWD,
-            toolCall = {
-                toolCallId = id,
-                kind = "execute",
-                rawInput = { command = command },
+    --- @param allow boolean
+    local function decide(id, command, allow)
+        client.handlers.on_permission_decided({
+            tool_call_id = id,
+            allow = allow,
+            causes = {
+                allow and {
+                    code = "read-only",
+                    text = "a read-only rule allows it",
+                } or {
+                    code = "no-allow",
+                    text = "no allow rule matches it",
+                    subject = command,
+                },
             },
-            options = {
-                { optionId = "once", kind = "allow_once", name = "Allow" },
-                { optionId = "no", kind = "reject_once", name = "Reject" },
-            },
-        }
+        })
     end
 
     --- Record what `on_done` gets.
@@ -300,14 +294,7 @@ describe("agentic.BackgroundSession", function()
         end)
 
         it("rejects and retries with the reasons", function()
-            local sent = {}
-            client.handlers.on_request_permission(
-                shell_request("t1", "git add x"),
-                function(option_id)
-                    table.insert(sent, option_id)
-                end
-            )
-            assert.same({ "no" }, sent)
+            decide("t1", "git add x", false)
 
             answer()
             assert.equal(2, #client.prompts)
@@ -320,71 +307,36 @@ describe("agentic.BackgroundSession", function()
             assert.same({ { text = "done" } }, results)
         end)
 
-        it("approves what the read-only policy allows", function()
+        it("keeps no reason for an allowed call", function()
+            decide("t1", "cat x", true)
+            answer()
+            assert.equal(1, #client.prompts)
+        end)
+
+        it("cancels a permission prompt", function()
             local sent = {}
             client.handlers.on_request_permission(
-                shell_request("t1", "cat x"),
+                {} --[[@as agentic.RequestPermission]],
                 function(option_id)
-                    table.insert(sent, option_id)
+                    table.insert(sent, option_id or "cancelled")
                 end
             )
-            assert.same({ "once" }, sent)
-        end)
-
-        it("approves what the auto mode classifier does not flag", function()
-            local request = shell_request("t1", "git add x")
-            request.safeguard = { outcome = "not_flagged" }
-            local sent = {}
-            client.handlers.on_request_permission(request, function(option_id)
-                table.insert(sent, option_id)
-            end)
-            assert.same({ "once" }, sent)
-        end)
-
-        it("rejects what the auto mode classifier flags", function()
-            local request = shell_request("t1", "git add x")
-            request.safeguard = { outcome = "flagged" }
-            local sent = {}
-            client.handlers.on_request_permission(request, function(option_id)
-                table.insert(sent, option_id)
-            end)
-            assert.same({ "no" }, sent)
+            assert.same({ "cancelled" }, sent)
         end)
 
         it("gives up after max_refusals", function()
             for _ = 1, 2 do
-                client.handlers.on_request_permission(
-                    shell_request("t" .. #client.prompts, "rm y"),
-                    function() end
-                )
+                decide("t" .. #client.prompts, "rm y", false)
                 answer()
             end
             assert.equal(2, #client.prompts)
             assert.same({ { err = "refused" } }, results)
         end)
 
-        it("cancels a request with no reject option", function()
-            local request = shell_request("t1", "rm y")
-            request.options = { request.options[1] }
-            local sent = {}
-            client.handlers.on_request_permission(request, function(option_id)
-                table.insert(sent, option_id or "cancelled")
-            end)
-            assert.same({ "cancelled" }, sent)
-            answer()
-            assert.equal(
-                "Refused:\nt1: cancelled, the request offers no option to answer it",
-                client.prompts[2].text
-            )
-        end)
-
         it(
             "retries when the provider cancels the turn after a reject",
             function()
-                client.handlers.on_request_permission(
-                    shell_request("t1", "git add x"),
-                    function() end
-                )
+                decide("t1", "git add x", false)
                 end_turn("cancelled")
                 assert.equal(2, #client.prompts)
                 assert.equal(
@@ -396,10 +348,7 @@ describe("agentic.BackgroundSession", function()
 
         it("gives up when the provider cancels at max_refusals", function()
             for i = 1, 2 do
-                client.handlers.on_request_permission(
-                    shell_request("t" .. i, "rm y"),
-                    function() end
-                )
+                decide("t" .. i, "rm y", false)
                 end_turn("cancelled")
             end
             assert.equal(2, #client.prompts)
@@ -416,10 +365,7 @@ describe("agentic.BackgroundSession", function()
             it(
                 "fails at once on a stop, with no retry on " .. stop_reason,
                 function()
-                    client.handlers.on_request_permission(
-                        shell_request("t1", "rm y"),
-                        function() end
-                    )
+                    decide("t1", "rm y", false)
                     session:stop()
                     assert.same({ "bg-1" }, client.stops)
                     assert.same({ { err = "interrupted" } }, results)
@@ -438,89 +384,6 @@ describe("agentic.BackgroundSession", function()
         assert.same({}, client.stops)
     end)
 
-    describe("tripwire", function()
-        --- @type agentic.BackgroundSession
-        local session
-
-        before_each(function()
-            session = new_session() --[[@as agentic.BackgroundSession]]
-            create()
-            session:prompt("check", function() end)
-        end)
-
-        --- @param id string
-        --- @param argument string
-        --- @param status string|nil Its end; default completed
-        --- @param kind string|nil Default execute
-        --- @param rejection string|nil The end's rejection line
-        local function run_unasked(id, argument, status, kind, rejection)
-            client.handlers.on_tool_call({
-                tool_call_id = id,
-                kind = kind or "execute",
-                status = "pending",
-                argument = argument,
-            })
-            client.handlers.on_tool_call_update({
-                tool_call_id = id,
-                status = status or "completed",
-                rejection = rejection,
-            })
-        end
-
-        it("stops on an unasked write", function()
-            run_unasked("t1", "rm -r src")
-            assert.equal(1, notify_stub.call_count)
-            assert.same({ "bg-1" }, client.closes)
-        end)
-
-        it("stops on an unasked write that failed after it ran", function()
-            run_unasked("t1", "rm -r src; false", "failed")
-            assert.same({ "bg-1" }, client.closes)
-        end)
-
-        it("ignores an unasked write rejected before it ran", function()
-            run_unasked("t1", "rm -r src", "failed", nil, "Rejected")
-            assert.same({}, client.closes)
-        end)
-
-        it("stops on an unasked edit outside the temp dirs", function()
-            run_unasked("t1", vim.fn.getcwd() .. "/README.md", nil, "edit")
-            assert.same({ "bg-1" }, client.closes)
-        end)
-
-        it("ignores an unasked command the policy approves", function()
-            run_unasked("t1", "cat a")
-            assert.equal(0, notify_stub.call_count)
-            assert.same({}, client.closes)
-        end)
-
-        it("ignores a call that asked", function()
-            client.handlers.on_request_permission(
-                shell_request("t1", "rm -r src"),
-                function() end
-            )
-            run_unasked("t1", "rm -r src")
-            assert.same({}, client.closes)
-        end)
-
-        -- The script ran before the check, and may have rewritten itself.
-        it("reads no relative script from the session's cwd", function()
-            local dir = vim.fn.tempname()
-            vim.fn.mkdir(dir, "p")
-            vim.fn.writefile({ "ls" }, dir .. "/run.sh")
-            MiniTest.finally(function()
-                vim.fs.rm(dir, { recursive = true })
-            end)
-            local in_dir = new_session({ cwd = dir }) --[[@as agentic.BackgroundSession]]
-            create()
-            in_dir:prompt("check", function() end)
-
-            run_unasked("t1", "zsh run.sh")
-
-            assert.same({ "bg-1" }, client.closes)
-        end)
-    end)
-
     describe("timeout", function()
         it(
             "stops the turn, keeps the session and ignores a late answer",
@@ -536,10 +399,7 @@ describe("agentic.BackgroundSession", function()
                 session:prompt("next", on_done)
                 -- The cancelled turn's output counts for no job.
                 message("stale")
-                client.handlers.on_request_permission(
-                    shell_request("t1", "rm y"),
-                    function() end
-                )
+                decide("t1", "rm y", false)
                 assert.equal(1, #client.prompts)
                 end_turn("cancelled")
                 assert.equal(2, #client.prompts)

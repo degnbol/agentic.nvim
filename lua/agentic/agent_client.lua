@@ -182,6 +182,7 @@ end
 --- @field on_compaction? fun(compaction: agentic.Compaction): nil A compaction started or ended
 --- @field on_plan? fun(entries: agentic.PlanEntry[]): nil The agent's todo list changed
 --- @field on_request_permission fun(request: agentic.RequestPermission, callback: fun(option_id: string|nil)): nil
+--- @field on_permission_decided? fun(decision: agentic.PermissionDecision): nil A tool call's permission was decided, with or without a prompt
 --- @field on_tool_call fun(tool_call: agentic.ui.MessageWriter.ToolCallBlock): nil
 --- @field on_tool_call_update fun(tool_call: agentic.ui.MessageWriter.ToolCallBase): nil
 --- @field on_disconnect? fun(): nil The provider process died or failed
@@ -318,24 +319,13 @@ function AgentClient:auto_continue_on_usage_limit()
     return false
 end
 
---- The env entries that make the provider leave every tool call's permission
---- to the client, over any rule of the user's that allows it. Called on the
---- class, not an instance. The default has none to give.
---- @param _env table<string, string|nil> The env the process starts with
---- @return table<string, string>|nil env
---- @return string|nil err Why no env could be built
-function AgentClient:unattended_env(_env)
-    return nil, "no way to send every tool call for a permission decision"
-end
-
---- Claude's config directory for the environment this client runs with:
---- the directory whose settings.json holds the permission rules.
---- @return string
-function AgentClient:claude_config_dir()
-    local env = self.provider_config.env
-    return (env and env.CLAUDE_CONFIG_DIR)
-        or vim.env.CLAUDE_CONFIG_DIR
-        or vim.fs.normalize("~/.claude")
+--- The process arguments that make the provider reject every tool call
+--- that would prompt, as no one answers it. Called on the class, not an
+--- instance. The default has none to give.
+--- @return string[]|nil args
+--- @return string|nil err Why there are none
+function AgentClient:unattended_args()
+    return nil, "no way to run without permission prompts"
 end
 
 --- The plan file a permission request asks approval for.

@@ -1,13 +1,12 @@
-local PermissionRules = require("agentic.utils.permission_rules")
 local Renderer = require("agentic.ui.tool_call_renderer")
 local TextWrap = require("agentic.utils.text_wrap")
 local Theme = require("agentic.theme")
 
---- Transient highlighting of the non-known-safe parts of an execute permission
---- prompt. Reads the command lines verbatim from inside the block's code fence
---- (the displayed text), tallies the unapproved ranges over them, and washes
---- those bytes while the prompt is shown. Pure UI — it never grants anything;
---- worst case it highlights nothing while the prompt still fires.
+--- Transient highlighting of the parts of an execute permission prompt that
+--- no rule approves. Reads the command lines verbatim from inside the block's
+--- code fence (the displayed text) and washes the ranges the permission
+--- decision gives while the prompt is shown. Pure UI: worst case it
+--- highlights nothing while the prompt still fires.
 ---
 --- The command body is the lines between a `^`+lang` opener and the first row
 --- that closes it by the markdown closer rule (`TextWrap.closes_fence`).
@@ -82,20 +81,35 @@ local function wash(bufnr, ns, srow, scol, erow, ecol)
     })
 end
 
---- Highlight the non-known-safe parts of the execute command rendered in
+--- The 0-indexed `{ srow, scol, erow, ecol }` of a byte range of `text`,
+--- whose lines start at buffer row `first`.
+--- @param text string
+--- @param first integer
+--- @param range integer[] `{ start, end }` 0-indexed UTF-8 bytes, end exclusive
+--- @return integer[] position
+local function position(text, first, range)
+    local function at(offset)
+        local before = text:sub(1, offset)
+        local _, newlines = before:gsub("\n", "")
+        local line_start = before:match(".*\n()") or 1
+        return first + newlines, offset - line_start + 1
+    end
+    local srow, scol = at(range[1])
+    local erow, ecol = at(range[2])
+    return { srow, scol, erow, ecol }
+end
+
+--- Highlight the unapproved parts of the execute command rendered in
 --- `block`. No-op if the buffer, the block's extmark, or its code fence cannot
---- be resolved. On a parse failure the whole command body is highlighted
---- (look-at-all-of-it fallback). Parts are judged at the `safe_write` tier,
---- with settings.json allows counted whatever `auto_approve_tier` is, so the
---- highlight marks what is unsafe, not what the tier leaves to the prompt.
+--- be resolved. The whole command is washed when a range is false, or when the
+--- fence's text is not `command`, so the ranges would not line up.
 --- @param bufnr integer chat buffer
 --- @param ns integer highlight namespace
 --- @param block agentic.ui.MessageWriter.ToolCallBlock
---- @param config_dir string Claude's config directory, whose settings.json rules count as approval
---- @param remembered agentic.utils.PermissionRules.CompiledPattern[] Leaves that count as approved
---- @param cwd string|nil directory the command starts in; nil when unknown
-function M.apply(bufnr, ns, block, config_dir, remembered, cwd)
-    if not vim.api.nvim_buf_is_valid(bufnr) then
+--- @param command string The command the ranges are in
+--- @param ranges (integer[]|false)[] Per unapproved part, its `{ start, end }` in UTF-8 bytes of `command`, end exclusive; false for a part with no range
+function M.apply(bufnr, ns, block, command, ranges)
+    if not vim.api.nvim_buf_is_valid(bufnr) or #ranges == 0 then
         return
     end
     local start_row, end_row = block_span(bufnr, block)
@@ -113,26 +127,20 @@ function M.apply(bufnr, ns, block, config_dir, remembered, cwd)
         return
     end
 
-    local ranges = PermissionRules.tally_unapproved(table.concat(body, "\n"), {
-        allow_settings = PermissionRules.get_settings_patterns(
-            "allow",
-            config_dir
-        ),
-        allow_remembered = remembered,
-        deny = PermissionRules.get_settings_patterns("deny", config_dir),
-        ask = PermissionRules.get_settings_patterns("ask", config_dir),
-        tier = "safe_write",
-    }, cwd)
-
-    if ranges == nil then
+    local text = table.concat(body, "\n")
+    if text ~= command or vim.list_contains(ranges, false) then
         for i, line in ipairs(body) do
             wash(bufnr, ns, first + i - 1, 0, first + i - 1, #line)
         end
         return
     end
 
-    for _, r in ipairs(ranges) do
-        wash(bufnr, ns, first + r[1], r[2], first + r[3], r[4])
+    for _, range in ipairs(ranges) do
+        wash(
+            bufnr,
+            ns,
+            unpack(position(text, first, range --[[@as integer[] ]]))
+        )
     end
 end
 

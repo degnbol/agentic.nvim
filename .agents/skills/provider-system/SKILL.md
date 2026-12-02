@@ -59,9 +59,11 @@ calls, permissions and turn state.
   the turn `idle` with `more`, `agent_settled` ends it. A prompt an
   extension command handles has no run: `PiTurns:on_answer` takes it in,
   and when no turn runs, reports a turn that starts and ends at once.
-- **Permissions.** `pi/agentic.ts` asks about every tool call through an
-  extension dialog (`PiPermission`). An edit's diff is read from disk
-  (`PiToolCalls.edit_diff`) before the request. Flow: `permissions` skill.
+- **Permissions.** The permission extension (`pi/dist/permissions.js`)
+  decides every tool call and asks with a `select` after a request record;
+  `PiPermission` pairs the two and reads the decision records. An edit's
+  diff is read from disk (`PiToolCalls.edit_diff`) before the request.
+  Flow: `permissions` skill.
 - **Process output.** Non-JSON stdout and all stderr go to the debug log.
 
 ## Client handlers

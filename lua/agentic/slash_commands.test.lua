@@ -53,11 +53,10 @@ describe("agentic.SlashCommands", function()
             assert.is_not_nil(map["clear"])
             assert.is_not_nil(map["rename"])
             assert.is_not_nil(map["delete"])
-            assert.is_not_nil(map["grant"])
             assert.is_not_nil(map["compact"])
 
-            -- Total: 2 provider + 7 builtins
-            assert.equal(9, #commands)
+            -- Total: 2 provider + 6 builtins
+            assert.equal(8, #commands)
         end)
 
         it("does not duplicate builtin if already provided", function()

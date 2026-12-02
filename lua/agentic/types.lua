@@ -130,15 +130,43 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @field name string
 --- @field kind "allow_once" | "allow_always" | "reject_once" | "reject_always"
 
---- Claude Code's auto mode verdict on a tool call.
---- @class agentic.Safeguard
---- @field outcome string `not_flagged`, `flagged`, or an outcome not yet seen
---- @field citedRule? string The rule a flag cites
+--- One reason behind the permission decision of a tool call, as the
+--- permission extension (`pi/permissions/cause.ts`) gives it.
+--- @class agentic.PermissionCause
+--- @field code string `read-only`, `deny`, `prompt-allow`, …
+--- @field text? string Text for the agent; nil in a chat saved before the extension wrote it
+--- @field subject? string The command part, path or tool kind it judged
+--- @field detail? string Why, where `code` alone does not say
+--- @field range? integer[] `{ start, end }` in UTF-8 bytes of the command, end exclusive
+
+--- A simple command that a shell call runs.
+--- @class agentic.ShellLeaf
+--- @field name string
+--- @field argv string[] The words after the name
+--- @field argvDynamic boolean[] Per word of `argv`: its value is not known before the command runs
+
+--- A file a shell call writes or deletes.
+--- @class agentic.FileEffect
+--- @field kind "write"|"delete"
+--- @field path string Absolute when the command's directory is known, else as written
+
+--- What the permission decision of a shell call found in it.
+--- @class agentic.ShellFacts
+--- @field read_only boolean Every command passes a read_only rule, nothing is refused, and it writes no file
+--- @field leaves agentic.ShellLeaf[]
+--- @field effects agentic.FileEffect[]
+
+--- The final permission outcome of a tool call.
+--- @class agentic.PermissionDecision
+--- @field tool_call_id string
+--- @field allow boolean
+--- @field causes agentic.PermissionCause[]
+--- @field shell? agentic.ShellFacts Set for a shell call
 
 --- @class agentic.RequestPermission
 --- @field options agentic.PermissionOption[]
 --- @field sessionId string
 --- @field toolCall agentic.ToolCall
 --- @field cwd string Absolute directory the tool call starts in: where pi's tools run it
---- @field safeguard? agentic.Safeguard
+--- @field causes agentic.PermissionCause[] Why no rule decided the call
 --- @field public _meta? table

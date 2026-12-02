@@ -407,7 +407,7 @@ describe("agentic.SessionManager", function()
                 is_generating = true, -- as if a turn were streaming
                 agent = { cancel_session = noop },
                 permission_manager = {
-                    clear = noop,
+                    cancel_requests = noop,
                 },
                 todo_list = { clear = noop },
                 file_list = { clear = noop },
@@ -476,7 +476,7 @@ describe("agentic.SessionManager", function()
         local function make_session(update_chat_header)
             return with_names(with_main_view({
                 session_id = "old-sid",
-                permission_manager = { clear = noop },
+                permission_manager = { cancel_requests = noop },
                 todo_list = { clear = noop },
                 file_list = { clear = noop },
                 code_selection = { clear = noop },
@@ -691,7 +691,7 @@ describe("agentic.SessionManager", function()
                 _loading = true,
                 _session_epoch = 0,
                 permission_manager = {
-                    clear = function() end,
+                    cancel_requests = function() end,
                 },
                 widget = {
                     buf_nrs = { input = 0 },
@@ -797,7 +797,7 @@ describe("agentic.SessionManager", function()
                     set_idle = noop,
                     buf_nrs = { agent = 0, input = 0 },
                 },
-                permission_manager = { clear = noop },
+                permission_manager = { cancel_requests = noop },
                 todo_list = { clear = noop },
                 file_list = { clear = noop },
                 code_selection = { clear = noop },
@@ -834,7 +834,6 @@ describe("agentic.SessionManager", function()
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
                 _build_handlers = SessionManager._build_handlers,
-                _grant_command = { apply_defaults = noop },
                 _on_tool_call = noop,
                 _on_tool_call_update = noop,
             } --[[@as agentic.SessionManager]]))))
@@ -876,14 +875,14 @@ describe("agentic.SessionManager", function()
             assert.is_true(session._loading)
         end)
 
-        it("clears the outgoing session's permission state", function()
+        it("cancels the outgoing session's permission prompts", function()
             local session = make_load_session()
-            local clear = spy.new(function() end)
-            session.permission_manager.clear = clear
+            local cancel = spy.new(function() end)
+            session.permission_manager.cancel_requests = cancel
 
             session:_do_load_acp_session("test-session-id", "/tmp")
 
-            assert.equal(1, clear.call_count)
+            assert.equal(1, cancel.call_count)
         end)
 
         describe("on a live session", function()
@@ -2841,36 +2840,64 @@ describe("agentic.SessionManager", function()
         end)
 
         describe("a shell command", function()
-            it("records the files its text writes and deletes", function()
-                local session, recorded = make_session({
-                    kind = "execute",
-                    status = "completed",
-                    argument = "echo x > /nonexistent-root/a && rm /nonexistent-root/b",
-                })
+            --- The facts of a decision record that found `effects`.
+            --- @param effects agentic.FileEffect[]
+            --- @return agentic.ShellFacts
+            local function facts(effects)
+                return { read_only = false, leaves = {}, effects = effects }
+            end
 
-                session:_record_file_op("tc-1")
+            it(
+                "records the files its decision found it writes and deletes",
+                function()
+                    local session, recorded = make_session({
+                        kind = "execute",
+                        status = "completed",
+                        argument = "echo x > /nonexistent-root/a && rm /nonexistent-root/b",
+                        shell_facts = facts({
+                            { kind = "write", path = "/nonexistent-root/a" },
+                            { kind = "delete", path = "/nonexistent-root/b" },
+                        }),
+                    })
 
-                assert.same({
-                    {
-                        tool_call_id = "tc-1",
-                        path = "/nonexistent-root/a",
-                        op = "edit",
-                        source = "parsed",
-                    },
-                    {
-                        tool_call_id = "tc-1",
-                        path = "/nonexistent-root/b",
-                        op = "delete",
-                        source = "parsed",
-                    },
-                }, recorded)
-            end)
+                    session:_record_file_op("tc-1")
 
-            it("drops a relative path", function()
+                    assert.same({
+                        {
+                            tool_call_id = "tc-1",
+                            path = "/nonexistent-root/a",
+                            op = "edit",
+                            source = "parsed",
+                        },
+                        {
+                            tool_call_id = "tc-1",
+                            path = "/nonexistent-root/b",
+                            op = "delete",
+                            source = "parsed",
+                        },
+                    }, recorded)
+                end
+            )
+
+            it("resolves a relative path against the session's cwd", function()
                 local session, recorded = make_session({
                     kind = "execute",
                     status = "completed",
                     argument = "rm x",
+                    shell_facts = facts({ { kind = "delete", path = "x" } }),
+                })
+                session._cwd = "/repo"
+
+                session:_record_file_op("tc-1")
+
+                assert.equal("/repo/x", recorded[1].path)
+            end)
+
+            it("records nothing without a decision record", function()
+                local session, recorded = make_session({
+                    kind = "execute",
+                    status = "completed",
+                    argument = "rm /tmp/b",
                 })
 
                 session:_record_file_op("tc-1")
@@ -2883,6 +2910,9 @@ describe("agentic.SessionManager", function()
                     kind = "execute",
                     status = "failed",
                     argument = "rm /tmp/b",
+                    shell_facts = facts({
+                        { kind = "delete", path = "/tmp/b" },
+                    }),
                 })
 
                 session:_record_file_op("tc-1")
@@ -2890,25 +2920,15 @@ describe("agentic.SessionManager", function()
                 assert.equal(1, #recorded)
             end)
 
-            it("ignores a command the provider rejected", function()
+            it("ignores a command that was rejected", function()
                 local session, recorded = make_session({
                     kind = "execute",
                     status = "failed",
-                    rejection = "User rejected",
+                    rejection = "the user rejected it",
                     argument = "rm /tmp/b",
-                })
-
-                session:_record_file_op("tc-1")
-
-                assert.equal(0, #recorded)
-            end)
-
-            it("ignores a command the plugin rejected", function()
-                local session, recorded = make_session({
-                    kind = "execute",
-                    status = "failed",
-                    causes = { { code = "prompt-reject" } },
-                    argument = "rm /tmp/b",
+                    shell_facts = facts({
+                        { kind = "delete", path = "/tmp/b" },
+                    }),
                 })
 
                 session:_record_file_op("tc-1")
@@ -2921,6 +2941,9 @@ describe("agentic.SessionManager", function()
                     kind = "execute",
                     status = "in_progress",
                     argument = "rm /tmp/b",
+                    shell_facts = facts({
+                        { kind = "delete", path = "/tmp/b" },
+                    }),
                 })
 
                 session:_record_file_op("tc-1")
@@ -2979,60 +3002,6 @@ describe("agentic.SessionManager", function()
 
             assert.equal(0, #recorded)
             Config.windows.activity = original
-        end)
-    end)
-
-    describe("_try_record_edit_range", function()
-        --- @type string
-        local path
-
-        before_each(function()
-            path = vim.fn.tempname()
-            vim.fn.writefile({ "a", "foo", "z" }, path)
-        end)
-
-        after_each(function()
-            vim.fs.rm(path)
-        end)
-
-        --- @return agentic.SessionManager
-        --- @return table[] recorded
-        local function make_session()
-            --- @type table[]
-            local recorded = {}
-            --- @type agentic.SessionManager
-            local session = {
-                message_writer = {
-                    tool_call_blocks = {
-                        ["tc-1"] = {
-                            kind = "edit",
-                            status = "pending",
-                            argument = path,
-                            diff = { old = { "foo" }, new = { "foo", "bar" } },
-                        },
-                    },
-                },
-                permission_manager = {
-                    has_edit_range = function()
-                        return false
-                    end,
-                    record_pending_edit = function(_self, id, _, start_line)
-                        table.insert(recorded, { id, start_line })
-                    end,
-                },
-                _try_record_edit_range = SessionManager._try_record_edit_range,
-                _turn_open = SessionManager._turn_open,
-            } --[[@as agentic.SessionManager]]
-            with_main_view(session)
-            return session, recorded
-        end
-
-        it("records a live pending edit", function()
-            local session, recorded = make_session()
-
-            session:_try_record_edit_range("tc-1")
-
-            assert.same({ { "tc-1", 2 } }, recorded)
         end)
     end)
 
@@ -4549,8 +4518,6 @@ describe("agentic.SessionManager", function()
         --- @type TestSpy
         local new_session_spy
         --- @type TestSpy
-        local grant_spy
-        --- @type TestSpy
         local delete_spy
         --- @type TestSpy
         local rename_spy
@@ -4562,7 +4529,6 @@ describe("agentic.SessionManager", function()
             end
 
             dispatch_spy = spy.new(noop)
-            grant_spy = spy.new(noop)
             delete_spy = spy.new(noop)
             rename_spy = spy.new(noop)
             new_session_spy = spy.new(function(_self, opts)
@@ -4616,7 +4582,6 @@ describe("agentic.SessionManager", function()
                 diagnostics_list = { is_empty = empty },
                 new_session = new_session_spy,
                 _rename_session = rename_spy,
-                _grant_command = { run = grant_spy },
                 _delete_session = delete_spy,
                 _dispatch_turn = dispatch_spy,
                 _submit_defer_reason = SessionManager._submit_defer_reason,
@@ -4643,7 +4608,6 @@ describe("agentic.SessionManager", function()
                 session:_handle_input_submit(text)
             end
             assert.equal(0, new_session_spy.call_count)
-            assert.equal(0, grant_spy.call_count)
             assert.equal(0, delete_spy.call_count)
             return dispatch_spy.call_count
         end
@@ -4740,20 +4704,19 @@ describe("agentic.SessionManager", function()
             assert.equal("my work", rename_spy.calls[2][2])
         end)
 
-        it("still intercepts /grant, bare and with a scope argument", function()
-            session:_handle_input_submit("/grant")
-            session:_handle_input_submit("/grant root")
-            assert.equal(2, grant_spy.call_count)
-            assert.equal("", grant_spy.calls[1][2])
-            assert.equal("root", grant_spy.calls[2][2])
-            assert.equal(0, dispatch_spy.call_count)
-        end)
+        it(
+            "sends /grant to the agent: the permission extension runs it",
+            function()
+                session:_handle_input_submit("/grant root")
+                assert.equal(1, dispatch_spy.call_count)
+            end
+        )
 
         -- Local commands need no provider round-trip, so the gate does not
         -- park them; without a session, nothing would ever clear the hold.
         it("runs local commands mid-turn and before the session", function()
             session._foreground = "running"
-            assert.is_true(session:_handle_input_submit("/grant"))
+            assert.is_true(session:_handle_input_submit("/rename a"))
 
             session._foreground = "idle"
             session.session_id = nil
@@ -4761,11 +4724,11 @@ describe("agentic.SessionManager", function()
             assert.is_true(session:_handle_input_submit("/new"))
 
             session.agent.usage_limit.resets_at = os.time() + 600
-            assert.is_true(session:_handle_input_submit("/grant root"))
+            assert.is_true(session:_handle_input_submit("/rename b"))
 
             assert.equal(1, new_session_spy.call_count)
             assert.equal(1, delete_spy.call_count)
-            assert.equal(2, grant_spy.call_count)
+            assert.equal(2, rename_spy.call_count)
             assert.equal(0, dispatch_spy.call_count)
         end)
 
@@ -5136,115 +5099,6 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("permission memory", function()
-        local SlashCommands = require("agentic.slash_commands")
-        local MessageWriter = require("agentic.ui.message_writer")
-        local PermissionManager = require("agentic.ui.permission_manager")
-
-        --- @type TestStub[]
-        local stubs
-        --- @type integer
-        local bufnr
-        --- @type agentic.SessionManager
-        local session
-
-        --- @param tool_call_id string
-        --- @return TestSpy callback
-        local function request_edit(tool_call_id)
-            local cb = spy.new(function() end)
-            session.permission_manager:add_request({
-                sessionId = "s-1",
-                toolCall = {
-                    toolCallId = tool_call_id,
-                    kind = "edit",
-                    rawInput = { file_path = "/tmp/foo.lua" },
-                },
-                options = {
-                    {
-                        optionId = "allow-once",
-                        name = "Allow",
-                        kind = "allow_once",
-                    },
-                    {
-                        optionId = "allow-always",
-                        name = "Always",
-                        kind = "allow_always",
-                    },
-                },
-            }, cb --[[@as function]])
-            return cb
-        end
-
-        before_each(function()
-            stubs = {
-                spy.stub(SlashCommands, "setCommands"),
-            }
-            bufnr = vim.api.nvim_create_buf(false, true)
-            local config_dir = vim.fn.tempname()
-            local pm = PermissionManager:new(
-                MessageWriter:new(bufnr),
-                nil,
-                function()
-                    return config_dir
-                end
-            )
-            table.insert(stubs, spy.stub(pm.permission_float, "open"))
-            table.insert(stubs, spy.stub(pm.permission_float, "close"))
-
-            session = {
-                session_id = "s-1",
-                agent = { stop_generation = function() end },
-                permission_manager = pm,
-                widget = {
-                    buf_nrs = { input = 0 },
-                    set_chat_title = function() end,
-                    rename_buffers = function() end,
-                    set_running = function() end,
-                    set_idle = function() end,
-                },
-                stop_generation = SessionManager.stop_generation,
-                message_writer = MessageWriter:new(bufnr),
-                _cancel_session = SessionManager._cancel_session,
-                _reset_conversation = SessionManager._reset_conversation,
-                _set_available_commands = SessionManager._set_available_commands,
-                render_info = function() end,
-                _set_generating = SessionManager._set_generating,
-                _update_chat_header = function() end,
-                chat_history = ChatHistory:new(),
-                _sync_modified = SessionManager._sync_modified,
-                _turn_open = SessionManager._turn_open,
-                _in_flight = SessionManager._in_flight,
-                _untaken_changed = SessionManager._untaken_changed,
-                _reset_turn_state = SessionManager._reset_turn_state,
-            } --[[@as agentic.SessionManager]]
-            with_names(with_main_view(session))
-
-            request_edit("tc-1")
-            pm:_complete_request("allow-always")
-        end)
-
-        after_each(function()
-            for _, s in ipairs(stubs) do
-                s:revert()
-            end
-            vim.api.nvim_buf_delete(bufnr, { force = true })
-        end)
-
-        it("survives stop_generation", function()
-            session:stop_generation()
-            local cb = request_edit("tc-2")
-            assert.is_true(cb:called_with("allow-once"))
-        end)
-
-        it("ends with the session", function()
-            session.session_id = nil -- skip the cancel/clear-content block
-            session:_cancel_session()
-            local cb = request_edit("tc-2")
-            assert.spy(cb).was.called(0)
-            assert.is_not_nil(session.permission_manager.current_request)
-        end)
-    end)
-
     describe("tool call handlers", function()
         local MessageWriter = require("agentic.ui.message_writer")
         local PermissionManager = require("agentic.ui.permission_manager")
@@ -5260,10 +5114,7 @@ describe("agentic.SessionManager", function()
             deferred = Deferred.capture()
             bufnr = vim.api.nvim_create_buf(false, true)
             local writer = MessageWriter:new(bufnr)
-            local config_dir = vim.fn.tempname()
-            local pm = PermissionManager:new(writer, nil, function()
-                return config_dir
-            end)
+            local pm = PermissionManager:new(writer, nil)
             local noop = function() end
             session = {
                 message_writer = writer,
@@ -5274,7 +5125,6 @@ describe("agentic.SessionManager", function()
                 _drain_side_records = noop,
                 _sync_output_tail = SessionManager._sync_output_tail,
                 _history_changed = spy.new(noop),
-                _try_record_edit_range = noop,
                 _record_file_op = noop,
                 _on_tool_call = SessionManager._on_tool_call,
                 _foreground = "idle",
@@ -5286,10 +5136,8 @@ describe("agentic.SessionManager", function()
                 _sync_job_stop = SessionManager._sync_job_stop,
                 _background_job_record = SessionManager._background_job_record,
             } --[[@as agentic.SessionManager]]
+            session._apply_side_tool_call = SessionManager._apply_side_tool_call
             with_main_view(session)
-            pm.owner.on_decided = function(id, causes)
-                session:_on_permission_decided(id, causes)
-            end
         end)
 
         after_each(function()
@@ -5623,8 +5471,7 @@ describe("agentic.SessionManager", function()
                 end
             end)
 
-            --- Report an edit outside every grant scope, so no rule decides
-            --- it, and open a prompt for it.
+            --- Report an edit and open a prompt for it.
             --- @param id string
             local function prompt(id)
                 session:_on_tool_call({
@@ -5672,11 +5519,28 @@ describe("agentic.SessionManager", function()
                 })
             end
 
+            --- What pi reports for a call the permission extension rejected:
+            --- the decision record, then the end with the reason's first line.
+            --- @param id string
+            --- @param code string
+            --- @param text string
+            local function rejected(id, code, text)
+                session:_on_permission_decided({
+                    tool_call_id = id,
+                    allow = false,
+                    causes = { { code = code, text = text } },
+                })
+                session:_on_tool_call_update({
+                    tool_call_id = id,
+                    status = "failed",
+                    rejection = text,
+                })
+            end
+
             it("draws a prompt reject as rejected", function()
                 prompt("tc-1")
                 session.permission_manager:_complete_request("reject-once")
-                deferred.drain()
-                fail("tc-1")
+                rejected("tc-1", "prompt-reject", "the user rejected it")
 
                 assert.equal("rejected", word("tc-1"))
                 local text = table.concat(
@@ -5686,7 +5550,7 @@ describe("agentic.SessionManager", function()
                 assert.is_not_nil(
                     text:find(" rejected · prompt-reject", 1, true)
                 )
-                assert.is_not_nil(text:find("Rejected at the prompt", 1, true))
+                assert.is_not_nil(text:find("the user rejected it", 1, true))
             end)
 
             for _, ending in ipairs({ "ends both failed", "leaves both open" }) do
@@ -5702,10 +5566,13 @@ describe("agentic.SessionManager", function()
                         prompt("tc-prompt")
 
                         session:stop_generation()
-                        deferred.drain()
+                        rejected(
+                            "tc-prompt",
+                            "prompt-cancel",
+                            "the prompt closed with no answer"
+                        )
                         if ending == "ends both failed" then
                             fail("tc-run")
-                            fail("tc-prompt")
                         else
                             session:_end_open_tool_calls("interrupted")
                         end
@@ -5775,13 +5642,19 @@ describe("agentic.SessionManager", function()
                 prompt("tc-1")
                 -- What a renewal or a provider switch does to open prompts.
                 session.permission_manager:cancel_requests()
-                deferred.drain()
+                rejected(
+                    "tc-1",
+                    "prompt-cancel",
+                    "the prompt closed with no answer"
+                )
 
                 assert.equal("rejected", word("tc-1"))
-                assert.same(
-                    { { code = "prompt-cancel" } },
-                    session.chat_history.messages[1].causes
-                )
+                assert.same({
+                    {
+                        code = "prompt-cancel",
+                        text = "the prompt closed with no answer",
+                    },
+                }, session.chat_history.messages[1].causes)
             end)
 
             it(
@@ -5795,6 +5668,7 @@ describe("agentic.SessionManager", function()
                             argument = "rm -rf build",
                             status = "failed",
                             causes = { { code = "prompt-reject" } },
+                            rejection = "the user rejected it",
                             failure_reason = { "No.", "Stop." },
                         })
                     )
@@ -5908,63 +5782,54 @@ describe("agentic.SessionManager", function()
             return ""
         end
 
-        it("shows causes recorded before the block arrives", function()
-            session.permission_manager:record_causes(
-                "tc-1",
-                { { code = "read-only" } }
-            )
+        --- The decision record of an allowed call with one cause.
+        --- @param id string
+        --- @param code string
+        local function decided(id, code)
+            session:_on_permission_decided({
+                tool_call_id = id,
+                allow = true,
+                causes = { { code = code } },
+                shell = { read_only = true, leaves = {}, effects = {} },
+            })
+        end
+
+        it("shows a decision that comes before the block", function()
+            decided("tc-1", "read-only")
             tool_call("tc-1")
-            deferred.drain()
 
             assert.truthy(footer():find("pending · read-only", 1, true))
             assert.same(
                 { { code = "read-only" } },
                 session.chat_history.messages[1].causes
             )
-            assert.is_nil(session.permission_manager:take_causes("tc-1"))
+            assert.same(
+                { read_only = true, leaves = {}, effects = {} },
+                session.message_writer.tool_call_blocks["tc-1"].shell_facts
+            )
         end)
 
-        it("updates the footer and history for a later verdict", function()
+        it("updates the footer and history for a later decision", function()
             tool_call("tc-1")
             assert.is_nil(footer():find("·", 1, true))
 
-            session.permission_manager:record_causes(
-                "tc-1",
-                { { code = "grant" } }
-            )
-            deferred.drain()
+            decided("tc-1", "grant")
 
             assert.truthy(footer():find("pending · grant", 1, true))
             assert.same(
                 { { code = "grant" } },
                 session.chat_history.messages[1].causes
             )
+            assert.same(
+                { read_only = true, leaves = {}, effects = {} },
+                session.chat_history.messages[1].shell_facts
+            )
         end)
 
-        it(
-            "does not redraw or save a verdict the block already shows",
-            function()
-                session.permission_manager:record_causes(
-                    "tc-1",
-                    { { code = "grant" } }
-                )
-                tool_call("tc-1")
-                local save = spy.new(function() end)
-                session._history_changed = save --[[@as function]]
-                deferred.drain()
-
-                assert.equal(0, save.call_count)
-            end
-        )
-
-        it("ignores a verdict that lands after the session ends", function()
+        it("ignores a decision that lands after the session ends", function()
             tool_call("tc-1")
-            session.permission_manager:record_causes(
-                "tc-1",
-                { { code = "grant" } }
-            )
             session.destroyed = true
-            deferred.drain()
+            decided("tc-1", "grant")
 
             assert.is_nil(footer():find("·", 1, true))
             assert.is_nil(session.chat_history.messages[1].causes)
@@ -6229,7 +6094,7 @@ describe("agentic.SessionManager", function()
     describe("block sequencing", function()
         local dispatch_spy
         local new_session_spy
-        local grant_spy
+        local compact_spy
         local delete_spy
         local context_spy
         local rename_spy
@@ -6261,7 +6126,7 @@ describe("agentic.SessionManager", function()
             errors = {}
             dispatch_spy = spy.new(noop)
             context_spy = spy.new(noop)
-            grant_spy = spy.new(noop)
+            compact_spy = spy.new(noop)
             delete_spy = spy.new(noop)
             rename_spy = spy.new(noop)
             new_session_spy = spy.new(function(this)
@@ -6326,7 +6191,7 @@ describe("agentic.SessionManager", function()
                 diagnostics_list = { is_empty = empty },
                 new_session = new_session_spy,
                 _display_context_usage = context_spy,
-                _grant_command = { run = grant_spy },
+                _command_compact = compact_spy,
                 _delete_session = delete_spy,
                 _rename_session = rename_spy,
                 _dispatch_turn = dispatch_spy,
@@ -6397,12 +6262,6 @@ describe("agentic.SessionManager", function()
             assert.equal(0, #queued)
         end)
 
-        it("passes a grant scope without the block behind it", function()
-            submit("/grant root", { "Also do X" })
-
-            assert.equal("root", grant_spy.calls[1][2])
-        end)
-
         -- The confirm belongs to the drain path only: as a submit's own first
         -- block the user typed /new *as* the message.
         it("does not confirm /new as a submit's first block", function()
@@ -6444,16 +6303,15 @@ describe("agentic.SessionManager", function()
             assert.equal(0, #queued)
         end)
 
-        -- The picker outlives the call, so dispatching now would race a dialog
-        -- the user is still answering.
-        it("waits for an async command's dialog to resolve", function()
-            submit("/grant", { "Also do X" })
+        -- Dispatching before the command resolves would race it.
+        it("waits for an async command to resolve", function()
+            submit("/compact", { "Also do X" })
 
-            assert.equal(1, grant_spy.call_count)
+            assert.equal(1, compact_spy.call_count)
             assert.spy(dispatch_spy).was.called(0)
 
-            -- The scope question is settled: on_done resumes the sequence.
-            grant_spy.calls[1][3]()
+            -- on_done resumes the sequence.
+            compact_spy.calls[1][3]()
             deferred.drain()
 
             assert.spy(dispatch_spy).was.called(1)

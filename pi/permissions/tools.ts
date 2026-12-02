@@ -50,6 +50,22 @@ export function toolTarget(toolName: string, input: Record<string, unknown>, cwd
 }
 
 /**
+ * The part of a tool call's input that its decision approves: the command of
+ * a bash call, whose other fields (`timeout`, `description`) the decision
+ * does not read, else the whole input.
+ *
+ * Args:
+ *     toolName: The tool's name.
+ *     input: The call's input.
+ *
+ * Returns:
+ *     The approved part.
+ */
+export function approvedInput(toolName: string, input: Record<string, unknown>): unknown {
+  return toolName === "bash" ? input.command : input;
+}
+
+/**
  * Resolves a tool's path argument as pi's tools do (`resolveToCwd` in pi's
  * `src/core/tools/path-utils.ts`, which pi does not export): unicode spaces
  * become spaces, a leading `@` is removed, `~` expands, a `file://` URL becomes its

@@ -2,7 +2,6 @@ local GrepArgs = require("agentic.utils.grep_args")
 local GrepOutput = require("agentic.utils.grep_output")
 local GrepRegex = require("agentic.utils.grep_regex")
 local Logger = require("agentic.utils.logger")
-local ShellParse = require("agentic.utils.shell_parse")
 
 --- Highlight spans on the output of a grep-family tool: the parts of each
 --- match row's prefix, and the matches of the searched pattern in its text.
@@ -15,16 +14,16 @@ local M = {}
 --- @field col_end integer End column (byte offset, exclusive)
 --- @field hl_group? string Highlight group override (default: AgenticSearchMatch)
 
---- Every grep-family command a shell command line runs, wherever it sits in
---- the line.
---- @param command string shell command line
+--- Every grep-family command among the simple commands of a shell command.
+--- @param leaves agentic.ShellLeaf[]
 --- @return agentic.utils.GrepArgs.Invocation[] invocations empty when there
----   is none or the line does not parse
-local function grep_invocations_in(command)
+---   is none
+local function grep_invocations_in(leaves)
     --- @type agentic.utils.GrepArgs.Invocation[]
     local invocations = {}
-    for _, rec in ipairs(ShellParse.extract_commands(command) or {}) do
-        local invocation = GrepArgs.parse(rec.name, rec.argv, rec.argv_dynamic)
+    for _, leaf in ipairs(leaves) do
+        local invocation =
+            GrepArgs.parse(leaf.name, leaf.argv, leaf.argvDynamic)
         if invocation then
             table.insert(invocations, invocation)
         end
@@ -161,13 +160,13 @@ function M.terms(rows, translation, ignore_case, prefixes, diagnostic_names)
     return matches
 end
 
---- Prefix spans and term matches for the output of a shell command line,
---- from each grep-family command it runs. Empty when it runs none.
+--- Prefix spans and term matches for the output of a shell command, from
+--- each grep-family command it runs. Empty when it runs none.
 --- @param rows string[]
---- @param command string shell command line
+--- @param leaves agentic.ShellLeaf[] The simple commands of the shell command
 --- @return agentic.utils.GrepHighlights.Match[]
-function M.for_command(rows, command)
-    local invocations = grep_invocations_in(command)
+function M.for_command(rows, leaves)
+    local invocations = grep_invocations_in(leaves)
     if #invocations == 0 then
         return {}
     end

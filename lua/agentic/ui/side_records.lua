@@ -1,7 +1,5 @@
 local Duration = require("agentic.utils.duration")
-local FileSystem = require("agentic.utils.file_system")
 local MarkdownGuard = require("agentic.utils.markdown_guard")
-local ShellParse = require("agentic.utils.shell_parse")
 
 --- @class agentic.ui.SideRecords
 local SideRecords = {}
@@ -16,22 +14,16 @@ local OUTCOME_WORDS = {
     deferred = "deferred",
 }
 
---- The text naming a hook: the path its command runs as one code span, else
---- the command as one, else its `hook_name`, else `hook`. An absolute or `~`
---- path is shown smart; a relative one verbatim, as it is relative to the
---- hook's cwd, not the editor's.
+--- The text naming a hook: its command as one code span, else its
+--- `hook_name`, else `hook`.
 --- @param record agentic.HookRecord
 --- @return string
 local function hook_label(record)
     if not record.command then
         return record.hook_name or "hook"
     end
-    local path = ShellParse.leading_path(record.command)
-    if path and (vim.startswith(path, "/") or vim.startswith(path, "~/")) then
-        path = FileSystem.to_smart_path(path)
-    end
     -- One row: a code span renders a line ending as a space anyway.
-    local shown = path or record.command:gsub("\r?\n", " ")
+    local shown = record.command:gsub("\r?\n", " ")
     return MarkdownGuard.whole_within(shown, math.huge)
 end
 

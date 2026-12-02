@@ -69,11 +69,28 @@ describe("agentic.utils.GrepHighlights", function()
     end)
 
     describe("for_command", function()
+        --- A simple command with static words.
+        --- @param name string
+        --- @param argv string[]
+        --- @return agentic.ShellLeaf
+        local function leaf(name, argv)
+            return {
+                name = name,
+                argv = argv,
+                argvDynamic = vim.tbl_map(function()
+                    return false
+                end, argv),
+            }
+        end
+
         it("takes each grep's pattern and layout", function()
             local rows = { "a.lua:3:foo bar" }
             local texts = matched_texts(
                 rows,
-                GrepHighlights.for_command(rows, 'cd /x; rg -n "foo" .')
+                GrepHighlights.for_command(rows, {
+                    leaf("cd", { "/x" }),
+                    leaf("rg", { "-n", "foo", "." }),
+                })
             )
             assert.same({ "foo" }, texts.terms)
             assert.same({ "a.lua", ":", "3", ":" }, texts.prefix_parts)
@@ -83,7 +100,9 @@ describe("agentic.utils.GrepHighlights", function()
             local rows = { "12:foo" }
             local texts = matched_texts(
                 rows,
-                GrepHighlights.for_command(rows, "grep -n foo f")
+                GrepHighlights.for_command(rows, {
+                    leaf("grep", { "-n", "foo", "f" }),
+                })
             )
             assert.same({ "12", ":" }, texts.prefix_parts)
         end)
@@ -91,7 +110,10 @@ describe("agentic.utils.GrepHighlights", function()
         it("is empty for a command without a grep", function()
             assert.same(
                 {},
-                GrepHighlights.for_command({ "a.lua:3:x" }, "echo x | head")
+                GrepHighlights.for_command({ "a.lua:3:x" }, {
+                    leaf("echo", { "x" }),
+                    leaf("head", {}),
+                })
             )
         end)
     end)

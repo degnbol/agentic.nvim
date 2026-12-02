@@ -7,7 +7,7 @@ STYLUA   ?= $(shell which stylua 2>/dev/null || echo "$(HOME)/.local/share/nvim/
 PROJECT ?= .
 LOGDIR  ?= .luals-log
 
-.PHONY: luals selene selene-file format-check format format-file check test validate helptags install-git-hooks plan-index plan-index-check ts-check ts-test ts-lint pi-build
+.PHONY: luals selene selene-file format-check format format-file check test validate helptags install-git-hooks plan-index plan-index-check ts-check ts-test ts-lint pi-build pi-dist-check
 
 # Lua tests, each file in its own nvim process
 test:
@@ -83,6 +83,10 @@ ts-lint: pi/node_modules
 # Build pi/dist/ (committed, so the plugin needs no build at runtime)
 pi-build: pi/node_modules
 	scripts/pi-build.sh
+
+# Fail when pi/dist/ differs from what pi-build gives
+pi-dist-check: pi/node_modules
+	scripts/pi-build.sh --check
 
 # Static checks only; `validate` adds helptags and tests
 check: format-check luals selene

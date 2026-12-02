@@ -454,10 +454,10 @@ test("ZSH_SPECIAL_PARAMS covers every special parameter of the installed zsh", (
     t.skip("zsh is not on $PATH");
     return;
   }
-  const generator = join(import.meta.dirname, "../../../lua/agentic/utils/zsh_special_params.lua.sh");
+  const generator = join(import.meta.dirname, "zsh-special-params.ts.sh");
   const result = spawnSync(generator, { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
-  const generated = [...result.stdout.matchAll(/\["([^"]+)"\]/g)].map((m) => m[1]!);
+  const generated = [...result.stdout.matchAll(/^ {2}"([^"]+)",$/gm)].map((m) => m[1]!);
   assert.ok(generated.length > 0);
   assert.deepEqual(
     generated.filter((name) => !ZSH_SPECIAL_PARAMS.has(name)),

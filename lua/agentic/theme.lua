@@ -21,7 +21,6 @@ Theme.HL_GROUPS = {
     HEADING = "AgenticHeading",
     GLYPH_USER = "AgenticGlyphUser",
     GLYPH_AGENT = "AgenticGlyphAgent",
-    GLYPH_OFF = "AgenticGlyphOff",
     DIMMED_BLOCK = "AgenticDimmedBlock",
     UNTAKEN_PROMPT = "AgenticUntakenPrompt",
     SEARCH_MATCH = "AgenticSearchMatch",
@@ -75,19 +74,6 @@ local status_hl = {
 local function user_glyph_source()
     local prompt = vim.api.nvim_get_hl(0, { name = "Prompt" })
     return vim.tbl_isempty(prompt) and "Normal" or "Prompt"
-end
-
---- Definition for the struck-through glyph group: the user glyph's foreground
---- struck through, or a plain link to the un-struck group when `source` has no
---- foreground to strike.
---- @param source string Group the user glyphs take their colour from
---- @return vim.api.keyset.highlight
-local function glyph_off_hl(source)
-    local fg = vim.api.nvim_get_hl(0, { name = source, link = false }).fg
-    if not fg then
-        return { link = Theme.HL_GROUPS.GLYPH_USER }
-    end
-    return { fg = fg, strikethrough = true }
 end
 
 --- Definition for a dashed underline coloured like `source`'s foreground, or
@@ -176,13 +162,6 @@ function Theme.setup()
         { Theme.HL_GROUPS.GLYPH_USER, { link = user_glyph } },
         { Theme.HL_GROUPS.GLYPH_AGENT, { link = "Normal" } },
 
-        -- The same user glyph for a command that undid its own effect
-        -- (`/grant off`, a grant removed in the picker). Not a link:
-        -- nvim_set_hl ignores every other field when `link` is set, so the
-        -- strikethrough needs a resolved colour, an attribute-only group
-        -- having no foreground of its own to strike (it falls through to
-        -- SignColumn, dimmer than the glyph it pairs with).
-        { Theme.HL_GROUPS.GLYPH_OFF, glyph_off_hl(user_glyph) },
 
         -- Sidecar body dim (fetch/WebSearch/SubAgent output)
         { Theme.HL_GROUPS.DIMMED_BLOCK, { link = "Comment" } },

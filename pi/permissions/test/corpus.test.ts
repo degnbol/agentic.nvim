@@ -1,4 +1,5 @@
-// Runs each case of `corpus.json` (decisions of the Lua implementation) through
+// Runs each case of `corpus.json` (decisions of the Lua implementation, which
+// this extension replaced; the corpus is a fixed record of them) through
 // `decide`. A case must give the Lua outcome, or the outcome that
 // `corpus-resolved.json` gives it with the reason the two differ: a design
 // change (`Change:`), or a gap of the corpus harness (`Harness:`).
