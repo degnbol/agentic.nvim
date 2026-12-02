@@ -13,14 +13,43 @@ import { Delivery, type Note } from "./agents/delivery.ts";
 import { request } from "./agents/host.ts";
 
 /**
- * The system prompt section that tells an agent who it is.
+ * Adapted from the Claude Code 2.1.332 system prompt sentence on waiting for a
+ * background task or monitor. Pi has neither, and an agent has no output to
+ * re-read, so "or re-read its output" is dropped.
+ */
+const WAIT =
+  "If the only work left is waiting for an agent you spawned, end your turn now: " +
+  "you will be notified when it finishes. Do not poll or sleep while you wait.";
+
+/**
+ * Adapted from the background-agent part of the Claude Code 2.1.332 Agent tool
+ * description. In pi every agent runs in parallel, so there is no
+ * `run_in_background`.
+ */
+const SPAWN_DESCRIPTION =
+  "Start a new agent on `prompt`. It runs in parallel, in your working directory, on your model. " +
+  "The call returns at once without its report, and you will be automatically notified when it completes " +
+  "— do NOT sleep, poll, or proactively check on its progress. " +
+  "Continue with other work or respond to the user instead. " +
+  "After launching an agent, you know nothing about its results. " +
+  "Never fabricate or predict them in any format — not as prose, summary, or structured output. " +
+  "The completion notification arrives in a later turn; it is never something you write yourself. " +
+  "If the user asks before it lands, say the agent is still running — give status, not a guess. " +
+  "Message it with send_message.";
+
+/**
+ * The system prompt section that gives an agent its id, its parent if any,
+ * and the rule to end its turn while it waits for an agent it spawned.
  * @param id The agent's id.
  * @param parentId The id of the agent that spawned it, if any.
  * @returns The section text.
  */
 function identity(id: string, parentId: string | undefined): string {
-  if (parentId === undefined) return `You are agent ${id}.`;
-  return `You are agent ${id}, spawned by agent ${parentId}; your final reply is sent to it automatically.`;
+  const self =
+    parentId === undefined
+      ? `You are agent ${id}.`
+      : `You are agent ${id}, spawned by agent ${parentId}; your final reply is sent to it automatically.`;
+  return `${self} ${WAIT}`;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -50,9 +79,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "spawn_agent",
     label: "Spawn agent",
-    description:
-      "Start a new agent on `prompt`. It runs in parallel, in your working directory, on your model. " +
-      "Returns its id at once; its final reply arrives later as a message from it. Message it with send_message.",
+    description: SPAWN_DESCRIPTION,
     parameters: Type.Object({ prompt: Type.String({ description: "The new agent's task." }) }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       const { id } = await request(ctx.ui, { op: "spawn", prompt: params.prompt }, signal);
