@@ -24,12 +24,17 @@ pi runs the tools, and `pi-claude-bridge` starts Claude Code with
 is off. `pi/agentic.ts` asks about every tool call on pi's `tool_call`
 event through an extension `select` dialog; `PiPermission` turns that
 dialog into a request for `PermissionManager`. The plugin therefore decides
-every call. Every layer below reduces prompt fatigue; the one exception that
+every call that the gates (below) do not block. Every layer below reduces prompt fatigue; the one exception that
 *grants* new authorisation is `/grant`, which compensates with
 git-recoverability gates. Claude Code's auto mode classifier still gives a
 verdict through the bridge (§ Auto mode verdict).
 
-Our `deny` rules are the only block: no settings.json rule applies.
+Before the dialog, `agentic.ts` emits `gate:check` on `pi.events`. A gate
+(a `tool_call` check in another pi extension) that listens to it can block
+the call before the dialog opens. A gate that does not listen blocks only
+after the user answers (contract: header of `pi/agentic.ts`).
+
+In the plugin, our `deny` rules are the only block: no settings.json rule applies.
 
 State is per-session: it clears when the session ends or a saved session
 loads, and survives a stop, a renewal and a provider switch.
