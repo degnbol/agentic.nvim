@@ -60,7 +60,11 @@ Facts that shape the design:
 - **Input mutation.** A later `tool_call` handler can change `event.input`
   after an earlier one approved it, with no re-validation
   (`extensions.md` § tool_call). `--extension` paths load before the
-  settings' extensions, so the permission handler runs first.
+  settings' extensions, so the permission handler runs before the other
+  extensions' `tool_call` handlers. Gates that listen to `gate:check` on
+  `pi.events` (contract and `gateBlock`: `pi/agentic.ts`) run before the
+  decision; a gate can change `event.input`. A gate that does not listen
+  runs after the decision, and after a prompt.
 - **Shell.** pi runs commands with `shellPath` (platform default `bash`);
   the user's settings set `/bin/zsh`. `shellCommandPrefix` is prepended to
   every command.
@@ -81,11 +85,14 @@ Facts that shape the design:
 ### Required behaviour
 Each item is a property of the system and a test group; the Lua code and
 skill show today's form.
-1. **Order.** Concrete deny → session cache (a cached reject wins) →
+1. **Order.** The gates (`gate:check`, first block wins, a rejected gate
+   blocks) → concrete deny → session cache (a cached reject wins) →
    approved tool kinds → shell rules → grants → the auto mode fallback →
    prompt. The first decision wins. An `ask` cause keeps a call undecided
    whatever the fallback says. A call no check judges gets a `kind`
-   cause.
+   cause. The decision reads `event.input` after the gates. The gates run
+   on every call, also on one the decision then rejects; their side
+   effects (claims, steering messages) stay.
 2. **Fail closed everywhere.** A parse error, a refused construct, a
    timeout, an unknown tool or kind, or any exception gives undecided at
    worst, never allow. An exception during the deny check rejects or
@@ -235,7 +242,8 @@ agent's chat.
 
 ### Steps
 1. One change: `index.ts`; `pi_client.lua` loads `pi/dist/` in place of
-   `pi/agentic.ts`, which is deleted; `PiPermission` reads the request
+   `pi/agentic.ts`, which is deleted (`gateBlock`, its contract and
+   `agentic.test.ts` move to `index.ts` and its tests); `PiPermission` reads the request
    record and answers with labels; `PermissionManager` keeps the queue,
    the float and the keys and loses `decide`, the caches, grants, edit
    records and `apply_safeguard`; footer, rejection line, fold, search
