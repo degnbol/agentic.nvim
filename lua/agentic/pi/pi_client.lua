@@ -23,6 +23,7 @@ local EXTENSIONS = {
     vim.fs.joinpath(PI_DIR, "bash.ts"),
     vim.fs.joinpath(PI_DIR, "compaction.ts"),
     vim.fs.joinpath(PI_DIR, "prompt.ts"),
+    vim.fs.joinpath(PI_DIR, "views.ts"),
 }
 
 --- How long `load_session` waits for the resumed process to answer.
