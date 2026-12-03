@@ -721,7 +721,8 @@ notices as well as prompts (|agentic-keymaps-agent|).
     {query}, resume the saved session it matches (|agentic.resolve_session()|)
     as |agentic.load_acp_session()| does. Several matches open the picker
     on those matches, across all projects. No match notifies and opens the
-    picker for this project. Takes |:command-modifiers|: `:tab AgenticResume`
+    picker for this project. The picker opens also when it has no
+    sessions, so its scope can be toggled. Takes |:command-modifiers|: `:tab AgenticResume`
     shows the resumed chat in a new tabpage. `sessions.cd_on_load`
     governs the working directory.
 

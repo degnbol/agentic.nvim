@@ -313,9 +313,10 @@ end
 --- @field mods? vim.api.keyset.cmd_mods
 --- @field marked_id? string Chat id to mark
 --- @field sessions? agentic.ui.ChatHistory.SessionMeta[] Sessions to show. Default: the saved sessions of `scope`
---- @field notice? string Notified before the picker shows, or joined with the "No saved sessions found" notification into one
+--- @field notice? string Notified before the picker shows
 
---- Show saved sessions in a picker and resume the picked one.
+--- Show saved sessions in a picker and resume the picked one. The picker
+--- opens also when there are none, so its scope can still be toggled.
 --- @param opts agentic.SessionResume.PickerOpts|nil
 function SessionResume.show_picker(opts)
     opts = opts or {}
@@ -323,14 +324,6 @@ function SessionResume.show_picker(opts)
 
     --- @param sessions agentic.ui.ChatHistory.SessionMeta[]
     local function show(sessions)
-        if #sessions == 0 then
-            local message = "No saved sessions found"
-            if opts.notice then
-                message = opts.notice .. "\n" .. message
-            end
-            Logger.notify(message, vim.log.levels.INFO)
-            return
-        end
         if opts.notice then
             Logger.notify(opts.notice, vim.log.levels.INFO)
         end

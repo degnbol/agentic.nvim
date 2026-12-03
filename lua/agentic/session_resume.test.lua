@@ -372,28 +372,22 @@ describe("SessionResume", function()
             resume_stub:revert()
         end)
 
-        it("notifies and skips picker when no sessions exist", function()
+        it("opens an empty picker when no sessions exist", function()
             setup_list_stub({})
 
             SessionResume.show_picker()
 
-            assert.spy(logger_notify_stub).was.called(1)
-            assert.equal(
-                "No saved sessions found",
-                logger_notify_stub.calls[1][1]
-            )
-            assert.equal(vim.log.levels.INFO, logger_notify_stub.calls[1][2])
-            assert.spy(builtin_show_stub).was.called(0)
+            assert.spy(logger_notify_stub).was.called(0)
+            assert.spy(builtin_show_stub).was.called(1)
+            assert.same({}, builtin_show_stub.calls[1][1])
         end)
 
-        it("joins a notice with the empty-list notification", function()
+        it("notifies a notice and opens the picker", function()
             SessionResume.show_picker({ sessions = {}, notice = "No match" })
 
             assert.spy(logger_notify_stub).was.called(1)
-            assert.equal(
-                "No match\nNo saved sessions found",
-                logger_notify_stub.calls[1][1]
-            )
+            assert.equal("No match", logger_notify_stub.calls[1][1])
+            assert.spy(builtin_show_stub).was.called(1)
         end)
 
         it(
