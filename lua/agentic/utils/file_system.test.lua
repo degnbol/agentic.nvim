@@ -808,5 +808,20 @@ describe("FileSystem", function()
                 FileSystem.canonical_path("sub/file.lua")
             )
         end)
+
+        it("returns a relative input as is when the cwd is deleted", function()
+            local original_cwd = vim.uv.cwd() --[[@as string]]
+            local deleted_dir = vim.fn.tempname()
+            vim.fn.mkdir(deleted_dir)
+            vim.uv.chdir(deleted_dir)
+            vim.uv.fs_rmdir(deleted_dir)
+
+            -- pcall so the cwd is restored before an error fails the test.
+            local ok, result = pcall(FileSystem.canonical_path, "sub/file.lua")
+            vim.uv.chdir(original_cwd)
+
+            assert.is_true(ok, result)
+            assert.equal("sub/file.lua", result)
+        end)
     end)
 end)

@@ -410,7 +410,8 @@ end
 --- created — so resolve the deepest existing ancestor and re-join the
 --- remaining tail.
 --- @param path string
---- @return string
+--- @return string path absolute, except a relative `path` stays relative
+---         when the cwd is deleted
 function FileSystem.canonical_path(path)
     local absolute =
         vim.fs.normalize(vim.fn.fnamemodify(path, ":p"), { expand_env = false })
@@ -418,7 +419,9 @@ function FileSystem.canonical_path(path)
     --- @type string[]
     local tail = {}
     local prefix = absolute
-    while prefix ~= "" and prefix ~= "/" do
+    -- Ends at the root of the path: `/` for an absolute path, `.` for a
+    -- relative one, which `:p` keeps when the cwd is deleted.
+    while vim.fs.dirname(prefix) ~= prefix do
         local resolved = vim.uv.fs_realpath(prefix)
         if resolved then
             if #tail == 0 then
