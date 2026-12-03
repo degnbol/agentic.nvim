@@ -106,11 +106,25 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- @field last_activity? integer Unix timestamp of most recent save
 --- @field provider_version? string provider binary version as reported in its ACP initialize response
 
+--- The size and modification time of a session file, which identify the
+--- version of the file an overview was derived from.
+--- @class agentic.ui.ChatHistory.Fingerprint
+--- @field mtime_sec integer Modification time, whole seconds
+--- @field mtime_nsec integer Modification time, nanoseconds part
+--- @field size integer Bytes
+
+--- The data of a session that the session picker lists, stored in the
+--- overview file beside the session file.
+--- @class agentic.ui.ChatHistory.Overview : agentic.ui.ChatHistory.SessionHeader
+--- @field session_id? string The agent session id at the last save
+--- @field prompt_count integer Number of user prompts the chat shows
+--- @field source agentic.ui.ChatHistory.Fingerprint The session file the overview was derived from
+
 --- @class agentic.ui.ChatHistory.SessionMeta : agentic.ui.ChatHistory.SessionRef, agentic.ui.ChatHistory.SessionHeader
 --- @field chat_id string The file's name
 --- @field session_id string The file's agent session id, else its name
 --- @field file_path string Full path to the session file
---- @field prompt_count? integer Number of user prompts in the session
+--- @field prompt_count? integer Number of user prompts the chat shows
 
 --- @class agentic.ui.ChatHistory.StorageData : agentic.ui.ChatHistory.SessionHeader
 --- @field session_id string The agent session id at the last save
@@ -183,6 +197,74 @@ function ChatHistory.get_file_path(chat_id, cwd)
         ChatHistory.get_sessions_folder(cwd),
         chat_id .. ".json"
     )
+end
+
+--- Path of the overview file of a session file: `<chat-id>.meta` beside
+--- `<chat-id>.json`.
+--- @param file_path string Path of the session file
+--- @return string overview_path
+function ChatHistory.overview_path(file_path)
+    -- Appended, not substituted: a path without `.json` must not give itself.
+    return file_path:gsub("%.json$", "") .. ".meta"
+end
+
+--- Remove a session file and its overview file. A missing overview file is
+--- no error.
+--- @param file_path string Path of the session file
+--- @return boolean removed Whether the session file was removed
+--- @return string|nil err Why the session file was not removed
+function ChatHistory.remove_file(file_path)
+    local removed, err = os.remove(file_path)
+    -- Not checked: listing reads an overview file only for a session file,
+    -- so an overview file left behind is not listed.
+    os.remove(ChatHistory.overview_path(file_path))
+    return removed == true, err
+end
+
+--- The overview of a session's stored data. Without a title it has `""`,
+--- without a timestamp 0. Counts the user prompts the chat shows.
+--- @param data agentic.ui.ChatHistory.StorageData
+--- @param stat uv.fs_stat.result Stat of the session file that `data` was read from or written to
+--- @return agentic.ui.ChatHistory.Overview overview
+function ChatHistory.overview(data, stat)
+    local prompt_count = 0
+    local messages = data.messages or {}
+    for i = ChatHistory.render_start(messages), #messages do
+        local msg = messages[i]
+        if msg.type == "user" and not msg.synthetic then
+            prompt_count = prompt_count + 1
+        end
+    end
+    --- @type agentic.ui.ChatHistory.Overview
+    local overview = {
+        session_id = data.session_id,
+        title = data.title or "",
+        timestamp = data.timestamp or 0,
+        last_activity = data.last_activity,
+        cwd = data.cwd,
+        provider = data.provider,
+        provider_version = data.provider_version,
+        model = data.model,
+        prompt_count = prompt_count,
+        source = {
+            mtime_sec = stat.mtime.sec,
+            mtime_nsec = stat.mtime.nsec,
+            size = stat.size,
+        },
+    }
+    return overview
+end
+
+--- Write `overview` to the overview file of `file_path`, atomically. A
+--- failure is only logged: listing rebuilds a missing or stale overview.
+--- @param file_path string Path of the session file
+--- @param overview agentic.ui.ChatHistory.Overview
+local function write_overview(file_path, overview)
+    local path = ChatHistory.overview_path(file_path)
+    local ok, err = FileSystem.write_atomic(path, vim.json.encode(overview))
+    if not ok then
+        Logger.debug("Failed to write session overview:", path, err)
+    end
 end
 
 --- Paths of the files of `chat_id` in all project folders, newest by mtime
@@ -591,7 +673,8 @@ end
 
 --- Write the history to the file of its chat id in the project folder of
 --- `cwd`, synchronously, and record `cwd` and the agent session id in it.
---- Clears `dirty` on success.
+--- Clears `dirty` on success. Then writes the overview file of the session
+--- file; a failure of that write is only logged.
 --- @param cwd string Working directory of the session
 --- @return string|nil err Why nothing was written
 function ChatHistory:save(cwd)
@@ -627,10 +710,18 @@ function ChatHistory:save(cwd)
     FileSystem.write_file(path, json, function(write_err)
         err = write_err
     end)
-    if not err then
-        self.dirty = false
+    if err then
+        return err
     end
-    return err
+    self.dirty = false
+
+    local stat, stat_err = vim.uv.fs_stat(path)
+    if stat then
+        write_overview(path, ChatHistory.overview(data, stat))
+    else
+        Logger.debug("No session overview, cannot stat:", path, stat_err)
+    end
+    return nil
 end
 
 --- Remove from each `side_records` message of `messages` the records of a
@@ -701,10 +792,47 @@ function ChatHistory.get_base_storage_path()
         )
 end
 
---- Read session metadata from all JSON files in a folder.
+--- The overview of a session file. Uses the overview file when its `source`
+--- equals the size and mtime of the session file. Else, when the overview
+--- file is missing, stale or not valid JSON, derives the overview from the
+--- session file and writes it to the overview file. Gets the stat of the
+--- session file before it reads the file, so an overview of a file that
+--- changes during the read does not match, and the next listing rebuilds it.
+--- @param file_path string Path of the session file
+--- @return agentic.ui.ChatHistory.Overview|nil overview
+--- @return string|nil err Why the session file could not be found, read or decoded
+local function ensure_overview(file_path)
+    local stat, stat_err = vim.uv.fs_stat(file_path)
+    if not stat then
+        return nil, file_path .. ": " .. tostring(stat_err)
+    end
+
+    -- An undecodable overview is rebuilt, so its error is not reported.
+    local stored = FileSystem.read_json(ChatHistory.overview_path(file_path))
+    local source = type(stored) == "table" and stored.source
+    if
+        type(source) == "table"
+        and source.mtime_sec == stat.mtime.sec
+        and source.mtime_nsec == stat.mtime.nsec
+        and source.size == stat.size
+    then
+        return stored, nil
+    end
+
+    local data, err = FileSystem.read_json(file_path)
+    if not data then
+        return nil, err
+    end
+    local overview = ChatHistory.overview(data, stat)
+    write_overview(file_path, overview)
+    return overview, nil
+end
+
+--- Session metadata of all session files in a folder, from their overview
+--- files (`ensure_overview`).
 --- @param folder string
 --- @return agentic.ui.ChatHistory.SessionMeta[] sessions
---- @return string[] errors One per file that could not be read or decoded
+--- @return string[] errors One per session file that could not be listed
 local function read_sessions_from_folder(folder)
     local sessions = {} --- @type agentic.ui.ChatHistory.SessionMeta[]
     local errors = {} --- @type string[]
@@ -712,29 +840,15 @@ local function read_sessions_from_folder(folder)
     for filename, file_type in vim.fs.dir(folder) do
         if file_type == "file" and filename:match("%.json$") then
             local file_path = vim.fs.joinpath(folder, filename)
-            local parsed, err = FileSystem.read_json(file_path)
-            if parsed then
-                local prompt_count = 0
-                local messages = parsed.messages or {}
-                for i = ChatHistory.render_start(messages), #messages do
-                    local msg = messages[i]
-                    if msg.type == "user" and not msg.synthetic then
-                        prompt_count = prompt_count + 1
-                    end
-                end
+            local overview, err = ensure_overview(file_path)
+            if overview then
                 local chat_id = filename:gsub("%.json$", "")
-                table.insert(sessions, {
-                    chat_id = chat_id,
-                    session_id = parsed.session_id or chat_id,
-                    title = parsed.title or "",
-                    timestamp = parsed.timestamp or 0,
-                    last_activity = parsed.last_activity,
-                    cwd = parsed.cwd,
-                    file_path = file_path,
-                    prompt_count = prompt_count,
-                    provider = parsed.provider,
-                    model = parsed.model,
-                })
+                overview.source = nil
+                local session = overview --[[@as agentic.ui.ChatHistory.SessionMeta]]
+                session.chat_id = chat_id
+                session.session_id = overview.session_id or chat_id
+                session.file_path = file_path
+                table.insert(sessions, session)
             else
                 table.insert(errors, err)
             end

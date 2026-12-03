@@ -6335,7 +6335,7 @@ describe("agentic.SessionManager", function()
                 find_files_stub:invokes(function(id)
                     return id == "s-1" and saved_paths or {}
                 end)
-                delete_file_stub = spy.stub(os, "remove")
+                delete_file_stub = spy.stub(ChatHistory, "remove_file")
                 delete_file_stub:returns(true)
                 notify_stub = spy.stub(Logger, "notify")
             end)

@@ -1289,7 +1289,7 @@ function SessionManager:_delete_session()
         local paths = ChatHistory.find_files(chat_id)
         local failures = {} --- @type string[]
         for _, path in ipairs(paths) do
-            local ok, err = os.remove(path)
+            local ok, err = ChatHistory.remove_file(path)
             if not ok then
                 table.insert(failures, path .. ": " .. (err or "unknown error"))
             end

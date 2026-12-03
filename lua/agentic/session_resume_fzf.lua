@@ -1,3 +1,4 @@
+local ChatHistory = require("agentic.ui.chat_history")
 local FileSystem = require("agentic.utils.file_system")
 local Logger = require("agentic.utils.logger")
 local SessionResume = require("agentic.session_resume")
@@ -123,7 +124,7 @@ function M.show(items, on_select, opts)
                     if not item then
                         return
                     end
-                    local ok, err = os.remove(item.file_path)
+                    local ok, err = ChatHistory.remove_file(item.file_path)
                     if ok then
                         for i, it in ipairs(items) do
                             if it.chat_id == item.chat_id then

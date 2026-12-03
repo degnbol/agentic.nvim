@@ -265,6 +265,11 @@ All options with defaults are in `lua/agentic/config_default.lua`.
 `sessions` table
     `storage_path`      string | nil
                         (default: `~/.cache/nvim/agentic/sessions/`)
+        Folder of the saved sessions, with one subfolder for each
+        project. Beside each session file `<chat-id>.json` is its
+        overview file `<chat-id>.meta`, which the session picker reads.
+        You can delete an overview file: the picker rebuilds a missing,
+        stale or damaged overview file from its session file.
     `picker`            `"quickfix"` | `"fzf-lua"` | `"select"`
                         (default: `"quickfix"`)
         Session picker backend. `"quickfix"` offers delete, undo and a

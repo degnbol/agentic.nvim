@@ -420,6 +420,165 @@ describe("ChatHistory", function()
         end)
     end)
 
+    describe("overview files", function()
+        --- @type TestSpy
+        local read_json_spy
+        --- @type TestStub
+        local notify_stub
+
+        before_each(function()
+            use_disk()
+            read_json_spy = spy.on(FileSystem, "read_json")
+            notify_stub = spy.stub(require("agentic.utils.logger"), "notify")
+        end)
+
+        after_each(function()
+            read_json_spy:revert()
+            notify_stub:revert()
+        end)
+
+        --- @return agentic.ui.ChatHistory.SessionMeta[]
+        local function list()
+            local sessions = {} --- @type agentic.ui.ChatHistory.SessionMeta[]
+            ChatHistory.list_all_sessions(function(result)
+                sessions = result
+            end)
+            return sessions
+        end
+
+        --- The paths `FileSystem.read_json` read since the last reset.
+        --- @return string[]
+        local function read_paths()
+            return vim.tbl_map(function(call)
+                return call[1]
+            end, read_json_spy.calls)
+        end
+
+        --- A saved history `sid-o` in `TEST_CWD` with one prompt.
+        --- @return string file_path
+        local function save_one()
+            local history = history_with_id("sid-o")
+            history:set_title("Overview")
+            history.provider = "pi"
+            history.model = "m-1"
+            history:add_message({
+                type = "user",
+                text = "hi",
+                timestamp = 1,
+                provider_name = "pi",
+            })
+            assert.is_nil(history:save(TEST_CWD))
+            return ChatHistory.get_file_path("sid-o", TEST_CWD)
+        end
+
+        it("save writes the overview of the session file", function()
+            local path = save_one()
+            local stat = vim.uv.fs_stat(path) --[[@as uv.fs_stat.result]]
+
+            local overview =
+                FileSystem.read_json(ChatHistory.overview_path(path))
+
+            assert.equal("Overview", overview.title)
+            assert.equal(1, overview.prompt_count)
+            assert.equal("m-1", overview.model)
+            assert.same({
+                mtime_sec = stat.mtime.sec,
+                mtime_nsec = stat.mtime.nsec,
+                size = stat.size,
+            }, overview.source)
+        end)
+
+        it("lists current overviews without reading a session file", function()
+            local path = save_one()
+
+            local listed = list()
+
+            assert.same({ ChatHistory.overview_path(path) }, read_paths())
+            vim.fn.delete(ChatHistory.overview_path(path))
+            assert.same(list(), listed)
+            assert.equal("Overview", listed[1].title)
+            assert.equal(1, listed[1].prompt_count)
+            assert.equal(path, listed[1].file_path)
+            assert.equal("sid-o", listed[1].chat_id)
+        end)
+
+        it("rebuilds an overview whose fingerprint differs", function()
+            local path = save_one()
+            local data =
+                vim.json.decode(table.concat(vim.fn.readfile(path), "\n"))
+            data.title = "Changed elsewhere"
+            vim.fn.writefile({ vim.json.encode(data) }, path)
+
+            assert.equal("Changed elsewhere", list()[1].title)
+            read_json_spy:reset()
+            assert.equal("Changed elsewhere", list()[1].title)
+            assert.same({ ChatHistory.overview_path(path) }, read_paths())
+        end)
+
+        it("rebuilds an overview whose source differs only in mtime", function()
+            local path = save_one()
+            vim.uv.fs_utime(path, 1000.5, 1000.5)
+
+            list()
+
+            assert.same({ ChatHistory.overview_path(path), path }, read_paths())
+        end)
+
+        it("rebuilds an undecodable overview without a warning", function()
+            local path = save_one()
+            vim.fn.writefile(
+                { "not json {{{" },
+                ChatHistory.overview_path(path)
+            )
+
+            assert.equal("Overview", list()[1].title)
+            assert.spy(notify_stub).was.called(0)
+            read_json_spy:reset()
+            list()
+            assert.same({ ChatHistory.overview_path(path) }, read_paths())
+        end)
+
+        it(
+            "backfills a file saved without an overview, with fallbacks",
+            function()
+                local path = ChatHistory.get_file_path("sid-legacy", TEST_CWD)
+                vim.fn.mkdir(vim.fs.dirname(path), "p")
+                vim.fn.writefile({ vim.json.encode({ messages = {} }) }, path)
+
+                local row = list()[1]
+
+                assert.equal("", row.title)
+                assert.equal(0, row.timestamp)
+                assert.equal(0, row.prompt_count)
+                assert.equal("sid-legacy", row.session_id)
+                assert.equal(
+                    1,
+                    vim.fn.filereadable(ChatHistory.overview_path(path))
+                )
+            end
+        )
+
+        it("remove_file removes the session file and its overview", function()
+            local path = save_one()
+
+            assert.is_true(ChatHistory.remove_file(path))
+
+            assert.equal(0, vim.fn.filereadable(path))
+            assert.equal(
+                0,
+                vim.fn.filereadable(ChatHistory.overview_path(path))
+            )
+        end)
+
+        it("remove_file takes a missing overview as no error", function()
+            local path = save_one()
+            vim.fn.delete(ChatHistory.overview_path(path))
+
+            assert.is_true(ChatHistory.remove_file(path))
+            assert.equal(0, vim.fn.filereadable(path))
+        end)
+    end)
+
     --- A history holding `messages` as its main chat's.
     --- @param messages agentic.ui.ChatHistory.Message[]
     --- @return agentic.ui.ChatHistory
