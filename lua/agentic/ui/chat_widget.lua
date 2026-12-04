@@ -220,25 +220,12 @@ function ChatWidget:reveal(target_win)
     end
 end
 
---- Whether command modifiers open a new window: a split or tab modifier.
---- @param mods vim.api.keyset.cmd_mods|nil
---- @return boolean
-local function opens_window(mods)
-    return mods ~= nil
-        and (
-            (mods.tab or -1) ~= -1
-            or (mods.split or "") ~= ""
-            or mods.vertical == true
-            or mods.horizontal == true
-        )
-end
-
 --- Show the chat. With a split or tab modifier in `mods`, in a new window
 --- (`:sbuffer`) that becomes home, else as `reveal(target_win)`.
 --- @param mods vim.api.keyset.cmd_mods|nil
 --- @param target_win integer|nil
 function ChatWidget:show(mods, target_win)
-    if not opens_window(mods) then
+    if not BufHelpers.opens_window(mods) then
         self:reveal(target_win)
         return
     end

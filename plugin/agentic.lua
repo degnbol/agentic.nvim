@@ -42,14 +42,72 @@ map("n", "<Plug>(agentic-send-line)", function()
 end)
 map("x", "<Plug>(agentic-send)", agentic("add_selection"))
 
+--- A subcommand of `:Agentic`.
+--- @class agentic.Subcommand
+--- @field run fun(args: string[], mods: vim.api.keyset.cmd_mods) Run with the arguments after the subcommand name
+--- @field complete fun(): string[] The candidates for its first argument
+
+--- The subcommands of `:Agentic`, by name.
+--- @type table<string, agentic.Subcommand>
+local subcommands = {
+    view = {
+        run = function(args, mods)
+            if #args ~= 1 then
+                require("agentic.utils.logger").notify(
+                    "Usage: :Agentic view {id}",
+                    vim.log.levels.ERROR
+                )
+                return
+            end
+            require("agentic").open_view(args[1], mods)
+        end,
+        complete = function()
+            return require("agentic.pi.pi_views").ids()
+        end,
+    },
+}
+
 vim.api.nvim_create_user_command("Agentic", function(args)
-    require("agentic").open({
-        mods = args.smods,
-        auto_add_to_context = false,
-    })
+    local name = args.fargs[1]
+    if not name then
+        require("agentic").open({
+            mods = args.smods,
+            auto_add_to_context = false,
+        })
+        return
+    end
+    local subcommand = subcommands[name]
+    if not subcommand then
+        require("agentic.utils.logger").notify(
+            "Unknown subcommand: " .. name,
+            vim.log.levels.ERROR
+        )
+        return
+    end
+    subcommand.run(vim.list_slice(args.fargs, 2), args.smods)
 end, {
-    nargs = 0,
-    desc = "Show the agentic chat, or start a session; split and tab modifiers open a new window",
+    nargs = "*",
+    complete = function(arg_lead, cmd_line)
+        -- Parsed, so modifiers and ranges before the command name are not
+        -- taken for arguments.
+        local args = vim.api.nvim_parse_cmd(cmd_line, {}).args --[[@as string[] ]]
+        -- The argument being completed is the last one, or a new one after
+        -- a trailing space.
+        local position = #args + (arg_lead == "" and 1 or 0)
+        local values
+        if position == 1 then
+            values = vim.tbl_keys(subcommands)
+            table.sort(values)
+        elseif position == 2 and subcommands[args[1]] then
+            values = subcommands[args[1]].complete()
+        else
+            return {}
+        end
+        return vim.tbl_filter(function(value)
+            return vim.startswith(value, arg_lead)
+        end, values)
+    end,
+    desc = "Show the agentic chat or start a session. `view {id}`: show a view of the session. A split or tab modifier opens a new window.",
 })
 
 vim.api.nvim_create_user_command("AgenticResume", function(args)

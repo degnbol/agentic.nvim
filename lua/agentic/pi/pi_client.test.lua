@@ -128,6 +128,9 @@ describe("agentic.pi.PiClient", function()
             on_system_message = function(message)
                 table.insert(log, { "system_message", message })
             end,
+            on_view = function(id, deltas)
+                table.insert(log, { "view", id, deltas })
+            end,
         }
         return handlers, log
     end
@@ -275,6 +278,39 @@ describe("agentic.pi.PiClient", function()
         end)
         deferred.drain()
         assert.equal(AgentClient.ERROR_CODES.TRANSPORT_ERROR, errs[2].code)
+    end)
+
+    it("sends a view command outside the turns", function()
+        local process, log = created()
+        local errs = {}
+        client:send_view("s1", "open", "tool:bash", function(err)
+            table.insert(errs, err or false)
+        end)
+        local prompt = process:take("prompt")
+        assert.equal("/view open tool:bash", prompt.command.message)
+        prompt.callback({ disposition = "handled" })
+        assert.same({ false }, errs)
+        assert.same({}, named(log, "turn"))
+    end)
+
+    it("gives view pushes to the subscriber, unanswered", function()
+        local process, log = created()
+        process:ui_request({
+            id = "u1",
+            method = "setWidget",
+            widgetKey = "agentic-view:tool:bash",
+            widgetLines = { '{"type":"reset"}' },
+        })
+        process:ui_request({
+            id = "u2",
+            method = "setWidget",
+            widgetKey = "agentic-view:tool:bash",
+        })
+        assert.same({
+            { "view", "tool:bash", { { type = "reset" } } },
+            { "view", "tool:bash" },
+        }, named(log, "view"))
+        assert.same({}, process.ui_responses)
     end)
 
     --- A raw `message_end` line of a system message, with its sections in

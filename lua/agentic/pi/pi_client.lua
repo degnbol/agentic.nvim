@@ -2,6 +2,7 @@ local AgentClient = require("agentic.agent_client")
 local Json = require("agentic.utils.json")
 local Logger = require("agentic.utils.logger")
 local PiAgents = require("agentic.pi.pi_agents")
+local PiViews = require("agentic.pi.pi_views")
 local PiDialogs = require("agentic.pi.pi_dialogs")
 local PiPermission = require("agentic.pi.pi_permission")
 local PiProcess = require("agentic.pi.pi_process")
@@ -534,14 +535,33 @@ function PiClient:send_prompt(session_id, prompt, delivery, callback)
     end)
 end
 
---- Send `note` as a prompt that runs the note command. pi runs an extension
---- command at once, also while the agent streams, so the prompt stays out
---- of the session's turns; a run the note starts reaches them as
---- `agent_start`.
+--- Send `note` as the note command. pi runs it at once, also while the
+--- agent streams, and it is not a turn. A run that the note starts reaches
+--- the turns as `agent_start`.
 --- @param session_id string
 --- @param note agentic.pi.PiAgents.Note
 --- @param callback fun(err: agentic.AgentClient.Error|nil)
 function PiClient:send_note(session_id, note, callback)
+    self:_send_command(session_id, PiAgents.note_command(note), callback)
+end
+
+--- Send `/view <action> <id>`. pi runs it at once, also while the agent
+--- streams, and it is not a turn.
+--- @param session_id string
+--- @param action "open"|"close"
+--- @param id string The view id
+--- @param callback fun(err: agentic.AgentClient.Error|nil)
+function PiClient:send_view(session_id, action, id, callback)
+    self:_send_command(session_id, PiViews.command(action, id), callback)
+end
+
+--- Send `text`, an extension command, as a prompt. pi runs an extension
+--- command at once, also while the agent streams, so the prompt stays out
+--- of the session's turns.
+--- @param session_id string
+--- @param text string
+--- @param callback fun(err: agentic.AgentClient.Error|nil)
+function PiClient:_send_command(session_id, text, callback)
     local session = self._sessions[session_id]
     if not session then
         vim.schedule(function()
@@ -554,7 +574,7 @@ function PiClient:send_note(session_id, note, callback)
     end
     session.process:request({
         type = "prompt",
-        message = PiAgents.note_command(note),
+        message = text,
     }, function(_, err)
         callback(err)
     end)
@@ -810,6 +830,28 @@ end
 function PiClient:_on_ui_request(session_id, process, request, shown_notices)
     local session = session_id and self._sessions[session_id]
     local subscriber = session_id and self.subscribers[session_id]
+    local view = PiViews.parse(request)
+    if view then
+        -- pi expects no response to setWidget.
+        if view.error then
+            Logger.notify(
+                string.format(
+                    "Bad push of the view %s: %s",
+                    view.id,
+                    view.error
+                ),
+                vim.log.levels.WARN
+            )
+        elseif
+            session
+            and subscriber
+            and session.process == process
+            and subscriber.on_view
+        then
+            subscriber.on_view(view.id, view.deltas)
+        end
+        return
+    end
     local op = PiAgents.parse(request)
     if op then
         if

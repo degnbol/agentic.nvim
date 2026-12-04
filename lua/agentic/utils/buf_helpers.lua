@@ -102,6 +102,19 @@ function BufHelpers.named(name)
     return nil
 end
 
+--- Whether command modifiers open a new window: a split or tab modifier.
+--- @param mods vim.api.keyset.cmd_mods|nil
+--- @return boolean
+function BufHelpers.opens_window(mods)
+    return mods ~= nil
+        and (
+            (mods.tab or -1) ~= -1
+            or (mods.split or "") ~= ""
+            or mods.vertical == true
+            or mods.horizontal == true
+        )
+end
+
 --- Sets a keymap for a specific buffer.
 --- @param bufnr integer
 --- @param mode string|string[]

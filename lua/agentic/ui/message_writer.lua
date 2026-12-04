@@ -4,7 +4,6 @@ local CanonicalToolCall = require("agentic.canonical_tool_call")
 local ChatBuffer = require("agentic.ui.chat_buffer")
 local ChatHistory = require("agentic.ui.chat_history")
 local Config = require("agentic.config")
-local Duration = require("agentic.utils.duration")
 local ErrorReport = require("agentic.error_report")
 local ExtmarkBlock = require("agentic.utils.extmark_block")
 local FenceRows = require("agentic.ui.fence_rows")
@@ -85,56 +84,6 @@ local function materialize_injections(bufnr, start_row, end_row)
         })
     end
     parser:parse(Intervals.union(ranges))
-end
-
---- The status footer note of a tool call: the distinct words of its causes,
---- in order, then its run time when that is at or above the clocks'
---- threshold, joined by ` · `. Nil when it has neither. A cause's word is its
---- code, or the kind it names for a `kind` cause. The run time is
---- `duration_ms`, else the running clock's time, in whole seconds below a
---- minute.
---- @param block agentic.ui.MessageWriter.ToolCallBase
---- @param run_clocks agentic.ui.RunClocks|nil nil shows no run time
---- @return string|nil note
-local function footer_note(block, run_clocks)
-    local words = vim.iter(block.causes or {})
-        :map(function(cause)
-            return cause.code == "kind" and cause.subject or cause.code
-        end)
-        :totable()
-    local parts = {}
-    if #words > 0 then
-        table.insert(parts, table.concat(vim.list.unique(words), ", "))
-    end
-
-    if run_clocks then
-        local running = not block.duration_ms
-        local time = block.duration_ms or run_clocks:elapsed(block.tool_call_id)
-        if time and time >= run_clocks.threshold_ms then
-            -- A running time is shown once a second.
-            table.insert(parts, Duration.format_ms(time, running))
-        end
-    end
-
-    if #parts == 0 then
-        return nil
-    end
-    return table.concat(parts, " · ")
-end
-
---- The word a tool call's status footer shows: `stopped` when the call
---- completed and another call stopped its background job, `background` while
---- its output is followed, else `CanonicalToolCall.status_word`. The status
---- itself stays the provider's, so a running background command is not taken
---- for an unresolved call.
---- @param block agentic.ui.MessageWriter.ToolCallBlock
---- @return string|nil
-local function footer_status(block)
-    if block.stopped_by and block.status == "completed" then
-        return "stopped"
-    end
-    return block.output_live and "background"
-        or CanonicalToolCall.status_word(block)
 end
 
 --- Tool call statuses that will not change again (safe to force a final parse),
@@ -247,6 +196,7 @@ end
 --- @field bufnr integer
 --- @field tool_call_blocks table<string, agentic.ui.MessageWriter.ToolCallBlock>
 --- @field run_clocks? agentic.ui.RunClocks nil shows and stamps no run times
+--- @field on_block_changed? fun(tool_call_id: string) Called after a tracked tool call block is created or its fields change
 --- @field _thought_run? string Thinking streamed since the last flush, held back until the run ends because its fence has to reach the buffer in one write (see `flush_thought_run`). Dropped rather than rendered when the widget closes mid-run; the text is in `chat_history`.
 --- @field _rebuild_armed boolean True while a ModeChanged autocmd waits for insert mode to end to rebuild the chat windows' folds. Guards against arming a second one.
 --- @field _augroup integer The writer's autocmd group, deleted with the buffer
@@ -3344,8 +3294,9 @@ function MessageWriter:flush_pending_fold_ops()
 end
 
 --- Paint a laid-out block whose rows are in the buffer from `start_row`:
---- the range extmark, highlights, region signs, fold, dim, status footer
---- and injections. Records the extmark ids on `block`.
+--- the range extmark, decorations and status footer
+--- (`Renderer.paint_block`), folds and injections.
+--- Records the extmark ids on `block`.
 --- @param block agentic.ui.MessageWriter.ToolCallBlock
 --- @param start_row integer 0-indexed header row
 --- @param layout agentic.ui.ToolCallLayout.Layout
@@ -3371,45 +3322,18 @@ function MessageWriter:_paint_tool_call_block(block, start_row, layout)
         }
     )
 
-    Renderer.apply_block_highlights(bufnr, start_row, layout)
-
     block.decoration_extmark_ids =
-        Renderer.render_decorations(bufnr, start_row, end_row, block.kind)
-
+        Renderer.paint_block(bufnr, start_row, layout, block, self.run_clocks)
     self:_render_block_folds(block, start_row, layout.folds)
-    for _, row in ipairs(layout.titled) do
-        vim.api.nvim_buf_set_extmark(
-            bufnr,
-            Folds.NS_TITLED,
-            start_row + row,
-            0,
-            {}
-        )
-    end
-    if layout.dim then
-        local dim_id = Renderer.set_dim_range(
-            bufnr,
-            start_row + layout.dim[1],
-            start_row + layout.dim[2]
-        )
-        table.insert(block.decoration_extmark_ids, dim_id)
-    end
-
-    self:_write_footer(block, end_row)
 
     materialize_injections(bufnr, start_row, end_row)
 end
 
---- Write a block's status footer: its status word and footer note.
+--- `Renderer.write_footer` with this writer's buffer and run clocks.
 --- @param block agentic.ui.MessageWriter.ToolCallBlock
 --- @param footer_row integer 0-indexed footer row
 function MessageWriter:_write_footer(block, footer_row)
-    Renderer.apply_status_footer(
-        self.bufnr,
-        footer_row,
-        footer_status(block),
-        footer_note(block, self.run_clocks)
-    )
+    Renderer.write_footer(self.bufnr, footer_row, block, self.run_clocks)
 end
 
 --- Rewrite a tracked block's status footer, so its running time shows the
@@ -3469,6 +3393,15 @@ function MessageWriter:write_tool_call_block(tool_call_block)
         self:_append_lines({ "" })
         self:_mark_section_break()
     end)
+    self:_block_changed(tool_call_block.tool_call_id)
+end
+
+--- Call `on_block_changed`, when set, for `tool_call_id`.
+--- @param tool_call_id string
+function MessageWriter:_block_changed(tool_call_id)
+    if self.on_block_changed then
+        self.on_block_changed(tool_call_id)
+    end
 end
 
 --- Ids of the tracked tool call blocks whose status can still change.
@@ -3580,6 +3513,7 @@ function MessageWriter:update_tool_call_block(tool_call_block)
 
     self.tool_call_blocks[tool_call_block.tool_call_id] = tracker
     self:_rerender_tool_call_block(tracker, already_has_diff)
+    self:_block_changed(tracker.tool_call_id)
 end
 
 --- Show a tool call's output tail: replace the rows, so a shorter tail leaves
@@ -3597,6 +3531,7 @@ function MessageWriter:set_output_tail(tool_call_id, rows, live)
     tracker.output_tail = rows
     tracker.output_live = live
     self:_rerender_tool_call_block(tracker, tracker.diff ~= nil)
+    self:_block_changed(tool_call_id)
 end
 
 --- Write a tracked block's current layout over its rows, or only its status

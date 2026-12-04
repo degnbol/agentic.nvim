@@ -113,6 +113,17 @@ function AgentClient:send_note(_session_id, _note, _callback)
     not_implemented("send_note")
 end
 
+--- Open or close the session's view `id`. While the view is open, its
+--- changes reach the subscriber's `on_view`. When it closes, `on_view` gets
+--- one last call with nil `deltas`.
+--- @param _session_id string
+--- @param _action "open"|"close"
+--- @param _id string The view id, e.g. `tool:bash`
+--- @param _callback fun(err: agentic.AgentClient.Error|nil) Runs when the agent has accepted the command, or with the error
+function AgentClient:send_view(_session_id, _action, _id, _callback)
+    not_implemented("send_view")
+end
+
 --- Set a config option value of a session.
 --- @param _session_id string
 --- @param _config_id string
@@ -192,6 +203,7 @@ end
 --- @field on_agent_note? fun(note: agentic.pi.PiAgents.Note): nil The agent took in a note from another agent
 --- @field on_agent_request? fun(op: agentic.pi.PiAgents.Op, respond: fun(reply: table|nil, err: string|nil)): nil The agent asks to spawn, message or stop an agent; `respond` answers it once, with `{ id? }` or the error
 --- @field on_system_message? fun(message: agentic.SystemMessage): nil The model got its system prompt, a change to it, or a change of tools
+--- @field on_view? fun(id: string, deltas: agentic.pi.PiViews.Delta[]|nil): nil An open view changed; nil `deltas` when it closed
 
 --- A system message the model got: its system prompt, a change to it, or a
 --- change of its tools.

@@ -837,6 +837,8 @@ describe("agentic.SessionManager", function()
                 _build_handlers = SessionManager._build_handlers,
                 _on_tool_call = noop,
                 _on_tool_call_update = noop,
+                _on_session_ready = SessionManager._on_session_ready,
+                _views = {},
             } --[[@as agentic.SessionManager]]))))
         end
 
@@ -5130,6 +5132,56 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
+    describe("views", function()
+        --- A session holding a stub view `tool:bash` that records what it
+        --- is given.
+        --- @return agentic.SessionManager session
+        --- @return table[] log
+        local function viewing()
+            local log = {}
+            --- @type agentic.SessionManager
+            local session = {
+                session_id = "s1",
+                _views = {
+                    ["tool:bash"] = {
+                        apply = function(_, deltas)
+                            table.insert(log, { "apply", deltas })
+                        end,
+                    },
+                },
+                agent = {
+                    send_view = function(_, session_id, action, id)
+                        table.insert(log, { action, session_id, id })
+                    end,
+                },
+                _on_view = SessionManager._on_view,
+                _on_session_ready = SessionManager._on_session_ready,
+                _send_view = SessionManager._send_view,
+            }
+            return session, log
+        end
+
+        it("applies a push to its view", function()
+            local session, log = viewing()
+            session:_on_view("tool:bash", { { type = "reset" } })
+            session:_on_view("failed", { { type = "reset" } })
+            assert.same({ { "apply", { { type = "reset" } } } }, log)
+        end)
+
+        it("keeps a view through pi's close", function()
+            local session, log = viewing()
+            session:_on_view("tool:bash", nil)
+            assert.same({}, log)
+            assert.is_not_nil(session._views["tool:bash"])
+        end)
+
+        it("opens its views again when a pi session is ready", function()
+            local session, log = viewing()
+            session:_on_session_ready()
+            assert.same({ { "open", "s1", "tool:bash" } }, log)
+        end)
+    end)
+
     describe("tool call handlers", function()
         local MessageWriter = require("agentic.ui.message_writer")
         local PermissionManager = require("agentic.ui.permission_manager")
@@ -7123,6 +7175,7 @@ describe("agentic.SessionManager", function()
                         table.insert(order, "widget")
                     end,
                 },
+                _views = {},
                 destroy = SessionManager.destroy,
             } --[[@as agentic.SessionManager]])
             session:on("destroy", function(this)

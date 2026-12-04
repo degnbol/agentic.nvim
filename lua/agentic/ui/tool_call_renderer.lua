@@ -1,8 +1,11 @@
 local ToolKind = require("agentic.utils.tool_kind")
 local Ansi = require("agentic.utils.ansi")
+local CanonicalToolCall = require("agentic.canonical_tool_call")
 local Config = require("agentic.config")
 local DiffHighlighter = require("agentic.utils.diff_highlighter")
+local Duration = require("agentic.utils.duration")
 local ExtmarkBlock = require("agentic.utils.extmark_block")
+local Folds = require("agentic.ui.folds")
 local Glyphs = require("agentic.glyphs")
 local Theme = require("agentic.theme")
 
@@ -19,6 +22,14 @@ M.NS_TOOL_BLOCKS = NS_TOOL_BLOCKS
 M.NS_DECORATIONS = NS_DECORATIONS
 M.NS_DIFF_HIGHLIGHTS = NS_DIFF_HIGHLIGHTS
 M.NS_STATUS = NS_STATUS
+
+--- The namespaces `paint_block` puts extmarks in.
+M.BLOCK_NAMESPACES = {
+    NS_DECORATIONS,
+    NS_DIFF_HIGHLIGHTS,
+    NS_STATUS,
+    Folds.NS_TITLED,
+}
 
 --- The glyph carrying a tool kind's identity, stamped as the sign on the
 --- block's opening row (see `render_decorations`).
@@ -263,7 +274,7 @@ end
 --- column rather than padding it with a second space.
 --- @param bufnr integer
 --- @param footer_line integer 0-indexed footer line number
---- @param status string Status value (pending, completed, etc.)
+--- @param status string|nil Status value (pending, completed, etc.). Nil or empty writes nothing
 --- @param note string|nil Text after the status, set off by " · "
 function M.apply_status_footer(bufnr, footer_line, status, note)
     if not vim.api.nvim_buf_is_valid(bufnr) or not status or status == "" then
@@ -316,6 +327,71 @@ function M.apply_status_footer(bufnr, footer_line, status, note)
             }
         )
     end
+end
+
+--- The status footer note of a tool call: the distinct words of its causes,
+--- in order, then its run time when that is at or above the clocks'
+--- threshold, joined by ` · `. Nil when it has neither. A cause's word is its
+--- code, or the kind it names for a `kind` cause. The run time is
+--- `duration_ms`, else the running clock's time, in whole seconds below a
+--- minute.
+--- @param block agentic.ui.MessageWriter.ToolCallBase
+--- @param run_clocks agentic.ui.RunClocks|nil nil shows no run time
+--- @return string|nil note
+local function footer_note(block, run_clocks)
+    local words = vim.iter(block.causes or {})
+        :map(function(cause)
+            return cause.code == "kind" and cause.subject or cause.code
+        end)
+        :totable()
+    local parts = {}
+    if #words > 0 then
+        table.insert(parts, table.concat(vim.list.unique(words), ", "))
+    end
+
+    if run_clocks then
+        local running = not block.duration_ms
+        local time = block.duration_ms or run_clocks:elapsed(block.tool_call_id)
+        if time and time >= run_clocks.threshold_ms then
+            -- A running time is shown once a second.
+            table.insert(parts, Duration.format_ms(time, running))
+        end
+    end
+
+    if #parts == 0 then
+        return nil
+    end
+    return table.concat(parts, " · ")
+end
+
+--- The word a tool call's status footer shows: `stopped` when the call
+--- completed and another call stopped its background job, `background` while
+--- its output is followed, else `CanonicalToolCall.status_word`. The status
+--- itself stays the provider's, so a running background command is not taken
+--- for an unresolved call.
+--- @param block agentic.ui.MessageWriter.ToolCallBlock
+--- @return string|nil
+local function footer_status(block)
+    if block.stopped_by and block.status == "completed" then
+        return "stopped"
+    end
+    return block.output_live and "background"
+        or CanonicalToolCall.status_word(block)
+end
+
+--- Write the status footer of `block` at `footer_row`: its status word,
+--- then its causes and run time.
+--- @param bufnr integer
+--- @param footer_row integer 0-indexed footer row
+--- @param block agentic.ui.MessageWriter.ToolCallBlock
+--- @param run_clocks agentic.ui.RunClocks|nil nil shows no run time
+function M.write_footer(bufnr, footer_row, block, run_clocks)
+    M.apply_status_footer(
+        bufnr,
+        footer_row,
+        footer_status(block),
+        footer_note(block, run_clocks)
+    )
 end
 
 -- ---------------------------------------------------------------------------
@@ -420,6 +496,43 @@ function M.clear_status_namespace(bufnr, start_row, end_row)
         start_row,
         end_row + 1
     )
+end
+
+--- Paint a laid-out block whose rows are in the buffer from `start_row`:
+--- highlights, region signs, the titled fence rows, the dimmed range and
+--- the status footer, in the `BLOCK_NAMESPACES`. Does not create folds or
+--- the block's range extmark.
+--- @param bufnr integer
+--- @param start_row integer 0-indexed header row
+--- @param layout agentic.ui.ToolCallLayout.Layout
+--- @param block agentic.ui.MessageWriter.ToolCallBlock The block `layout` was built from
+--- @param run_clocks agentic.ui.RunClocks|nil nil shows no run time
+--- @return integer[] decoration_extmark_ids The region signs and the dimmed range
+function M.paint_block(bufnr, start_row, layout, block, run_clocks)
+    local end_row = start_row + #layout.lines - 1
+    M.apply_block_highlights(bufnr, start_row, layout)
+    local ids = M.render_decorations(bufnr, start_row, end_row, block.kind)
+    for _, row in ipairs(layout.titled) do
+        vim.api.nvim_buf_set_extmark(
+            bufnr,
+            Folds.NS_TITLED,
+            start_row + row,
+            0,
+            {}
+        )
+    end
+    if layout.dim then
+        table.insert(
+            ids,
+            M.set_dim_range(
+                bufnr,
+                start_row + layout.dim[1],
+                start_row + layout.dim[2]
+            )
+        )
+    end
+    M.write_footer(bufnr, end_row, block, run_clocks)
+    return ids
 end
 
 return M

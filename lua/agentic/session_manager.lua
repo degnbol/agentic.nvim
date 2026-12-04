@@ -27,6 +27,7 @@ local Logger = require("agentic.utils.logger")
 local MessageWriter = require("agentic.ui.message_writer")
 local PermissionOptions = require("agentic.permission_options")
 local PiAgents = require("agentic.pi.pi_agents")
+local ViewBuffer = require("agentic.ui.view_buffer")
 local PromptBlocks = require("agentic.utils.prompt_blocks")
 local Recovery = require("agentic.session_recovery")
 local RunClocks = require("agentic.ui.run_clocks")
@@ -99,6 +100,7 @@ end
 --- @field _agent_opts? agentic.AgentClient.CreateOpts What a child agent was spawned with. Read only while `parent_id` is set
 --- @field _on_ready? fun(err: string|nil) `Opts.on_ready` until the first `new_session` takes it
 --- @field _held_notes? agentic.pi.PiAgents.Note[] Notes for the agent, held while the session has no pi session or loads
+--- @field _views table<string, agentic.ui.ViewBuffer> The open views, by view id
 --- @field _model_note? string The note on the next turn footer after a model switch (`_model_note_of`)
 --- @field _permission_owner agentic.ui.PermissionManager.Owner This session as the owner of its permission requests
 --- @field session_id? string
@@ -232,15 +234,6 @@ local function agent_create_opts(spawned, options)
         parent_session_id = spawned.parent_session_id,
     }
     return opts
-end
-
---- Give each of `notes` to the agent of `session`.
---- @param session agentic.SessionManager
---- @param notes agentic.pi.PiAgents.Note[]|nil
-local function send_notes(session, notes)
-    for _, note in ipairs(notes or {}) do
-        session:receive_note(note)
-    end
 end
 
 --- Notify the user that the agent needs attention: bell when the chat window
@@ -486,6 +479,7 @@ function SessionManager:new(create_opts)
         _checktime_scheduled = false,
         _output_tails = {},
         _held_tool_call_updates = {},
+        _views = {},
         extensions = {},
         _listeners = {
             turn_end = Listeners:new(),
@@ -550,6 +544,11 @@ function SessionManager:new(create_opts)
     self.main_view = AgentView:new(self.widget.buf_nrs.agent, self._run_clocks)
     self.tail_lines = self.main_view.tail_lines
     self.message_writer = self.main_view.writer
+    self.message_writer.on_block_changed = function(tool_call_id)
+        for _, view in pairs(self._views) do
+            view:refresh(tool_call_id)
+        end
+    end
 
     self._permission_owner = {
         buf_nrs = self.widget.buf_nrs,
@@ -1434,6 +1433,12 @@ function SessionManager:_build_handlers()
                 return
             end
             self:_on_agent_request(op, respond)
+        end,
+
+        on_view = function(id, deltas)
+            if not self.destroyed then
+                self:_on_view(id, deltas)
+            end
         end,
     }
 end
@@ -3559,9 +3564,7 @@ function SessionManager:new_session(opts)
             self:_refresh_name()
             -- After the model, the mode and a replayed history are in place.
             if not self.destroyed and epoch == self._session_epoch then
-                local held = self._held_notes
-                self._held_notes = nil
-                send_notes(self, held)
+                self:_on_session_ready()
             end
             on_ready(self.destroyed and "The session was closed." or nil)
 
@@ -3726,9 +3729,7 @@ function SessionManager:_do_load_acp_session(chat_id, cwd, model)
             })
             self:_reapply_model(model)
             self:_refresh_name()
-            local held = self._held_notes
-            self._held_notes = nil
-            send_notes(self, held)
+            self:_on_session_ready()
 
             -- The only drain on this path: the loading flag keeps the
             -- constructor's on-ready from running new_session, and
@@ -3909,6 +3910,9 @@ function SessionManager:destroy()
 
     self:_cancel_session()
     self.widget:destroy()
+    for _, view in pairs(self._views) do
+        view:destroy()
+    end
     if self._run_clocks then
         self._run_clocks:destroy()
     end
@@ -4004,6 +4008,96 @@ function SessionManager:_show_agent(agent)
         win = self.widget:chat_win_in_tab() or 0,
     })
     agent.widget:show_in(winid)
+end
+
+--- Run when the pi session can take commands: send the held notes to the
+--- agent, then reopen each open view. Views do not outlive a pi process.
+function SessionManager:_on_session_ready()
+    local held = self._held_notes
+    self._held_notes = nil
+    for _, note in ipairs(held or {}) do
+        self:receive_note(note)
+    end
+    for id in pairs(self._views) do
+        self:_send_view("open", id)
+    end
+end
+
+--- Open this session's view `id` if it is not open, and return its buffer.
+--- The buffer shows the chat's tool call blocks of the view's members.
+--- Until the session has a pi session, the open request waits. Wiping the
+--- buffer closes the view.
+--- @param id string The view id, e.g. `tool:bash`
+--- @return integer bufnr
+function SessionManager:open_view(id)
+    local view = self._views[id]
+    if view then
+        return view.bufnr
+    end
+    view = ViewBuffer:new(
+        string.format("agentic-view://%d/%s", self.id, id),
+        function(tool_call_id)
+            return self.message_writer.tool_call_blocks[tool_call_id]
+        end
+    )
+    vim.b[view.bufnr].agentic_session_id = self.id
+    self._views[id] = view
+    -- A view buffer holds no file to reload it from, so unloading it, as
+    -- `:bdelete` does, closes the view.
+    vim.api.nvim_create_autocmd("BufUnload", {
+        buffer = view.bufnr,
+        once = true,
+        callback = function()
+            if self._views[id] ~= view then
+                return
+            end
+            self._views[id] = nil
+            if not self.destroyed and self.session_id and not self._loading then
+                self:_send_view("close", id)
+            end
+        end,
+    })
+    if self.session_id and not self._loading then
+        self:_send_view("open", id)
+    end
+    return view.bufnr
+end
+
+--- Apply `deltas` to the buffer of the view `id`. No-op for a view that is
+--- not open, and for nil `deltas`: pi closes a view only when the session
+--- asks, after it dropped the view, which may be open again by then.
+--- @param id string
+--- @param deltas agentic.pi.PiViews.Delta[]|nil
+function SessionManager:_on_view(id, deltas)
+    local view = self._views[id]
+    if view and deltas then
+        view:apply(deltas)
+    end
+end
+
+--- Send `/view <action> <id>` to the pi session. Notifies the user when it
+--- fails. Requires a pi session.
+--- @param action "open"|"close"
+--- @param id string
+function SessionManager:_send_view(action, id)
+    self.agent:send_view(
+        self.session_id --[[@as string]],
+        action,
+        id,
+        function(err)
+            if err then
+                Logger.notify(
+                    string.format(
+                        "Could not %s the view %s: %s",
+                        action,
+                        id,
+                        err.message or "unknown error"
+                    ),
+                    vim.log.levels.WARN
+                )
+            end
+        end
+    )
 end
 
 --- Give `note` to this session's agent. While the session has no pi session

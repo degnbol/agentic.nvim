@@ -718,6 +718,18 @@ notices as well as prompts (|agentic-keymaps-agent|).
     current file. Takes |:command-modifiers|: `:tab Agentic`, `:vert Agentic`
     and `:bo Agentic` open the chat in a new window.
 
+                                                               *:Agentic-view*
+:Agentic view {id}
+    Show a view of the session: a read-only buffer of the session's tool
+    call blocks that the view {id} holds, in the order they joined it. The
+    blocks are drawn as in the chat and update when the chat's blocks do.
+    {id} is `tool:{name}` for the calls of the tool {name}, e.g.
+    `tool:bash`, or `failed` for the calls that failed. <Tab> completes
+    the ids of pi's built-in tools. The view stays open in new pi sessions
+    of the chat. Deleting or wiping its buffer closes it. Takes
+    |:command-modifiers|: `:vert Agentic view tool:bash` opens it in a new
+    window.
+
 ------------------------------------------------------------------------------
 7.5 :AGENTICRESUME                                   *agentic-commands-resume*
 

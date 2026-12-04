@@ -1,3 +1,4 @@
+local BufHelpers = require("agentic.utils.buf_helpers")
 local Config = require("agentic.config")
 local SessionRegistry = require("agentic.session_registry")
 local SessionResume = require("agentic.session_resume")
@@ -49,6 +50,32 @@ function Agentic.open(opts)
         session:add_selection_or_file_to_session()
     end
     session.widget:show(opts.mods, SessionRegistry.target_win())
+end
+
+--- Show the buffer of the view `id` of the current session, and open the
+--- view if it is not open. Creates a session when there is none. With a
+--- split or tab modifier in `mods`, shows it in a new window, else in the
+--- window `SessionRegistry.target_win` gives, so it does not take the place
+--- of an input or a widget panel, else in a split above the current window.
+--- @param id string The view id, e.g. `tool:bash`
+--- @param mods vim.api.keyset.cmd_mods|nil
+function Agentic.open_view(id, mods)
+    local session = SessionRegistry.get_or_create()
+    if not session then
+        return
+    end
+    local bufnr = session:open_view(id)
+    if BufHelpers.opens_window(mods) then
+        vim.cmd.sbuffer({ args = { bufnr }, mods = mods })
+    else
+        local winid = SessionRegistry.target_win()
+        if winid then
+            vim.api.nvim_win_set_buf(winid, bufnr)
+            vim.api.nvim_set_current_win(winid)
+        else
+            vim.api.nvim_open_win(bufnr, true, { split = "above", win = 0 })
+        end
+    end
 end
 
 --- Add the current visual selection to the Chat context

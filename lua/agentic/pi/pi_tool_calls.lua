@@ -22,6 +22,14 @@ function M.kind(tool_name)
     return KINDS[tool_name] or "other"
 end
 
+--- The names of pi's built-in tools.
+--- @return string[] names Sorted
+function M.tool_names()
+    local names = vim.tbl_keys(KINDS)
+    table.sort(names)
+    return names
+end
+
 --- The absolute path a pi tool reads `path` as: a leading `@` dropped, `~`
 --- expanded, relative to `cwd`.
 --- @param path string

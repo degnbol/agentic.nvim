@@ -4361,6 +4361,20 @@ describe("agentic.ui.MessageWriter", function()
         end)
     end)
 
+    it("reports each change of a tracked block", function()
+        local changed = {}
+        writer.on_block_changed = function(id)
+            table.insert(changed, id)
+        end
+        writer:write_tool_call_block(make_tool_call_block("a", "pending"))
+        writer:update_tool_call_block({
+            tool_call_id = "a",
+            status = "completed",
+        })
+        writer:set_output_tail("a", { "row" }, false)
+        assert.same({ "a", "a", "a" }, changed)
+    end)
+
     describe("set_output_tail", function()
         --- @type TestStub
         local schedule_stub
