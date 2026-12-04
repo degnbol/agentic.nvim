@@ -281,7 +281,8 @@ All options with defaults are in `lua/agentic/config_default.lua`.
     `cd_on_load`        boolean (default: true)
         Change nvim's working directory to the session's recorded cwd on
         resume. Applies to every resume: the picker, |:AgenticResume| and
-        |agentic.load_acp_session()|.
+        |agentic.load_acp_session()|. When the recorded cwd no longer
+        exists, the session runs in nvim's working directory instead.
 
 ------------------------------------------------------------------------------
 4.7 HOOKS                                               *agentic-config-hooks*

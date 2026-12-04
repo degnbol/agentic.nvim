@@ -1,12 +1,13 @@
 # agentic.nvim
 
 Neovim plugin providing AI chat interface to pi (its RPC mode).
-Fork of [carlos-algms/agentic.nvim](https://github.com/carlos-algms/agentic.nvim).
 
 - LuaJIT 2.1 (Lua 5.1)
 - `goto`/`::label::` forbidden (Selene parser limitation)
 - Never use `vim.notify` directly — use `Logger.notify`
 - Logger has only `debug()`, `debug_to_file()`, and `notify()` — no warn/error/info
+
+Backwards compatibility is not a priority before a proper release.
 
 ## You are running through this plugin
 
@@ -15,32 +16,16 @@ Anything that depends on the host (slash command interception, permission
 flow, which commands are advertised) follows the plugin's pi path, not a
 TUI path.
 
-## Debugging
-
-For any bug or regression, load the `issues` skill.
-
 ## Session isolation
 
 Session isolation rules (no module-level shared state, buffer-local keymaps,
 `vim.b`/`vim.w` scoping, namespace lifecycle) live in `.claude/rules/session-isolation.md`.
-That rule auto-loads when session/widget/registry files are accessed.
 
 ## Validation
-
 ```bash
 make validate
 ```
-
 Outputs one line per check (exit code + log path).
-On failure, read the log file with `tail` or `rg`, never the Read tool.
-
-Log paths: `.local/agentic_{format,luals,selene,…}_output.log`
-
-## Key files
-
-- `lua/agentic/config_default.lua` — all user-configurable options
-- `lua/agentic/theme.lua` — highlight groups, `glyphs.lua` — glyph vocabulary (canonical; not in the help)
-- `lua/agentic/pi/` — the pi client
 
 ## Session cache location
 
@@ -86,6 +71,10 @@ in `AgenticChat.vim`.
 
 ## Keymaps and configuration
 
+Which entry point a new action gets (slash command, ex command, `<Plug>`
+map, keymap, Lua API, pi extension command): the `entry-points` project
+skill.
+
 All user-configurable options live in `config_default.lua`. Keymaps are grouped
 by scope: `keymaps.widget` and `keymaps.prompts` (all Agentic buffers),
 `keymaps.prompt` (input only), `keymaps.agent` (read-only buffers).
@@ -126,6 +115,4 @@ any work in `lua/agentic/pi/` or `agent_client.lua`.
 
 ## Testing
 
-Test framework, file locations, and how to run tests are in
-`.claude/rules/tests.md` (auto-loaded when `**/*.test.lua` or `tests/**` is
-accessed).
+Test framework, file locations, and how to run tests are in `.claude/rules/tests.md`.

@@ -3471,6 +3471,7 @@ function SessionManager:new_session(opts)
     if not (history or opts.keep_cwd or self.parent_id) then
         self._cwd = vim.fn.getcwd()
     end
+    self:_leave_deleted_cwd()
     -- Answers the first create only, however it ends.
     local on_ready = self._on_ready or function() end
     self._on_ready = nil
@@ -3581,6 +3582,25 @@ function SessionManager:load_acp_session(chat_id, cwd, model)
     self:_do_load_acp_session(chat_id, cwd, model)
 end
 
+--- Take the editor's cwd as the session's working directory when the
+--- session's own directory no longer exists: the agent process cannot start
+--- in it. Notifies the change.
+function SessionManager:_leave_deleted_cwd()
+    if vim.fn.isdirectory(self._cwd) == 1 then
+        return
+    end
+    local cwd = vim.fn.getcwd()
+    Logger.notify(
+        string.format(
+            "The session's directory %s no longer exists. The session now runs in %s",
+            self._cwd,
+            cwd
+        ),
+        vim.log.levels.WARN
+    )
+    self._cwd = cwd
+end
+
 --- @return string
 function SessionManager:chat_id()
     return self.chat_history.chat_id
@@ -3643,6 +3663,7 @@ function SessionManager:_do_load_acp_session(chat_id, cwd, model)
     self._cwd = cwd and FileSystem.canonical_path(cwd)
         or saved_data and saved_data.cwd
         or vim.fn.getcwd()
+    self:_leave_deleted_cwd()
     self:_session_changed(session_id, false)
 
     if saved_history then

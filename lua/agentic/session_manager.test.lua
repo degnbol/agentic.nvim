@@ -813,6 +813,7 @@ describe("agentic.SessionManager", function()
                 _stop_output_tails = SessionManager._stop_output_tails,
                 _withdraw_auto_continue = noop,
                 _do_load_acp_session = SessionManager._do_load_acp_session,
+                _leave_deleted_cwd = SessionManager._leave_deleted_cwd,
                 _apply_session_options = SessionManager._apply_session_options,
                 _adopt_session = SessionManager._adopt_session,
                 _session_changed = SessionManager._session_changed,
@@ -942,34 +943,55 @@ describe("agentic.SessionManager", function()
             assert.equal(vim.log.levels.WARN, notify_stub.calls[1][2])
         end)
 
-        for _, case in ipairs({
-            { given = nil, expected = "/saved/project" },
-            { given = "/given/project", expected = "/given/project" },
-        }) do
-            it(
-                "takes the cwd "
-                    .. (case.given and "given" or "of the saved file"),
-                function()
-                    local session = make_load_session()
-                    local find_stub = stub_saved_files(
-                        "test-session-id",
-                        { "/saved/test-session-id.json" }
-                    )
-                    local read_stub = spy.stub(FileSystem, "read_json")
-                    read_stub:returns({
-                        title = "",
-                        cwd = "/saved/project",
-                        messages = {},
-                    })
-
-                    session:_do_load_acp_session("test-session-id", case.given)
-                    find_stub:revert()
-                    read_stub:revert()
-
-                    assert.equal(case.expected, session._cwd)
-                end
+        --- Load a session whose saved file records `saved_cwd`, with `given`
+        --- as the cwd argument.
+        --- @param saved_cwd string
+        --- @param given string|nil
+        --- @return agentic.SessionManager session
+        local function load_with_cwds(saved_cwd, given)
+            local session = make_load_session()
+            local find_stub = stub_saved_files(
+                "test-session-id",
+                { "/saved/test-session-id.json" }
             )
+            local read_stub = spy.stub(FileSystem, "read_json")
+            read_stub:returns({
+                title = "",
+                cwd = saved_cwd,
+                messages = {},
+            })
+            session:_do_load_acp_session("test-session-id", given)
+            find_stub:revert()
+            read_stub:revert()
+            return session
         end
+
+        it("takes the cwd of the saved file", function()
+            local saved = FileSystem.canonical_path(vim.fn.tempname())
+            vim.fn.mkdir(saved, "p")
+
+            assert.equal(saved, load_with_cwds(saved, nil)._cwd)
+        end)
+
+        it("takes the cwd given", function()
+            local given = FileSystem.canonical_path(vim.fn.tempname())
+            vim.fn.mkdir(given, "p")
+
+            assert.equal(given, load_with_cwds("/tmp", given)._cwd)
+        end)
+
+        it("takes the editor cwd when the cwd is deleted", function()
+            local notify_stub = spy.stub(Logger, "notify")
+
+            local session = load_with_cwds("/deleted/project", nil)
+            notify_stub:revert()
+
+            assert.equal(vim.fn.getcwd(), session._cwd)
+            assert.spy(notify_stub).was.called(1)
+            local message = notify_stub.calls[1][1]
+            assert.truthy(message:find("/deleted/project", 1, true))
+            assert.equal(vim.log.levels.WARN, notify_stub.calls[1][2])
+        end)
 
         it("ends the load state on successful load", function()
             local session = make_load_session()
@@ -1297,15 +1319,24 @@ describe("agentic.SessionManager", function()
         describe("session cwd after an editor cwd change", function()
             --- @type TestStub
             local getcwd_stub
+            --- The session's directory. A session keeps it only if it exists.
+            --- @type string
+            local session_dir
 
-            --- A session at `/project/a` whose editor has moved to `/project/b`.
+            before_each(function()
+                session_dir = vim.fn.tempname()
+                vim.fn.mkdir(session_dir, "p")
+            end)
+
+            --- A session at `session_dir` whose editor has moved to
+            --- `/project/b`.
             --- @return agentic.SessionManager
             local function moved_session()
                 local session = make_load_session()
                 session.agent.create_session = function() end
                 session.new_session = SessionManager.new_session
                 session.restart_session = SessionManager.restart_session
-                session._cwd = "/project/a"
+                session._cwd = session_dir
                 getcwd_stub = spy.stub(vim.fn, "getcwd")
                 getcwd_stub:returns("/project/b")
                 return session
@@ -1349,7 +1380,7 @@ describe("agentic.SessionManager", function()
                     assert.equal(1, history.timestamp)
                     assert.equal(history, session._history_to_send)
                     assert.is_true(session._is_first_message)
-                    assert.equal("/project/a", session._cwd)
+                    assert.equal(session_dir, session._cwd)
                 end
             )
 
@@ -1358,7 +1389,7 @@ describe("agentic.SessionManager", function()
                 function()
                     local session = moved_session()
                     session:restart_session()
-                    assert.equal("/project/a", session._cwd)
+                    assert.equal(session_dir, session._cwd)
                 end
             )
         end)

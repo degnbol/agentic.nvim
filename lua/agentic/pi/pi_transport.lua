@@ -148,7 +148,8 @@ function M.create_stdio_transport(config, callbacks)
 
         if not handle then
             callbacks.on_state_change("error")
-            error("Failed to spawn the agent process")
+            -- On failure, `spawn` returns the error message in place of the pid.
+            error("Failed to spawn the agent process: " .. tostring(pid))
         end
 
         self.process = handle
