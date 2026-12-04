@@ -9,6 +9,8 @@ Neovim plugin providing AI chat interface to pi (its RPC mode).
 
 Backwards compatibility is not a priority before a proper release.
 
+Don't invent UI elements, reminders, notifications, texts, that a human didn't specify when another visual element already implies what the new design would indicate.
+
 ## You are running through this plugin
 
 When working in this repo, you are hosted by agentic.nvim itself, on pi.
