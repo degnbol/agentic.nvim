@@ -331,15 +331,6 @@ function AgentClient:auto_continue_on_usage_limit()
     return false
 end
 
---- The process arguments that make the provider reject every tool call
---- that would prompt, as no one answers it. Called on the class, not an
---- instance. The default has none to give.
---- @return string[]|nil args
---- @return string|nil err Why there are none
-function AgentClient:unattended_args()
-    return nil, "no way to run without permission prompts"
-end
-
 --- The plan file a permission request asks approval for.
 --- @param _request agentic.RequestPermission
 --- @return string|nil path Absolute path; nil when the request names none

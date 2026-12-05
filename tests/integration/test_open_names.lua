@@ -26,7 +26,6 @@ saved.messages = {
 }
 assert(saved:save(vim.uv.fs_realpath("/tmp")) == nil)
 
-_G.key = require("agentic.utils.buffer_names").short_key
 _G.name = function(bufnr)
     return vim.api.nvim_buf_get_name(bufnr)
 end
@@ -111,18 +110,6 @@ _G.tabs = #vim.api.nvim_list_tabpages()
         end)
     end
 
-    it("notifies an error for a closed chat's transcript name", function()
-        child.lua(
-            [[vim.cmd("edit agentic://sid-saved/subagent/" .. _G.key("c1"))]]
-        )
-
-        assert.equal(1, child.lua_get("vim.tbl_count(_G.Registry.by_id)"))
-        assert.equal(
-            child.lua_get("vim.log.levels.ERROR"),
-            child.lua_get("_G.notes[1].level")
-        )
-    end)
-
     it("a second :e during a load shows the same chat", function()
         child.lua([[
 vim.cmd("edit agentic://sid-saved")
@@ -190,37 +177,8 @@ vim.cmd("edit " .. _G.live .. "/files")
         assert.same({}, child.lua_get("_G.notes"))
     end)
 
-    it(
-        "notifies no transcript for a subagent name of a live session",
-        function()
-            child.lua([[
-_G.c9 = _G.live .. "/subagent/" .. _G.key("c9")
-vim.cmd("edit " .. _G.c9)
-]])
-
-            assert.equal(
-                child.lua_get("vim.log.levels.ERROR"),
-                child.lua_get("_G.notes[1].level")
-            )
-            assert.is_true(
-                child.lua_get(
-                    [[_G.notes[1].message == "No transcript: " .. _G.c9]]
-                )
-            )
-        end
-    )
-
-    it("notifies an error for a skeptic transcript no buffer holds", function()
-        child.lua([[vim.cmd("edit " .. _G.live .. "/skeptic/" .. _G.key("x"))]])
-
-        assert.equal(
-            child.lua_get("vim.log.levels.ERROR"),
-            child.lua_get("_G.notes[1].level")
-        )
-    end)
-
     it("keeps the names when the conversation moves to a new id", function()
-        child.lua([[_G.s:_adopt_session("sid-next", {}, true)]])
+        child.lua([[_G.s:_adopt_session("sid-next", {})]])
 
         assert.is_true(
             child.lua_get(

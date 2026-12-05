@@ -1,7 +1,7 @@
 local assert = require("tests.helpers.assert")
 local Child = require("tests.helpers.child")
 
-describe("gf in a transcript", function()
+describe("gf in the chat", function()
     local child = Child:new()
 
     before_each(function()

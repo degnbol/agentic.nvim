@@ -10,7 +10,7 @@ local TextWrap = require("agentic.utils.text_wrap")
 local WindowDecoration = require("agentic.ui.window_decoration")
 local WidgetLayout = require("agentic.ui.widget_layout")
 
---- @alias agentic.ui.ChatWidget.PanelNames "agent"|"agents"|"todos"|"code"|"files"|"input"|"diagnostics"|"activity"|"info"|"subagent"
+--- @alias agentic.ui.ChatWidget.PanelNames "agent"|"agents"|"todos"|"code"|"files"|"input"|"diagnostics"|"activity"|"info"
 
 --- Runtime header parts with dynamic context
 --- @class agentic.ui.ChatWidget.HeaderParts
@@ -37,7 +37,7 @@ local WidgetLayout = require("agentic.ui.widget_layout")
 --- @field input_dispatch agentic.ui.InputDispatch Submit, partial send and the queue of the input buffer
 --- @field _on_submit_input fun(prompt: string, opts: agentic.SessionManager.SubmitOpts): boolean Runs a prompt submitted from the input. False when it defers the prompt
 --- @field on_refresh? fun() external callback for manual refresh (reset stale state)
---- @field on_goto_bottom? fun(winid: integer) external callback that moves a window showing the chat or a transcript to its last line
+--- @field on_goto_bottom? fun(winid: integer) external callback that moves a window showing the chat to its last line
 --- @field on_panel_buf? fun(panel: agentic.ui.ChatWidget.StackPanel, bufnr: integer) external callback for a buffer `panel_buf` made in place of a wiped one, already in `buf_nrs`
 --- @field _home_win? integer The window the panels attach to
 local ChatWidget = {}
@@ -533,7 +533,7 @@ function ChatWidget:_setup_input()
     })
 end
 
---- Wire up [[ / ]] navigation between the rows of a chat or transcript buffer
+--- Wire up [[ / ]] navigation between the rows of a chat buffer
 --- written outside the agent's stream: prompts and notices. Navigation reads
 --- their `MessageWriter.NS_USER_ACTIONS` marks, so agent-authored `## `
 --- headings are never treated as prompts.
@@ -585,20 +585,18 @@ function ChatWidget:_setup_prompt_navigation(bufnr)
     )
 end
 
---- Jump the windows in the current tabpage showing the session's chat or a
---- transcript to their last line, through `on_goto_bottom`, without moving
---- focus.
+--- Jump the windows in the current tabpage showing the session's chat to
+--- their last line, through `on_goto_bottom`, without moving focus.
 --- @private
-function ChatWidget:_goto_transcripts_bottom()
+function ChatWidget:_goto_chat_bottom()
     if not self.on_goto_bottom then
         return
     end
     for _, winid in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
         local bufnr = vim.api.nvim_win_get_buf(winid)
-        local panel = vim.b[bufnr].agentic_window
         if
             vim.b[bufnr].agentic_session_id == self._owner_id
-            and (panel == "agent" or panel == "subagent")
+            and vim.b[bufnr].agentic_window == "agent"
         then
             self.on_goto_bottom(winid)
         end
@@ -628,7 +626,7 @@ function ChatWidget:_bind_buf_keymaps(panel, bufnr)
             end,
             { desc = "Agentic: Paste image from clipboard" }
         )
-    elseif panel == "agent" or panel == "subagent" then
+    elseif panel == "agent" then
         self:_setup_prompt_navigation(bufnr)
     end
 
@@ -658,13 +656,12 @@ function ChatWidget:_bind_buf_keymaps(panel, bufnr)
         Config.keymaps.widget.goto_bottom,
         bufnr,
         function()
-            self:_goto_transcripts_bottom()
+            self:_goto_chat_bottom()
         end,
-        { desc = "Agentic: Scroll transcripts to bottom" }
+        { desc = "Agentic: Scroll chat to bottom" }
     )
 
-    -- A transcript's keys depend on its agent; its session binds them.
-    if panel ~= "input" and panel ~= "subagent" then
+    if panel ~= "input" then
         BufHelpers.bind_to_input(
             Config.keymaps.agent.to_input,
             bufnr,
@@ -762,7 +759,6 @@ local function panel_buf_opts(panel)
     local panel_opts = {
         -- `acwrite` so `modified` blocks `:qa` while the history is unsaved.
         agent = { filetype = "AgenticChat", buftype = "acwrite" },
-        subagent = { filetype = "AgenticChat", buftype = "acwrite" },
         todos = { filetype = "AgenticTodos" },
         agents = { filetype = "AgenticAgents" },
         code = { filetype = "AgenticCode" },
@@ -808,24 +804,17 @@ function ChatWidget:_create_new_buf(panel, listed)
 end
 
 --- The name of one of the session's buffers.
---- @param sub_id string|nil The session id of a `kind` session, for its transcript
 --- @param part string|nil See `agentic.BufferNames.Parts`
---- @param kind agentic.BufferNames.Kind|nil Of the `sub_id` session; set with `sub_id`
 --- @return string
-function ChatWidget:buffer_name(sub_id, part, kind)
-    return BufferNames.format({
-        key = self._name_key,
-        kind = kind,
-        sub_id = sub_id and BufferNames.short_key(sub_id),
-        part = part,
-    })
+function ChatWidget:buffer_name(part)
+    return BufferNames.format({ key = self._name_key, part = part })
 end
 
 --- The name of the widget's `panel` buffer.
 --- @param panel agentic.ui.ChatWidget.PanelNames
 --- @return string
 function ChatWidget:_panel_name(panel)
-    return self:buffer_name(nil, panel ~= "agent" and panel or nil)
+    return self:buffer_name(panel ~= "agent" and panel or nil)
 end
 
 --- Name the widget's buffers after `key`. Buffers made later take it too.
@@ -844,28 +833,17 @@ end
 --- @param panel agentic.ui.ChatWidget.PanelNames
 function ChatWidget:_apply_buf_opts(bufnr, panel)
     vim.b[bufnr].agentic_session_id = self._owner_id
-    -- The panel the buffer is, so a buffer alone names its header; `agent` and
-    -- `subagent` share a filetype.
+    -- The panel the buffer is, so a buffer alone names its header.
     vim.b[bufnr].agentic_window = panel
     -- A snacks picker opens its choice in a window that shows a file or a
-    -- buffer with this b-var: so a transcript's window may take it, and a
+    -- buffer with this b-var: so the chat's window may take it, and a
     -- panel's window never does.
-    if panel == "agent" or panel == "subagent" then
+    if panel == "agent" then
         vim.b[bufnr].snacks_main = true
     end
     for key, value in pairs(panel_buf_opts(panel)) do
         vim.api.nvim_set_option_value(key, value, { buf = bufnr })
     end
-end
-
---- Give a buffer a panel's options (except `buflisted`), b-vars and the
---- widget's buffer-local maps, but not the owning session's maps. An unload by
---- `:bd` resets all three.
---- @param bufnr integer
---- @param panel agentic.ui.ChatWidget.PanelNames
-function ChatWidget:setup_panel_buf(bufnr, panel)
-    self:_apply_buf_opts(bufnr, panel)
-    self:_bind_buf_keymaps(panel, bufnr)
 end
 
 --- Set a panel's header context and render it. No-op while its buffer is

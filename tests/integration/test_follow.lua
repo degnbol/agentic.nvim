@@ -340,7 +340,7 @@ writer:_queue_fold_op(writer:_place_fold_anchor(10), false)
         child.flush()
         child.lua([[
 vim.api.nvim_set_current_win(_G.s.widget.win_nrs.input)
-_G.s.widget:_goto_transcripts_bottom()
+_G.s.widget:_goto_chat_bottom()
 ]])
         child.flush()
 

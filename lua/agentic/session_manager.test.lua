@@ -12,7 +12,6 @@ local Config = require("agentic.config")
 local Deferred = require("tests.helpers.deferred")
 local Budget = require("agentic.budget")
 local Glyphs = require("agentic.glyphs")
-local Listeners = require("agentic.utils.listeners")
 local Logger = require("agentic.utils.logger")
 local MiniTest = require("mini.test")
 local SessionManager = require("agentic.session_manager")
@@ -157,20 +156,6 @@ local function failed_turn(message)
             message = message,
         },
     }
-end
-
---- Give a fake session the event methods of `SessionManager` and no listener.
---- @param session agentic.SessionManager
---- @return agentic.SessionManager session
-local function with_events(session)
-    session._listeners = {
-        turn_end = Listeners:new(),
-        session_changed = Listeners:new(),
-        destroy = Listeners:new(),
-    }
-    session.on = SessionManager.on
-    session._emit = SessionManager._emit
-    return session
 end
 
 --- Give a fake session the local command methods of `SessionManager`
@@ -749,7 +734,7 @@ describe("agentic.SessionManager", function()
         local function make_load_session()
             local noop = function() end
             captured_load_cb = nil
-            return with_turn_state(with_names(with_events(with_main_view({
+            return with_turn_state(with_names(with_main_view({
                 session_id = nil,
                 _session_epoch = 0,
                 _is_first_message = true,
@@ -839,7 +824,7 @@ describe("agentic.SessionManager", function()
                 _on_tool_call_update = noop,
                 _on_session_ready = SessionManager._on_session_ready,
                 _views = {},
-            } --[[@as agentic.SessionManager]]))))
+            } --[[@as agentic.SessionManager]])))
         end
 
         local original_storage_path
@@ -1265,57 +1250,6 @@ describe("agentic.SessionManager", function()
 
             assert.equal("restored-sid", session.session_id)
             assert.is_true(created)
-        end)
-
-        describe("session_changed event", function()
-            --- The `continued` of each `session_changed` of `session`, with
-            --- the session id it had then.
-            --- @param session agentic.SessionManager
-            --- @return table[]
-            local function changes(session)
-                local events = {}
-                session:on("session_changed", function(this, data)
-                    table.insert(events, { this.session_id, data.continued })
-                end)
-                return events
-            end
-
-            it("fires on a load, not continued", function()
-                local session = make_load_session()
-                local events = changes(session)
-
-                session:_do_load_acp_session("test-session-id", "/tmp")
-
-                assert.same({ { "test-session-id", false } }, events)
-            end)
-
-            it(
-                "fires on a session created, continued with a history",
-                function()
-                    local session = make_load_session()
-                    local create_cbs = {}
-                    session.agent.create_session = function(_self, _cwd, _h, cb)
-                        table.insert(create_cbs, cb)
-                    end
-                    session.new_session = SessionManager.new_session
-                    session.config_options.set_initial_mode = function() end
-                    session.agent.provider_config = {}
-                    local events = changes(session)
-
-                    session:new_session({ quiet_welcome = true })
-                    create_cbs[1]({ sessionId = "fresh" }, nil)
-                    session:new_session({
-                        history = ChatHistory:new(),
-                        quiet_welcome = true,
-                    })
-                    create_cbs[2]({ sessionId = "restored" }, nil)
-
-                    assert.same(
-                        { { "fresh", false }, { "restored", true } },
-                        events
-                    )
-                end
-            )
         end)
 
         describe("session cwd after an editor cwd change", function()
@@ -3067,7 +3001,7 @@ describe("agentic.SessionManager", function()
             local empty = function()
                 return true
             end
-            return with_turns(with_events(with_main_view({
+            return with_turns(with_main_view({
                 session_id = "s-1",
                 id = 1,
                 is_generating = false,
@@ -3162,7 +3096,7 @@ describe("agentic.SessionManager", function()
                 _foreground = "idle",
                 _untaken = {},
                 _taken = {},
-            } --[[@as agentic.SessionManager]])))
+            } --[[@as agentic.SessionManager]]))
         end
 
         it("calls _ring_bell on response complete", function()
@@ -3475,7 +3409,7 @@ describe("agentic.SessionManager", function()
                 _untaken = {},
                 _taken = {},
             } --[[@as agentic.SessionManager]])
-            with_turns(with_events(session))
+            with_turns(session)
             setmetatable(session.agent, { __index = AgentClient })
             session.agent.usage_limit = UsageLimit:new(function() end)
             return session
@@ -3649,6 +3583,29 @@ describe("agentic.SessionManager", function()
                 assert.equal(0, drains_after({ stop_reason = "max_tokens" }))
                 assert.equal(0, drains_after(failed_turn("boom")))
             end)
+
+            it("reads an idle without a stop reason as end_turn", function()
+                local sink = {}
+                local session = make_session(nil, sink)
+                session:_handle_input_submit("hello")
+                start_turn(session)
+                session:_on_turn_state({ state = "idle" })
+
+                assert.equal(1, sink.drains)
+            end)
+
+            it("ends no turn for a local command", function()
+                local session = make_session(nil, {})
+                session._run_local_command = function() end
+                local ended = spy.on(session, "_end_turn")
+                MiniTest.finally(function()
+                    ended:revert()
+                end)
+
+                session:_handle_input_submit("/context")
+
+                assert.spy(ended).was.called(0)
+            end)
         end)
 
         describe("send_from", function()
@@ -3675,11 +3632,11 @@ describe("agentic.SessionManager", function()
                     table.insert(signs, { text, author })
                 end
 
-                assert.is_nil(session:send_from("skeptic", "check"))
+                assert.is_nil(session:send_from("agent", "check"))
                 start_turn(session)
 
-                assert.same({ { "check", "skeptic" } }, signs)
-                assert.equal("skeptic", sink.history[1].author)
+                assert.same({ { "check", "agent" } }, signs)
+                assert.equal("agent", sink.history[1].author)
                 assert.equal("check", sink.prompts[1][1].text)
             end)
 
@@ -3692,7 +3649,7 @@ describe("agentic.SessionManager", function()
                 }
                 local session = make_session(nil, {})
 
-                session:send_from("skeptic", "check")
+                session:send_from("agent", "check")
 
                 assert.same({}, submits)
             end)
@@ -3703,7 +3660,7 @@ describe("agentic.SessionManager", function()
 
                 assert.equal(
                     "the session is still loading",
-                    session:send_from("skeptic", "check")
+                    session:send_from("agent", "check")
                 )
             end)
 
@@ -3714,79 +3671,9 @@ describe("agentic.SessionManager", function()
 
                 assert.equal(
                     "the usage limit holds",
-                    session:send_from("skeptic", "check")
+                    session:send_from("agent", "check")
                 )
                 assert.same({}, sink.prompts)
-            end)
-        end)
-
-        describe("turn_end event", function()
-            --- The `turn_end` data a session's listener receives.
-            --- @param session agentic.SessionManager
-            --- @return agentic.SessionEventData[]
-            local function turn_ends(session)
-                local events = {}
-                session:on("turn_end", function(this, data)
-                    assert.equal(session, this)
-                    table.insert(events, data)
-                end)
-                return events
-            end
-
-            it("carries the prompt row and the stop reason", function()
-                local sink = {}
-                local session = make_session(nil, sink)
-                local events = turn_ends(session)
-
-                session:_handle_input_submit("hello")
-                run_turn(session, { stop_reason = "max_tokens" })
-
-                assert.equal(1, #events)
-                assert.equal(sink.history[1], events[1].user_msg)
-                assert.equal("max_tokens", events[1].stop_reason)
-            end)
-
-            it("reads an idle without a stop reason as end_turn", function()
-                local session = make_session(nil, {})
-                local events = turn_ends(session)
-
-                session:_handle_input_submit("hello")
-                start_turn(session)
-                session:_on_turn_state({ state = "idle" })
-
-                assert.equal("end_turn", events[1].stop_reason)
-            end)
-
-            it("has no stop reason after an error", function()
-                local session = make_session(nil, {})
-                local events = turn_ends(session)
-
-                session:_handle_input_submit("hello")
-                run_turn(session, failed_turn("boom"))
-
-                assert.equal(1, #events)
-                assert.is_nil(events[1].stop_reason)
-            end)
-
-            it("does not fire for a local command", function()
-                local session = make_session(nil, {})
-                session._run_local_command = function() end
-                local events = turn_ends(session)
-
-                session:_handle_input_submit("/context")
-
-                assert.equal(0, #events)
-            end)
-
-            it("stops after unsubscribe", function()
-                local session = make_session(nil, {})
-                local listener = spy.new(function() end)
-                session:on("turn_end", listener --[[@as function]])()
-
-                session:_handle_input_submit("hello")
-                run_turn(session)
-
-                assert.equal(0, listener.call_count)
             end)
         end)
 
@@ -4169,24 +4056,12 @@ describe("agentic.SessionManager", function()
                 )
             end)
 
-            --- The turn_end events `session` emits.
-            --- @param session agentic.SessionManager
-            --- @return agentic.SessionEventData[]
-            local function turn_ends(session)
-                local ends = {}
-                session:on("turn_end", function(_, data)
-                    table.insert(ends, data)
-                end)
-                return ends
-            end
-
             it(
                 "writes the prompt at take-in and ends the turn at idle",
                 function()
                     local session, sink, answers = client_session()
                     local shown = spy.new(function() end)
                     session.tail_lines.show_prompts = shown
-                    local ends = turn_ends(session)
 
                     session:_handle_input_submit("hello")
                     answers[1]({ messageId = "m" }, nil)
@@ -4204,7 +4079,6 @@ describe("agentic.SessionManager", function()
                     assert.equal("hello", sink.history[1].text)
                     assert.same({}, shown.calls[#shown.calls][2])
                     assert.is_true(session.is_generating)
-                    assert.equal(0, #ends)
 
                     session:_on_turn_state({
                         state = "idle",
@@ -4212,8 +4086,6 @@ describe("agentic.SessionManager", function()
                     })
 
                     assert.is_false(session.is_generating)
-                    assert.equal(1, #ends)
-                    assert.equal("hello", ends[1].user_msg.text)
                     assert.equal(1, sink.drains)
                 end
             )
@@ -4237,7 +4109,6 @@ describe("agentic.SessionManager", function()
 
             it("ends work no prompt started like a prompt's turn", function()
                 local session, sink, _, log = client_session()
-                local ends = turn_ends(session)
                 local chunk_live = spy.new(function() end)
                 session.message_writer.write_message_chunk = chunk_live
                 session.main_view.response_boundary = ResponseBoundary:new()
@@ -4260,8 +4131,6 @@ describe("agentic.SessionManager", function()
                 assert.spy(bell_stub).was.called(1)
                 assert.equal(1, sink.saves)
                 assert.equal(1, sink.drains)
-                assert.equal(1, #ends)
-                assert.is_nil(ends[1].user_msg)
             end)
 
             it(
@@ -4282,7 +4151,6 @@ describe("agentic.SessionManager", function()
 
             it("ends nothing at an idle while idle", function()
                 local session, sink, _, log = client_session()
-                local ends = turn_ends(session)
 
                 session:_on_turn_state({ state = "idle" })
                 session:_on_turn_state({
@@ -4291,7 +4159,6 @@ describe("agentic.SessionManager", function()
                 })
 
                 assert.same({}, log)
-                assert.equal(0, #ends)
                 assert.equal(0, sink.drains)
                 assert.spy(bell_stub).was.called(0)
             end)
@@ -4644,46 +4511,6 @@ describe("agentic.SessionManager", function()
             assert.equal(0, delete_spy.call_count)
             return dispatch_spy.call_count
         end
-
-        describe("register_local_command", function()
-            local runs = {}
-            SessionManager.register_local_command("probe-cmd", {
-                takes_arg = true,
-                description = "Probe",
-                run = function(this, arg)
-                    table.insert(runs, { this, arg })
-                end,
-            })
-
-            before_each(function()
-                runs = {}
-            end)
-
-            it("runs on the session with its argument", function()
-                session:_handle_input_submit("/probe-cmd deep")
-                session:_handle_input_submit("/probe-cmd")
-
-                assert.same({ { session, "deep" }, { session } }, runs)
-                assert.equal(0, dispatch_spy.call_count)
-            end)
-
-            it("adds its completion item", function()
-                local SlashCommands = require("agentic.slash_commands")
-                local bufnr = vim.api.nvim_create_buf(false, true)
-                MiniTest.finally(function()
-                    vim.api.nvim_buf_delete(bufnr, { force = true })
-                end)
-
-                SlashCommands.setCommands(bufnr, {})
-
-                local words = vim.tbl_map(function(cmd)
-                    return cmd.word
-                end, require("agentic.states").getSlashCommands(
-                    bufnr
-                ))
-                assert.is_true(vim.tbl_contains(words, "probe-cmd"))
-            end)
-        end)
 
         it(
             "sends a word merely starting with a command name as prose",
@@ -7158,33 +6985,6 @@ describe("agentic.SessionManager", function()
 
             assert.equal(1, tails[1].stop.call_count)
             assert.same({ { "row" }, false }, shown()[2])
-        end)
-    end)
-
-    describe("destroy event", function()
-        it("fires before the session tears anything down", function()
-            local order = {}
-            local session = with_events({
-                destroyed = false,
-                agent = {},
-                _cancel_session = function()
-                    table.insert(order, "cancel")
-                end,
-                widget = {
-                    destroy = function()
-                        table.insert(order, "widget")
-                    end,
-                },
-                _views = {},
-                destroy = SessionManager.destroy,
-            } --[[@as agentic.SessionManager]])
-            session:on("destroy", function(this)
-                table.insert(order, this.destroyed and "late" or "listener")
-            end)
-
-            session:destroy()
-
-            assert.same({ "listener", "cancel", "widget" }, order)
         end)
     end)
 

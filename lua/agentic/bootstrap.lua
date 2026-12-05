@@ -9,7 +9,7 @@ local Logger = require("agentic.utils.logger")
 
 --- Process-wide initialization: treesitter languages, the edge conceal and
 --- mention highlight decoration providers, global autocmds, image paste,
---- signal handlers, the skeptic extension, the shared budget file.
+--- signal handlers, the shared budget file.
 --- @class agentic.Bootstrap
 local Bootstrap = {}
 
@@ -83,8 +83,7 @@ local function create_global_autocmds()
         desc = "Cleanup Agentic processes on exit",
     })
 
-    -- Global rather than per buffer, so it covers every session buffer,
-    -- transcripts included.
+    -- Global rather than per buffer, so it covers every session buffer.
     vim.api.nvim_create_autocmd("BufEnter", {
         group = group,
         callback = function(args)
@@ -179,9 +178,6 @@ function Bootstrap.ensure()
         wrap_paste()
     end
     trap_signals()
-    -- Required here, not at the top: it requires the session manager, which
-    -- requires this module.
-    require("agentic.skeptic").setup()
     Budget.start(
         vim.fs.joinpath(
             vim.fn.stdpath("cache") --[[@as string]],

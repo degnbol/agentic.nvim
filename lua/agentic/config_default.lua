@@ -120,9 +120,6 @@ local ConfigDefault = {
     --- @field max_height number
     --- @field win_opts? agentic.UserConfig.WinOpts
 
-    --- @class agentic.UserConfig.Windows.Subagent
-    --- @field win_opts? agentic.UserConfig.WinOpts
-
     --- @class agentic.UserConfig.Windows.Agents
     --- @field auto_open boolean Open the panel when an agent is spawned
     --- @field max_height number
@@ -139,7 +136,6 @@ local ConfigDefault = {
     --- @field activity agentic.UserConfig.Windows.Activity
     --- @field info agentic.UserConfig.Windows.Info
     --- @field todos agentic.UserConfig.Windows.Todos
-    --- @field subagent agentic.UserConfig.Windows.Subagent
     --- @field agents agentic.UserConfig.Windows.Agents
     windows = {
         stack = {
@@ -166,7 +162,6 @@ local ConfigDefault = {
         },
         info = { max_height = 10, win_opts = {} },
         todos = { display = true, max_height = 10, win_opts = {} },
-        subagent = { win_opts = {} },
         agents = { auto_open = true, max_height = 10, win_opts = {} },
     },
 
@@ -263,7 +258,7 @@ local ConfigDefault = {
             paste_image = "",
         },
 
-        --- Keys for the chat and transcripts
+        --- Keys for the chat
         agent = {
             prev_prompt = "[[",
             next_prompt = "]]",
@@ -485,51 +480,6 @@ local ConfigDefault = {
         picker = "quickfix",
         confirm_delete = true,
         cd_on_load = true,
-    },
-
-    --- Model calls without an agent session: text in, text out.
-    --- @class agentic.UserConfig.TextModel
-    --- @field url? string Base URL of an OpenAI-compatible API, e.g. "http://localhost:4000/v1"; nil disables text-model features
-    --- @field api_key_env? string Name of the env var holding the API key; nil sends no Authorization header
-    --- @field timeout_ms integer Per-request timeout
-    text_model = {
-        url = nil,
-        api_key_env = nil,
-        timeout_ms = 60000,
-    },
-
-    --- Agent sessions the plugin drives on behalf of a chat.
-    --- @class agentic.UserConfig.Background
-    --- @field list_buffers boolean Whether their transcript buffers are listed
-    background = {
-        list_buffers = true,
-    },
-
-    --- @class agentic.UserConfig.SkepticModel
-    --- @field model string Model value id, `<provider>/<id>`, e.g. "litellm/glm-5.3"
-
-    --- Background checks of the main agent's claims after each turn. Needs
-    --- `text_model.url`. `:h agentic-skeptic`
-    --- @class agentic.UserConfig.Skeptic
-    --- @field enabled boolean On in every new session; `/skeptic on|off` sets one session
-    --- @field extractor { model: string, reasoning_effort?: string|false } The `text_model` model that extracts claims, and the request's `reasoning_effort`. `false` leaves the field out of the request, since nil cannot unset the default
-    --- @field skeptics agentic.UserConfig.SkepticModel[]
-    --- @field turn_timeout_ms integer Per skeptic turn, and for a skeptic session to become ready
-    --- @field max_refusals integer Refusal prompts per skeptic prompt before a skeptic gives up
-    --- @field prompts table<string, string> Overrides of the prompt texts, keyed `extract`, `verify`, `attack`, `deliver` or `refusal`
-    skeptic = {
-        enabled = false,
-        extractor = {
-            model = "nebius-deepseek-v4.1-flash-1017",
-            reasoning_effort = "none",
-        },
-        skeptics = {
-            { model = "litellm/glm-5.3" },
-            { model = "litellm/kimi-k3" },
-        },
-        turn_timeout_ms = 300000,
-        max_refusals = 3,
-        prompts = {},
     },
 }
 

@@ -152,7 +152,6 @@ Glyphs.PROMPT = "❯"
 --- user, keyed by author. Replaces `PROMPT` on the prompt's heading row.
 --- @type table<string, string>
 Glyphs.AUTHOR = {
-    skeptic = "󰗑", -- nf-md-scale_balance
     -- The task of a child agent, from its parent.
     agent = Glyphs.AGENT,
 }

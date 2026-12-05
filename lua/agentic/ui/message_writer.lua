@@ -2498,20 +2498,6 @@ function MessageWriter:end_runs()
     end)
 end
 
---- Append a `## <text>` heading that opens one subagent's section. Touches no
---- cross-turn state, so it is safe to call mid-turn.
---- @param text string
-function MessageWriter:write_subagent_heading(text)
-    self:flush_thought_run()
-    -- The heading ends the prose run it interrupts, as a notice does.
-    self:_release_prose_pin()
-    self:_schedule_follow()
-    self:_own_edit(function(bufnr)
-        self:_end_prose_run(bufnr)
-        self:_append_lines({ "## " .. text, "" })
-    end)
-end
-
 --- Current rows of a tool call block, read from its range extmark.
 --- @param block agentic.ui.MessageWriter.ToolCallBlock
 --- @return integer|nil start_row header row, nil when the range extmark is absent or deleted

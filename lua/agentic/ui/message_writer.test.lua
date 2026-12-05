@@ -334,10 +334,6 @@ describe("agentic.ui.MessageWriter", function()
         end
 
         for name, write_next in pairs({
-            heading = function()
-                writer:write_subagent_heading("B")
-                writer:write_message_chunk(make_message_update("two"))
-            end,
             ["tool call"] = function()
                 writer:write_tool_call_block(
                     make_tool_call_block("t1", "completed")
@@ -645,9 +641,15 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it("marks an authored prompt with its author's glyph", function()
-            writer:write_user_prompt("/compact", nil, "skeptic")
+            writer:write_user_prompt("/compact", nil, "agent")
 
-            assert.equal(Glyphs.AUTHOR.skeptic .. " ", marker_sign())
+            assert.equal(Glyphs.AUTHOR.agent .. " ", marker_sign())
+        end)
+
+        it("marks a prompt of an unknown author as the user's", function()
+            writer:write_user_prompt("check", nil, "retired")
+
+            assert.equal(Glyphs.PROMPT .. " ", marker_sign())
         end)
 
         it("falls back for a command word with no glyph", function()

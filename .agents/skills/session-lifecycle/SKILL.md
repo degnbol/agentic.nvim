@@ -109,7 +109,7 @@ Runtime session data (title, context, state) flows to external UI plugins
 (incline.nvim, tabline plugins) through the **headers state pipeline**, not
 through buffer names.
 
-**Pipeline:** every header writer (`ChatWidget`, `SubagentTranscript`) →
+**Pipeline:** `ChatWidget` →
 `WindowDecoration.set_header()` → `vim.b[buf].agentic_header` →
 `AgenticHeadersChanged` User autocmd (`data.buf`) → external plugin refresh.
 State facts go through `set_header_fact()`, a no-op when the fact holds.

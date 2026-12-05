@@ -1106,10 +1106,4 @@ function PiClient:system_prompt_preset(model_id)
     return on_bridge(model_id) and CLAUDE_CODE or nil
 end
 
---- The permission extension's flag for a session that no one answers.
---- @return string[] args
-function PiClient:unattended_args()
-    return { "--agentic-background" }
-end
-
 return PiClient

@@ -13,7 +13,6 @@ local WindowDecoration = {}
 --- @type agentic.ui.ChatWidget.Headers
 local WINDOW_HEADERS = {
     agent = { icon = Glyphs.AGENT, title = "Agentic Chat" },
-    subagent = { icon = Glyphs.AGENT, title = "Agent" },
     input = { icon = "󰦨", title = "Prompt" },
     code = { icon = "󰪸", title = "Selected Code Snippets" },
     files = { icon = "󰏢", title = "File Injections" }, -- nf-md-paperclip

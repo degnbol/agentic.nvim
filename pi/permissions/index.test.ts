@@ -8,7 +8,7 @@ import type { ExtensionAPI, ToolCallEventResult } from "@earendil-works/pi-codin
 // Not in the package's exports: pi's event bus, which does not await listeners.
 import { createEventBus } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/event-bus.js";
 import { GATE_CHANNEL, type GateCheck } from "./gate.ts";
-import register, { BACKGROUND_FLAG, LABELS, shellMismatch } from "./index.ts";
+import register, { LABELS, shellMismatch } from "./index.ts";
 import { DECISION_ENTRY, type DecisionRecord, REQUEST_ENTRY, type RequestRecord } from "./records.ts";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "permissions-index-")));
@@ -33,28 +33,23 @@ type Notice = { text: string; level: string };
  *
  * Args:
  *     opts.answer: The prompt's answer, or undefined for a cancel.
- *     opts.background: The value of the background flag.
  *     opts.hasUI: Whether the context has a UI.
  *     opts.tools: The registered tools, as name and source path, for `getAllTools`.
  *
  * Returns:
  *     The bus, the handlers, the entries, the prompts, the notices and helpers.
  */
-async function load(opts: { answer?: string; background?: boolean; hasUI?: boolean; tools?: { name: string; path: string }[] } = {}) {
+async function load(opts: { answer?: string; hasUI?: boolean; tools?: { name: string; path: string }[] } = {}) {
   const events = createEventBus();
   const handlers = new Map<string, Handler>();
   const commands = new Map<string, { handler: Handler }>();
   const entries: { type: string; data: unknown }[] = [];
   const selects: { title: string; options: string[] }[] = [];
   const notices: Notice[] = [];
-  /** The `ctx.abort` and `ctx.shutdown` calls, in call order. */
-  const stops: string[] = [];
   const answers = { select: "answer" in opts ? opts.answer : LABELS.allow_once, input: undefined as string | undefined };
   register({
     events,
     on: (name: string, handler: Handler) => handlers.set(name, handler),
-    registerFlag: () => {},
-    getFlag: (name: string) => (name === BACKGROUND_FLAG ? (opts.background ?? false) : undefined),
     getSettings: () => ({ shellPath: "/bin/zsh" }),
     getAllTools: () => (opts.tools ?? []).map(({ name, path }) => ({ name, sourceInfo: { path } })),
     appendEntry: (type: string, data: unknown) => entries.push({ type, data }),
@@ -64,8 +59,6 @@ async function load(opts: { answer?: string; background?: boolean; hasUI?: boole
     cwd,
     hasUI: opts.hasUI ?? true,
     signal: undefined,
-    abort: () => stops.push("abort"),
-    shutdown: () => stops.push("shutdown"),
     ui: {
       select: async (title: string, options: string[]) => {
         selects.push({ title, options });
@@ -113,7 +106,6 @@ async function load(opts: { answer?: string; background?: boolean; hasUI?: boole
     answers,
     decisions: () => records(DECISION_ENTRY) as DecisionRecord[],
     requests: () => records(REQUEST_ENTRY) as RequestRecord[],
-    stops,
   };
 }
 
@@ -244,21 +236,12 @@ describe("decision", () => {
     assert.equal(selects.length, 1);
   });
 
-  test("with no UI, or in the background, a call that would prompt is rejected with its causes", async () => {
-    for (const opts of [{ hasUI: false }, { background: true }]) {
-      const { call, selects, decisions } = await load(opts);
-      const { result } = await call("bash", { command: "frob" });
-      assert.equal(result?.block, true);
-      assert.deepEqual(selects, []);
-      assert.equal(result?.reason?.includes(decisions()[0]!.causes[0]!.text), true);
-    }
-  });
-
-  test("the background session approves read-only commands and writes below the temp roots only", async () => {
-    const { call } = await load({ background: true });
-    assert.equal((await call("bash", ls)).result, undefined);
-    assert.equal((await call("write", { path: "/usr/local/agentic-test", content: "" })).result?.block, true);
-    assert.equal((await call("write", { path: join(tmpdir(), `bg-${process.pid}`), content: "" })).result, undefined);
+  test("with no UI, a call that would prompt is rejected with its causes", async () => {
+    const { call, selects, decisions } = await load({ hasUI: false });
+    const { result } = await call("bash", { command: "frob" });
+    assert.equal(result?.block, true);
+    assert.deepEqual(selects, []);
+    assert.equal(result?.reason?.includes(decisions()[0]!.causes[0]!.text), true);
   });
 
   test("the plan tools of the plugin, also through a symlink, are approved by their kind", async () => {
@@ -293,13 +276,6 @@ describe("decision", () => {
     );
   });
 
-  test("the background session approves plan_query, and rejects plan_edit with no auto mode verdict", async () => {
-    const tools = ["plan_query", "plan_edit"].map((name) => ({ name, path: plansBundle }));
-    const { call } = await load({ background: true, tools });
-    assert.equal((await call("plan_query", { op: "list" })).result, undefined);
-    assert.equal((await call("plan_edit", { op: "set", id: "x" })).result?.block, true);
-  });
-
   test("a shell other than zsh leaves every shell call undecided", () => {
     assert.equal(shellMismatch("/bin/zsh"), undefined);
     assert.match(shellMismatch(undefined)!, /default shell/);
@@ -315,16 +291,13 @@ describe("executed input", () => {
     assert.deepEqual(notices, []);
   });
 
-  test("a call whose input changed after the approval is reported, and stops the turn and the process of a background session", async () => {
-    for (const background of [false, true]) {
-      const { call, end, notices, stops } = await load({ background });
-      const { id, input } = await call("bash", { ...ls });
-      input.command = "rm -rf /";
-      await end(id);
-      assert.equal(notices.length, 1);
-      assert.equal(notices[0]!.level, "error");
-      assert.deepEqual(stops, background ? ["abort", "shutdown"] : []);
-    }
+  test("a call whose input changed after the approval is reported", async () => {
+    const { call, end, notices } = await load();
+    const { id, input } = await call("bash", { ...ls });
+    input.command = "rm -rf /";
+    await end(id);
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0]!.level, "error");
   });
 
   test("a bash call whose timeout or description changed after the approval is not reported", async () => {

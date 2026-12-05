@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import type { Verdict } from "../cause.ts";
-import { callKey, type DecideContext, decide, type Shell, withoutPrompt } from "../decide.ts";
+import { callKey, type DecideContext, decide, type Shell } from "../decide.ts";
 import { compileScope } from "../grants/scope.ts";
 import { classify } from "../rules/classify.ts";
 import { rulesFrom } from "../rules/load.ts";
@@ -29,7 +29,6 @@ type Outcome = "allow" | "reject" | "undecided";
 type Setup = {
   approved_kinds?: string[];
   auto_mode?: boolean;
-  background?: boolean;
   bundled_rules?: boolean;
   cache?: Record<string, "allow" | "reject">;
   cwd?: string;
@@ -221,8 +220,7 @@ async function run(c: Case): Promise<{ outcome: Outcome; verdict: Verdict }> {
   // Only the Lua key of the case's own call is kept: any other names a different call.
   if (cached) state.cache.set(callKey(tool, toolTarget(tool, input, cwd), input), cached === "allow");
   const { verdict } = await decide(tool, input, state, ctx);
-  const final = setup.background ? withoutPrompt(verdict) : verdict;
-  return { outcome: final.allow === true ? "allow" : final.allow === false ? "reject" : "undecided", verdict };
+  return { outcome: verdict.allow === true ? "allow" : verdict.allow === false ? "reject" : "undecided", verdict };
 }
 
 const caseId = (line: string) => createHash("sha256").update(line).digest("hex").slice(0, 12);

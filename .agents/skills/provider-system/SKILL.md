@@ -7,8 +7,7 @@ description:
   tool call lifecycle (start block, end update, the MessageWriter tracker),
   execute-tool rendering, and pi quirks as they affect this plugin. Use when
   editing `lua/agentic/pi/`, `lua/agentic/agent_client.lua`, the handlers in
-  `session_manager.lua` or `background_session.lua`, or debugging
-  provider-specific behaviour.
+  `session_manager.lua`, or debugging provider-specific behaviour.
 ---
 
 # Provider System
@@ -17,9 +16,8 @@ description:
 
 Session code sees a provider only through `agentic.AgentClient`
 (`lua/agentic/agent_client.lua`). The only client is `PiClient`, one pi
-process per session, configured by `Config.pi`; `AgentInstance` holds one
-client for attended sessions and one for unattended sessions. Only
-`on_prompt_taken` reports that a prompt was taken in, and only
+process per session, configured by `Config.pi`; `AgentInstance` holds the
+client. Only `on_prompt_taken` reports that a prompt was taken in, and only
 `on_turn_state` that a turn ended.
 
 `AgentClient` methods that only return a default (`drain_side_records`, `budget_windows`, …) have no pi implementation yet:
@@ -46,9 +44,6 @@ MessageWriter     -- writes to chat buffer, tracks tool call state
 PermissionManager -- queues permission prompts, manages keymaps
 ChatHistory       -- accumulates messages for persistence
 ```
-
-`BackgroundSession` subscribes its own handlers and keeps only chunks, tool
-calls, permissions and turn state.
 
 ## pi (`lua/agentic/pi/`)
 

@@ -45,13 +45,6 @@ local builtins = {
     },
 }
 
---- Add a builtin to every command list set from now on.
---- @param name string Command name (without leading /)
---- @param description string Completion menu and info text
-function SlashCommands.register_builtin(name, description)
-    builtins[name] = { word = name, menu = description, info = description }
-end
-
 --- Replace all commands with new list.
 --- Validates each command has required fields, skips invalid commands and commands with spaces.
 --- Adds the builtins the provider does not supply.

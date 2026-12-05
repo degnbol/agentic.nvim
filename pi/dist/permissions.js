@@ -21592,7 +21592,6 @@ var LABELS = {
   reject_once: "Reject once",
   reject_always: "Reject always"
 };
-var BACKGROUND_FLAG = "agentic-background";
 var WASM_DIR = fileURLToPath2(new URL("../dist/", import.meta.url));
 var PI_DIR = realpathSync3(fileURLToPath2(new URL("../", import.meta.url)));
 function isBundled(sourcePath) {
@@ -21611,9 +21610,6 @@ function promptTitle(toolName, input) {
   const target = typeof input.command === "string" ? input.command : typeof input.path === "string" ? input.path : JSON.stringify(input);
   return `Allow ${toolName}: ${target}`;
 }
-function backgroundOptions(options) {
-  return { ...options, tier: "read_only", approvedKinds: ["read", "search"] };
-}
 function pendingEditRecords(input, cwd) {
   const target = toolTarget("edit", input, cwd);
   const path = target.kind === "edit" ? resolvePath(target.paths[0]) : void 0;
@@ -21625,30 +21621,17 @@ function pendingEditRecords(input, cwd) {
   }
 }
 function index_default(pi) {
-  pi.registerFlag(BACKGROUND_FLAG, {
-    description: "Reject the tool calls that would prompt, and approve only reads, searches and read-only shell commands",
-    type: "boolean",
-    default: false
-  });
   const agentDir = getAgentDir();
   const settingsPath = configPath(agentDir);
   const roots = tmpRoots();
   let state = new SessionState();
   const safeguards = /* @__PURE__ */ new Map();
   const approved = /* @__PURE__ */ new Map();
-  const background = () => pi.getFlag(BACKGROUND_FLAG) === true;
-  const config = () => {
-    const loaded = loadConfig(rules_default, settingsPath);
-    return background() ? { ...loaded, options: backgroundOptions(loaded.options) } : loaded;
-  };
+  const config = () => loadConfig(rules_default, settingsPath);
   pi.on("session_start", (_event, ctx) => {
     state = new SessionState();
     safeguards.clear();
     approved.clear();
-    if (background()) {
-      for (const root of roots) state.scopes.set(root, compileScope(root, root));
-      return;
-    }
     try {
       addGrantsQuietly(state.scopes, config().options.defaultGrant, ctx.cwd);
     } catch (error) {
@@ -21693,7 +21676,7 @@ function index_default(pi) {
     } catch (error) {
       verdict = { allow: void 0, causes: [cause("error", { detail: `the permission config does not load: ${error.message}` })] };
     }
-    if (background() || !ctx.hasUI) verdict = withoutPrompt(verdict);
+    if (!ctx.hasUI) verdict = withoutPrompt(verdict);
     let { allow, causes } = verdict;
     if (allow === void 0) {
       const request = {
@@ -21728,10 +21711,6 @@ function index_default(pi) {
     if (!ran || entry && isDeepStrictEqual(entry.copy, approvedInput(entry.toolName, entry.live))) return;
     const what = entry ? "ran with input that differs from the approved input" : "ran with no permission decision";
     ctx.ui.notify(`Tool call ${id} (${event.toolName}) ${what}`, "error");
-    if (background()) {
-      ctx.abort();
-      ctx.shutdown();
-    }
   });
   pi.registerCommand("grant", {
     description: "Grant edits, writes and deletes in a path or glob: /grant <path|glob|root>, /grant off, or /grant to pick",
@@ -21774,7 +21753,6 @@ function index_default(pi) {
   });
 }
 export {
-  BACKGROUND_FLAG,
   LABELS,
   index_default as default,
   isBundled,

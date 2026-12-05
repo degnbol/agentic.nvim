@@ -4,18 +4,16 @@ local Logger = require("agentic.utils.logger")
 --- @class agentic.AgentInstance
 local AgentInstance = {}
 
---- The client for attended sessions, and the one for unattended sessions
+--- The pi client; nil until the first `get_instance`.
 --- @private
---- @type table<"attended"|"unattended", agentic.AgentClient|nil>
-AgentInstance._instances = {}
+--- @type agentic.AgentClient|nil
+AgentInstance._client = nil
 
 --- The pi client, created on first use.
 --- @param on_ready fun(client: agentic.AgentClient)|nil Called when the client is ready
---- @param unattended boolean|nil Use the separate client whose sessions reject every tool call that would prompt
---- @return agentic.AgentClient|nil client Nil with a notify when that client cannot be configured
-function AgentInstance.get_instance(on_ready, unattended)
-    local key = unattended and "unattended" or "attended"
-    local client = AgentInstance._instances[key]
+--- @return agentic.AgentClient client
+function AgentInstance.get_instance(on_ready)
+    local client = AgentInstance._client
 
     if client then
         if on_ready then
@@ -24,43 +22,30 @@ function AgentInstance.get_instance(on_ready, unattended)
         return client
     end
 
+    Logger.debug("Creating new agent instance")
+
     local PiClient = require("agentic.pi.pi_client")
-    local config = Config.pi
-
-    if unattended then
-        local args, err = PiClient:unattended_args()
-        if not args then
-            Logger.notify(config.name .. ": " .. err, vim.log.levels.ERROR)
-            return nil
-        end
-        config = vim.deepcopy(config)
-        config.args = vim.list_extend(config.args or {}, args)
-    end
-
-    Logger.debug("Creating new agent instance: " .. key)
-
-    client = PiClient:new(config, on_ready)
+    client = PiClient:new(Config.pi, on_ready)
     client.provider_name = "pi"
-    AgentInstance._instances[key] = client
+    AgentInstance._client = client
 
     return client
 end
 
---- Cleanup all active instances and processes.
+--- Cleanup the active client and its processes.
 --- Called automatically on VimLeavePre (covers :q, :qa, :qa!, :cq),
---- SIGTERM, and SIGINT. Each process is killed with SIGTERM then SIGKILL,
---- and each usage-limit timer stops.
+--- SIGTERM, and SIGINT. Each session's process is killed with SIGTERM then
+--- SIGKILL, and the usage-limit timer stops.
 function AgentInstance:cleanup_all()
-    for _name, instance in pairs(self._instances) do
-        if instance then
-            instance.usage_limit:stop()
-            pcall(function()
-                instance:stop()
-            end)
-        end
+    local client = self._client
+    if client then
+        client.usage_limit:stop()
+        pcall(function()
+            client:stop()
+        end)
     end
 
-    self._instances = {}
+    self._client = nil
 end
 
 return AgentInstance

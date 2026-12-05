@@ -664,11 +664,11 @@ describe("ChatHistory", function()
                     text = "check this",
                     timestamp = 0,
                     provider_name = "p",
-                    author = "skeptic",
+                    author = "agent",
                 },
             }):prepend_history_messages(prompt)
             assert.same(
-                { { type = "text", text = "Skeptic: check this" } },
+                { { type = "text", text = "Agent: check this" } },
                 prompt
             )
         end)

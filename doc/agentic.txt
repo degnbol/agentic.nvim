@@ -47,8 +47,7 @@ CONTENTS                                                    *agentic-contents*
        9.6 Session info ................................ |agentic-info-panel|
        9.7 Child agents .............................. |agentic-child-agents|
        9.8 Tags ............................................... |agentic-tags|
-       9.9 Skeptic ......................................... |agentic-skeptic|
-       9.10 Plans ............................................ |agentic-plans|
+       9.9 Plans ............................................. |agentic-plans|
    10. Highlight groups ................................. |agentic-highlights|
    11. Autocmds ........................................... |agentic-autocmds|
    12. Integrations ................................... |agentic-integrations|
@@ -150,7 +149,6 @@ All options with defaults are in `lua/agentic/config_default.lua`.
                       ` hide_reverted = true, win_opts = {} }`
       `info`          `{ max_height = 10, win_opts = {} }`
       `todos`         `{ display = true, max_height = 10, win_opts = {} }`
-      `subagent`      `{ win_opts = {} }`
       `agents`        `{ auto_open = true, max_height = 10, win_opts = {} }`
 
     `activity.display` turns off the panel. `activity.hide_reverted`: see
@@ -550,7 +548,7 @@ Applied to all buffers in the widget (chat, prompt, panels).
     `<localLeader>I`   `toggle_info`           n       Toggle session info panel (|agentic-info-panel|)
     `<localLeader>A`   `toggle_agents`         n       Toggle agents panel (|agentic-agents-panel|)
     `<localLeader>a`   `toggle_follow`         n       Toggle follow (|agentic-follow|)
-    `<localLeader>G`   `goto_bottom`           n       Scroll chat and transcripts in the tabpage to bottom, keep focus
+    `<localLeader>G`   `goto_bottom`           n       Scroll the chat's windows in the tabpage to the bottom, keep focus
 
 Canned prompts live in `keymaps.prompts` (|agentic-config-keymaps-prompts|).
 
@@ -584,8 +582,6 @@ What the queue bindings dispatch, and when, is in |agentic-queue|.
     `a A i I o O gi gI p P`
              n       Run in the input (`to_input`)
 
-`[[` and `]]` also move between the rows of a transcript.
-
                                                                 *agentic-fork*
 `fork` opens a new chat that changes the turn at the cursor: it holds the
 conversation before the prompt at or above the cursor, and that prompt is
@@ -601,17 +597,17 @@ Each chat gets a link row to the other, holding the other chat's buffer
 name (|agentic-buffer-names|): the original above the changed prompt, the
 fork at its top.
 
-On `/skill` in the chat, the transcripts, the input and the todos, |gf|,
-|CTRL-W_f| and |CTRL-W_gf| open that skill's SKILL.md. On a diff row where
-they find no file, they open the edited file at that row's line. A count is
-ignored there.
+On `/skill` in the chat, the input and the todos, |gf|, |CTRL-W_f| and
+|CTRL-W_gf| open that skill's SKILL.md. On a diff row where they find no
+file, they open the edited file at that row's line. A count is ignored
+there.
 
 A `to_input` key moves to an input and runs there as typed, at the input's
-cursor, with its count, register and user mappings: from the chat, a panel
-or a transcript to the session's input. It uses the input's
-window in the current tabpage, else opens the input panel below the chat's
-window (|agentic-buffers|) when the current tabpage shows the chat, else
-opens one below the current window.
+cursor, with its count, register and user mappings: from the chat or a
+panel to the session's input. It uses the input's window in the current
+tabpage, else opens the input panel below the chat's window
+(|agentic-buffers|) when the current tabpage shows the chat, else opens one
+below the current window.
 
 ------------------------------------------------------------------------------
 6.4 PERMISSION KEYMAPS                            *agentic-keymaps-permission*
@@ -695,8 +691,6 @@ advertises them, and appear in slash-command completion.
     `/grant [path]`    Grant a path for auto-approval. A command of the
                        permission extension, which pi runs. See
                        |agentic-permissions-grant|.
-    `/skeptic [on|off]`
-                       Background claim checks. See |agentic-skeptic|.
 
 A command line dispatches as its own prompt; see |agentic-queue|.
 
@@ -831,11 +825,10 @@ mode verdict then applies, unless an `ask` rule matches. pi's
 `shellCommandPrefix` is checked with each command, as pi runs it. A
 prompted call shows `prompt-allow` or `prompt-reject`, or `prompt-cancel` when its prompt closed unanswered. A
 rejected call shows the text the agent got as its result. With no UI (pi's
-print and JSON modes) and in a background session (|agentic-skeptic|), a
-call that would prompt is rejected.
+print and JSON modes), a call that would prompt is rejected.
 
 A call that runs with input that differs from the approved input, or with
-no decision, is reported; a background session then stops.
+no decision, is reported.
 
 ------------------------------------------------------------------------------
 8.3 GRANTS                                         *agentic-permissions-grant*
@@ -929,8 +922,7 @@ scope replaces the bundled one, `runs` items add to the bundled ones, and
         repo registry, and reads of the source files its changes name.
         `plan_query` is `read`. The plan tools get these kinds only when
         they come from the plugin's `pi/` directory; else their kind is
-        `other`. In a background session `approvedKinds` is
-        ["read", "search"].
+        `other`.
     `defaultGrant`   string list (default: ["/tmp", "$TMPDIR", ".", "root"])
         Granted at session start. An entry that does not resolve is
         skipped.
@@ -952,9 +944,6 @@ lives as long as its chat buffer, which is listed.
     `:w` in the chat       Writes the history to the session file.
     `:bd` on the chat      Ends the session and wipes its buffers.
     `:e` / `:e!`           Re-renders the buffer from its session.
-    `:bd` on a transcript  Unloads and unlists it; its agent's output reloads it,
-                         and its agent's next run lists it again.
-    `:bw` on a transcript  Wipes it; its agent's output makes it again.
 
 The chat is 'modified' while its history is not yet written, and while a turn
 works. With no turn running, the session writes its history as it changes.
@@ -967,17 +956,14 @@ chat.
 
                                                        *agentic-buffer-names*
 Buffers are named after the chat id, `<cid>`, the name of the chat's
-session file, kept across a restart.
-`<skeptic key>` is 8 hex digits standing for the skeptic's session:
+session file, kept across a restart:
 
     Buffer                    Name ~
     Chat                      `agentic://<cid>`
     Panel                     `agentic://<cid>/<panel>`
-    Skeptic transcript        `agentic://<cid>/skeptic/<skeptic key>`
 
 |:edit|, |:split|, |:tabedit|, |gf|, |CTRL-W_f| and |CTRL-W_gf| on a name
-show that buffer, made again if it was wiped, except a skeptic transcript.
-On the name of a chat no
+show that buffer, made again if it was wiped. On the name of a chat no
 session holds, they resume the saved chat (|agentic-commands-resume|) in the
 window they open.
 
@@ -1017,9 +1003,9 @@ that ends there), on `goto_bottom`, or when a prompt is submitted. Prompts
 sent from the queue do not. Entering the window, e.g. by a click, and
 resizing it do not change its mode.
 
-A chat or transcript opens following. If the last window that showed it was
-in user control, it opens at the same position, in user control. A |CTRL-]|
-jump that opens it lands on the tag's row, in user control.
+A chat opens following. If the last window that showed it was in user
+control, it opens at the same position, in user control. A |CTRL-]| jump
+that opens it lands on the tag's row, in user control.
 
 While a permission prompt is active, a following window shows the prompting
 tool call instead: centred once, then up to its heading at the top as output
@@ -1201,46 +1187,7 @@ with a resumed session.
 a call that stops a background job, it jumps to that job's block.
 
 ------------------------------------------------------------------------------
-9.9 SKEPTIC                                                  *agentic-skeptic*
-
-After each turn that ends normally, skeptic agents on other models check the
-claims the main agent made in it, read-only. Claims a skeptic refutes with
-evidence go to the main agent as one prompt marked with the skeptic's sign,
-unless another skeptic shows with evidence that the refutation is wrong. A
-skeptic's prompt is not checked again. A stopped or failed turn is checked
-with the next turn that ends normally.
-
-Each skeptic has a transcript (|agentic-buffer-names|) holding its prose,
-thinking and tool calls.
-A skeptic agent whose provider disconnects is started again; one that fails
-to start is dropped, with a notify. With no skeptic agent left, the skeptic
-turns off.
-
-Requires:
-- `text_model.url`, for the model that extracts the claims.
-
-    `/skeptic`           Report whether the skeptic is on.
-    `/skeptic on|off`    Turn it on or off for the session.
-
-`skeptic` table:
-    `enabled`             boolean (default: false)
-        On in every new session.
-    `extractor`           table
-        `model` is the `text_model` model that extracts the claims.
-        `reasoning_effort` (default: "none") is sent as the request's
-        `reasoning_effort`; `false` leaves the field out of the request.
-    `skeptics`            table[]
-        One `{ model = "<provider>/<id>" }` per skeptic.
-    `turn_timeout_ms`     integer (default: 300000)
-        Per skeptic turn, and for a skeptic to start.
-    `max_refusals`        integer (default: 3)
-        Refusal prompts per skeptic prompt before a skeptic gives up.
-    `prompts`             table (default: `{}`)
-        Texts that replace the defaults in `lua/agentic/skeptic/prompts.lua`,
-        keyed `extract`, `verify`, `attack`, `deliver` or `refusal`.
-
-------------------------------------------------------------------------------
-9.10 PLANS                                                     *agentic-plans*
+9.9 PLANS                                                      *agentic-plans*
 
 With `pi.extensions = { "plans" }` (|agentic-config-pi|), each pi process
 gets two tools for plans of changes, kept as YAML files:
@@ -1385,12 +1332,11 @@ User AgenticBudgetChanged
 
 SNACKS.NVIM                                      *agentic-integrations-snacks*
 
-A snacks picker can open its choice in the window of the chat or a
-transcript.
+A snacks picker can open its choice in the chat's window.
 
-WARNING: after a snacks picker previews the chat or a transcript, the next
-window that shows it gets the global 'signcolumn' and 'winhighlight'. To
-limit that reset to file buffers, add this once snacks is loaded:
+WARNING: after a snacks picker previews the chat, the next window that
+shows it gets the global 'signcolumn' and 'winhighlight'. To limit that
+reset to file buffers, add this once snacks is loaded:
 >lua
     require("snacks.picker.core.preview")
     for _, autocmd in ipairs(vim.api.nvim_get_autocmds({

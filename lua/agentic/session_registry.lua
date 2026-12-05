@@ -1,9 +1,5 @@
 local Logger = require("agentic.utils.logger")
 local Config = require("agentic.config")
-local Listeners = require("agentic.utils.listeners")
-
---- Extension registration, not per-session state.
-local created = Listeners:new()
 
 --- @class agentic.SessionRegistry
 --- @field by_id table<integer, agentic.SessionManager> Live sessions by `SessionManager.id`. Removed only by `destroy`
@@ -47,7 +43,7 @@ end
 
 --- Create and register a new session, and activate it unless it is a child
 --- agent (`opts.parent_id`). Nil with a notify when the pi command is not
---- executable, else nil when creation fails.
+--- executable.
 --- @param opts agentic.SessionManager.Opts|nil
 --- @return agentic.SessionManager|nil
 function SessionRegistry.create(opts)
@@ -63,22 +59,12 @@ function SessionRegistry.create(opts)
     end
 
     local SessionManager = require("agentic.session_manager")
-    local session = SessionManager:new(opts) --[[@as agentic.SessionManager|nil]]
-    if session then
-        SessionRegistry.by_id[session.id] = session
-        if not session.parent_id then
-            SessionRegistry.set_active(session)
-        end
-        created:call(session)
+    local session = SessionManager:new(opts)
+    SessionRegistry.by_id[session.id] = session
+    if not session.parent_id then
+        SessionRegistry.set_active(session)
     end
     return session
-end
-
---- Run `listener` for each session `create` makes, after registration.
---- @param listener fun(session: agentic.SessionManager)
---- @return fun() unsubscribe
-function SessionRegistry.on_create(listener)
-    return created:add(listener)
 end
 
 --- `current()`, else `create()`.

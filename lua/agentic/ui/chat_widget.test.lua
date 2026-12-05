@@ -6,7 +6,6 @@ local Config = require("agentic.config")
 local Glyphs = require("agentic.glyphs")
 local Logger = require("agentic.utils.logger")
 local BufHelpers = require("agentic.utils.buf_helpers")
-local BufferNames = require("agentic.utils.buffer_names")
 local Renderer = require("agentic.ui.tool_call_renderer")
 
 describe("agentic.ui.ChatWidget", function()
@@ -1145,14 +1144,6 @@ describe("agentic.ui.ChatWidget", function()
             )
         end)
 
-        it("names a transcript's buffers by its kind and short key", function()
-            local sub = BufferNames.short_key("toolu_01abc")
-            assert.equal(
-                "agentic://c" .. last_owner_id .. "/skeptic/" .. sub .. "/input",
-                widget:buffer_name("toolu_01abc", "input", "skeptic")
-            )
-        end)
-
         it("names its buffers, and later ones, after a new key", function()
             widget:rename_buffers("sid-a")
             vim.cmd.bwipeout(buf_nrs.files)
@@ -1233,16 +1224,11 @@ describe("agentic.ui.ChatWidget", function()
             assert.is_false(vim.api.nvim_buf_is_valid(widget.buf_nrs.input))
         end)
 
-        it("marks the transcripts, and no other panel, as main", function()
-            local subagent = vim.api.nvim_create_buf(true, true)
-            widget:setup_panel_buf(subagent, "subagent")
-
+        it("marks the chat, and no other panel, as main", function()
             assert.is_true(vim.b[buf_nrs.agent].snacks_main)
-            assert.is_true(vim.b[subagent].snacks_main)
             for _, panel in ipairs({ "input", "info", "files" }) do
                 assert.is_nil(vim.b[buf_nrs[panel]].snacks_main)
             end
-            vim.api.nvim_buf_delete(subagent, { force = true })
         end)
 
         it("returns nil and makes no buffer after destroy", function()

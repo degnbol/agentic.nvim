@@ -651,11 +651,11 @@ describe("SessionResume", function()
 
             SessionResume.replay_messages(
                 writer --[[@as agentic.ui.MessageWriter]],
-                { { type = "user", text = "check", author = "skeptic" } },
+                { { type = "user", text = "check", author = "agent" } },
                 no_buffer
             )
 
-            assert.equal("skeptic", write_prompt_spy.calls[1][4])
+            assert.equal("agent", write_prompt_spy.calls[1][4])
         end)
 
         it("writes an agent note mid-turn", function()

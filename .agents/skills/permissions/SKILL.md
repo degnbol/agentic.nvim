@@ -36,8 +36,7 @@ pi tool_call
 pi tool_execution_end
   -> state.endEdit (an edit's lines count once it applied)
   -> its approved input (`approvedInput`: a bash call's command) changed, or
-     it ran with no decision:
-     notify; a background session shuts down
+     it ran with no decision: notify
 ```
 
 The gate contract (`GateCheck`, `GATE_CHANNEL`) is in the header of
@@ -61,8 +60,8 @@ verdict → prompt. A check that throws leaves the call undecided with an
 `error` cause and no auto mode verdict. An `ask` cause keeps it undecided.
 Under a shell the walk does not model (`shellMismatch`: `shellPath` not
 zsh) every shell call is undecided. A `shellCommandPrefix` is analysed with
-the command, as pi joins them (`withoutPrefix` maps the result back). With no UI
-or under `--agentic-background`, undecided is rejected (`withoutPrompt`).
+the command, as pi joins them (`withoutPrefix` maps the result back). With
+no UI, undecided is rejected (`withoutPrompt`).
 
 A tool of `BUNDLED_TOOLS` (`tools.ts`: the plan tools) takes its kind from
 that table only when `isBundled` (`index.ts`) finds its `sourceInfo.path`
@@ -140,7 +139,6 @@ copy.
 | Grep highlights (`GrepHighlights.for_command`) | `shell_facts.leaves` |
 | File activity (`_record_shell_ops`) | `shell_facts.effects` |
 | Unapproved highlight (`PermissionHighlight.apply`) | request `causes[].range` |
-| Background refusal prompt | rejected `causes` |
 
 ## Config
 

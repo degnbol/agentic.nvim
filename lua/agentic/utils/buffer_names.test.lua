@@ -7,9 +7,7 @@ describe("agentic.utils.BufferNames", function()
         local cases = {
             { key = "8e1f-uuid" },
             { key = "3" },
-            { key = "8e1f-uuid", kind = "subagent", sub_id = "toolu_01ab" },
             { key = "8e1f-uuid", part = "files" },
-            { key = "8e1f-uuid", kind = "skeptic", sub_id = "ses_def" },
         }
         for _, parts in ipairs(cases) do
             local name = BufferNames.format(parts)
@@ -31,21 +29,6 @@ describe("agentic.utils.BufferNames", function()
         end
     end)
 
-    it("puts the kind before the short key", function()
-        assert.equal(
-            "agentic://k/skeptic/s",
-            BufferNames.format({ key = "k", kind = "skeptic", sub_id = "s" })
-        )
-    end)
-
-    it("gives an id a short key of 8 hex digits, the same each time", function()
-        local key = BufferNames.short_key("toolu_01abc")
-        assert.truthy(key:match("^%x%x%x%x%x%x%x%x$"))
-        assert.equal(key:lower(), key)
-        assert.equal(key, BufferNames.short_key("toolu_01abc"))
-        assert.are_not.equal(key, BufferNames.short_key("toolu_01abd"))
-    end)
-
     it("refuses malformed names", function()
         for _, name in ipairs({
             "agentic://",
@@ -58,7 +41,7 @@ describe("agentic.utils.BufferNames", function()
             "agentic://k/subagent",
             "agentic://k/subagent/s/files",
             "agentic://k/subagent/s/input",
-            "agentic://k/skeptic/s/input",
+            "agentic://k/subagent/s",
             "agentic://k/other/s",
             "agentic://k/files/input",
             "other://k",

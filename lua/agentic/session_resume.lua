@@ -218,28 +218,19 @@ local function drop_placeholder(bufnr)
     end
 end
 
---- Whether `bufnr` is the live buffer of the name `parts` stand for. A
---- transcript is the only buffer under its name with a buffer-local
---- `BufReadCmd`.
+--- Whether `bufnr` is the live buffer of the name `parts` stand for.
 --- @param parts agentic.BufferNames.Parts
 --- @param bufnr integer
 --- @return boolean
 local function holds_name(parts, bufnr)
-    if parts.sub_id then
-        local readers = vim.api.nvim_get_autocmds({
-            event = "BufReadCmd",
-            buffer = bufnr,
-        })
-        return #readers > 0
-    end
     local session = SessionRegistry.session_for_key(parts.key)
     return session ~= nil and session:buf_of(parts.part) == bufnr
 end
 
 --- `BufReadCmd` of `agentic://*` names (`agentic.BufferNames`): show the
 --- buffer the name stands for in the window reading it. A live session shows
---- its buffer, made again when wiped, except a transcript; a closed
---- one is resumed when the name is its chat's. Notifies an error for a name
+--- its buffer, made again when wiped; a closed one is resumed when the name
+--- is its chat's. Notifies an error for a name
 --- that stands for no such buffer. Does nothing for a session buffer
 --- reloading after an unload (its own `BufReadCmd` refills it), and for a
 --- read in no window or the autocmd window (`bufload`).
@@ -254,11 +245,6 @@ function SessionResume.open_name(args)
     if winid == -1 or vim.fn.win_gettype(winid) == "autocmd" then
         return
     end
-    if parts.sub_id then
-        Logger.notify("No transcript: " .. args.match, vim.log.levels.ERROR)
-        return
-    end
-
     local session = SessionRegistry.session_for_key(parts.key)
     if session then
         local bufnr = session:open_buf(parts.part)

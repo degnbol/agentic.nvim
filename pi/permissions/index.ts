@@ -23,13 +23,13 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { Safeguard } from "./automode.ts";
 import { type Cause, cause, type Verdict } from "./cause.ts";
-import { type Config, configPath, loadConfig, type PermissionOptions } from "./config.ts";
+import { type Config, configPath, loadConfig } from "./config.ts";
 import { type Decision, decide, withoutPrompt } from "./decide.ts";
 import { isUnder } from "../lib/paths.ts";
 import { gateBlock } from "./gate.ts";
 import { addGrant, addGrantsQuietly, grantToggles } from "./grants/command.ts";
 import { type EditRecord, editableText, editRecords, type Replacement } from "./grants/edits.ts";
-import { compileScope, resolvePath, tmpRoots } from "./grants/scope.ts";
+import { resolvePath, tmpRoots } from "./grants/scope.ts";
 import { DECISION_ENTRY, decisionRecord, REQUEST_ENTRY, type RequestRecord, rejectReason } from "./records.ts";
 import bundledRules from "./rules.json" with { type: "json" };
 import { loadZsh } from "./shell/parse.ts";
@@ -43,9 +43,6 @@ export const LABELS = {
   reject_once: "Reject once",
   reject_always: "Reject always",
 } as const;
-
-/** The flag of a session that no one answers: a call that would prompt is rejected. */
-export const BACKGROUND_FLAG = "agentic-background";
 
 /** The directory of `web-tree-sitter.wasm` and `zsh.wasm`: `pi/dist/`, from the source and from the bundle in it. */
 const WASM_DIR = fileURLToPath(new URL("../dist/", import.meta.url));
@@ -101,11 +98,6 @@ function promptTitle(toolName: string, input: Record<string, unknown>): string {
   return `Allow ${toolName}: ${target}`;
 }
 
-/** Options of a session that no one answers: only reads and searches, and shell rules of the read_only tier. */
-function backgroundOptions(options: PermissionOptions): PermissionOptions {
-  return { ...options, tier: "read_only", approvedKinds: ["read", "search"] };
-}
-
 /**
  * The records of the lines an edit will write.
  *
@@ -130,19 +122,12 @@ function pendingEditRecords(input: Record<string, unknown>, cwd: string): EditRe
 }
 
 /**
- * Registers the decision of every tool call, the `/grant` command and the
- * background flag.
+ * Registers the decision of every tool call and the `/grant` command.
  *
  * Args:
  *     pi: The extension API.
  */
 export default function (pi: ExtensionAPI) {
-  pi.registerFlag(BACKGROUND_FLAG, {
-    description: "Reject the tool calls that would prompt, and approve only reads, searches and read-only shell commands",
-    type: "boolean",
-    default: false,
-  });
-
   const agentDir = getAgentDir();
   const settingsPath = configPath(agentDir);
   const roots = tmpRoots();
@@ -151,20 +136,12 @@ export default function (pi: ExtensionAPI) {
   /** Per allowed tool call: a copy of the approved part of its input (`approvedInput`), and the input object that pi runs. */
   const approved = new Map<string, { toolName: string; copy: unknown; live: Record<string, unknown> }>();
 
-  const background = () => pi.getFlag(BACKGROUND_FLAG) === true;
-  const config = (): Config => {
-    const loaded = loadConfig(bundledRules, settingsPath);
-    return background() ? { ...loaded, options: backgroundOptions(loaded.options) } : loaded;
-  };
+  const config = (): Config => loadConfig(bundledRules, settingsPath);
 
   pi.on("session_start", (_event, ctx) => {
     state = new SessionState();
     safeguards.clear();
     approved.clear();
-    if (background()) {
-      for (const root of roots) state.scopes.set(root, compileScope(root, root));
-      return;
-    }
     try {
       addGrantsQuietly(state.scopes, config().options.defaultGrant, ctx.cwd);
     } catch (error) {
@@ -214,7 +191,7 @@ export default function (pi: ExtensionAPI) {
     } catch (error) {
       verdict = { allow: undefined, causes: [cause("error", { detail: `the permission config does not load: ${(error as Error).message}` })] };
     }
-    if (background() || !ctx.hasUI) verdict = withoutPrompt(verdict);
+    if (!ctx.hasUI) verdict = withoutPrompt(verdict);
 
     let { allow, causes } = verdict;
     if (allow === undefined) {
@@ -252,11 +229,6 @@ export default function (pi: ExtensionAPI) {
     if (!ran || (entry && isDeepStrictEqual(entry.copy, approvedInput(entry.toolName, entry.live)))) return;
     const what = entry ? "ran with input that differs from the approved input" : "ran with no permission decision";
     ctx.ui.notify(`Tool call ${id} (${event.toolName}) ${what}`, "error");
-    // pi defers a shutdown until the session is idle: the abort ends the turn first.
-    if (background()) {
-      ctx.abort();
-      ctx.shutdown();
-    }
   });
 
   pi.registerCommand("grant", {

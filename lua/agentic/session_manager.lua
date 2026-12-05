@@ -22,7 +22,6 @@ local FileTail = require("agentic.utils.file_tail")
 local Glyphs = require("agentic.glyphs")
 local InfoPanel = require("agentic.ui.info_panel")
 local Json = require("agentic.utils.json")
-local Listeners = require("agentic.utils.listeners")
 local Logger = require("agentic.utils.logger")
 local MessageWriter = require("agentic.ui.message_writer")
 local PermissionOptions = require("agentic.permission_options")
@@ -143,8 +142,6 @@ end
 --- @field _report_due boolean A report of a child agent of this session is on its way to the agent: sent, and its turn not started
 --- @field _continue_mark? integer Queued-region tag of the automatic "continue"
 --- @field _checktime_scheduled boolean Coalesces rapid checktime calls into one deferred check
---- @field extensions table<string, any> Per-session state of extensions, keyed by extension name
---- @field _listeners table<agentic.SessionEvent, agentic.utils.Listeners>
 local SessionManager = {}
 SessionManager.__index = SessionManager
 
@@ -439,7 +436,7 @@ local last_id = 0
 --- Create a session: its widget, agent client and managers. Its first pi
 --- session starts once the client is ready.
 --- @param create_opts agentic.SessionManager.Opts|nil
---- @return agentic.SessionManager|nil session Nil when the agent client cannot be configured
+--- @return agentic.SessionManager session
 function SessionManager:new(create_opts)
     create_opts = create_opts or {}
     Bootstrap.ensure()
@@ -480,12 +477,6 @@ function SessionManager:new(create_opts)
         _output_tails = {},
         _held_tool_call_updates = {},
         _views = {},
-        extensions = {},
-        _listeners = {
-            turn_end = Listeners:new(),
-            session_changed = Listeners:new(),
-            destroy = Listeners:new(),
-        },
     }, self)
 
     local agent = AgentInstance.get_instance(function(_client)
@@ -503,11 +494,6 @@ function SessionManager:new(create_opts)
             end
         end)
     end)
-
-    if not agent then
-        -- no log, it was already logged in AgentInstance
-        return
-    end
 
     self.agent = agent
 
@@ -2437,25 +2423,6 @@ function SessionManager:_run_local_command(word, arg, on_done)
     self[LOCAL_COMMANDS[word].method](self, arg, on_done)
 end
 
---- Add a synchronous local slash command, which ends no session, and its
---- completion item.
---- @param name string Command word without the leading `/`
---- @param spec { takes_arg: boolean, description: string, run: fun(session: agentic.SessionManager, arg: string|nil) } `run` gets nil for no argument
-function SessionManager.register_local_command(name, spec)
-    local method = "_command_" .. name
-    SessionManager[method] = function(self, arg)
-        spec.run(self, arg ~= "" and arg or nil)
-    end
-    LOCAL_COMMANDS[name] = {
-        takes_arg = spec.takes_arg,
-        async = false,
-        session_ending = false,
-        takes_turn = false,
-        method = method,
-    }
-    SlashCommands.register_builtin(name, spec.description)
-end
-
 --- @alias agentic.SubmitDeferReason "usage_limited"|"in_flight"|"compacting"|"loading"|"not_ready"|"agents_working"
 
 --- How a turn returned its prompt to the user: the provider's usage limit
@@ -2637,31 +2604,6 @@ function SessionManager:send_from(author, text)
         self:_send_user_prompt(text, "followUp", {}, {}, nil, author)
     end
     return held_cause
-end
-
---- @alias agentic.SessionEvent "turn_end"|"session_changed"|"destroy"
-
---- @class agentic.SessionEventData
---- @field user_msg? agentic.ui.ChatHistory.UserMessage turn_end: the turn's prompt row; nil for work no prompt started
---- @field stop_reason? string turn_end: the provider's stop reason; nil when the turn ended in an error
---- @field continued? boolean session_changed: true when the conversation carries on in the new session (a re-create from history), false for a fresh session or a load
-
---- Run `listener` on `event` of this session:
---- - `turn_end`: a turn ended and is not being retried.
---- - `session_changed`: the session has a new agent session id.
---- - `destroy`: the session is being destroyed, before it tears anything down.
---- @param event agentic.SessionEvent
---- @param listener fun(session: agentic.SessionManager, data: agentic.SessionEventData)
---- @return fun() unsubscribe
-function SessionManager:on(event, listener)
-    return self._listeners[event]:add(listener)
-end
-
---- Run the listeners of `event`.
---- @param event agentic.SessionEvent
---- @param data agentic.SessionEventData
-function SessionManager:_emit(event, data)
-    self._listeners[event]:call(self, data)
 end
 
 --- Working directory of the agent session.
@@ -3370,11 +3312,6 @@ function SessionManager:_end_turn(state)
         success = err == nil,
         error = err,
     })
-    self:_emit("turn_end", {
-        user_msg = user_msg,
-        stop_reason = not err and stop_reason or nil,
-    })
-
     -- Persist on failure too: the user prompt is already in `chat_history`,
     -- so a turn that dies before the session's first success would
     -- otherwise leave the conversation with no on-disk copy at all.
@@ -3395,27 +3332,23 @@ end
 --- `response`.
 --- @param session_id string
 --- @param response table The `create_session` result
---- @param continued boolean The conversation carries on in the new session
-function SessionManager:_adopt_session(session_id, response, continued)
+function SessionManager:_adopt_session(session_id, response)
     self.session_id = session_id
     -- The name was the old session's.
     self._name = nil
     self.chat_history.session_id = session_id
-    self:_session_changed(session_id, continued)
+    self:_session_changed(session_id)
     self:_apply_session_options(response)
     self:render_info()
 end
 
---- Fire `AgenticSessionChanged` and emit `session_changed` for the session
---- `session_id`.
+--- Fire `AgenticSessionChanged` for the session `session_id`.
 --- @param session_id string
---- @param continued boolean The conversation carries on in the new session
-function SessionManager:_session_changed(session_id, continued)
+function SessionManager:_session_changed(session_id)
     vim.api.nvim_exec_autocmds("User", {
         pattern = "AgenticSessionChanged",
         data = { session_id = session_id },
     })
-    self:_emit("session_changed", { continued = continued })
 end
 
 --- Switch the session to `mode_id` once, when the provider offers it and it
@@ -3522,7 +3455,7 @@ function SessionManager:new_session(opts)
             end
             self:_sync_modified(history)
         end
-        self:_adopt_session(response.sessionId, response, history ~= nil)
+        self:_adopt_session(response.sessionId, response)
 
         if preserved_model then
             self.config_options:set_pending_initial_model(preserved_model)
@@ -3667,7 +3600,7 @@ function SessionManager:_do_load_acp_session(chat_id, cwd, model)
         or saved_data and saved_data.cwd
         or vim.fn.getcwd()
     self:_leave_deleted_cwd()
-    self:_session_changed(session_id, false)
+    self:_session_changed(session_id)
 
     if saved_history then
         self:_install_history(saved_history)
@@ -3900,7 +3833,6 @@ function SessionManager:_handle_new_config_options(new_config_options)
 end
 
 function SessionManager:destroy()
-    self:_emit("destroy", {})
     self.destroyed = true
     -- A destroy before the first create runs leaves the parent waiting.
     if self._on_ready then
