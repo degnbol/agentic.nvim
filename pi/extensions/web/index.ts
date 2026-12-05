@@ -1,0 +1,104 @@
+// The `web_search` and `web_fetch` tools. Settings: `web.contactEmail`, the
+// contact address sent to NCBI, Unpaywall and OpenAlex; `web.zoteroDir`, the
+// Zotero data directory that web_fetch reads papers from first (default
+// ~/Documents/zotero); `web.convertTimeout`, the time limit in seconds of
+// web_fetch's pdftotext and tables.py conversions to markdown (default 60).
+import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import Type from "typebox";
+import { expandHome } from "../../lib/paths.ts";
+import { resultText, webFetch } from "./fetch.ts";
+import { loadQuery, type Query, webSearch } from "./search.ts";
+
+const DIR = "/tmp/pi-web";
+
+const SearchParams = Type.Object({
+  query: Type.String({ description: "The search query." }),
+  allowed_domains: Type.Optional(Type.Array(Type.String(), { description: "Only results from these domains." })),
+  blocked_domains: Type.Optional(Type.Array(Type.String(), { description: "No results from these domains." })),
+});
+
+const FetchParams = Type.Object({
+  url: Type.String({ description: "A URL; a paper's DOI, PMID or PMCID; or a local file: an absolute or ~/ path, or a file:// URL." }),
+});
+
+const text = (value: string) => ({ content: [{ type: "text" as const, text: value }], details: undefined });
+
+/** Returns the `web.contactEmail` setting, undefined when unset. */
+function contactEmail(pi: ExtensionAPI): string | undefined {
+  const email = (pi.getSettings() as { web?: { contactEmail?: unknown } }).web?.contactEmail;
+  if (email !== undefined && (typeof email !== "string" || !email.includes("@"))) throw new Error("Settings: web.contactEmail must be an email address.");
+  return email;
+}
+
+/** Returns the `web.convertTimeout` setting (seconds, default 60) in milliseconds. Throws when it is not a positive number. */
+function convertTimeoutMs(pi: ExtensionAPI): number {
+  const seconds = (pi.getSettings() as { web?: { convertTimeout?: unknown } }).web?.convertTimeout ?? 60;
+  if (typeof seconds !== "number" || !(seconds > 0)) throw new Error("Settings: web.convertTimeout must be a positive number of seconds.");
+  return seconds * 1000;
+}
+
+/**
+ * Returns the `web.zoteroDir` setting, else ~/Documents/zotero, with `~/`
+ * expanded; undefined when it holds no zotero.sqlite. Throws when the
+ * setting is not a string.
+ */
+function zoteroDir(pi: ExtensionAPI): string | undefined {
+  const setting = (pi.getSettings() as { web?: { zoteroDir?: unknown } }).web?.zoteroDir ?? "~/Documents/zotero";
+  if (typeof setting !== "string") throw new Error("Settings: web.zoteroDir must be a path.");
+  const dir = expandHome(setting);
+  return existsSync(join(dir, "zotero.sqlite")) ? dir : undefined;
+}
+
+export default async function (pi: ExtensionAPI) {
+  let query: Query | undefined;
+  let problem = "it needs a global pi-claude-bridge install (pi install npm:pi-claude-bridge)";
+  try {
+    query = await loadQuery(getAgentDir());
+  } catch (error) {
+    problem = `the Agent SDK of pi-claude-bridge does not load: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  if (query === undefined) {
+    let notified = false;
+    pi.on("session_start", (_event, ctx) => {
+      if (notified) return;
+      notified = true;
+      ctx.ui.notify(`web: web_search is off; ${problem}.`, "warning");
+    });
+  } else {
+    pi.registerTool({
+      name: "web_search",
+      label: "Web search",
+      description: "Search the web (Claude Code's WebSearch). Returns the result links (title and URL) and a short summary of the results.",
+      promptSnippet: "Search the web: result links and a short summary",
+      parameters: SearchParams,
+      async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+        return text(await webSearch(query, params, ctx.cwd, signal));
+      },
+    });
+  }
+
+  pi.registerTool({
+    name: "web_fetch",
+    label: "Web fetch",
+    description:
+      "Fetch a web page, paper or file into /tmp/pi-web/: the original file, and a markdown version when a converter exists. " +
+      "Returns both paths and sizes, the file type, the title, an outline with line numbers for long files, and the start. " +
+      "Converts HTML, PDF, spreadsheets (one table per sheet), docx and zip entry lists; text is its own markdown; other binary files are saved only. " +
+      "A local file (absolute or ~/ path, file:// URL) is converted in place, not copied. " +
+      "Blocked pages are retried with browser TLS impersonation, then a headless browser. " +
+      "A paper in the user's Zotero library (by DOI, PMID, PMCID or URL) is read from its file there, with the user's annotations at the end. " +
+      "For another paper (DOI, PMID, PMCID or a paywalled publisher URL) it reads a legal open-access copy: PMC first (XML with PMID and DOI), else one found by Unpaywall or OpenAlex. " +
+      "The result states which copy was read (published version, accepted manuscript or preprint). " +
+      "For a paper, the result lists its supplementary files (Zotero attachments, PMC, figshare, links on the web page); fetch each one with web_fetch. " +
+      "PDF text has a line `<!-- page N -->` before each page. Wikipedia URLs work.",
+    promptSnippet: "Fetch a web page, paper or file into /tmp: original file and markdown; read parts of it with read",
+    promptGuidelines: ["Use web_fetch, then read on its file, to quote a page or paper verbatim with line locations."],
+    parameters: FetchParams,
+    async execute(_toolCallId, params, signal) {
+      const options = { email: contactEmail(pi), dir: DIR, zoteroDir: zoteroDir(pi), convertMs: convertTimeoutMs(pi), signal };
+      return text(resultText(await webFetch(params.url, options)));
+    },
+  });
+}

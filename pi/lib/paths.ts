@@ -34,6 +34,29 @@ export function canonical(path: string): string {
   return join(realpathSync(head), ...tail);
 }
 
+/**
+ * Returns the root of the git work tree that holds `dir`: the nearest
+ * ancestor, `dir` included, with a `.git` entry (a directory, or a file in a
+ * worktree or submodule).
+ *
+ * Args:
+ *     dir: An absolute directory.
+ *
+ * Returns:
+ *     The root, or undefined outside a work tree.
+ */
+export function gitRoot(dir: string): string | undefined {
+  for (let at = dir; ; at = dirname(at)) {
+    if (existsSync(join(at, ".git"))) return at;
+    if (dirname(at) === at) return undefined;
+  }
+}
+
+/** Whether the canonical `path` is under /tmp. */
+export function isUnderTmp(path: string): boolean {
+  return /^\/(private\/)?tmp\//.test(path);
+}
+
 /** Whether `path` is `dir` or inside it. Both are absolute and canonical. */
 export function isUnder(path: string, dir: string): boolean {
   return path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);

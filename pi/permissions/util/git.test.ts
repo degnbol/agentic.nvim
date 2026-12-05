@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { diffHunks, findGitRoot, isTracked } from "./git.ts";
+import { diffHunks, isTracked } from "./git.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "git-test-")));
 after(() => rmSync(root, { recursive: true }));
@@ -14,11 +14,6 @@ mkdirSync(join(root, "sub"));
 writeFileSync(join(root, "sub/a.txt"), "1\n2\n3\n4\n5\n");
 git("add", "sub/a.txt");
 git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a");
-
-test("findGitRoot gives the nearest directory with .git", () => {
-  assert.equal(findGitRoot(join(root, "sub/a.txt")), root);
-  assert.equal(findGitRoot("/"), undefined);
-});
 
 test("isTracked reads the index again after it changes", async () => {
   const b = join(root, "b.txt");

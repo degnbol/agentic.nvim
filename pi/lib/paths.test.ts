@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { git, makeRepo } from "../test/git-fixture.ts";
-import { fileIndex, gitRoots, repoName, resolvePath } from "./paths.ts";
+import { fileIndex, gitRoot, gitRoots, repoName, resolvePath } from "./paths.ts";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "paths-")));
 after(() => rmSync(tmp, { recursive: true }));
@@ -14,6 +14,11 @@ const repo = join(tmp, "repo");
 makeRepo(repo, { "lua/agentic/init.lua": "", "lua/other/init.lua": "", "lua/agentic/ui.lua": "", "top.lua": "", ".gitignore": "ignored.lua\n" });
 writeFileSync(join(repo, "untracked.lua"), "");
 writeFileSync(join(repo, "ignored.lua"), "");
+
+test("gitRoot gives the nearest directory with .git", () => {
+  assert.equal(gitRoot(join(repo, "lua/agentic")), repo);
+  assert.equal(gitRoot("/"), undefined);
+});
 
 describe("fileIndex", () => {
   test("lists tracked and untracked files, not ignored ones", async () => {

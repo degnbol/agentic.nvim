@@ -78,6 +78,33 @@ require("agentic").setup({
 
 All options with defaults: [`lua/agentic/config_default.lua`](lua/agentic/config_default.lua).
 
+## pi package (optional)
+
+`pi/` is also a pi package: extensions that work in any pi process,
+with or without Neovim. Each one's header comment in `pi/extensions/<name>/index.ts` says what it does.
+
+| Extension | Adds | Settings |
+|---|---|---|
+| `cache-miss` | A warning when a response misses the prompt cache | |
+| `doc-hints` | Pointers to doc files whose triggers match, and a block on edits until a required doc is read | `docHints.roots`, `injection.*` |
+| `extra-usage` | A stop on requests that Anthropic would bill to Extra Usage | |
+| `guards` | ast-grep rule findings on edited and written files | `guards.astGrepConfigs` |
+| `inject` | The `@path` and !`cmd` inclusions of a markdown file, on a read of it, and a block on edits that add a `@path` that includes nothing or too much | `injection.trustedDirs`, `injection.fileLimit`, `injection.totalLimit` |
+| `lsp` | The `lsp` tool, over the servers of `$XDG_CONFIG_HOME/lsp/servers.json` | |
+| `web` | The `web_fetch` and `web_search` tools | `web.contactEmail`, `web.zoteroDir`, `web.convertTimeout` |
+
+To install:
+
+1. Run `make pi-extensions`. It installs the npm dependencies, the Python dependencies of `web`, and Playwright's headless Chromium.
+2. Add the path of `pi/` to `packages` in pi's `settings.json`. A relative path is relative to the settings file.
+3. Install the system tools: `uv`, poppler (`pdftotext`, `pdfinfo`) for `web`, and `ast-grep` for `guards`.
+
+`web_search` needs a global [pi-claude-bridge](https://github.com/elidickinson/pi-claude-bridge) install (`pi install npm:pi-claude-bridge`). Without it, `web_search` is not registered.
+
+`guards.astGrepConfigs` lists `sgconfig.yml` paths, absolute or `~/`. With no paths, `guards` does nothing. In a rule's `metadata`, two keys limit the files the rule applies to:
+- `when: { shebang: <regex>, files: [<glob>] }`: the rule applies when line 1 is a shebang that the regex matches, or when the file name matches a glob.
+- `skipPaths: [<glob>]`: the rule does not apply to files whose canonical path (symlinks resolved) matches a glob.
+
 ## Documentation
 
 Full reference: `:help agentic.txt`

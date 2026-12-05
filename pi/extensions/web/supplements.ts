@@ -1,0 +1,280 @@
+// The supplementary files of a paper, from its Zotero attachments, PMC (the
+// JATS XML and the PMC Cloud bucket pmc-oa-opendata), figshare (where ACS,
+// Taylor & Francis and other publishers deposit them) and the links of a
+// fetched web page. They are listed, not read.
+import { basename } from "node:path";
+import { DOMParser, parseHTML } from "linkedom";
+import { withTimeout } from "../../lib/signals.ts";
+import { urlFileName } from "./filenames.ts";
+import { REQUEST_MS } from "./ladder.ts";
+import { convertIds, fetchJson, isSupplementUrl, type PaperIds, pmcXml } from "./papers.ts";
+import type { LibraryFile } from "./zotero.ts";
+
+/** A supplementary file of a paper. */
+export interface Supplement {
+  /** The file name. The URL when the URL has no file name. */
+  name: string;
+  /** The URL or file path of the file. */
+  target: string;
+  /** The label, caption or link text. */
+  label?: string;
+  /** The MIME type. */
+  type?: string;
+  /** The size in bytes. */
+  size?: number;
+  /** The name of the licence. */
+  license?: string;
+  /** Where the file was listed. */
+  source: "Zotero attachment" | "PMC" | "figshare" | "web page";
+  /** Set when `target` often gives a bot challenge instead of the file. */
+  mayBeBlocked?: boolean;
+}
+
+const FIGSHARE = "https://api.figshare.com/v2";
+const PMC_BUCKET = "https://pmc-oa-opendata.s3.amazonaws.com";
+const CAPTION_CHARS = 120;
+
+const squash = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
+
+/**
+ * Returns the supplementary files of a paper on figshare: the files of the
+ * figshare items whose `resource_doi` is the DOI, without link-only files.
+ *
+ * Args:
+ *     doi: The DOI of the paper.
+ *     signal: Aborts the requests.
+ *
+ * Raises:
+ *     Error: An HTTP error status other than 404.
+ */
+export async function figshareSupplements(doi: string, signal?: AbortSignal): Promise<Supplement[]> {
+  type Result = { id: number; resource_doi?: string | null };
+  type File = { name: string; size?: number; is_link_only?: boolean; download_url: string; mimetype?: string };
+  type Article = { files?: File[]; license?: { name?: string } };
+  const results = ((await fetchJson(`${FIGSHARE}/articles/search`, { signal, body: { resource_doi: doi, page_size: 100 } })) ?? []) as Result[];
+  const ids = results.filter((result) => result.resource_doi?.toLowerCase() === doi.toLowerCase()).map((result) => result.id);
+  const articles = (await Promise.all(ids.map((id) => fetchJson(`${FIGSHARE}/articles/${id}`, { signal })))) as (Article | undefined)[];
+  return articles.flatMap((article) =>
+    (article?.files ?? [])
+      .filter((file) => !file.is_link_only)
+      .map((file) => ({
+        name: file.name,
+        target: file.download_url,
+        ...(file.mimetype ? { type: file.mimetype } : {}),
+        ...(file.size !== undefined ? { size: file.size } : {}),
+        ...(article?.license?.name ? { license: article.license.name } : {}),
+        source: "figshare" as const,
+      })),
+  );
+}
+
+/**
+ * Returns the supplementary material of a JATS article.
+ *
+ * Args:
+ *     xml: The JATS XML.
+ *
+ * Returns:
+ *     For each `supplementary-material` element with a file: `href`, the
+ *     `xlink:href` of its `media` element, else its own; `label`; `caption`,
+ *     the caption title, else the caption text, shortened to CAPTION_CHARS
+ *     characters at a word boundary with ` …`.
+ */
+export function jatsSupplements(xml: string): { href: string; label?: string; caption?: string }[] {
+  const document = new DOMParser().parseFromString(xml, "text/xml");
+  return [...document.querySelectorAll("supplementary-material")].flatMap((element) => {
+    const href = element.querySelector("media")?.getAttribute("xlink:href") ?? element.getAttribute("xlink:href");
+    if (!href) return [];
+    const label = squash(element.querySelector("label")?.textContent);
+    const captionElement = element.querySelector("caption");
+    const text = squash(captionElement?.querySelector("title")?.textContent) || squash(captionElement?.textContent);
+    const caption = text.length > CAPTION_CHARS ? `${text.slice(0, CAPTION_CHARS).replace(/\s+\S*$/, "")} …` : text;
+    return [{ href, ...(label ? { label } : {}), ...(caption ? { caption } : {}) }];
+  });
+}
+
+/**
+ * Returns the sizes in bytes of the objects of the PMC Cloud bucket under
+ * the versions of a PMC article, by key (`<PMCID>.<version>/<file>`). The listing holds at most
+ * 1000 objects.
+ *
+ * Raises:
+ *     Error: An HTTP error status.
+ */
+async function bucketObjects(pmcid: string, signal?: AbortSignal): Promise<Map<string, number>> {
+  const response = await fetch(`${PMC_BUCKET}/?list-type=2&prefix=${pmcid}.`, { signal: withTimeout(signal, REQUEST_MS) });
+  if (!response.ok) throw new Error(`PMC Cloud bucket: HTTP ${response.status}`);
+  const document = new DOMParser().parseFromString(await response.text(), "text/xml");
+  return new Map([...document.querySelectorAll("Contents")].map((object) => [squash(object.querySelector("Key")?.textContent), Number(object.querySelector("Size")?.textContent)]));
+}
+
+/**
+ * Returns the supplementary files of a PMC article: the supplementary
+ * material of its JATS XML, at the PMC Cloud bucket (pmc-oa-opendata) under
+ * the version of the XML (`pmcid-ver`), else under the highest version
+ * there. A file that is not in the bucket, or all files when the bucket
+ * listing fails, gets its URL on the PMC site, which often gives a bot
+ * challenge or HTTP 404.
+ *
+ * Args:
+ *     pmcid: The PMCID, `PMC` and digits.
+ *     jats: The JATS XML of the article. Undefined fetches it from
+ *         E-utilities.
+ *     options: `email`, the contact address for NCBI; `signal`, aborts the
+ *         requests.
+ *
+ * Returns:
+ *     `supplements`, the files; `notes`, the failed bucket listing.
+ *
+ * Raises:
+ *     Error: An HTTP error status of E-utilities.
+ *     The abort reason of `signal`, when it aborts.
+ */
+export async function pmcSupplements(
+  pmcid: string,
+  jats: string | undefined,
+  options: { email?: string; signal?: AbortSignal },
+): Promise<{ supplements: Supplement[]; notes: string[] }> {
+  const { email, signal } = options;
+  const xml = jats ?? (await pmcXml(pmcid, email, signal));
+  const entries = jatsSupplements(xml);
+  if (!entries.length) return { supplements: [], notes: [] };
+  const notes: string[] = [];
+  const objects = await bucketObjects(pmcid, signal).catch((error: Error) => {
+    signal?.throwIfAborted();
+    notes.push(`PMC Cloud bucket listing failed, so the PMC supplements have their PMC site URLs: ${error.message}`);
+    return new Map<string, number>();
+  });
+  const versioned = squash(new DOMParser().parseFromString(xml, "text/xml").querySelector('article-meta article-id[pub-id-type="pmcid-ver"]')?.textContent);
+  const versions = [...new Set([...objects.keys()].map((key) => key.split("/")[0]))];
+  const highest = versions.toSorted((a, b) => Number(b.split(".")[1]) - Number(a.split(".")[1]))[0];
+  const version = versions.includes(versioned) ? versioned : highest;
+  const supplements = entries.map(({ href, label, caption }) => {
+    const key = `${version}/${href}`;
+    const size = version ? objects.get(key) : undefined;
+    const description = [label, caption].filter(Boolean).join(": ");
+    const where = size === undefined ? { target: `https://pmc.ncbi.nlm.nih.gov/articles/${pmcid}/bin/${href}`, mayBeBlocked: true } : { target: `${PMC_BUCKET}/${key}`, size };
+    return { name: basename(href), ...where, ...(description ? { label: description } : {}), source: "PMC" as const };
+  });
+  return { supplements, notes };
+}
+
+/**
+ * Returns the file name of a supplement URL: its `file` query parameter
+ * (Wiley), else its file name (see `urlFileName`), else the URL.
+ */
+export function supplementName(url: string): string {
+  return new URL(url).searchParams.get("file") || urlFileName(url) || url;
+}
+
+/**
+ * Returns the supplementary files that a web page links to: the links that
+ * `isSupplementUrl` accepts, resolved against the page's `<base>`, else its
+ * URL, without duplicates.
+ *
+ * Args:
+ *     html: The page HTML.
+ *     url: The URL of the page.
+ *
+ * Returns:
+ *     The files, with the link text as label, in page order.
+ */
+export function pageSupplements(html: string, url: string): Supplement[] {
+  const { document } = parseHTML(html);
+  const baseHref = document.querySelector("base[href]")?.getAttribute("href");
+  const base = baseHref && URL.canParse(baseHref, url) ? new URL(baseHref, url).href : url;
+  const supplements = new Map<string, Supplement>();
+  for (const link of document.querySelectorAll("a[href]")) {
+    const href = link.getAttribute("href")!;
+    if (!URL.canParse(href, base)) continue;
+    const target = new URL(href, base).href.replace(/#.*/, "");
+    if (supplements.has(target) || !isSupplementUrl(target)) continue;
+    const label = squash(link.textContent);
+    supplements.set(target, { name: supplementName(target), target, ...(label ? { label } : {}), source: "web page" });
+  }
+  return [...supplements.values()];
+}
+
+/** Returns a Zotero attachment as a supplement. */
+const zoteroSupplement = (file: LibraryFile): Supplement => ({
+  name: basename(file.path),
+  target: file.path,
+  ...(file.title ? { label: file.title } : {}),
+  ...(file.contentType ? { type: file.contentType } : {}),
+  source: "Zotero attachment",
+});
+
+/**
+ * Returns the supplementary files of a paper from, in this order, its
+ * Zotero attachments, PMC, figshare and the links of a fetched web page.
+ * A file name (ignoring case) listed by an
+ * earlier source is left out of later ones. Without a PMCID but with a DOI,
+ * NCBI's ID converter gives the PMCID.
+ *
+ * Args:
+ *     ids: The identifiers of the paper. PMC needs the PMCID and figshare
+ *         the DOI.
+ *     sources: `attachments`, the stored attachments of the paper's Zotero
+ *         item; `html` and `pageUrl`, a fetched web page of the paper;
+ *         `jats`, the JATS XML of its PMC article.
+ *     options: `email`, the contact address for NCBI; `signal`, aborts the
+ *         lookups.
+ *
+ * Returns:
+ *     `supplements`, the files; `notes`, the failed lookups.
+ *
+ * Raises:
+ *     The abort reason of `signal`, when it aborts.
+ */
+export async function listSupplements(
+  ids: PaperIds,
+  sources: { attachments?: LibraryFile[]; html?: string; pageUrl?: string; jats?: string },
+  options: { email?: string; signal?: AbortSignal },
+): Promise<{ supplements: Supplement[]; notes: string[] }> {
+  const { email, signal } = options;
+  const notes: string[] = [];
+  const { doi } = ids;
+  const pmcid =
+    ids.pmcid ??
+    (doi
+      ? (
+          await convertIds(doi, email, signal).catch((error: Error) => {
+            signal?.throwIfAborted();
+            notes.push(`NCBI ID converter failed, so PMC was not searched for supplements: ${error.message}`);
+            return {} as PaperIds;
+          })
+        ).pmcid
+      : undefined);
+  const { attachments, html, pageUrl, jats } = sources;
+  const lookups: [string, () => Supplement[] | Promise<Supplement[]>][] = [
+    ["Zotero", () => (attachments ?? []).map(zoteroSupplement)],
+    [
+      "PMC",
+      async () => {
+        if (!pmcid) return [];
+        const pmc = await pmcSupplements(pmcid, jats, options);
+        notes.push(...pmc.notes);
+        return pmc.supplements;
+      },
+    ],
+    ["figshare", () => (doi ? figshareSupplements(doi, signal) : [])],
+    ["Web page", () => (html && pageUrl ? pageSupplements(html, pageUrl) : [])],
+  ];
+  const settled = await Promise.allSettled(lookups.map(async ([, list]) => list()));
+  signal?.throwIfAborted();
+  const names = new Set<string>();
+  const supplements: Supplement[] = [];
+  for (const [i, result] of settled.entries()) {
+    if (result.status === "rejected") {
+      notes.push(`${lookups[i][0]} supplement lookup failed: ${(result.reason as Error).message}`);
+      continue;
+    }
+    for (const supplement of result.value) {
+      const name = supplement.name.toLowerCase();
+      if (names.has(name)) continue;
+      names.add(name);
+      supplements.push(supplement);
+    }
+  }
+  return { supplements, notes };
+}

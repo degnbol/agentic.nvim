@@ -1,7 +1,8 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { type Cause, cause } from "../cause.ts";
-import { diffHunks, findGitRoot, isTracked } from "../util/git.ts";
+import { gitRoot } from "../../lib/paths.ts";
+import { diffHunks, isTracked } from "../util/git.ts";
 import { type EditRecord, editableText, editParts, ownedRanges, type Replacement } from "./edits.ts";
 import { type ChangeKind, type FileState, isScratch, unrecoverableReason } from "./recoverable.ts";
 import { isAtOrBelow, isBelowAny, resolvePath, type Scope, scopeContains } from "./scope.ts";
@@ -84,7 +85,7 @@ async function fileState(
 ): Promise<{ state: FileState; parts: ReturnType<typeof editParts> }> {
   const st = lstatSync(target, { throwIfNoEntry: false });
   const exists = st !== undefined;
-  const root = findGitRoot(posix.dirname(target));
+  const root = gitRoot(posix.dirname(target));
   const tracked = root ? await isTracked(root, target) : false;
   const hunks = root && tracked && exists ? await diffHunks(root, target) : [];
   let text = "";

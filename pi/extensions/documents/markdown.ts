@@ -1,0 +1,233 @@
+// Conversion of documents to markdown: HTML, PMC JATS XML and PDF.
+import { Readability } from "@mozilla/readability";
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { DOMParser, parseHTML } from "linkedom";
+import TurndownService from "turndown";
+// @ts-expect-error: the package has no types.
+import { gfm } from "turndown-plugin-gfm";
+
+const execFileAsync = promisify(execFile);
+
+const turndown = new TurndownService({ headingStyle: "atx", bulletListMarker: "-", codeBlockStyle: "fenced", emDelimiter: "_" });
+turndown.use(gfm);
+
+/** Returns `html` as markdown, without trailing spaces or runs of blank lines. */
+export const htmlFragmentToMarkdown = (html: string) =>
+  turndown
+    .turndown(html)
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+const squash = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
+
+/**
+ * Returns the main content of an HTML page as markdown: the article that
+ * Readability finds, else the whole body. A page with exactly one visible
+ * `<main>` or `role="main"` element is read as that element only, because
+ * it holds the dominant content (HTML Standard, the main element); this
+ * also keeps Readability from picking a banner outside it. Relative links
+ * and image sources become absolute.
+ *
+ * Args:
+ *     html: The page.
+ *     url: The URL of the page, the base of relative URLs unless the page
+ *         has a `<base>` element.
+ *
+ * Returns:
+ *     `title`, the `<title>`, else the first `<h1>`, else Readability's
+ *     title, empty when there is none; `markdown`, the content.
+ */
+export function mainContentToMarkdown(html: string, url: string): { title: string; markdown: string } {
+  const { document } = parseHTML(html);
+  const base = new URL(document.querySelector("base[href]")?.getAttribute("href") ?? "", url).href;
+  for (const [selector, attribute] of [["a[href]", "href"], ["img[src]", "src"]] as const)
+    for (const element of document.querySelectorAll(selector)) {
+      try {
+        element.setAttribute(attribute, new URL(element.getAttribute(attribute) ?? "", base).href);
+      } catch {}
+    }
+  const title = squash(document.title) || squash(document.querySelector("h1")?.textContent);
+  const mains = document.querySelectorAll('main:not([hidden]), [role="main"]:not([hidden])');
+  if (mains.length === 1 && document.body) document.body.replaceChildren(mains[0]);
+  const body = document.body?.innerHTML ?? html;
+  const article = new Readability(document as unknown as Document).parse();
+  return { title: title || squash(article?.title), markdown: htmlFragmentToMarkdown(article?.content || body) };
+}
+
+const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+
+/** JATS elements with the same name in HTML. */
+const PASS_THROUGH = new Set(["table", "thead", "tbody", "tfoot", "tr", "th", "td", "col", "colgroup", "sup", "sub"]);
+/** JATS inline formatting elements, to HTML elements. */
+const INLINE: Record<string, string> = { italic: "em", bold: "strong", monospace: "code", "sc": "span", underline: "span" };
+/** JATS elements dropped. `label`, `caption` and `title` are written by `captionHtml` and the section headings. */
+const SKIP = new Set(["label", "caption", "title", "graphic", "alternatives", "object-id", "permissions"]);
+
+/** Returns the JATS children of `node` as HTML; section titles start at heading `level`. */
+function jatsHtml(node: Node, level: number): string {
+  return [...node.childNodes].map((child) => jatsNodeHtml(child, level)).join("");
+}
+
+/** Returns the caption of a figure or table as an HTML paragraph: bold label, then the caption text. */
+function captionHtml(element: Element): string {
+  const label = squash(element.querySelector(":scope > label")?.textContent);
+  const caption = element.querySelector(":scope > caption");
+  const text = caption ? [...caption.childNodes].map((c) => jatsNodeHtml(c, 6)).join(" ") : "";
+  const parts = [label ? `<strong>${escapeHtml(label)}.</strong>` : "", text.replace(/<\/?p>/g, " ")].filter(Boolean);
+  return parts.length ? `<p>${parts.join(" ")}</p>` : "";
+}
+
+/** Returns the TeX of a formula as inline code, else its text. */
+function formulaHtml(element: Element): string {
+  const tex = element.querySelector("tex-math");
+  return tex ? `<code>${escapeHtml(squash(tex.textContent))}</code>` : escapeHtml(squash(element.textContent));
+}
+
+/** Returns one JATS node as HTML. Section titles start at heading `level`; cross-references become `[text]`. */
+function jatsNodeHtml(node: Node, level: number): string {
+  if (node.nodeType === 3) return escapeHtml(node.textContent ?? "");
+  if (node.nodeType !== 1) return "";
+  const element = node as Element;
+  const name = element.localName;
+  const children = () => jatsHtml(element, level);
+  const heading = () => {
+    const title = element.querySelector(":scope > title");
+    return title ? `<h${Math.min(level, 6)}>${jatsHtml(title, level)}</h${Math.min(level, 6)}>` : "";
+  };
+  switch (name) {
+    case "sec":
+    case "app":
+    case "ack":
+      return heading() + jatsHtml(element, level + 1);
+    case "p":
+      return `<p>${children()}</p>`;
+    case "list":
+      return element.getAttribute("list-type") === "order" ? `<ol>${children()}</ol>` : `<ul>${children()}</ul>`;
+    case "list-item":
+      return `<li>${children()}</li>`;
+    case "xref":
+      return `[${escapeHtml(squash(element.textContent))}]`;
+    case "ext-link":
+    case "uri":
+      return `<a href="${escapeHtml(element.getAttribute("xlink:href") ?? element.textContent ?? "")}">${children()}</a>`;
+    case "fig":
+      return captionHtml(element);
+    case "table-wrap":
+      return captionHtml(element) + children();
+    case "disp-formula":
+      return `<p>${formulaHtml(element)}</p>`;
+    case "inline-formula":
+      return formulaHtml(element);
+    case "ref-list":
+      return `${heading()}<ol>${[...element.querySelectorAll("ref")].map((ref) => `<li>${escapeHtml(squash(ref.querySelector("mixed-citation, element-citation, citation")?.textContent ?? ref.textContent))}</li>`).join("")}</ol>`;
+  }
+  if (SKIP.has(name)) return "";
+  if (PASS_THROUGH.has(name)) return `<${name}>${children()}</${name}>`;
+  if (INLINE[name]) return `<${INLINE[name]}>${children()}</${INLINE[name]}>`;
+  return children();
+}
+
+/** The identifiers of a journal article. */
+export interface ArticleIds {
+  pmcid?: string;
+  pmid?: string;
+  doi?: string;
+}
+
+/**
+ * Returns a PMC article (JATS XML, as E-utilities returns it) as markdown:
+ * title, authors, journal, year and identifiers, abstract, body and
+ * references.
+ *
+ * Args:
+ *     xml: The XML of one article.
+ *
+ * Returns:
+ *     `title`: the title as plain text.
+ *     `markdown`: the article.
+ *     `ids`: the PMCID, PMID and DOI in the XML, each when present.
+ *     `manuscript`: whether the article is an author manuscript (it has a
+ *     manuscript id).
+ *     `hasBody`: whether the XML holds the full text. Some publishers allow
+ *     only the front matter.
+ */
+export function jatsToMarkdown(xml: string): { title: string; markdown: string; ids: ArticleIds; manuscript: boolean; hasBody: boolean } {
+  const document = new DOMParser().parseFromString(xml, "text/xml");
+  const meta = document.querySelector("article-meta");
+  const articleId = (type: string) => squash(meta?.querySelector(`article-id[pub-id-type="${type}"]`)?.textContent) || undefined;
+  const ids: ArticleIds = {};
+  for (const key of ["pmcid", "pmid", "doi"] as const) {
+    const id = articleId(key);
+    if (id) ids[key] = id;
+  }
+  const titleElement = meta?.querySelector("article-title");
+  const title = squash(titleElement?.textContent);
+  const authors = [...(meta?.querySelectorAll('contrib[contrib-type="author"]') ?? [])].map((contrib) => {
+    const name = contrib.querySelector("name");
+    return name ? squash(`${name.querySelector("given-names")?.textContent ?? ""} ${name.querySelector("surname")?.textContent ?? ""}`) : squash(contrib.querySelector("collab")?.textContent);
+  });
+  const journal = squash(document.querySelector("journal-meta journal-title")?.textContent);
+  const year = squash(meta?.querySelector("pub-date year")?.textContent);
+  const idText = [ids.pmid && `PMID ${ids.pmid}`, ids.pmcid && `PMCID ${ids.pmcid}`, ids.doi && `DOI ${ids.doi}`].filter(Boolean).join(", ");
+  const source = [journal, year].filter(Boolean).join(", ");
+  const abstracts = [...(meta?.querySelectorAll("abstract") ?? [])].map((abstract) => {
+    const type = abstract.getAttribute("abstract-type");
+    return `<h2>${type ? `Abstract (${escapeHtml(type)})` : "Abstract"}</h2>${jatsHtml(abstract, 3)}`;
+  });
+  const body = document.querySelector("article > body");
+  const back = document.querySelector("article > back");
+  const html = [
+    `<h1>${titleElement ? jatsHtml(titleElement, 1) : ""}</h1>`,
+    authors.length ? `<p>${escapeHtml(authors.join(", "))}</p>` : "",
+    source || idText ? `<p>${escapeHtml([source, idText].filter(Boolean).join(". "))}</p>` : "",
+    ...abstracts,
+    body ? jatsHtml(body, 2) : "",
+    back ? jatsHtml(back, 2) : "",
+  ].join("");
+  return {
+    title,
+    markdown: htmlFragmentToMarkdown(html),
+    ids,
+    manuscript: meta?.querySelector('article-id[pub-id-type="manuscript-id"], article-id[pub-id-type="manuscript"]') != null,
+    hasBody: body != null,
+  };
+}
+
+/**
+ * Returns the text of a PDF, by poppler's `pdftotext` and `pdfinfo`.
+ *
+ * Args:
+ *     pdf: The PDF file contents.
+ *     signal: Stops `pdftotext` and `pdfinfo`.
+ *
+ * Returns:
+ *     The title from the PDF metadata (empty when it has none or `pdfinfo`
+ *     fails) and the text, each page after a line `<!-- page N -->` (N, the
+ *     1-based page number).
+ *
+ * Raises:
+ *     Error: `pdftotext` is missing or fails, or `signal` aborts.
+ */
+export async function pdfToText(pdf: Uint8Array, signal?: AbortSignal): Promise<{ title: string; text: string }> {
+  const dir = await mkdtemp(join(tmpdir(), "pi-documents-pdf-"));
+  try {
+    const file = join(dir, "in.pdf");
+    await writeFile(file, pdf);
+    const [{ stdout: text }, info] = await Promise.all([
+      execFileAsync("pdftotext", ["-enc", "UTF-8", file, "-"], { maxBuffer: 256 * 1024 * 1024, signal }),
+      execFileAsync("pdfinfo", [file], { signal }).catch(() => ({ stdout: "" })),
+    ]);
+    // pdftotext ends every page with a form feed.
+    const pages = text.split("\f");
+    if (!pages.at(-1)?.trim()) pages.pop();
+    const marked = pages.map((page, i) => `<!-- page ${i + 1} -->\n${page.trim()}`).join("\n\n");
+    return { title: squash(info.stdout.match(/^Title:[ \t]*(.*)$/m)?.[1]), text: marked };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}

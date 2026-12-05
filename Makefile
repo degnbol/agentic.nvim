@@ -7,7 +7,7 @@ STYLUA   ?= $(shell which stylua 2>/dev/null || echo "$(HOME)/.local/share/nvim/
 PROJECT ?= .
 LOGDIR  ?= .luals-log
 
-.PHONY: luals selene selene-file format-check format format-file check test validate helptags install-git-hooks plan-index plan-index-check ts-check ts-test ts-lint pi-build pi-dist-check
+.PHONY: luals selene selene-file format-check format format-file check test validate helptags install-git-hooks plan-index plan-index-check ts-check ts-test ts-lint pi-build pi-dist-check pi-extensions
 
 # Lua tests, each file in its own nvim process
 test:
@@ -68,6 +68,13 @@ format-file:
 # packages build native bindings, and only their .wasm is used.
 pi/node_modules: pi/package.json pi/package-lock.json
 	cd pi && npm ci --ignore-scripts && touch node_modules
+
+# Install the runtime dependencies of the extensions in pi/extensions/: the npm
+# dependencies, the Python dependencies of web/impersonate.py, and Playwright's
+# headless Chromium.
+pi-extensions: pi/node_modules
+	uv sync --script pi/extensions/web/impersonate.py
+	pi/node_modules/.bin/playwright-core install chromium-headless-shell
 
 # Type-check the pi extensions
 ts-check: pi/node_modules

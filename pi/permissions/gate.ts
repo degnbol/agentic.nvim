@@ -56,6 +56,13 @@ export async function gateBlock(
 }
 
 /**
+ * The property key, set to true, of each `tool_call` handler that
+ * `registerGate` registers: a test checks with it that an extension's
+ * `tool_call` handlers all go through `registerGate`.
+ */
+export const GATED = Symbol("gated");
+
+/**
  * Registers `gate` as a `gate:check` listener and as a `tool_call` handler.
  * The gate runs once per tool call, on whichever asks first; the other gets
  * the same result. Without a `gate:check` emitter, as when the permission
@@ -84,7 +91,7 @@ export function registerGate(
     const check = data as GateCheck;
     check.gates.push(() => run(check.event, check.ctx));
   });
-  pi.on("tool_call", run);
+  pi.on("tool_call", Object.assign(run, { [GATED]: true }));
   pi.on("tool_execution_end", (event) => {
     runs.delete(event.toolCallId);
   });

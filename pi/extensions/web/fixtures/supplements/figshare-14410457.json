@@ -1,0 +1,20 @@
+{
+  "id": 14410457,
+  "license": {
+    "value": 10,
+    "name": "CC BY-NC 4.0",
+    "url": "https://creativecommons.org/licenses/by-nc/4.0/"
+  },
+  "files": [
+    {
+      "id": 27546860,
+      "name": "ci1c00201_si_002.xlsx",
+      "size": 232753,
+      "is_link_only": false,
+      "download_url": "https://ndownloader.figshare.com/files/27546860",
+      "supplied_md5": "794d58efe12f03771b6ec40fdbbdcd37",
+      "computed_md5": "794d58efe12f03771b6ec40fdbbdcd37",
+      "mimetype": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    }
+  ]
+}

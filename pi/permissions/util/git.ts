@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { statSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
@@ -25,23 +25,6 @@ type IndexCache = { indexPath: string; indexKey: string; tracked: Set<string> };
 
 /** The tracked paths per git root, with the version of the index they were read from. */
 const caches = new Map<string, IndexCache>();
-
-/**
- * The nearest directory at or above `path` that holds `.git` (a directory, or
- * a file for a worktree or submodule).
- *
- * Args:
- *     path: An absolute path.
- *
- * Returns:
- *     The directory, or undefined when there is none.
- */
-export function findGitRoot(path: string): string | undefined {
-  for (let dir = path; ; dir = dirname(dir)) {
-    if (existsSync(join(dir, ".git"))) return dir;
-    if (dirname(dir) === dir) return undefined;
-  }
-}
 
 /** The identity of a file's version: mtime, size and inode. The inode detects a rename over the file: git writes `index.lock` and renames it over the index, which can keep mtime and size. */
 function versionKey(path: string): string {

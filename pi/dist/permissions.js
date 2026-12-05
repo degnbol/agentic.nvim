@@ -6,8 +6,8 @@ var __export = (target, all) => {
 };
 
 // ../pi/permissions/index.ts
-import { readFileSync as readFileSync3, realpathSync as realpathSync3 } from "node:fs";
-import { basename, isAbsolute as isAbsolute3 } from "node:path";
+import { readFileSync as readFileSync3, realpathSync as realpathSync4 } from "node:fs";
+import { basename as basename2, isAbsolute as isAbsolute3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -8813,50 +8813,60 @@ function autoModeVerdict(safeguard, counts) {
 import { lstatSync as lstatSync2, readFileSync as readFileSync2 } from "node:fs";
 import { posix as posix2 } from "node:path";
 
-// ../pi/permissions/util/git.ts
+// ../pi/lib/paths.ts
 import { execFile } from "node:child_process";
-import { existsSync, statSync as statSync2 } from "node:fs";
-import { dirname, isAbsolute, join as join2 } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, join as join2, resolve } from "node:path";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile);
-function git(args2, options = {}) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name2]) => !name2.startsWith("GIT_")));
-  return execFileAsync("git", args2, { ...options, env });
-}
-var caches = /* @__PURE__ */ new Map();
-function findGitRoot(path) {
-  for (let dir = path; ; dir = dirname(dir)) {
-    if (existsSync(join2(dir, ".git"))) return dir;
-    if (dirname(dir) === dir) return void 0;
+function gitRoot(dir) {
+  for (let at = dir; ; at = dirname(at)) {
+    if (existsSync(join2(at, ".git"))) return at;
+    if (dirname(at) === at) return void 0;
   }
 }
+function isUnder(path, dir) {
+  return path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
+}
+
+// ../pi/permissions/util/git.ts
+import { execFile as execFile2 } from "node:child_process";
+import { statSync as statSync2 } from "node:fs";
+import { isAbsolute, join as join3 } from "node:path";
+import { promisify as promisify2 } from "node:util";
+var execFileAsync2 = promisify2(execFile2);
+function git(args2, options = {}) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name2]) => !name2.startsWith("GIT_")));
+  return execFileAsync2("git", args2, { ...options, env });
+}
+var caches = /* @__PURE__ */ new Map();
 function versionKey(path) {
   const stat = statSync2(path, { bigint: true, throwIfNoEntry: false });
   return stat ? `${stat.mtimeNs}:${stat.size}:${stat.ino}` : "";
 }
-async function trackedPaths(gitRoot) {
+async function trackedPaths(gitRoot2) {
   try {
-    let cache2 = caches.get(gitRoot);
-    const indexPath = cache2?.indexPath ?? (await git(["-C", gitRoot, "rev-parse", "--git-path", "index"])).stdout.trim();
-    const absoluteIndex = isAbsolute(indexPath) ? indexPath : join2(gitRoot, indexPath);
+    let cache2 = caches.get(gitRoot2);
+    const indexPath = cache2?.indexPath ?? (await git(["-C", gitRoot2, "rev-parse", "--git-path", "index"])).stdout.trim();
+    const absoluteIndex = isAbsolute(indexPath) ? indexPath : join3(gitRoot2, indexPath);
     const indexKey = versionKey(absoluteIndex);
     if (cache2?.indexKey === indexKey) return cache2.tracked;
-    const { stdout } = await git(["-C", gitRoot, "ls-files", "-z", "--full-name"], { maxBuffer: 1 << 28 });
-    const tracked = new Set(stdout.split("\0").filter(Boolean).map((entry) => join2(gitRoot, entry)));
+    const { stdout } = await git(["-C", gitRoot2, "ls-files", "-z", "--full-name"], { maxBuffer: 1 << 28 });
+    const tracked = new Set(stdout.split("\0").filter(Boolean).map((entry) => join3(gitRoot2, entry)));
     cache2 = { indexPath: absoluteIndex, indexKey, tracked };
-    caches.set(gitRoot, cache2);
+    caches.set(gitRoot2, cache2);
     return tracked;
   } catch {
     return void 0;
   }
 }
-async function isTracked(gitRoot, path) {
-  return (await trackedPaths(gitRoot))?.has(path);
+async function isTracked(gitRoot2, path) {
+  return (await trackedPaths(gitRoot2))?.has(path);
 }
-async function diffHunks(gitRoot, path) {
+async function diffHunks(gitRoot2, path) {
   let stdout;
   try {
-    ({ stdout } = await git(["-C", gitRoot, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U0", "--", path], { maxBuffer: 1 << 28 }));
+    ({ stdout } = await git(["-C", gitRoot2, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U0", "--", path], { maxBuffer: 1 << 28 }));
   } catch {
     return void 0;
   }
@@ -8943,7 +8953,7 @@ function unrecoverableReason(kind, s, parts2 = []) {
 }
 
 // ../pi/permissions/grants/scope.ts
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync as realpathSync2 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { posix } from "node:path";
 var WIDE_TOPLEVEL = ["/", "/var", "/usr", "/etc", "/home", "/Users", "/opt"];
@@ -8954,7 +8964,7 @@ function isAtOrBelow(path, root) {
 }
 function realpath(path) {
   try {
-    return realpathSync(path);
+    return realpathSync2(path);
   } catch {
     return void 0;
   }
@@ -9010,7 +9020,7 @@ function wideScopeReason(scope, roots) {
 }
 function resolveScopeInput(input, cwd) {
   if (input === "root") {
-    const root = findGitRoot(cwd);
+    const root = gitRoot(cwd);
     return root ? { pattern: root } : { error: "no git root" };
   }
   const unset = [];
@@ -9040,7 +9050,7 @@ function changeTarget(kind, path, real) {
 async function fileState(target, tmp, records, edits) {
   const st = lstatSync2(target, { throwIfNoEntry: false });
   const exists = st !== void 0;
-  const root = findGitRoot(posix2.dirname(target));
+  const root = gitRoot(posix2.dirname(target));
   const tracked = root ? await isTracked(root, target) : false;
   const hunks = root && tracked && exists ? await diffHunks(root, target) : [];
   let text = "";
@@ -9586,7 +9596,7 @@ function allowKind(c, tier) {
 
 // ../pi/permissions/shell/readers/index.ts
 import { spawnSync } from "node:child_process";
-import { closeSync, fstatSync, openSync, readdirSync, readSync, realpathSync as realpathSync2, statSync as statSync3 } from "node:fs";
+import { closeSync, fstatSync, openSync, readdirSync, readSync, realpathSync as realpathSync3, statSync as statSync3 } from "node:fs";
 import { posix as posix4 } from "node:path";
 
 // ../pi/permissions/shell/commands.ts
@@ -11530,7 +11540,7 @@ function readRegularFile(path) {
 var nodeFileAccess = {
   realpath: (path) => {
     try {
-      return realpathSync2(path);
+      return realpathSync3(path);
     } catch {
       return void 0;
     }
@@ -13273,13 +13283,13 @@ async function Module22(moduleArg = {}) {
       }
       readAsync = /* @__PURE__ */ __name(async (url) => {
         if (isFileURI(url)) {
-          return new Promise((resolve2, reject) => {
+          return new Promise((resolve3, reject) => {
             var xhr = new XMLHttpRequest();
             xhr.open("GET", url, true);
             xhr.responseType = "arraybuffer";
             xhr.onload = () => {
               if (xhr.status == 200 || xhr.status == 0 && xhr.response) {
-                resolve2(xhr.response);
+                resolve3(xhr.response);
                 return;
               }
               reject(xhr.status);
@@ -13475,9 +13485,9 @@ async function Module22(moduleArg = {}) {
     __name(receiveInstantiationResult, "receiveInstantiationResult");
     var info2 = getWasmImports();
     if (Module["instantiateWasm"]) {
-      return new Promise((resolve2, reject) => {
+      return new Promise((resolve3, reject) => {
         Module["instantiateWasm"](info2, (mod, inst) => {
-          resolve2(receiveInstance(mod, inst));
+          resolve3(receiveInstance(mod, inst));
         });
       });
     }
@@ -14810,8 +14820,8 @@ async function Module22(moduleArg = {}) {
   if (runtimeInitialized) {
     moduleRtn = Module;
   } else {
-    moduleRtn = new Promise((resolve2, reject) => {
-      readyPromiseResolve = resolve2;
+    moduleRtn = new Promise((resolve3, reject) => {
+      readyPromiseResolve = resolve3;
       readyPromiseReject = reject;
     });
   }
@@ -17150,7 +17160,7 @@ function updateEnv(scope, node, shadowed) {
 
 // ../pi/permissions/tools.ts
 import { homedir as homedir4 } from "node:os";
-import { isAbsolute as isAbsolute2, join as join3, resolve } from "node:path";
+import { isAbsolute as isAbsolute2, join as join4, resolve as resolve2 } from "node:path";
 import { fileURLToPath } from "node:url";
 var OTHER = { kind: "other", paths: [] };
 var PATH_TOOLS = {
@@ -17183,9 +17193,9 @@ function resolveToolPath(path, cwd) {
   let normalized = path.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ");
   if (normalized.startsWith("@")) normalized = normalized.slice(1);
   if (normalized === "~") normalized = homedir4();
-  else if (normalized.startsWith("~/")) normalized = join3(homedir4(), normalized.slice(2));
+  else if (normalized.startsWith("~/")) normalized = join4(homedir4(), normalized.slice(2));
   else if (normalized.startsWith("file://")) normalized = fileURLToPath(normalized);
-  return isAbsolute2(normalized) ? resolve(normalized) : resolve(cwd, normalized);
+  return isAbsolute2(normalized) ? resolve2(normalized) : resolve2(cwd, normalized);
 }
 
 // ../pi/permissions/decide.ts
@@ -17299,14 +17309,6 @@ async function checkVerdict(target, input, key, analysis, state, ctx) {
 }
 function withoutPrompt(verdict) {
   return verdict.allow === void 0 ? { ...verdict, allow: false } : verdict;
-}
-
-// ../pi/lib/paths.ts
-import { execFile as execFile2 } from "node:child_process";
-import { promisify as promisify2 } from "node:util";
-var execFileAsync2 = promisify2(execFile2);
-function isUnder(path, dir) {
-  return path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
 }
 
 // ../pi/permissions/gate.ts
@@ -21593,17 +21595,17 @@ var LABELS = {
   reject_always: "Reject always"
 };
 var WASM_DIR = fileURLToPath2(new URL("../dist/", import.meta.url));
-var PI_DIR = realpathSync3(fileURLToPath2(new URL("../", import.meta.url)));
+var PI_DIR = realpathSync4(fileURLToPath2(new URL("../", import.meta.url)));
 function isBundled(sourcePath) {
   if (!isAbsolute3(sourcePath)) return false;
   try {
-    return isUnder(realpathSync3(sourcePath), PI_DIR);
+    return isUnder(realpathSync4(sourcePath), PI_DIR);
   } catch {
     return false;
   }
 }
 function shellMismatch(shellPath) {
-  if (shellPath === void 0 || basename(shellPath) !== "zsh") return `pi runs commands with ${shellPath ?? "its default shell"}, and the check models zsh`;
+  if (shellPath === void 0 || basename2(shellPath) !== "zsh") return `pi runs commands with ${shellPath ?? "its default shell"}, and the check models zsh`;
   return void 0;
 }
 function promptTitle(toolName, input) {

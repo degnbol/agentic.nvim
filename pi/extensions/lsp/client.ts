@@ -1,0 +1,254 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
+import { pathToFileURL } from "node:url";
+import {
+  CancellationTokenSource,
+  ConfigurationRequest,
+  createProtocolConnection,
+  DidChangeConfigurationNotification,
+  DidChangeTextDocumentNotification,
+  DidCloseTextDocumentNotification,
+  DidOpenTextDocumentNotification,
+  ExitNotification,
+  InitializedNotification,
+  InitializeRequest,
+  type ProtocolConnection,
+  type ProtocolRequestType,
+  RegistrationRequest,
+  type RequestParam,
+  ShutdownRequest,
+  StreamMessageReader,
+  StreamMessageWriter,
+  UnregistrationRequest,
+  WorkDoneProgressCreateRequest,
+  WorkspaceFoldersRequest,
+} from "vscode-languageserver-protocol/node";
+import type { ServerConfig } from "./servers.ts";
+
+/**
+ * Returns the value of a `workspace/configuration` section: the value at its
+ * dotted path in `settings` (LSP 3.17, `ConfigurationItem.section`).
+ *
+ * Args:
+ *     settings: The settings of a server.
+ *     section: A dotted path, such as `basedpyright.analysis`.
+ *
+ * Returns:
+ *     `settings` for an undefined or empty section, else the value at the
+ *     path. `null` where the path is missing or `settings` is undefined.
+ */
+export function configurationSection(settings: unknown, section: string | undefined): unknown {
+  if (!section) return settings ?? null;
+  let value = settings;
+  for (const key of section.split(".")) {
+    if (typeof value !== "object" || value === null || !Object.hasOwn(value, key)) return null;
+    value = (value as Record<string, unknown>)[key];
+  }
+  return value;
+}
+
+/** Resolves as `promise`, or rejects with `message` after `ms` milliseconds. */
+async function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The number of characters of a server's stderr that the client keeps. */
+const STDERR_CHARS = 4000;
+
+/** A document that the client has open on the server, with the version and text last sent. */
+type OpenDocument = { uri: string; version: number; text: string };
+
+/** A client of one language server process, connected over stdio. */
+export class LspClient {
+  /** Resolves when the server process has exited and closed its stdio. */
+  readonly exited: Promise<void>;
+  private readonly process: ChildProcess;
+  private readonly connection: ProtocolConnection;
+  private readonly documents = new Map<string, OpenDocument>();
+  /** How the process exited, with the end of its stderr. Undefined while it runs. */
+  private exitReason: string | undefined;
+
+  private constructor(process: ChildProcess, connection: ProtocolConnection) {
+    this.process = process;
+    this.connection = connection;
+    let stderr = "";
+    process.stderr!.setEncoding("utf8").on("data", (chunk: string) => {
+      stderr = (stderr + chunk).slice(-STDERR_CHARS);
+    });
+    this.exited = new Promise((resolve) =>
+      process.once("close", (code, signal) => {
+        this.exitReason = `exited with ${signal ?? `code ${code}`}${stderr.trim() ? `: ${stderr.trim()}` : ""}`;
+        connection.dispose();
+        resolve();
+      }),
+    );
+  }
+
+  /**
+   * Starts a server and initializes it.
+   *
+   * Args:
+   *     server: The server to run.
+   *     root: The canonical root directory: the cwd of the process and the one workspace folder.
+   *     timeoutMs: The time the server has to reply to `initialize`.
+   *
+   * Returns:
+   *     The initialized client.
+   *
+   * Throws:
+   *     When the process cannot spawn. When it exits, replies with an error
+   *     or does not reply to `initialize` in time: then the process is killed.
+   */
+  static async start(server: ServerConfig, root: string, timeoutMs: number): Promise<LspClient> {
+    const process_ = spawn(server.command, server.args, { cwd: root, env: { ...process.env, ...server.env } });
+    await new Promise((resolve, reject) => {
+      process_.once("spawn", resolve);
+      process_.once("error", reject);
+    });
+    process_.on("error", () => {});
+    const connection = createProtocolConnection(new StreamMessageReader(process_.stdout!), new StreamMessageWriter(process_.stdin!));
+    connection.onRequest(ConfigurationRequest.type, (params) => params.items.map((item) => configurationSection(server.settings, item.section)));
+    connection.onRequest(RegistrationRequest.type, () => {});
+    connection.onRequest(UnregistrationRequest.type, () => {});
+    connection.onRequest(WorkDoneProgressCreateRequest.type, () => {});
+    const workspaceFolders = [{ uri: pathToFileURL(root).href, name: basename(root) }];
+    connection.onRequest(WorkspaceFoldersRequest.type, () => workspaceFolders);
+    connection.listen();
+    const client = new LspClient(process_, connection);
+
+    const initialize = connection.sendRequest(InitializeRequest.type, {
+      processId: process.pid,
+      rootUri: workspaceFolders[0].uri,
+      workspaceFolders,
+      initializationOptions: server.initializationOptions,
+      capabilities: {
+        general: { positionEncodings: ["utf-16"] },
+        workspace: { configuration: true, workspaceFolders: true, symbol: {} },
+        textDocument: {
+          synchronization: {},
+          definition: { linkSupport: true },
+          implementation: { linkSupport: true },
+          references: {},
+          hover: { contentFormat: ["markdown", "plaintext"] },
+          documentSymbol: { hierarchicalDocumentSymbolSupport: true },
+        },
+      },
+    });
+    try {
+      await withTimeout(initialize, timeoutMs, `${server.name} did not reply to initialize within ${timeoutMs} ms`);
+    } catch (error) {
+      if (client.exitReason === undefined) {
+        process_.kill("SIGKILL");
+        throw error;
+      }
+      throw new Error(`${server.name} ${client.exitReason}`);
+    }
+    await connection.sendNotification(InitializedNotification.type, {});
+    if (server.settings !== undefined) await connection.sendNotification(DidChangeConfigurationNotification.type, { settings: server.settings });
+    return client;
+  }
+
+  /**
+   * Re-sends every open document that changed on disk since it was last
+   * sent: its full text as `didChange`, or `didClose` when the file is gone.
+   * A closed document is forgotten, so a later `open` opens it again.
+   *
+   * Throws:
+   *     When a file cannot be read for a reason other than ENOENT.
+   */
+  async sync(): Promise<void> {
+    for (const [file, document] of this.documents) {
+      let text: string;
+      try {
+        text = await readFile(file, "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        this.documents.delete(file);
+        await this.connection.sendNotification(DidCloseTextDocumentNotification.type, { textDocument: { uri: document.uri } });
+        continue;
+      }
+      if (text === document.text) continue;
+      document.text = text;
+      document.version += 1;
+      await this.connection.sendNotification(DidChangeTextDocumentNotification.type, {
+        textDocument: { uri: document.uri, version: document.version },
+        contentChanges: [{ text }],
+      });
+    }
+  }
+
+  /**
+   * Opens a file on the server, once per file.
+   *
+   * Args:
+   *     file: The canonical absolute path. Its URI is `pathToFileURL(file)`.
+   *     languageId: The LSP language id of the file.
+   *
+   * Throws:
+   *     When the file cannot be read.
+   */
+  async open(file: string, languageId: string): Promise<void> {
+    if (this.documents.has(file)) return;
+    const document = { uri: pathToFileURL(file).href, version: 1, text: await readFile(file, "utf8") };
+    this.documents.set(file, document);
+    await this.connection.sendNotification(DidOpenTextDocumentNotification.type, { textDocument: { ...document, languageId } });
+  }
+
+  /**
+   * Sends a request and waits for the reply.
+   *
+   * Args:
+   *     type: The LSP request type, such as `DefinitionRequest.type`.
+   *     params: The parameters of `type`.
+   *     signal: Aborting it sends `$/cancelRequest` and rejects at once.
+   *
+   * Throws:
+   *     When `signal` is aborted, or the server replies with an error.
+   */
+  async request<P, R>(type: ProtocolRequestType<P, R, unknown, unknown, unknown>, params: RequestParam<P>, signal?: AbortSignal): Promise<R> {
+    signal?.throwIfAborted();
+    const source = new CancellationTokenSource();
+    let cancel = () => {};
+    const aborted = new Promise<never>((_, reject) => {
+      cancel = () => {
+        source.cancel();
+        reject(signal!.reason);
+      };
+    });
+    signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      return await Promise.race([this.connection.sendRequest(type, params, source.token), aborted]);
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+      source.dispose();
+    }
+  }
+
+  /**
+   * Shuts the server down: `shutdown`, then `exit`.
+   *
+   * Args:
+   *     timeoutMs: The time the server has to exit, after which it is killed.
+   */
+  async stop(timeoutMs: number): Promise<void> {
+    if (this.exitReason !== undefined) return;
+    const graceful = (async () => {
+      await this.connection.sendRequest(ShutdownRequest.type);
+      await this.connection.sendNotification(ExitNotification.type);
+      await this.exited;
+    })();
+    // On a timeout or a failed shutdown, kill the server.
+    await withTimeout(graceful, timeoutMs, "shutdown timed out").catch(() => {
+      if (this.exitReason === undefined) this.process.kill("SIGKILL");
+    });
+  }
+}

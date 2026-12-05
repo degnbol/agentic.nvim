@@ -13667,6 +13667,7 @@ var build_default = typebox_exports;
 
 // ../pi/permissions/gate.ts
 var GATE_CHANNEL = "gate:check";
+var GATED = /* @__PURE__ */ Symbol("gated");
 function registerGate(pi, gate) {
   const runs = /* @__PURE__ */ new Map();
   function run2(event, ctx) {
@@ -13681,7 +13682,7 @@ function registerGate(pi, gate) {
     const check = data;
     check.gates.push(() => run2(check.event, check.ctx));
   });
-  pi.on("tool_call", run2);
+  pi.on("tool_call", Object.assign(run2, { [GATED]: true }));
   pi.on("tool_execution_end", (event) => {
     runs.delete(event.toolCallId);
   });

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, test } from "node:test";
-import type { ToolCallEventResult } from "@earendil-works/pi-coding-agent";
-import { GATE_CHANNEL, type GateCheck, registerGate } from "./gate.ts";
+import type { ExtensionAPI, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
+import { GATE_CHANNEL, GATED, type GateCheck, registerGate } from "./gate.ts";
 import { stubPi } from "../test/stub-pi.ts";
 
 /**
@@ -74,4 +76,20 @@ describe("registerGate", () => {
     await call("a");
     assert.equal(runs(), 2);
   });
+});
+
+describe("extensions", () => {
+  const root = join(import.meta.dirname, "..", "extensions");
+  const names = readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && readdirSync(join(root, entry.name)).includes("index.ts"))
+    .map((entry) => entry.name);
+
+  for (const name of names) {
+    test(`${name} gates tool calls only through registerGate`, async () => {
+      const { default: factory } = (await import(join(root, name, "index.ts"))) as { default: (pi: ExtensionAPI) => unknown };
+      const { pi, handlers } = stubPi("/tmp");
+      await factory(pi);
+      for (const handler of handlers.get("tool_call") ?? []) assert.ok(GATED in handler, `${name} has a tool_call handler that is not a gate`);
+    });
+  }
 });

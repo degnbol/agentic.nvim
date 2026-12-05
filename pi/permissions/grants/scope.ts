@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { posix } from "node:path";
-import { findGitRoot } from "../util/git.ts";
+import { gitRoot } from "../../lib/paths.ts";
 
 /** One form of a scope's pattern: on its literal root, or on the resolved root. */
 type ScopeForm = { root: string; pattern: string };
@@ -188,7 +188,7 @@ export function wideScopeReason(scope: Scope, roots: readonly string[]): string 
  */
 export function resolveScopeInput(input: string, cwd: string): { pattern: string } | { error: string } {
   if (input === "root") {
-    const root = findGitRoot(cwd);
+    const root = gitRoot(cwd);
     return root ? { pattern: root } : { error: "no git root" };
   }
   const unset: string[] = [];

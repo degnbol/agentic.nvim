@@ -24,12 +24,12 @@ const PATH_TOKEN = /(?<=^|\s)@((?:[^\s\\]|\\ )+)/g;
 const COMMENT = /<!--[\s\S]*?-->/g;
 
 /** Parses markdown text with a YAML frontmatter. */
-function parse(text: string): Root {
+export function parse(text: string): Root {
   return fromMarkdown(text, { extensions: [frontmatter()], mdastExtensions: [frontmatterFromMarkdown()] });
 }
 
 /** Calls `visit` on every node of `tree` in document order, with its parent and index. */
-function walk(tree: Root, visit: (node: Nodes, parent?: Nodes, index?: number) => void): void {
+export function walk(tree: Root, visit: (node: Nodes, parent?: Nodes, index?: number) => void): void {
   const step = (node: Nodes, parent?: Nodes, index?: number) => {
     visit(node, parent, index);
     if ("children" in node)
