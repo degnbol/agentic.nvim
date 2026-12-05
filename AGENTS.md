@@ -1,6 +1,7 @@
 # agentic.nvim
 
 Neovim plugin providing AI chat interface to pi (its RPC mode).
+UI in lua, harness (extension) in TypeScript for pi.
 
 - LuaJIT 2.1 (Lua 5.1)
 - `goto`/`::label::` forbidden (Selene parser limitation)
