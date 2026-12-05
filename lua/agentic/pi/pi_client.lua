@@ -389,6 +389,7 @@ function PiClient:_finish_setup(session_id, setup, callback)
             table.insert(commands, {
                 name = command.name,
                 description = command.description or "",
+                immediate = command.source == "extension",
             })
         end
     end
@@ -568,7 +569,7 @@ end
 --- @param note agentic.pi.PiAgents.Note
 --- @param callback fun(err: agentic.AgentClient.Error|nil)
 function PiClient:send_note(session_id, note, callback)
-    self:_send_command(session_id, PiAgents.note_command(note), callback)
+    self:send_command(session_id, PiAgents.note_command(note), callback)
 end
 
 --- Send `/view <action> <id>`. pi runs it at once, also while the agent
@@ -578,16 +579,16 @@ end
 --- @param id string The view id
 --- @param callback fun(err: agentic.AgentClient.Error|nil)
 function PiClient:send_view(session_id, action, id, callback)
-    self:_send_command(session_id, PiViews.command(action, id), callback)
+    self:send_command(session_id, PiViews.command(action, id), callback)
 end
 
 --- Send `text`, an extension command, as a prompt. pi runs an extension
---- command at once, also while the agent streams, so the prompt stays out
---- of the session's turns.
+--- command at once, also while the agent streams, and outside the session's
+--- turns. It answers when the command's handler ends.
 --- @param session_id string
 --- @param text string
 --- @param callback fun(err: agentic.AgentClient.Error|nil)
-function PiClient:_send_command(session_id, text, callback)
+function PiClient:send_command(session_id, text, callback)
     local session = self._sessions[session_id]
     if not session then
         vim.schedule(function()

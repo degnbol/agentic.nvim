@@ -688,9 +688,6 @@ advertises them, and appear in slash-command completion.
                        chat shows a notice at the start and at the end,
                        with the summary folded under the end notice. This
                        also applies to a compaction that pi starts itself.
-    `/grant [path]`    Grant a path for auto-approval. A command of the
-                       permission extension, which pi runs. See
-                       |agentic-permissions-grant|.
 
 A command line dispatches as its own prompt; see |agentic-queue|.
 
@@ -698,15 +695,22 @@ A command line dispatches as its own prompt; see |agentic-queue|.
 7.2 FORWARDED COMMANDS                            *agentic-commands-forwarded*
 
 Slash commands the provider advertises are passed through and appear in
-completion. pi skills run as `/skill:<name>`.
+completion. A command of a pi extension runs at once, also during a turn,
+starts no turn, and writes a notice when it ends. A prompt template and a
+skill (`/skill:<name>`) run as a turn.
+
+    `/grant [path]`    Grant a path for auto-approval. A command of the
+                       permission extension. See
+                       |agentic-permissions-grant|.
 
 ------------------------------------------------------------------------------
 7.3 COMMAND NOTICES                                          *agentic-notices*
 
 `/rename`, `/context`, `/compact`, a model switch and a resumed session
-report back in the chat as a notice heading. `/grant` reports with a
-notification. `[[` and `]]` stop on
-notices as well as prompts (|agentic-keymaps-agent|).
+report back in the chat as a notice heading. The notice of a pi extension
+command names the command line; `/grant` reports its result with a
+notification. `[[` and `]]` stop on notices as well as prompts
+(|agentic-keymaps-agent|).
 
 ------------------------------------------------------------------------------
 7.4 :AGENTIC                                           *agentic-commands-open*

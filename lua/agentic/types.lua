@@ -90,6 +90,7 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @field name string
 --- @field description string
 --- @field input? table<string, any>
+--- @field immediate? boolean The agent runs the command at once, also during a turn, and the command starts no turn
 
 --- @class agentic.ConfigOption.Option
 --- @field description string

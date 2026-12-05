@@ -135,6 +135,7 @@ end
 --- @field _last_prompt? string
 --- @field destroyed boolean Flag set on destroy() to guard async callbacks
 --- @field _draining_queue? boolean A queued block is being taken; guards _drain_queue against re-entry
+--- @field _commands_pending integer Immediate commands sent and not answered yet; the queue drains no block while one is pending
 --- @field _foreground "running"|"requires_action"|"idle" The agent's foreground work, as the last turn state reported it
 --- @field _untaken agentic.SessionManager.SentPrompt[] Prompts sent and not yet taken in, oldest first
 --- @field _taken agentic.SessionManager.SentPrompt[] Prompts taken in whose turn has not ended, oldest first
@@ -470,6 +471,7 @@ function SessionManager:new(create_opts)
         _last_edited_md = nil,
         _foreground = "idle",
         _untaken = {},
+        _commands_pending = 0,
         _taken = {},
         _was_waiting = false,
         _report_due = false,
@@ -2414,6 +2416,22 @@ local function parse_local_command(text)
     return word, arg
 end
 
+--- Whether `text` is an immediate command of `commands`: its
+--- `PromptBlocks.command` word names an advertised command with `immediate`
+--- and is not a key of `LOCAL_COMMANDS`.
+--- @param commands agentic.AvailableCommand[]|nil The advertised commands; nil for none
+--- @param text string
+--- @return boolean
+local function is_immediate_command(commands, text)
+    local word = PromptBlocks.command(text)
+    if not word or LOCAL_COMMANDS[word] then
+        return false
+    end
+    return vim.iter(commands or {}):any(function(command)
+        return command.name == word and command.immediate == true
+    end)
+end
+
 --- Run a local command parsed out by `parse_local_command`.
 --- @param word string A key of LOCAL_COMMANDS
 --- @param arg string
@@ -2459,9 +2477,15 @@ local SUBMIT_HOLDS = {
 --- and for a child agent of this session, at any depth (`agents_working`).
 --- They do not wait for `loading` or `not_ready`, which can hold forever:
 --- they leave a session that never came up.
+---
+--- An immediate command (`agentic.AvailableCommand`) is never deferred
+--- either: the agent runs it at once in any state, and it starts no turn.
 --- @param prompt string
 --- @return agentic.SubmitDeferReason|nil
 function SessionManager:_submit_defer_reason(prompt)
+    if is_immediate_command(self._available_commands, prompt) then
+        return nil
+    end
     local word = parse_local_command(prompt)
     if word and LOCAL_COMMANDS[word].method == "_command_new" then
         local busy = self:_busy_reason()
@@ -2769,9 +2793,12 @@ end
 --- Non-reentrant. The confirm below waits for a keypress without stopping the
 --- event loop, so a drain edge landing in that window would otherwise take the
 --- same unconsumed block and dispatch it twice.
+---
+--- Waits for every immediate command sent to be answered: the next block
+--- goes after the command, picker included.
 --- @return boolean dispatched
 function SessionManager:_drain_queue()
-    if self._draining_queue then
+    if self._draining_queue or self._commands_pending > 0 then
         return false
     end
     local candidate = self.widget.input_dispatch:next_queued_block()
@@ -2800,7 +2827,42 @@ function SessionManager:_drain_queue()
     return true
 end
 
---- Dispatch one block: a local command, or one turn to the provider.
+--- Send `text`, an immediate command, to the agent outside the turns. When
+--- the agent answers in the same conversation, a notice titled with the
+--- command line goes in the chat, with a transport or RPC error as its detail. An error in the
+--- command's handler is not the detail: the agent reports it itself.
+--- @param text string
+--- @param on_done fun() Called when the agent has answered, unless the session was destroyed first
+function SessionManager:_send_immediate_command(text, on_done)
+    local word = PromptBlocks.command(text) --[[@as string]]
+    local epoch = self._session_epoch
+    self._commands_pending = self._commands_pending + 1
+    self.agent:send_command(
+        self.session_id --[[@as string]],
+        text,
+        function(err)
+            self._commands_pending = self._commands_pending - 1
+            if self.destroyed then
+                return
+            end
+            -- The notice belongs to the conversation the command ran in.
+            if epoch ~= self._session_epoch then
+                on_done()
+                return
+            end
+            self.message_writer:write_notice({
+                glyph = Glyphs.COMMAND[word] or Glyphs.COMMAND_DEFAULT,
+                title = vim.trim(text),
+                detail = err and err.message,
+                mid_turn = self:_turn_open(),
+            })
+            on_done()
+        end
+    )
+end
+
+--- Dispatch one block: a local command, an immediate command, or one turn
+--- to the provider.
 ---
 --- Blocks arrive one at a time — the submit's first from
 --- `_handle_input_submit`, the rest from `_drain_queue` — so what used to
@@ -2811,25 +2873,32 @@ end
 --- @param input_text string
 --- @param delivery agentic.AgentClient.Delivery
 function SessionManager:_handle_input_submit_inner(input_text, delivery)
+    -- The gate cannot hold the next block behind a local or immediate
+    -- command: both are exempt from it, and neither reaches a Stop for the
+    -- drain to run at. So the sequence continues from here — after the
+    -- synchronous local commands, from the completion callback for those that
+    -- leave a dialog open, and from the agent's answer to an immediate one.
+    --
+    -- Scheduled rather than called outright: after a synchronous local
+    -- command, the submit that dispatched it has not deleted its own lines
+    -- yet, and consuming the next block edits the rows it is about to delete
+    -- by number. For the later callers the schedule does no harm.
+    local function dispatch_next()
+        vim.schedule(function()
+            if self.destroyed then
+                return
+            end
+            self:_drain_queue()
+        end)
+    end
+
+    if is_immediate_command(self._available_commands, input_text) then
+        self:_send_immediate_command(input_text, dispatch_next)
+        return
+    end
+
     local word, arg = parse_local_command(input_text)
     if word then
-        -- The gate cannot hold the next block behind a local command: local
-        -- commands are exempt from it, and one that answers synchronously
-        -- reaches no Stop for the drain to run at. So the sequence continues
-        -- from here — after the synchronous commands, from the completion
-        -- callback for those that leave a dialog open.
-        --
-        -- Scheduled rather than called outright: the submit that dispatched
-        -- this command has not deleted its own lines yet, and consuming the
-        -- next block edits the rows it is about to delete by number.
-        local function dispatch_next()
-            vim.schedule(function()
-                if self.destroyed then
-                    return
-                end
-                self:_drain_queue()
-            end)
-        end
         if LOCAL_COMMANDS[word].async then
             self:_run_local_command(word, arg, dispatch_next)
         else

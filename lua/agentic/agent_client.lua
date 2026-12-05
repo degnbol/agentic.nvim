@@ -113,6 +113,15 @@ function AgentClient:send_note(_session_id, _note, _callback)
     not_implemented("send_note")
 end
 
+--- Run `text`, an immediate command (`agentic.AvailableCommand.immediate`).
+--- The subscriber's `on_prompt_taken` and `on_turn_state` do not report it.
+--- @param _session_id string
+--- @param _text string The command line, e.g. `/grant src`
+--- @param _callback fun(err: agentic.AgentClient.Error|nil) Runs when the command has ended, or with the error
+function AgentClient:send_command(_session_id, _text, _callback)
+    not_implemented("send_command")
+end
+
 --- Open or close the session's view `id`. While the view is open, its
 --- changes reach the subscriber's `on_view`. When it closes, `on_view` gets
 --- one last call with nil `deltas`.

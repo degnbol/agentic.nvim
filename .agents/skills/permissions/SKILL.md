@@ -99,10 +99,10 @@ command when a refusal has no such leaf or nothing is refused.
 
 ## Grants
 
-`/grant` is `pi.registerCommand("grant")`; Neovim forwards it like any pi
-command. `grants/command.ts` adds and toggles scopes. Edit/write calls and
-shell effects (redirects, `writes` values, `rm` operands) meet one per-path
-check, `grants/check.ts` `checkChanges`. Membership is necessary, not
+`/grant` is `pi.registerCommand("grant")`; Neovim sends it like any pi
+extension command, at once and outside the turns. `grants/command.ts` adds
+and toggles scopes. Edit/write calls and shell effects (redirects, `writes`
+values, `rm` operands) meet one per-path check, `grants/check.ts` `checkChanges`. Membership is necessary, not
 sufficient:
 
 1. **Full resolution** — literal and resolved path both in a scope.

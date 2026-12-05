@@ -3090,6 +3090,7 @@ describe("agentic.SessionManager", function()
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
                 _drain_queue = SessionManager._drain_queue,
+                _commands_pending = 0,
                 _submit_defer_reason = SessionManager._submit_defer_reason,
                 _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
@@ -3402,6 +3403,7 @@ describe("agentic.SessionManager", function()
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
                 _drain_queue = SessionManager._drain_queue,
+                _commands_pending = 0,
                 _submit_defer_reason = SessionManager._submit_defer_reason,
                 _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
@@ -4490,7 +4492,9 @@ describe("agentic.SessionManager", function()
                 _in_flight = SessionManager._in_flight,
                 _turn_open = SessionManager._turn_open,
                 _run_local_command = SessionManager._run_local_command,
+                _send_immediate_command = SessionManager._send_immediate_command,
                 _drain_queue = SessionManager._drain_queue,
+                _commands_pending = 0,
                 _truncate_queue = SessionManager._truncate_queue,
                 _handle_input_submit = SessionManager._handle_input_submit,
                 _handle_input_submit_inner = SessionManager._handle_input_submit_inner,
@@ -4571,6 +4575,89 @@ describe("agentic.SessionManager", function()
                 assert.equal(1, dispatch_spy.call_count)
             end
         )
+
+        describe("an immediate command", function()
+            --- @type TestSpy
+            local send_command
+            --- @type agentic.ui.MessageWriter.Notice[]
+            local notices
+
+            before_each(function()
+                send_command = spy.new(function() end)
+                session.agent.send_command = send_command --[[@as function]]
+                session._session_epoch = 0
+                notices = {}
+                session.message_writer.write_notice = function(_, notice)
+                    table.insert(notices, notice)
+                end
+                session._available_commands = {
+                    { name = "grant", description = "", immediate = true },
+                    { name = "rename", description = "", immediate = true },
+                    { name = "review", description = "" },
+                }
+            end)
+
+            it("goes out mid-turn outside the turns, with a notice", function()
+                session._foreground = "running"
+
+                assert.is_true(session:_handle_input_submit("/grant root"))
+
+                assert.equal(0, dispatch_spy.call_count)
+                assert.equal("s-1", send_command.calls[1][2])
+                assert.equal("/grant root", send_command.calls[1][3])
+                assert.equal(0, #notices)
+
+                send_command.calls[1][4](nil)
+
+                assert.same({
+                    glyph = Glyphs.COMMAND.grant,
+                    title = "/grant root",
+                    mid_turn = true,
+                }, notices[1])
+            end)
+
+            it("writes a transport error as the notice's detail", function()
+                session:_handle_input_submit("/grant root")
+
+                send_command.calls[1][4]({ code = -1, message = "gone" })
+
+                assert.equal("gone", notices[1].detail)
+                assert.is_false(notices[1].mid_turn)
+            end)
+
+            it("writes no notice into a later conversation", function()
+                session:_handle_input_submit("/grant root")
+                session._session_epoch = session._session_epoch + 1
+
+                send_command.calls[1][4](nil)
+
+                assert.equal(0, #notices)
+                assert.equal(0, session._commands_pending)
+            end)
+
+            it("writes no notice for a destroyed session", function()
+                session:_handle_input_submit("/grant root")
+                session.destroyed = true
+
+                send_command.calls[1][4](nil)
+
+                assert.equal(0, #notices)
+            end)
+
+            it("keeps a local command advertised as immediate local", function()
+                session:_handle_input_submit("/rename a")
+
+                assert.equal(1, rename_spy.call_count)
+                assert.equal(0, send_command.call_count)
+            end)
+
+            it("sends a command that is not immediate as a turn", function()
+                session:_handle_input_submit("/review x")
+
+                assert.equal(1, dispatch_spy.call_count)
+                assert.equal(0, send_command.call_count)
+            end)
+        end)
 
         -- Local commands need no provider round-trip, so the gate does not
         -- park them; without a session, nothing would ever clear the hold.
@@ -6111,7 +6198,9 @@ describe("agentic.SessionManager", function()
                 _in_flight = SessionManager._in_flight,
                 _turn_open = SessionManager._turn_open,
                 _run_local_command = SessionManager._run_local_command,
+                _send_immediate_command = SessionManager._send_immediate_command,
                 _drain_queue = SessionManager._drain_queue,
+                _commands_pending = 0,
                 _truncate_queue = SessionManager._truncate_queue,
                 _confirm_queued_command = SessionManager._confirm_queued_command,
                 _handle_input_submit = SessionManager._handle_input_submit,
@@ -6208,6 +6297,33 @@ describe("agentic.SessionManager", function()
             -- The session-created edge, where the gate clears.
             session.session_id = "s-2"
             session:_drain_queue()
+
+            assert.spy(dispatch_spy).was.called(1)
+            assert.equal(0, #queued)
+        end)
+
+        it("drains an immediate command mid-turn, then waits for it", function()
+            local send_command = spy.new(function() end)
+            session.agent.send_command = send_command --[[@as function]]
+            session.message_writer.write_notice = function() end
+            session._available_commands =
+                { { name = "grant", description = "", immediate = true } }
+            session._foreground = "running"
+            queued = { "/grant root", "then do X" }
+
+            session:_drain_queue()
+
+            assert.equal("/grant root", send_command.calls[1][3])
+            assert.equal(1, #queued)
+
+            -- The turn ends while the command's picker is open.
+            session._foreground = "idle"
+            deferred.drain()
+            session:_drain_queue()
+            assert.spy(dispatch_spy).was.called(0)
+
+            send_command.calls[1][4](nil)
+            deferred.drain()
 
             assert.spy(dispatch_spy).was.called(1)
             assert.equal(0, #queued)
@@ -6386,6 +6502,7 @@ describe("agentic.SessionManager", function()
                 end,
                 _confirm_queued_command = SessionManager._confirm_queued_command,
                 _drain_queue = SessionManager._drain_queue,
+                _commands_pending = 0,
             }
             return sm
         end

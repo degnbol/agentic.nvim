@@ -54,6 +54,7 @@ ChatHistory       -- accumulates messages for persistence
   the turn `idle` with `more`, `agent_settled` ends it. A prompt an
   extension command handles has no run: `PiTurns:on_answer` takes it in,
   and when no turn runs, reports a turn that starts and ends at once.
+  An `immediate` command (§ Slash commands) never reaches `PiTurns`.
 - **Permissions.** The permission extension (`pi/dist/permissions.js`)
   decides every tool call and asks with a `select` after a request record;
   `PiPermission` pairs the two and reads the decision records. An edit's
@@ -214,11 +215,12 @@ has already been applied, where the old text is gone from the file.
 
 The plugin handles some commands itself (`LOCAL_COMMANDS` in
 `session_manager.lua`: `/new`, `/clear`, `/compact`, `/context`,
-`/rename`, `/grant`, `/delete`) and adds them to the completion list next
+`/rename`, `/delete`) and adds them to the completion list next
 to the commands pi advertises (`on_commands`). pi expands a command only at
 the start of the prompt message (`AgentSession.prompt`);
-`PromptBlocks.command` classifies on line shape, and the advertised list
-only feeds completion.
+`PromptBlocks.command` classifies on line shape. The advertised list feeds
+completion, and its `immediate` flag (pi source `extension`) selects the send
+path: `AgentClient:send_command`, never deferred.
 
 ### Chat buffer is UI only — the model never reads it
 

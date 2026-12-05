@@ -67,8 +67,17 @@ describe("agentic.pi.PiClient", function()
             },
             levels = { "off", "medium", "high" },
             commands = {
-                { name = "agent-message", description = "Take a note" },
-                { name = "skill:review", description = "Review" },
+                {
+                    name = "agent-message",
+                    description = "Take a note",
+                    source = "extension",
+                },
+                {
+                    name = "skill:review",
+                    description = "Review",
+                    source = "skill",
+                },
+                { name = "fix", description = "Fix", source = "prompt" },
             },
         })
     end
@@ -233,13 +242,17 @@ describe("agentic.pi.PiClient", function()
         end)
     end)
 
-    it("advertises pi's commands", function()
+    it("advertises pi's commands, extension commands immediate", function()
         local _, log = created()
         local commands = named(log, "commands")[1][2]
         assert.same(
-            { "skill:review", "grant" },
+            {
+                { "skill:review", false },
+                { "fix", false },
+                { "grant", true },
+            },
             vim.tbl_map(function(command)
-                return command.name
+                return { command.name, command.immediate == true }
             end, commands)
         )
     end)
@@ -323,6 +336,21 @@ describe("agentic.pi.PiClient", function()
         end)
         deferred.drain()
         assert.equal(AgentClient.ERROR_CODES.TRANSPORT_ERROR, errs[2].code)
+    end)
+
+    it("sends a command at once, outside the turns", function()
+        local process, log = created()
+        local errs = {}
+        client:send_command("s1", "/grant root", function(err)
+            table.insert(errs, err or false)
+        end)
+        local prompt = process:take("prompt")
+        assert.equal("/grant root", prompt.command.message)
+        assert.is_nil(prompt.command.streamingBehavior)
+        prompt.callback({ disposition = "handled" })
+        assert.same({ false }, errs)
+        assert.same({}, named(log, "turn"))
+        assert.same({}, named(log, "taken"))
     end)
 
     it("sends a view command outside the turns", function()
