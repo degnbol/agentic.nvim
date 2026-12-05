@@ -1,0 +1,237 @@
+title: Plans system as an opt-in agentic.nvim feature
+kind: refactor
+priority: 3
+summary: Move the plan store tools (plan_query, plan_edit) from the private
+  dotfiles pi extension into agentic.nvim, enabled by an opt-in option.
+motivation: The user intends the plan system as a general way of working, not a
+  private tool. In the plugin, its permission targets and its kind `plan` become
+  first-class, without the `permission:target` channel.
+background: "Today: ~/dotfiles/config/pi/extensions/plans (3.7k lines
+  TypeScript), loaded by pi from its agent dir. Stores: `<root>/.agents/plans`,
+  `$XDG_DATA_HOME/agents/plans`; lock and registry under
+  `$XDG_STATE_HOME/agents`. It imports dotfiles lib/ closest, yaml-merge (plans
+  only), paths, write-atomic, expand (only `findTokens`, which needs
+  mdast-util-from-markdown, mdast-util-frontmatter,
+  micromark-extension-frontmatter), gate (`registerGate`), and in tests
+  git-fixture, stub-pi. npm: proper-lockfile, yaml, web-tree-sitter, and four
+  grammar packages whose .wasm and queries/tags.scm symbols.ts resolves by
+  package specifier. agentic.nvim loads `pi/dist/permissions.js` (esbuild
+  bundle; resolves `../dist/` from source and bundle alike) and the .ts files
+  agents, bash, compaction, prompt, views, which import only pi and typebox.
+  pi/node_modules exists only for development. bash.ts gates through
+  `permissions/gate.ts` GATE_CHANNEL."
+decisions:
+  - id: d1
+    issue: "How a user opts in"
+    provenance: user
+    what: "`pi.extensions` in config_default.lua: a list of names of optional
+      bundled extensions, default `{}`; `plans` is the first. PiClient adds
+      `--extension` for each; an unknown name fails the session start"
+    reason: "User: a bool or a list of extra tools; a list, because an upgraded
+      question system is the next"
+    changes:
+      - id: c-config
+        kind: modify
+        path: lua/agentic/config_default.lua
+        what: 'Class agentic.UserConfig.Pi and the `pi` table: field `extensions
+          string[]`, names of optional bundled extensions to load ("plans");
+          default `{}`'
+      - id: c-client
+        kind: modify
+        path: lua/agentic/pi/pi_client.lua
+        symbol: PiClient:_open
+        what: New module table OPTIONAL_EXTENSIONS { plans = PI_DIR/dist/plans.js }.
+          After EXTENSIONS, adds `--extension` for each name in
+          config.extensions; an unknown name calls back with an error that names
+          the known ones, before starting pi
+        needs:
+          - c-config
+      - id: c-clienttest
+        kind: modify
+        path: lua/agentic/pi/pi_client.test.lua
+        what: extensions {"plans"} adds the plans.js `--extension` after the fixed ones;
+          `{}` adds none; an unknown name fails without spawning
+        needs:
+          - c-client
+      - id: c-doc
+        kind: modify
+        path: doc/agentic.txt
+        what: "|agentic-config-pi|: `extensions` and its names. New section
+          |agentic-plans|: the two tools, the repo and global stores, the
+          edit/write block"
+        needs:
+          - c-client
+      - id: c-userconf
+        kind: modify
+        path: nvim:lua/plugins/agents.lua
+        what: 'In the `require("agentic").setup` call: `pi = { extensions = { "plans" }
+          }`, merged with any existing pi options'
+        needs:
+          - c-config
+  - id: d2
+    issue: "Where the dotfiles lib/ modules that the extension imports go"
+    provenance: agent
+    what: closest and yaml-merge (used only by plans) move to the plugin. For
+      expand, gate, paths, write-atomic, git-fixture, stub-pi the plugin uses
+      its own equivalent where one exists, else a copy. Dotfiles import nothing
+      from the plugin
+    reason: The other modules have users in other dotfiles extensions; a dotfiles
+      dependency on the plugin would tie private extensions to plugin releases
+    changes:
+      - id: c-closest
+        kind: move
+        path: dotfiles:config/pi/extensions/lib/closest.ts
+        to: pi/plans/closest.ts
+        what: With closest.test.ts
+      - id: c-yaml
+        kind: move
+        path: dotfiles:config/pi/extensions/lib/yaml-merge.ts
+        to: pi/plans/yaml-merge.ts
+        what: With yaml-merge.test.ts
+      - id: c-paths
+        kind: add
+        path: pi/plans/paths.ts
+        what: Copy of lib/paths.ts expandHome, toolPath, canonical, isUnder, fileIndex,
+          resolvePath, gitRoots, repoName (and the FileIndex, Resolution types),
+          with the tests of these from paths.test.ts
+      - id: c-tokens
+        kind: add
+        path: pi/plans/tokens.ts
+        what: Copy of lib/expand.ts `findTokens`, the Token type and its helpers parse,
+          walk, isPathForm, pathTokens, PATH_TOKEN, COMMENT, with the findTokens
+          tests of expand.test.ts
+      - id: c-atomic
+        kind: add
+        path: pi/plans/write-atomic.ts
+        what: Copy of lib/write-atomic.ts
+      - id: c-fixture
+        kind: add
+        path: pi/plans/test/git-fixture.ts
+        what: Copy of lib/git-fixture.ts
+      - id: c-stubpi
+        kind: add
+        path: pi/plans/test/stub-pi.ts
+        what: Copy of lib/stub-pi.ts
+  - id: d3
+    issue: "Where the plan guidance goes"
+    provenance: user
+    what: The tool descriptions and promptGuidelines carry what a call needs; the
+      /plan skill (dotfiles agents/skills/plan) describes the process in simple
+      terms, with the markdown template as a reference file
+    reason: User
+  - id: d-layout
+    issue: How the extension runs without pi/node_modules, which users do not have
+    what: Source in pi/plans/; esbuild bundle pi/dist/plans.js (committed). Grammar
+      .wasm and upstream tags.scm copied to pi/dist/grammars/; symbols.ts reads
+      them at `../dist/grammars/` and local queries at `../plans/queries/`
+    reason: "Same scheme as permissions.js: both relative paths resolve from the
+      source and from the bundle, so tests run unbundled and users need no
+      install"
+    provenance: agent
+    changes:
+      - id: c-move
+        kind: move
+        path: dotfiles:config/pi/extensions/plans
+        to: pi/plans
+        what: All sources, tests, queries/ and schema.json; not node_modules,
+          package.json, package-lock.json. Imports of ../lib/ point at the files
+          of d2; formatted to the plugin's Biome config
+      - id: c-build
+        kind: modify
+        path: scripts/pi-build.sh
+        symbol: bundle
+        what: "`bundle <entry> <outfile>` for permissions and plans. Copies each grammar
+          .wasm and upstream tags.scm into dist/grammars/; --check also compares
+          plans.js and every grammar file"
+      - id: c-pinstall
+        kind: modify
+        path: dotfiles:config/pi/install.sh
+        what: Remove the `npm install --ignore-scripts --prefix extensions/plans` line
+      - id: c-symbols
+        kind: modify
+        path: dotfiles:config/pi/extensions/plans/symbols.ts
+        symbol: GRAMMARS
+        what: "After c-move, as pi/plans/symbols.ts: grammar paths are file names under
+          `../dist/grammars/` and `../plans/queries/`, resolved from
+          import.meta.url, not package specifiers; Parser.init gets locateFile
+          for pi/dist/web-tree-sitter.wasm"
+        needs:
+          - c-move
+      - id: c-pkg
+        kind: modify
+        path: pi/package.json
+        what: "dependencies: proper-lockfile, yaml, mdast-util-from-markdown,
+          mdast-util-frontmatter, micromark-extension-frontmatter.
+          devDependencies: the four tree-sitter grammar packages at the versions
+          plans pins, `@types/proper-lockfile`, `@types/mdast`. Lock file
+          updated"
+      - id: c-make
+        kind: modify
+        path: Makefile
+        what: "pi/node_modules target: `npm ci --ignore-scripts`, with a comment: the
+          grammar packages' install scripts build native bindings; only their
+          .wasm is used"
+        needs:
+          - c-pkg
+      - id: c-dist
+        kind: add
+        path: pi/dist/plans.js
+        what: Output of `make pi-build`, with pi/dist/grammars/; committed
+        needs:
+          - c-build
+          - c-symbols
+          - c-make
+      - id: c-bundletest
+        kind: add
+        path: pi/plans/bundle.test.ts
+        what: "Imports ../dist/plans.js on a stub pi: plan_edit adds a change naming a
+          symbol of a .ts and a .lua file with no issue"
+        needs:
+          - c-dist
+  - id: d-gate
+    issue: How the block of edit/write to plan store files runs in the plugin
+    what: A plain GATE_CHANNEL listener from permissions/gate.ts, as bash.ts;
+      lib/gate.ts `registerGate` is not copied
+    reason: The permission extension always loads in the plugin, so the `tool_call`
+      fallback and per-call memo of registerGate have no use
+    provenance: agent
+    changes:
+      - id: c-gate
+        kind: modify
+        path: dotfiles:config/pi/extensions/plans/index.ts
+        what: "After c-move, as pi/plans/index.ts: replace `registerGate(pi, …)` with
+          `pi.events.on(GATE_CHANNEL, …)` pushing the same check to `gates`; the
+          edit/write block message is unchanged"
+        needs:
+          - c-move
+      - id: c-gatetest
+        kind: modify
+        path: dotfiles:config/pi/extensions/plans/index.test.ts
+        what: "After c-move: the gate test emits a GATE_CHANNEL check for an edit of a
+          plan file and runs the pushed thunk"
+        needs:
+          - c-gate
+relations:
+  - id: r1
+    type: affected_by
+    plan: plan-tool-targets
+    reason: Its kind `plan` and the trash helper move with the extension
+outcome:
+  - id: o1
+    behaviour: With `pi.extensions = { "plans" }` a pi process gets the plans.js
+      extension; with the default it does not; an unknown name fails the session
+      start
+    test: lua/agentic/pi/pi_client.test.lua
+  - id: o2
+    behaviour: The bundle pi/dist/plans.js validates symbols of .ts and .lua files
+      with no node_modules of its own
+    test: pi/plans/bundle.test.ts
+  - id: o3
+    behaviour: The moved tests pass under `make ts-test`; `make validate` passes,
+      `pi-dist-check` included
+non_goals:
+  - id: n1
+    text: Plan tools in pi sessions that agentic.nvim does not start; pi's own
+      `extensions` setting can name pi/dist/plans.js
+  - id: n2
+    text: The question system, and changes to the plan tools' behaviour or schema

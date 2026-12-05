@@ -1,0 +1,207 @@
+title: Plan tools declare their permission target
+kind: feature
+priority: 2
+summary: plan_query is approved as kind `read`, plan_edit as new kind `plan`,
+  with no auto mode verdict; plan file removals go to the trash.
+motivation: "plan_query and plan_edit have kind `other`, so the auto mode
+  verdict decides them and sometimes rejects them. Their effect is fixed by the
+  plans extension: reads of plan stores, and schema-checked writes of plan
+  files. The decision is policy, not a classifier judgement."
+background: "extension-tool-targets adds the `permission:target` channel and
+  `registerTarget` (dotfiles lib/target.ts), but its d-limits accepts only `{
+  kind: \"fetch\", paths: [] }` and its n2 leaves plan_* out. plan_edit can
+  write any registered repo's store (`<repo>:<id>`) and the global store. Both
+  tools also read any source file a change path names (`definitionsByPath`,
+  symbols.ts) and return close symbol names. `finish` (ops.ts) decides the
+  removal for `complete` and `drop`; `write` deletes the file with `rm`; plan
+  files are often untracked, so a removed plan cannot be recovered.
+  `backgroundOptions` sets approvedKinds [read, search] but keeps the user's
+  `autoMode`, so an auto mode allow still approves an undecided background call.
+  Child agents are foreground sessions and get the user's approvedKinds."
+decisions:
+  - id: d-kinds
+    issue: Which kind each plan tool declares
+    what: 'plan_query declares `{ kind: "read", paths: [] }`; plan_edit declares `{
+      kind: "plan", paths: [] }`, a new ToolKind. `plan` is in the default
+      approvedKinds, not in backgroundOptions'
+    reason: "A query only reads. A separate edit kind lets a config approve reads
+      and not edits. Name `plan`, not generic: the user intends the plan system
+      as a general opt-in feature, so the public plugin may name it"
+    provenance: user_approved
+    changes:
+      - id: c-tools
+        kind: modify
+        path: pi/permissions/tools.ts
+        symbol: toolTarget
+        what: "ToolKind and its docstring gain `plan`. The accepted declarations
+          (d-limits of extension-tool-targets) become `fetch`, `read` and
+          `plan`, each with `paths: []`; all declarations equal, else OTHER"
+      - id: c-toolstest
+        kind: modify
+        path: pi/permissions/tools.test.ts
+        what: Accepted `read` and `plan` declarations; `read` or `plan` with paths gives
+          OTHER
+        needs:
+          - c-tools
+      - id: c-config
+        kind: modify
+        path: pi/permissions/config.ts
+        symbol: DEFAULT_OPTIONS
+        what: approvedKinds default gains `plan`; the approvedKinds schema accepts
+          `plan`
+        needs:
+          - c-tools
+      - id: c-configtest
+        kind: modify
+        path: pi/permissions/config.test.ts
+        what: "`plan` accepted in approvedKinds; the default holds it"
+        needs:
+          - c-config
+      - id: c-indextest
+        kind: modify
+        path: pi/permissions/index.test.ts
+        what: "Stub listener declares plan_query `read` and plan_edit `plan`: both
+          approved with cause `kind`; under --agentic-background with no
+          verdict, plan_query approved, plan_edit rejected"
+        needs:
+          - c-tools
+          - c-config
+      - id: c-doc
+        kind: modify
+        path: doc/agentic.txt
+        what: "Kinds list and approvedKinds default name the new kind: schema-checked
+          writes to files the tool owns, plus reads of source files its input
+          names. A declared `read` records no paths. User approvedKinds needs
+          the kind"
+        needs:
+          - c-config
+      - id: c-skill
+        kind: modify
+        path: .agents/skills/permissions/SKILL.md
+        what: "Config: the new kind with its definition (c-doc) and the declarations the
+          channel accepts"
+        needs:
+          - c-tools
+      - id: c-lib
+        kind: modify
+        path: dotfiles:config/pi/extensions/lib/target.ts
+        symbol: registerTarget
+        what: "The target callback's return type widens from FetchTarget to
+          `DeclaredTarget = { kind: \"fetch\" | \"read\" | \"plan\"; paths: []
+          }`"
+      - id: c-plans
+        kind: modify
+        path: dotfiles:config/pi/extensions/plans/index.ts
+        what: "registerTarget(pi, import.meta.url, …): plan_query → `read`, plan_edit →
+          `plan`, for every input"
+        needs:
+          - c-lib
+      - id: c-planstest
+        kind: modify
+        path: dotfiles:config/pi/extensions/plans/index.test.ts
+        what: "Declarations on `permission:target`: plan_query gives read, plan_edit
+          gives plan"
+        needs:
+          - c-plans
+  - id: d-trash
+    issue: How `complete` and `drop` remove a plan file, given that auto approval
+      removes the last check before an unrecoverable delete
+    what: The removal `finish` decides goes to the trash through a shared helper
+      that runs `trash` on PATH, not `rm`. `write` checks for `trash` before it
+      writes any file; when absent, the call fails and writes nothing
+    reason: "User. Plan files are often untracked. The check keeps a failed call
+      repeatable. `trash <file>` is macOS 15+ /usr/bin/trash and Arch trash-cli
+      /usr/bin/trash; both exit non-zero on failure"
+    provenance: user
+    changes:
+      - id: c-trash
+        kind: modify
+        path: dotfiles:config/pi/extensions/plans/ops.ts
+        symbol: write
+        what: "When an edit removes a file: `hasTrash()` before the write loop, else
+          fail with an issue and write nothing. The loop calls
+          `trash(edit.file)` in place of `rm(edit.file)`"
+        needs:
+          - c-trashlib
+          - c-hastrash
+      - id: c-trashtest
+        kind: modify
+        path: dotfiles:config/pi/extensions/plans/ops.test.ts
+        what: "Stub `trash` first on PATH: complete and drop call it with the plan file.
+          No `trash` on PATH: complete of a plan with related plans fails and no
+          file changes"
+        needs:
+          - c-trash
+      - id: c-trashfile
+        kind: add
+        path: dotfiles:config/pi/extensions/lib/trash.ts
+        what: Shared helper that moves files to the trash with the `trash` executable
+      - id: c-trashlib
+        kind: add
+        path: dotfiles:config/pi/extensions/lib/trash.ts
+        symbol: trash
+        signature: "trash(path: string): Promise<void>"
+        what: execFile `trash` with the path, no shell; throws on non-zero exit or
+          ENOENT
+        needs:
+          - c-trashfile
+      - id: c-hastrash
+        kind: add
+        path: dotfiles:config/pi/extensions/lib/trash.ts
+        symbol: hasTrash
+        signature: "hasTrash(): Promise<boolean>"
+        what: Whether a `trash` executable is on PATH
+        needs:
+          - c-trashfile
+      - id: c-trashlibtest
+        kind: add
+        path: dotfiles:config/pi/extensions/lib/trash.test.ts
+        what: "Stub `trash` on PATH: called with the path; non-zero exit throws. Empty
+          PATH: `trash` throws, `hasTrash` false"
+        needs:
+          - c-trashlib
+          - c-hastrash
+      - id: c-archtrash
+        kind: modify
+        path: dotfiles:config/pi/install.sh
+        what: "In the non-darwin branch beside poppler: `sudo pacman -S --needed
+          --noconfirm trash-cli` (gives /usr/bin/trash); comment that the plans
+          extension needs `trash`, which macOS has built in"
+relations:
+  - id: r1
+    type: after
+    plan: extension-tool-targets
+    reason: Uses its `permission:target` channel, `registerTarget` and the
+      declared-target path of `toolTarget`
+  - id: r2
+    type: affected_by
+    plan: agent-permission-scope
+    reason: A reviewer that must not change plans is a spawned agent, a foreground
+      session that gets `plan` approved; its narrower rules must be able to
+      remove the `plan` kind
+  - id: r3
+    type: affected_by
+    plan: plans-public-extension
+    reason: "If the plan tools move into the plugin, toolTarget can know them as
+      pi's own tools: no declaration, no wait for extension-tool-targets, no
+      change to lib/target.ts"
+outcome:
+  - id: o1
+    behaviour: plan_query and plan_edit are approved with cause `kind`, with no auto
+      mode verdict
+    test: pi/permissions/index.test.ts
+  - id: o2
+    behaviour: In a background session plan_query is approved with cause `kind`;
+      plan_edit is not approved by its kind, so the auto mode verdict decides it
+      as any undecided call
+    test: pi/permissions/index.test.ts
+  - id: o3
+    behaviour: complete and drop move the plan file to the trash; without `trash` on
+      PATH the call fails and no file changes
+    test: dotfiles:config/pi/extensions/plans/ops.test.ts
+non_goals:
+  - id: n1
+    text: "Different plan rights for a reviewer agent than for the main agent:
+      agent-permission-scope"
+  - id: n2
+    text: A kind for each plan_edit op (e.g. `review` as `read`)
