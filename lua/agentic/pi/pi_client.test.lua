@@ -188,6 +188,51 @@ describe("agentic.pi.PiClient", function()
         assert.equal("medium", result.configOptions[2].currentValue)
     end)
 
+    describe("optional extensions", function()
+        --- The args of the pi process of a session, with `extensions` set.
+        --- @param extensions string[]
+        --- @return string[] args
+        local function args_with(extensions)
+            client = PiClient:new(
+                { command = "pi", args = {}, env = {}, extensions = extensions },
+                function() end
+            )
+            client:create_session("/w", recording(), function() end)
+            return processes[#processes].opts.args
+        end
+
+        it("adds each named extension once, after the fixed ones", function()
+            local fixed = args_with({})
+            local args = args_with({ "plans", "plans" })
+            assert.equal(#fixed + 2, #args)
+            assert.same(fixed, vim.list_slice(args, 1, #fixed))
+            assert.equal("--extension", args[#fixed + 1])
+            assert.is_true(args[#args]:match("/pi/dist/plans%.js$") ~= nil)
+        end)
+
+        it("adds none by default", function()
+            for _, arg in ipairs(args_with({})) do
+                assert.is_nil(arg:match("/pi/dist/plans%.js$"))
+            end
+        end)
+
+        it("fails an unknown name without starting pi", function()
+            client = PiClient:new(
+                { command = "pi", args = {}, env = {}, extensions = { "nope" } },
+                function() end
+            )
+            local err
+            client:create_session("/w", recording(), function(_, e)
+                err = e
+            end)
+            assert.is_nil(err)
+            deferred.drain()
+            assert.equal(0, #processes)
+            assert.is_true(err.message:find('"nope"', 1, true) ~= nil)
+            assert.is_true(err.message:find("plans", 1, true) ~= nil)
+        end)
+    end)
+
     it("advertises pi's commands", function()
         local _, log = created()
         local commands = named(log, "commands")[1][2]

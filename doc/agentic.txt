@@ -48,6 +48,7 @@ CONTENTS                                                    *agentic-contents*
        9.7 Child agents .............................. |agentic-child-agents|
        9.8 Tags ............................................... |agentic-tags|
        9.9 Skeptic ......................................... |agentic-skeptic|
+       9.10 Plans ............................................ |agentic-plans|
    10. Highlight groups ................................. |agentic-highlights|
    11. Autocmds ........................................... |agentic-autocmds|
    12. Integrations ................................... |agentic-integrations|
@@ -111,12 +112,16 @@ All options with defaults are in `lua/agentic/config_default.lua`.
 
 `pi` table
     How the plugin starts pi:
-      `name`      Display name (default: `"pi"`)
-      `command`   Binary name or path (default: `"pi"`)
-      `args`      List of CLI arguments, after the plugin's own
-                  (default: `{}`)
-      `env`       Environment variables added for each pi process
-                  (default: `{}`)
+      `name`        Display name (default: `"pi"`)
+      `command`     Binary name or path (default: `"pi"`)
+      `args`        List of CLI arguments, after the plugin's own
+                    (default: `{}`)
+      `env`         Environment variables added for each pi process
+                    (default: `{}`)
+      `extensions`  Names of optional bundled pi extensions to load
+                    (default: `{}`). Known names:
+                      `"plans"`   The plan store tools, |agentic-plans|
+                    An unknown name fails the session start.
 
 ------------------------------------------------------------------------------
 4.2 WINDOWS                                           *agentic-config-windows*
@@ -1227,6 +1232,32 @@ Requires:
     `prompts`             table (default: `{}`)
         Texts that replace the defaults in `lua/agentic/skeptic/prompts.lua`,
         keyed `extract`, `verify`, `attack`, `deliver` or `refusal`.
+
+------------------------------------------------------------------------------
+9.10 PLANS                                                     *agentic-plans*
+
+With `pi.extensions = { "plans" }` (|agentic-config-pi|), each pi process
+gets two tools for plans of changes, kept as YAML files:
+
+    `plan_query`  Lists plans with computed values (stage, readiness,
+                  size, dependents), or gives the brief, the fields, the
+                  relation tree or the issues of plans.
+    `plan_edit`   Creates a plan, sets its fields, adds, updates or
+                  removes list items, records a review, completes or drops
+                  a plan. A write that introduces an error fails with the
+                  issues and changes nothing.
+
+Stores:
+    repo      `<root>/.agents/plans/` of the git repository of the cwd.
+    global    `$XDG_DATA_HOME/agents/plans/` (default
+              `~/.local/share/agents/plans/`), for plans outside a repo.
+
+The lock of the stores and the registry of repos (`repos.yaml`), which
+resolves `<repo>:<path>` paths, are in `$XDG_STATE_HOME/agents/` (default
+`~/.local/state/agents/`).
+
+An `edit` or `write` tool call on a file in a plan store is blocked: plans
+change only through `plan_edit`, which validates them.
 
 ==============================================================================
 10. HIGHLIGHT GROUPS                                      *agentic-highlights*

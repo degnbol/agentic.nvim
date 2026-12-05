@@ -54,3 +54,38 @@ export async function gateBlock(
   }
   return undefined;
 }
+
+/**
+ * Registers `gate` as a `gate:check` listener and as a `tool_call` handler.
+ * The gate runs once per tool call, on whichever asks first; the other gets
+ * the same result. Without a `gate:check` emitter, as when the permission
+ * extension is not loaded, the `tool_call` handler gates alone.
+ *
+ * Args:
+ *     pi: The extension API.
+ *     gate: Returns a block for a call it stops. A throw blocks the call, as
+ *         it does in a `tool_call` handler.
+ */
+export function registerGate(
+  pi: ExtensionAPI,
+  gate: (event: ToolCallEvent, ctx: ExtensionContext) => Promise<ToolCallEventResult | undefined> | ToolCallEventResult | undefined,
+): void {
+  const runs = new Map<string, Promise<ToolCallEventResult | undefined>>();
+  function run(event: ToolCallEvent, ctx: ExtensionContext): Promise<ToolCallEventResult | undefined> {
+    let result = runs.get(event.toolCallId);
+    if (result === undefined) {
+      // The Promise executor turns a synchronous throw into a rejection.
+      result = new Promise((resolve) => resolve(gate(event, ctx)));
+      runs.set(event.toolCallId, result);
+    }
+    return result;
+  }
+  pi.events.on(GATE_CHANNEL, (data) => {
+    const check = data as GateCheck;
+    check.gates.push(() => run(check.event, check.ctx));
+  });
+  pi.on("tool_call", run);
+  pi.on("tool_execution_end", (event) => {
+    runs.delete(event.toolCallId);
+  });
+}

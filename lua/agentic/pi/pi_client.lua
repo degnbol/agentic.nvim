@@ -27,6 +27,12 @@ local EXTENSIONS = {
     vim.fs.joinpath(PI_DIR, "views.ts"),
 }
 
+--- The optional bundled pi extensions, by the name that
+--- `agentic.UserConfig.Pi.extensions` gives.
+local OPTIONAL_EXTENSIONS = {
+    plans = vim.fs.joinpath(PI_DIR, "dist", "plans.js"),
+}
+
 --- How long `load_session` waits for the resumed process to answer.
 local LOAD_TIMEOUT_MS = 10000
 
@@ -91,7 +97,9 @@ end
 --- @class agentic.pi.PiClient : agentic.AgentClient
 --- @field _sessions table<string, agentic.pi.PiClient.Session> By session id
 --- @field _stopping table<string, agentic.pi.PiProcess> Processes of given-up sessions until they exit, by session id
+--- @field OPTIONAL_EXTENSIONS table<string, string> The optional bundled extensions: path by name
 local PiClient = AgentClient.extend()
+PiClient.OPTIONAL_EXTENSIONS = OPTIONAL_EXTENSIONS
 
 --- @param config agentic.UserConfig.Pi
 --- @param on_ready fun(client: agentic.AgentClient)
@@ -244,6 +252,24 @@ function PiClient:_open(cwd, extra_args, timeout_ms, callback)
     local config = self.provider_config
     local args = { "--mode", "rpc" }
     for _, extension in ipairs(EXTENSIONS) do
+        vim.list_extend(args, { "--extension", extension })
+    end
+    local names = vim.list.unique(vim.deepcopy(config.extensions or {}))
+    for _, name in ipairs(names) do
+        local extension = OPTIONAL_EXTENSIONS[name]
+        if not extension then
+            local err = {
+                code = AgentClient.ERROR_CODES.INVALID_PARAMS,
+                message = ("Unknown pi extension %q in pi.extensions; known: %s"):format(
+                    name,
+                    table.concat(vim.tbl_keys(OPTIONAL_EXTENSIONS), ", ")
+                ),
+            }
+            vim.schedule(function()
+                callback(nil, nil, err)
+            end)
+            return
+        end
         vim.list_extend(args, { "--extension", extension })
     end
     vim.list_extend(args, config.args or {})

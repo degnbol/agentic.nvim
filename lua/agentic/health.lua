@@ -50,6 +50,18 @@ function M.check()
             { "Install pi: npm install -g @earendil-works/pi-coding-agent" }
         )
     end
+    local optional = require("agentic.pi.pi_client").OPTIONAL_EXTENSIONS
+    for _, name in ipairs(Config.pi.extensions or {}) do
+        if not optional[name] then
+            vim_health.error(
+                string.format(
+                    "pi.extensions: unknown extension %q; known: %s",
+                    name,
+                    table.concat(vim.tbl_keys(optional), ", ")
+                )
+            )
+        end
+    end
 
     vim_health.start("Optional Dependencies")
     local Clipboard = require("agentic.ui.clipboard")

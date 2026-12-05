@@ -63,9 +63,11 @@ format:
 format-file:
 	"$(STYLUA)" "$(FILE)"
 
-# Dependencies of the pi extensions, with their dev tools (tsc, esbuild, Biome)
+# Dependencies of the pi extensions, with their dev tools (tsc, esbuild, Biome).
+# --ignore-scripts skips all install scripts: those of the tree-sitter grammar
+# packages build native bindings, and only their .wasm is used.
 pi/node_modules: pi/package.json pi/package-lock.json
-	cd pi && npm ci && touch node_modules
+	cd pi && npm ci --ignore-scripts && touch node_modules
 
 # Type-check the pi extensions
 ts-check: pi/node_modules

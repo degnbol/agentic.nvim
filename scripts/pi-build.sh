@@ -1,11 +1,12 @@
 #!/usr/bin/env zsh
-# Build pi/dist/: the permission extension as one bundle, the zsh grammar as
-# WASM from its pinned revision, and the web-tree-sitter runtime WASM that
-# loads it.
+# Build pi/dist/: the permission and plans extensions as one bundle each, the
+# zsh grammar as WASM from its pinned revision, the web-tree-sitter runtime
+# WASM that loads the grammars, and in grammars/ the WASM, tags query and
+# license of each grammar that the plans extension reads.
 #
-# --check builds the bundle to a temp dir and exits 1 when pi/dist/ is stale:
-# the bundle or the runtime WASM differs, or zsh.wasm is from another
-# revision.
+# --check builds the bundles and grammars/ in a temp dir and exits 1 when pi/dist/ is stale:
+# a bundle, the runtime WASM or a file in grammars/ differs, or zsh.wasm is
+# from another revision.
 set -euo pipefail
 cd ${0:A:h}
 ROOT=$(git root)
@@ -17,20 +18,56 @@ pi=$ROOT/pi
 dist=$pi/dist
 grammar=$ROOT/.cache/tree-sitter-zsh
 
-# Writes the bundle of the permission extension to $1.
+# The grammars in grammars/: name to the package directory and the WASM file
+# in it. tsx is in the typescript package: it has no tags query of its own,
+# and its license is typescript's.
+typeset -A GRAMMARS=(
+    typescript tree-sitter-typescript/tree-sitter-typescript.wasm
+    tsx tree-sitter-typescript/tree-sitter-tsx.wasm
+    javascript tree-sitter-javascript/tree-sitter-javascript.wasm
+    python tree-sitter-python/tree-sitter-python.wasm
+    lua @tree-sitter-grammars/tree-sitter-lua/tree-sitter-lua.wasm
+)
+
+# Writes the bundle of the extension entry $1 to $2. The banner defines
+# `require` for the CommonJS dependencies that require node builtins.
 bundle() {
-    $pi/node_modules/.bin/esbuild $pi/permissions/index.ts \
+    $pi/node_modules/.bin/esbuild $1 \
         --bundle --platform=node --format=esm --target=node22 --log-level=warning \
         --external:@earendil-works/pi-coding-agent \
-        --outfile=$1
+        --banner:js='import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' \
+        --outfile=$2
+}
+
+# Bundles both extensions into directory $1.
+bundles() {
+    bundle $pi/permissions/index.ts $1/permissions.js
+    bundle $pi/plans/index.ts $1/plans.js
+}
+
+# Copies the WASM, tags query and license of each grammar to directory $1.
+grammars() {
+    mkdir -p $1
+    local name wasm package
+    for name wasm in ${(kv)GRAMMARS}; do
+        package=${wasm:h}
+        cp $pi/node_modules/$wasm $1/$name.wasm
+        [[ $name == tsx ]] && continue
+        cp $pi/node_modules/$package/queries/tags.scm $1/$name.tags.scm
+        cp $pi/node_modules/$package/LICENSE* $1/${package:t}.LICENSE
+    done
 }
 
 if [[ ${1:-} == --check ]]; then
     tmp=$(mktemp -d)
     trap 'rm -rf $tmp' EXIT
-    bundle $tmp/permissions.js
+    bundles $tmp
+    grammars $tmp/grammars
     stale=()
-    cmp -s $tmp/permissions.js $dist/permissions.js || stale+=(permissions.js)
+    for file in permissions.js plans.js; do
+        cmp -s $tmp/$file $dist/$file || stale+=($file)
+    done
+    diff -rq $tmp/grammars $dist/grammars >/dev/null 2>&1 || stale+=(grammars/)
     cmp -s $pi/node_modules/web-tree-sitter/web-tree-sitter.wasm $dist/web-tree-sitter.wasm || stale+=(web-tree-sitter.wasm)
     [[ $(<$dist/zsh.wasm.revision) == $ZSH_REVISION ]] || stale+=(zsh.wasm)
     if (( $#stale )); then
@@ -52,4 +89,6 @@ mkdir -p $dist
 tree-sitter build --wasm --output $dist/zsh.wasm $grammar
 print -r -- $ZSH_REVISION > $dist/zsh.wasm.revision
 cp $pi/node_modules/web-tree-sitter/web-tree-sitter.wasm $dist/
-bundle $dist/permissions.js
+rm -rf $dist/grammars
+grammars $dist/grammars
+bundles $dist

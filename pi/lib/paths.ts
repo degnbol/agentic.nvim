@@ -1,0 +1,165 @@
+import { execFile } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+
+/** Replaces a leading `~/` of `path` with the home directory. */
+export function expandHome(path: string): string {
+  return path.startsWith("~/") ? homedir() + path.slice(1) : path;
+}
+
+/**
+ * Returns the absolute path of a pi tool's `path` input: a leading `@`
+ * dropped, `~/` expanded, relative to `cwd`. A subset of pi's `resolveToCwd`
+ * (`dist/core/tools/path-utils.js`), which pi does not export.
+ */
+export function toolPath(path: string, cwd: string): string {
+  return resolve(cwd, expandHome(path.replace(/^@/, "")));
+}
+
+/**
+ * Returns the absolute path of `path` with symlinks resolved; a path that
+ * does not exist resolves through its nearest existing ancestor.
+ */
+export function canonical(path: string): string {
+  let head = resolve(path);
+  const tail: string[] = [];
+  while (!existsSync(head) && dirname(head) !== head) {
+    tail.unshift(basename(head));
+    head = dirname(head);
+  }
+  return join(realpathSync(head), ...tail);
+}
+
+/** Whether `path` is `dir` or inside it. Both are absolute and canonical. */
+export function isUnder(path: string, dir: string): boolean {
+  return path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
+}
+
+/** The files of a git work tree, relative to its root. */
+export interface FileIndex {
+  /** The canonical root of the work tree. */
+  root: string;
+  /** The paths of the files, relative to `root`. */
+  files: string[];
+}
+
+/** The outcome of resolving a path input. */
+export type Resolution =
+  | { ok: true; path: string }
+  | { ok: false; reason: "none" | "ambiguous"; candidates: string[] };
+
+/**
+ * Runs git with `args` in `dir`.
+ *
+ * Returns:
+ *     The stdout, or undefined when git exits with a non-zero status.
+ *
+ * Throws:
+ *     When git cannot run, is killed, or exceeds the output limit.
+ */
+async function git(dir: string, args: string[]): Promise<string | undefined> {
+  try {
+    return (await execFileAsync("git", ["-C", dir, ...args], { maxBuffer: 64 * 1024 * 1024 })).stdout;
+  } catch (error) {
+    if (typeof (error as { code?: unknown }).code === "number") return undefined;
+    throw error;
+  }
+}
+
+/**
+ * Returns the index of the tracked files and the untracked, not ignored files
+ * of a git work tree.
+ *
+ * Args:
+ *     root: The root of the work tree.
+ *
+ * Throws:
+ *     When `git ls-files` fails.
+ */
+export async function fileIndex(root: string): Promise<FileIndex> {
+  const out = await git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
+  if (out === undefined) throw new Error(`git ls-files failed in ${root}`);
+  return { root: canonical(root), files: [...new Set(out.split("\0").filter(Boolean))] };
+}
+
+/**
+ * Resolves a path input. An input that starts with `/` or `~/` names that
+ * path, which must exist. Another input names the file of `index` at exactly
+ * that relative path, or else the one file whose path ends in `/<input>`
+ * (`init.lua` names `lua/agentic/init.lua`).
+ *
+ * Args:
+ *     index: The files the input can name. When undefined, only `/` and `~/`
+ *         inputs resolve.
+ *     input: The path as written.
+ *
+ * Returns:
+ *     The canonical absolute path. Otherwise the reason it does not resolve,
+ *     with the matching files relative to the root when it is ambiguous.
+ */
+export function resolvePath(index: FileIndex | undefined, input: string): Resolution {
+  if (input.startsWith("/") || input.startsWith("~/")) {
+    const path = canonical(expandHome(input));
+    return existsSync(path) ? { ok: true, path } : { ok: false, reason: "none", candidates: [] };
+  }
+  if (index === undefined) return { ok: false, reason: "none", candidates: [] };
+  const relative = input.replace(/^(\.\/)+/, "");
+  if (index.files.includes(relative)) return { ok: true, path: join(index.root, relative) };
+  const matches = index.files.filter((file) => file.endsWith(`/${relative}`));
+  if (matches.length === 1) return { ok: true, path: join(index.root, matches[0]) };
+  return { ok: false, reason: matches.length ? "ambiguous" : "none", candidates: matches };
+}
+
+/**
+ * Returns the git work tree that holds `dir` and the main work tree of its
+ * repository. They differ for a linked worktree. For a submodule, both are
+ * the submodule's work tree.
+ *
+ * Args:
+ *     dir: An existing directory.
+ *
+ * Returns:
+ *     The canonical roots, or undefined outside a work tree.
+ */
+export async function gitRoots(dir: string): Promise<{ root: string; main: string } | undefined> {
+  const lines = (await git(dir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"]))?.trim().split("\n");
+  if (lines?.length !== 3) return undefined;
+  const [gitDir, commonDir, root] = lines;
+  return { root: canonical(root), main: canonical(gitDir === commonDir ? root : await mainWorktree(commonDir, root)) };
+}
+
+/**
+ * Returns the main work tree of the repository that a linked worktree
+ * belongs to.
+ *
+ * Args:
+ *     commonDir: The absolute common git directory of the repository.
+ *     root: The root of the linked worktree.
+ *
+ * Returns:
+ *     The main work tree, or `root` when git cannot list the worktrees.
+ */
+async function mainWorktree(commonDir: string, root: string): Promise<string> {
+  // `worktree list` ignores core.worktree, so for a git directory that sets it (a submodule's) it gives the git directory; `--show-toplevel` applies it.
+  const configured = (await git(commonDir, ["rev-parse", "--show-toplevel"]))?.trim();
+  if (configured) return configured;
+  const list = await git(root, ["worktree", "list", "--porcelain"]);
+  return list?.match(/^worktree (.*)$/m)?.[1] ?? root;
+}
+
+/**
+ * Returns the name of a repository: the basename of its `origin` remote URL
+ * without `.git`, or the basename of `main` when it has no `origin`.
+ *
+ * Args:
+ *     main: The root of the main work tree.
+ */
+export async function repoName(main: string): Promise<string> {
+  const url = (await git(main, ["remote", "get-url", "origin"]))?.trim();
+  const name = url?.split(/[/:]/).filter(Boolean).pop()?.replace(/\.git$/, "");
+  return name || basename(main);
+}

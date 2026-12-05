@@ -5,6 +5,7 @@
 --- @field command string The pi executable
 --- @field args string[] Passed after the plugin's own arguments
 --- @field env table<string, string|nil> Added to the environment of each pi process
+--- @field extensions string[] Names of optional bundled pi extensions to load: "plans"
 
 --- @alias agentic.UserConfig.HeaderRenderFn fun(parts: agentic.ui.ChatWidget.HeaderParts): string|nil
 
@@ -82,6 +83,7 @@ local ConfigDefault = {
         command = "pi",
         args = {},
         env = {},
+        extensions = {},
     },
 
     --- @class agentic.UserConfig.Windows.Agent
