@@ -6,8 +6,8 @@ var __export = (target, all) => {
 };
 
 // ../pi/permissions/index.ts
-import { readFileSync as readFileSync3 } from "node:fs";
-import { basename } from "node:path";
+import { readFileSync as readFileSync3, realpathSync as realpathSync3 } from "node:fs";
+import { basename, isAbsolute as isAbsolute3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -8726,7 +8726,7 @@ var Options = build_default.Object(
       })
     ),
     approvedKinds: build_default.Optional(
-      build_default.Array(build_default.Union([build_default.Literal("read"), build_default.Literal("search"), build_default.Literal("edit"), build_default.Literal("write"), build_default.Literal("execute")]), {
+      build_default.Array(build_default.Union([build_default.Literal("read"), build_default.Literal("search"), build_default.Literal("edit"), build_default.Literal("write"), build_default.Literal("execute"), build_default.Literal("plan")]), {
         description: "Tool kinds that are approved whatever their paths."
       })
     ),
@@ -8745,7 +8745,7 @@ var Options = build_default.Object(
 var ConfigFile = build_default.Object({ rules: build_default.Optional(build_default.Unknown()), options: build_default.Optional(Options) }, { additionalProperties: false });
 var DEFAULT_OPTIONS = {
   tier: "safe_write",
-  approvedKinds: ["read", "search"],
+  approvedKinds: ["read", "search", "plan"],
   defaultGrant: ["/tmp", "$TMPDIR", ".", "root"],
   tmpCleanup: true,
   autoMode: true
@@ -17161,7 +17161,12 @@ var PATH_TOOLS = {
   find: { kind: "search", optional: true },
   ls: { kind: "search", optional: true }
 };
-function toolTarget(toolName, input, cwd) {
+var BUNDLED_TOOLS = {
+  plan_query: "read",
+  plan_edit: "plan"
+};
+function toolTarget(toolName, input, cwd, bundled = false) {
+  if (bundled && Object.hasOwn(BUNDLED_TOOLS, toolName)) return { kind: BUNDLED_TOOLS[toolName], paths: [] };
   if (toolName === "bash") {
     return typeof input.command === "string" ? { kind: "execute", command: input.command, paths: [] } : OTHER;
   }
@@ -17211,7 +17216,7 @@ async function decide(toolName, input, state, ctx) {
   const done = (verdict2) => ({ verdict: verdict2, key, analysis, flags: state.flags });
   let verdict;
   try {
-    const target = toolTarget(toolName, input, ctx.cwd);
+    const target = toolTarget(toolName, input, ctx.cwd, ctx.bundled);
     key = callKey(toolName, target, input);
     if (target.kind === "execute") {
       if (ctx.shellMismatch !== void 0) return done(undecided([cause("structure", { subject: target.command, detail: ctx.shellMismatch })]));
@@ -17294,6 +17299,14 @@ async function checkVerdict(target, input, key, analysis, state, ctx) {
 }
 function withoutPrompt(verdict) {
   return verdict.allow === void 0 ? { ...verdict, allow: false } : verdict;
+}
+
+// ../pi/lib/paths.ts
+import { execFile as execFile2 } from "node:child_process";
+import { promisify as promisify2 } from "node:util";
+var execFileAsync2 = promisify2(execFile2);
+function isUnder(path, dir) {
+  return path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
 }
 
 // ../pi/permissions/gate.ts
@@ -21581,6 +21594,15 @@ var LABELS = {
 };
 var BACKGROUND_FLAG = "agentic-background";
 var WASM_DIR = fileURLToPath2(new URL("../dist/", import.meta.url));
+var PI_DIR = realpathSync3(fileURLToPath2(new URL("../", import.meta.url)));
+function isBundled(sourcePath) {
+  if (!isAbsolute3(sourcePath)) return false;
+  try {
+    return isUnder(realpathSync3(sourcePath), PI_DIR);
+  } catch {
+    return false;
+  }
+}
 function shellMismatch(shellPath) {
   if (shellPath === void 0 || basename(shellPath) !== "zsh") return `pi runs commands with ${shellPath ?? "its default shell"}, and the check models zsh`;
   return void 0;
@@ -21654,6 +21676,7 @@ function index_default(pi) {
     try {
       const { rules, options } = config();
       const settings2 = pi.getSettings();
+      const tool = pi.getAllTools().find((t) => t.name === event.toolName);
       decision = await decide(event.toolName, input, state, {
         cwd: ctx.cwd,
         options,
@@ -21662,7 +21685,8 @@ function index_default(pi) {
         shellPrefix: settings2.shellCommandPrefix,
         tmpRoots: roots,
         protectedPaths: [agentDir, settingsPath],
-        safeguard
+        safeguard,
+        bundled: tool !== void 0 && isBundled(tool.sourceInfo.path)
       });
       state.flags = decision.flags;
       verdict = decision.verdict;
@@ -21753,6 +21777,7 @@ export {
   BACKGROUND_FLAG,
   LABELS,
   index_default as default,
+  isBundled,
   shellMismatch
 };
 /*! Bundled license information:

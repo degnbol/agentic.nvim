@@ -13,8 +13,8 @@
 //
 // A patched pi-claude-bridge emits Claude Code's auto mode verdict for each
 // tool call on `claude-bridge:safeguard` before pi's `tool_call`.
-import { readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { basename, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -25,6 +25,7 @@ import type { Safeguard } from "./automode.ts";
 import { type Cause, cause, type Verdict } from "./cause.ts";
 import { type Config, configPath, loadConfig, type PermissionOptions } from "./config.ts";
 import { type Decision, decide, withoutPrompt } from "./decide.ts";
+import { isUnder } from "../lib/paths.ts";
 import { gateBlock } from "./gate.ts";
 import { addGrant, addGrantsQuietly, grantToggles } from "./grants/command.ts";
 import { type EditRecord, editableText, editRecords, type Replacement } from "./grants/edits.ts";
@@ -48,6 +49,28 @@ export const BACKGROUND_FLAG = "agentic-background";
 
 /** The directory of `web-tree-sitter.wasm` and `zsh.wasm`: `pi/dist/`, from the source and from the bundle in it. */
 const WASM_DIR = fileURLToPath(new URL("../dist/", import.meta.url));
+
+/** The plugin's `pi/` directory, symlinks resolved: from the source and from the bundle in `pi/dist/`. */
+const PI_DIR = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
+
+/**
+ * Whether a tool's source is a file of the plugin's `pi/` directory.
+ *
+ * Args:
+ *     sourcePath: The tool's `sourceInfo.path`: the extension path as pi was
+ *         given it, or a synthetic path such as `<sdk:name>`.
+ *
+ * Returns:
+ *     True when the path exists and, symlinks resolved, is under `pi/`.
+ */
+export function isBundled(sourcePath: string): boolean {
+  if (!isAbsolute(sourcePath)) return false;
+  try {
+    return isUnder(realpathSync(sourcePath), PI_DIR);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Why pi's shell is not the one the shell check models.
@@ -174,6 +197,7 @@ export default function (pi: ExtensionAPI) {
     try {
       const { rules, options } = config();
       const settings = pi.getSettings();
+      const tool = pi.getAllTools().find((t) => t.name === event.toolName);
       decision = await decide(event.toolName, input, state, {
         cwd: ctx.cwd,
         options,
@@ -183,6 +207,7 @@ export default function (pi: ExtensionAPI) {
         tmpRoots: roots,
         protectedPaths: [agentDir, settingsPath],
         safeguard,
+        bundled: tool !== undefined && isBundled(tool.sourceInfo.path),
       });
       state.flags = decision.flags;
       verdict = decision.verdict;

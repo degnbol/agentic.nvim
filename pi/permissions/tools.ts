@@ -2,8 +2,13 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** The class of operation of a tool call. `other`: an unknown tool, or input that does not have the fields of the tool. */
-export type ToolKind = "read" | "search" | "edit" | "write" | "execute" | "other";
+/**
+ * The class of operation of a tool call. `plan`: plan_edit's schema-checked
+ * writes of plan stores and the repo registry, and reads of the source files
+ * its changes name. `other`: an unknown tool, or
+ * input that does not have the fields of the tool.
+ */
+export type ToolKind = "read" | "search" | "edit" | "write" | "execute" | "plan" | "other";
 
 /** The kind of a tool call and the paths it names. */
 export type ToolTarget = {
@@ -26,6 +31,12 @@ const PATH_TOOLS: Record<string, { kind: ToolKind; optional: boolean }> = {
   ls: { kind: "search", optional: true },
 };
 
+/** The tools of the plugin's own extensions (files under `pi/`), with their kind. */
+const BUNDLED_TOOLS: Record<string, ToolKind> = {
+  plan_query: "read",
+  plan_edit: "plan",
+};
+
 /**
  * The kind of a pi tool call and the paths it names.
  *
@@ -33,12 +44,15 @@ const PATH_TOOLS: Record<string, { kind: ToolKind; optional: boolean }> = {
  *     toolName: The tool's name.
  *     input: The call's input.
  *     cwd: The absolute directory relative paths resolve against.
+ *     bundled: The tool is registered by an extension under the plugin's `pi/`.
  *
  * Returns:
  *     The target. Kind `other` for an unknown tool, or input
- *     that does not have the tool's fields.
+ *     that does not have the tool's fields. A tool of `BUNDLED_TOOLS`
+ *     with `bundled` has no paths.
  */
-export function toolTarget(toolName: string, input: Record<string, unknown>, cwd: string): ToolTarget {
+export function toolTarget(toolName: string, input: Record<string, unknown>, cwd: string, bundled = false): ToolTarget {
+  if (bundled && Object.hasOwn(BUNDLED_TOOLS, toolName)) return { kind: BUNDLED_TOOLS[toolName]!, paths: [] };
   if (toolName === "bash") {
     return typeof input.command === "string" ? { kind: "execute", command: input.command, paths: [] } : OTHER;
   }

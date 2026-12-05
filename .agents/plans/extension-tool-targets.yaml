@@ -63,8 +63,8 @@ decisions:
         kind: modify
         path: pi/permissions/decide.ts
         symbol: DecideContext
-        what: "New field `declared?: readonly unknown[]`, passed to toolTarget; index.ts
-          fills it from declaredTargets"
+        what: "New field `declared?: readonly unknown[]`, next to `bundled`, passed to
+          toolTarget; index.ts fills it from declaredTargets"
         needs:
           - c-tools
           - c-channel
@@ -129,10 +129,10 @@ decisions:
         path: pi/permissions/tools.ts
         symbol: toolTarget
         signature: "toolTarget(toolName: string, input: Record<string, unknown>, cwd:
-          string, declared?: readonly unknown[]): ToolTarget"
-        what: "ToolKind (and its docstring) gains `fetch`. For a tool not in pi's set,
-          `{ kind: \"fetch\", paths: [] }` when every declared value equals it
-          (d-limits), else OTHER"
+          string, bundled = false, declared?: readonly unknown[]): ToolTarget"
+        what: "ToolKind (and its docstring) gains `fetch`. For a tool not in pi's set
+          nor in BUNDLED_TOOLS with `bundled`, `{ kind: \"fetch\", paths: [] }`
+          when every declared value equals it (d-limits), else OTHER"
       - id: c-toolstest
         kind: modify
         path: pi/permissions/tools.test.ts
@@ -308,9 +308,9 @@ non_goals:
     text: "The Lua decision (PermissionManager, pi_tool_calls KINDS): port step 1
       deletes it"
   - id: n2
-    text: "Other extension tools and declared kinds other than fetch. plan_*:
-      plan-tool-targets. lsp runs project code: it belongs in the shell walk
-      (server command and what it runs)"
+    text: "Other extension tools and declared kinds other than fetch. plan_* get
+      their kind from BUNDLED_TOOLS (tools.ts). lsp runs project code: it
+      belongs in the shell walk (server command and what it runs)"
   - id: n3
     text: "Input changed by a non-gate tool_call handler after the decision:
       reported at tool_execution_end, after the network contact (existing gap of

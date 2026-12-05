@@ -64,6 +64,10 @@ zsh) every shell call is undecided. A `shellCommandPrefix` is analysed with
 the command, as pi joins them (`withoutPrefix` maps the result back). With no UI
 or under `--agentic-background`, undecided is rejected (`withoutPrompt`).
 
+A tool of `BUNDLED_TOOLS` (`tools.ts`: the plan tools) takes its kind from
+that table only when `isBundled` (`index.ts`) finds its `sourceInfo.path`
+under the plugin's `pi/`; else its kind is `other`.
+
 ## Shell commands
 
 `shell/walk.ts` `analyse` is the one walk: classified leaves, file effects

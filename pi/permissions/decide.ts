@@ -55,6 +55,8 @@ export type DecideContext = {
   protectedPaths: readonly string[];
   /** Claude Code's auto mode verdict on the call. */
   safeguard?: Safeguard;
+  /** The tool is registered by an extension under the plugin's `pi/`: `toolTarget` then gives a plan tool its kind. */
+  bundled?: boolean;
 };
 
 /** A verdict with what the session keeps from it. */
@@ -142,7 +144,7 @@ export async function decide(toolName: string, input: Record<string, unknown>, s
   const done = (verdict: Verdict): Decision => ({ verdict, key, analysis, flags: state.flags });
   let verdict: Verdict;
   try {
-    const target = toolTarget(toolName, input, ctx.cwd);
+    const target = toolTarget(toolName, input, ctx.cwd, ctx.bundled);
     key = callKey(toolName, target, input);
     if (target.kind === "execute") {
       // With no deny check, no other check may decide.

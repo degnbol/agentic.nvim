@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { after, describe, test } from "node:test";
 import type { ExtensionAPI, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
 // Not in the package's exports: pi's event bus, which does not await listeners.
@@ -20,6 +21,9 @@ process.env.PI_CODING_AGENT_DIR = agentDir;
 // No default grants, so a write prompts unless a test grants it.
 writeFileSync(join(agentDir, "agentic/permissions.json"), JSON.stringify({ options: { defaultGrant: [], autoMode: true } }));
 
+/** The plans bundle, a file of the plugin's `pi/` directory. */
+const plansBundle = fileURLToPath(new URL("../dist/plans.js", import.meta.url));
+
 type Handler = (event: unknown, ctx: unknown) => unknown;
 type Notice = { text: string; level: string };
 
@@ -31,11 +35,12 @@ type Notice = { text: string; level: string };
  *     opts.answer: The prompt's answer, or undefined for a cancel.
  *     opts.background: The value of the background flag.
  *     opts.hasUI: Whether the context has a UI.
+ *     opts.tools: The registered tools, as name and source path, for `getAllTools`.
  *
  * Returns:
  *     The bus, the handlers, the entries, the prompts, the notices and helpers.
  */
-async function load(opts: { answer?: string; background?: boolean; hasUI?: boolean } = {}) {
+async function load(opts: { answer?: string; background?: boolean; hasUI?: boolean; tools?: { name: string; path: string }[] } = {}) {
   const events = createEventBus();
   const handlers = new Map<string, Handler>();
   const commands = new Map<string, { handler: Handler }>();
@@ -51,6 +56,7 @@ async function load(opts: { answer?: string; background?: boolean; hasUI?: boole
     registerFlag: () => {},
     getFlag: (name: string) => (name === BACKGROUND_FLAG ? (opts.background ?? false) : undefined),
     getSettings: () => ({ shellPath: "/bin/zsh" }),
+    getAllTools: () => (opts.tools ?? []).map(({ name, path }) => ({ name, sourceInfo: { path } })),
     appendEntry: (type: string, data: unknown) => entries.push({ type, data }),
     registerCommand: (name: string, command: { handler: Handler }) => commands.set(name, command),
   } as unknown as ExtensionAPI);
@@ -253,6 +259,45 @@ describe("decision", () => {
     assert.equal((await call("bash", ls)).result, undefined);
     assert.equal((await call("write", { path: "/usr/local/agentic-test", content: "" })).result?.block, true);
     assert.equal((await call("write", { path: join(tmpdir(), `bg-${process.pid}`), content: "" })).result, undefined);
+  });
+
+  test("the plan tools of the plugin, also through a symlink, are approved by their kind", async () => {
+    const link = join(dir, "plans-link.js");
+    symlinkSync(plansBundle, link);
+    for (const path of [plansBundle, link]) {
+      const tools = ["plan_query", "plan_edit"].map((name) => ({ name, path }));
+      const { call, selects, decisions } = await load({ tools });
+      assert.equal((await call("plan_query", { op: "list" })).result, undefined);
+      assert.equal((await call("plan_edit", { op: "set", id: "x" })).result, undefined);
+      assert.deepEqual(selects, [], path);
+      assert.deepEqual(
+        decisions().map((d) => d.causes.map((c) => [c.code, c.subject])),
+        [[["kind", "read"]], [["kind", "plan"]]],
+      );
+    }
+  });
+
+  test("a plan tool of another source is undecided", async () => {
+    const other = join(dir, "other.js");
+    writeFileSync(other, "");
+    const tools = [
+      { name: "plan_query", path: other },
+      { name: "plan_edit", path: plansBundle },
+    ];
+    const { call, selects } = await load({ tools });
+    await call("plan_query", { op: "list" });
+    await call("plan_edit", { op: "set", id: "x" });
+    assert.deepEqual(
+      selects.map((s) => s.title),
+      ['Allow plan_query: {"op":"list"}'],
+    );
+  });
+
+  test("the background session approves plan_query, and rejects plan_edit with no auto mode verdict", async () => {
+    const tools = ["plan_query", "plan_edit"].map((name) => ({ name, path: plansBundle }));
+    const { call } = await load({ background: true, tools });
+    assert.equal((await call("plan_query", { op: "list" })).result, undefined);
+    assert.equal((await call("plan_edit", { op: "set", id: "x" })).result?.block, true);
   });
 
   test("a shell other than zsh leaves every shell call undecided", () => {

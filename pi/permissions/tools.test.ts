@@ -15,6 +15,13 @@ test("toolTarget gives the kind and absolute paths of pi's tools", () => {
   assert.deepEqual(toolTarget("bash", { command: "ls" }, cwd), { kind: "execute", command: "ls", paths: [] });
 });
 
+test("toolTarget gives a bundled tool its kind only when it is bundled", () => {
+  assert.deepEqual(toolTarget("plan_query", { op: "list" }, cwd, true), { kind: "read", paths: [] });
+  assert.deepEqual(toolTarget("plan_edit", { op: "set" }, cwd, true), { kind: "plan", paths: [] });
+  for (const name of ["plan_query", "plan_edit"]) assert.deepEqual(toolTarget(name, {}, cwd), { kind: "other", paths: [] }, name);
+  assert.deepEqual(toolTarget("lsp", {}, cwd, true), { kind: "other", paths: [] });
+});
+
 test("toolTarget resolves a path as pi does", () => {
   const paths = ["@a", "~", "~/a", "file:///x/a", "a\u00A0b"].map((path) => toolTarget("read", { path }, cwd).paths[0]);
   assert.deepEqual(paths, ["/work/repo/a", homedir(), `${homedir()}/a`, "/x/a", "/work/repo/a b"]);

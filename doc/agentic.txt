@@ -922,9 +922,15 @@ scope replaces the bundled one, `runs` items add to the bundled ones, and
     `tier`           "safe_write" | "read_only" | null (default: "safe_write")
         The highest allow kind of shell rule that approves a command.
         `null` approves no shell command; `deny` and `ask` still apply.
-    `approvedKinds`  string list (default: ["read", "search"])
+    `approvedKinds`  string list (default: ["read", "search", "plan"])
         Tool kinds approved whatever their path: `read`, `search`, `edit`,
-        `write`, `execute`.
+        `write`, `execute`, `plan`. `plan` is the kind of `plan_edit`
+        (plans extension): schema-checked writes to plan stores and the
+        repo registry, and reads of the source files its changes name.
+        `plan_query` is `read`. The plan tools get these kinds only when
+        they come from the plugin's `pi/` directory; else their kind is
+        `other`. In a background session `approvedKinds` is
+        ["read", "search"].
     `defaultGrant`   string list (default: ["/tmp", "$TMPDIR", ".", "root"])
         Granted at session start. An entry that does not resolve is
         skipped.
