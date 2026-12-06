@@ -1329,7 +1329,7 @@ describe("agentic.ui.ToolCallLayout", function()
         --- The commands the permission extension reports read-only.
         local READ_ONLY = { ["rg foo"] = true, ["rg foo | head"] = true }
 
-        --- Layout of a zsh execute or a search block.
+        --- Layout of an execute or a search block.
         --- @param kind "execute"|"search"
         --- @param command string
         --- @param body string[]|nil
@@ -1341,7 +1341,6 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = kind,
                 argument = command,
                 status = status or "completed",
-                shell = "zsh",
                 body = body,
                 failure_reason = status == "failed" and body or nil,
                 shell_facts = kind == "execute"
@@ -1374,7 +1373,7 @@ describe("agentic.ui.ToolCallLayout", function()
             }, layout.folds)
             assert.same({
                 "###",
-                "```zsh-foldnext",
+                "```bash-foldnext",
                 "rg foo | head",
                 "```",
                 "```console-fold",
@@ -1432,7 +1431,7 @@ describe("agentic.ui.ToolCallLayout", function()
             assert.same({}, build("execute", "rg foo\nrg bar", nil).folds)
             local layout = build("execute", "rg foo\nrg bar", {})
             assert.same({}, layout.folds)
-            assert.equal("```zsh", layout.lines[2])
+            assert.equal("```bash", layout.lines[2])
             assert.equal("```bash", build("search", "rg foo", nil).lines[2])
         end)
 
@@ -1442,7 +1441,6 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = "execute",
                 argument = "rg foo",
                 status = "completed",
-                shell = "zsh",
                 body = { "Command running in background with ID: x." },
                 output_file = "/tmp/tasks/x.output",
                 output_tail = output(3),
@@ -1451,7 +1449,7 @@ describe("agentic.ui.ToolCallLayout", function()
             assert.same({}, layout.folds)
             assert.same({
                 "###",
-                "```zsh",
+                "```bash",
                 "rg foo",
                 "```",
                 "/tmp/tasks/x.output",
@@ -1474,14 +1472,13 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = "execute",
                 argument = "rm -rf build",
                 status = "failed",
-                shell = "zsh",
                 rejection = REJECTED,
                 failure_reason = { "The user doesn't want to proceed." },
             }, 0)
 
             assert.same({
                 "###",
-                "```zsh-foldnext",
+                "```bash-foldnext",
                 "rm -rf build",
                 "```",
                 "```console-fold",
@@ -1504,11 +1501,10 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = "execute",
                 argument = "a\nb\nc",
                 status = "failed",
-                shell = "zsh",
                 rejection = REJECTED,
             }, 0)
 
-            assert.equal("```zsh-foldnext", layout.lines[2])
+            assert.equal("```bash-foldnext", layout.lines[2])
             assert.same({ anchor = 2, state = "closed" }, layout.folds[1])
         end)
 
@@ -1616,7 +1612,6 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = "execute",
                 argument = "sleep 10",
                 status = "failed",
-                shell = "zsh",
                 failure_reason = { "Interrupted" },
             }
             assert.same(
@@ -2302,23 +2297,7 @@ describe("agentic.ui.ToolCallLayout", function()
             assert.equal("```", lines[7])
         end)
 
-        it("labels the execute fence with the block's shell", function()
-            --- @type agentic.ui.MessageWriter.ToolCallBlock
-            local block = {
-                tool_call_id = "exec-zsh",
-                status = "pending",
-                kind = "execute",
-                argument = "ls -la /tmp",
-                body = { "total 16" },
-                shell = "zsh",
-            }
-
-            local lines = Layout.build(block, 80, strwidth).lines
-
-            assert.equal("```zsh-foldnext", lines[2])
-        end)
-
-        it("labels the fence bash without a shell", function()
+        it("labels the fence bash", function()
             --- @type agentic.ui.MessageWriter.ToolCallBlock
             local block = {
                 tool_call_id = "exec-unknown",
@@ -2587,10 +2566,9 @@ describe("agentic.ui.ToolCallLayout", function()
                 status = "pending",
                 kind = "execute",
                 argument = "",
-                shell = "zsh",
             }, 80, strwidth).lines
 
-            assert.same({ "```zsh", "", "```" }, vim.list_slice(lines, 2, 4))
+            assert.same({ "```bash", "", "```" }, vim.list_slice(lines, 2, 4))
         end)
 
         it("keeps the head of a failed execute with an ANSI body", function()
@@ -2600,7 +2578,6 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = "execute",
                 argument = "ls",
                 description = "List",
-                shell = "zsh",
                 body = {
                     "\27[31mone\27[0m",
                     "\27[31mtwo\27[0m",
@@ -2612,7 +2589,7 @@ describe("agentic.ui.ToolCallLayout", function()
 
             assert.same({
                 "### List",
-                "```zsh-foldnext",
+                "```bash-foldnext",
                 "ls",
                 "```",
                 "```console",

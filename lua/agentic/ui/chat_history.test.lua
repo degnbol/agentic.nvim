@@ -1304,7 +1304,6 @@ describe("ChatHistory", function()
             read_range = { offset = 3, limit = 4 },
             failure_reason = { "denied" },
             description = "find foo",
-            shell = "zsh",
             exits_plan = true,
             file_created = false,
             hunk_ranges = { { start_line = 1, end_line = 2 } },

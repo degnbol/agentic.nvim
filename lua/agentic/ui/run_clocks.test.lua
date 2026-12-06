@@ -58,34 +58,15 @@ describe("agentic.ui.RunClocks", function()
         clocks:wait("a")
         now_ms = 9000
         assert.is_nil(clocks:finish("a"))
-        assert.same({}, clocks:take_reports())
     end)
 
-    it("reports a finish at or above the threshold only", function()
-        clocks:start("short")
-        clocks:start("long")
-        now_ms = 4999
-        clocks:finish("short")
-        now_ms = 5000
-        clocks:finish("long")
-        assert.same({ { id = "long", ms = 5000 } }, clocks:take_reports())
-    end)
-
-    it("reports a clock that waited before its start", function()
+    it("times a clock that waited before its start from its restart", function()
         clocks:wait("a")
         clocks:start("a")
         clocks:restart("a")
         now_ms = 6000
-        clocks:finish("a")
-        assert.same({ { id = "a", ms = 6000 } }, clocks:take_reports())
-    end)
-
-    it("empties the reports it takes", function()
-        clocks:start("a")
-        now_ms = 6000
-        clocks:finish("a")
-        clocks:take_reports()
-        assert.same({}, clocks:take_reports())
+        assert.equal(6000, clocks:finish("a"))
+        assert.is_nil(clocks:elapsed("a"))
     end)
 
     it("ticks the running clocks at or above the threshold", function()
@@ -111,22 +92,17 @@ describe("agentic.ui.RunClocks", function()
         assert.is_true(clocks._timer:is_active())
     end)
 
-    it("clears every clock and report and stops the tick", function()
+    it("clears every clock and stops the tick", function()
         clocks:start("a")
-        clocks:start("b")
-        now_ms = 6000
-        clocks:finish("b")
         clocks:clear()
         assert.is_nil(clocks:elapsed("a"))
-        assert.same({}, clocks:take_reports())
         assert.is_false(clocks._timer:is_active())
     end)
 
-    it("forgets a dropped clock without a report", function()
+    it("forgets a dropped clock", function()
         clocks:start("a")
         now_ms = 6000
         clocks:drop("a")
         assert.is_nil(clocks:finish("a"))
-        assert.same({}, clocks:take_reports())
     end)
 end)

@@ -4143,6 +4143,19 @@ describe("agentic.ui.MessageWriter", function()
             assert.truthy(footer("t"):find("completed · 3m12s $"))
         end)
 
+        it("keeps the duration_ms an ending update has", function()
+            clocks:start("t")
+            writer:write_tool_call_block(make_tool_call_block("t", "pending"))
+            now_ms = 9000
+            writer:update_tool_call_block({
+                tool_call_id = "t",
+                status = "completed",
+                duration_ms = 7200,
+            })
+            assert.truthy(footer("t"):find("completed · 7.2 s $"))
+            assert.is_nil(clocks:elapsed("t"))
+        end)
+
         it("stamps the calls stamp_open_calls ends", function()
             clocks:start("t")
             writer:write_tool_call_block(make_tool_call_block("t", "pending"))

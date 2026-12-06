@@ -1,3 +1,4 @@
+local Attachments = require("agentic.attachments")
 local FileSystem = require("agentic.utils.file_system")
 
 --- @class agentic.Payloads
@@ -16,6 +17,8 @@ function M.text_chunk(text)
     return chunk
 end
 
+--- The content block of a file: an image or audio block of its
+--- data, else its `<file>` element.
 --- @param path string
 --- @return agentic.Content
 function M.create_file_content(path)
@@ -51,23 +54,9 @@ function M.create_file_content(path)
         return content
     end
 
-    return M.create_resource_link_content(path)
-end
-
---- @param path string
---- @return agentic.ResourceLinkContent
-function M.create_resource_link_content(path)
-    local uri = "file://" .. FileSystem.to_absolute_path(path)
-    local name = vim.fs.basename(path)
-
-    --- @type agentic.ResourceLinkContent
-    local resource = {
-        type = "resource_link",
-        uri = uri,
-        name = name,
-    }
-
-    return resource
+    --- @type agentic.TextContent
+    local content = { type = "text", text = Attachments.file(path) }
+    return content
 end
 
 return M
@@ -76,15 +65,6 @@ return M
 --- @class agentic.MessageChunk
 --- @field content agentic.Content
 --- @field messageId? string|vim.NIL Id of the model response the chunk belongs to
-
---- @class agentic.ResourceLinkContent
---- @field type "resource_link"
---- @field uri string
---- @field name string
---- @field description? string
---- @field mimeType? string
---- @field size? number
---- @field title? string
 
 --- @class agentic.TextContent
 --- @field type "text"
@@ -105,4 +85,3 @@ return M
 --- | agentic.TextContent
 --- | agentic.ImageContent
 --- | agentic.AudioContent
---- | agentic.ResourceLinkContent

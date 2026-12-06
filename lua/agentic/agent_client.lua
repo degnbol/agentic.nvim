@@ -324,13 +324,6 @@ function AgentClient:system_prompt_preset(_model_id)
     return nil
 end
 
---- The shell the provider's execute tool runs commands in, when the client
---- can prove it. Reaches only blocks built by the base `__build_tool_call_message`.
---- @return "bash"|"zsh"|nil
-function AgentClient:exec_shell()
-    return nil
-end
-
 --- One usage-limit window the provider reported.
 --- @class agentic.BudgetWindow
 --- @field label string Short name of the window, e.g. "5h", "7d"

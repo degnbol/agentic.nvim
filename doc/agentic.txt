@@ -120,6 +120,13 @@ All options with defaults are in `lua/agentic/config_default.lua`.
                     (default: `{}`). Known names:
                       `"plans"`   The plan store tools, |agentic-plans|
                     An unknown name fails the session start.
+      `inject`      What the bundled extensions add to the agent's
+                    context (default: `{ duration = 5000 }`). `false`
+                    adds nothing. Keys:
+                      `duration`  After a turn with tool calls, tell the
+                                  agent the run time of each call that
+                                  ran at least this many milliseconds.
+                                  `false` or absent tells none.
 
 ------------------------------------------------------------------------------
 4.2 WINDOWS                                           *agentic-config-windows*
@@ -222,9 +229,11 @@ All options with defaults are in `lua/agentic/config_default.lua`.
         folded.
     `elapsed_threshold_ms`     integer | false (default: 5000)
         A tool call that runs at least this many milliseconds shows its
-        run time in its footer, and the next prompt tells the agent that
-        time. A call whose permission request the plugin answered is timed
-        from the answer. `false` shows and tells no times.
+        run time in its footer. While the call runs, the time counts from
+        its start, or from the answer to its permission request; once it
+        ends, the time is pi's measure of the tool's run. `false` shows
+        no times. What the agent is told: `pi.inject.duration`
+        (|agentic-config-pi|).
 
 ------------------------------------------------------------------------------
 4.5 PERMISSIONS                                   *agentic-config-permissions*

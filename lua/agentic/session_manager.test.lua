@@ -749,7 +749,6 @@ describe("agentic.SessionManager", function()
             return with_turn_state(with_names(with_main_view({
                 session_id = nil,
                 _session_epoch = 0,
-                _is_first_message = true,
                 agent = {
                     subscribers = {},
                     load_session = function(
@@ -1221,7 +1220,6 @@ describe("agentic.SessionManager", function()
 
                 -- Also need new_session method
                 session.new_session = SessionManager.new_session
-                session._is_first_message = true
                 session.agent.cancel_session = function() end
                 session.agent.subscribers = {}
 
@@ -1323,7 +1321,6 @@ describe("agentic.SessionManager", function()
                         create_cb = cb
                     end
                     session.config_options.set_initial_mode = function() end
-                    session._is_first_message = false
                     local history = ChatHistory:new()
                     history.timestamp = 1
                     history:add_message({ type = "user", text = "hi" })
@@ -1340,7 +1337,6 @@ describe("agentic.SessionManager", function()
                     assert.equal("new-sid", history.session_id)
                     assert.equal(1, history.timestamp)
                     assert.equal(history, session._history_to_send)
-                    assert.is_true(session._is_first_message)
                     assert.equal(session_dir, session._cwd)
                 end
             )
@@ -3068,7 +3064,6 @@ describe("agentic.SessionManager", function()
                 session_id = "s-1",
                 id = 1,
                 is_generating = false,
-                _is_first_message = false,
                 destroyed = false,
                 agent = {
                     provider_config = { name = "Test" },
@@ -3360,7 +3355,6 @@ describe("agentic.SessionManager", function()
                 session_id = "s-1",
                 id = 1,
                 is_generating = false,
-                _is_first_message = false,
                 destroyed = false,
                 _session_epoch = 0,
                 agent = {
@@ -3377,8 +3371,9 @@ describe("agentic.SessionManager", function()
                 },
                 message_writer = {
                     write_message = noop,
-                    write_user_prompt = function(_self, text)
+                    write_user_prompt = function(_self, text, extra_lines)
                         table.insert(sink.headings, text)
+                        sink.extra_lines = extra_lines
                     end,
                     write_error_message = function(_self, err)
                         table.insert(sink.errors, err)
@@ -3479,6 +3474,80 @@ describe("agentic.SessionManager", function()
             session.agent.usage_limit = UsageLimit:new(function() end)
             return session
         end
+
+        describe("prompt content", function()
+            local Attachments = require("agentic.attachments")
+
+            --- A context list that holds `items`.
+            --- @param items table[]
+            local function list_of(items)
+                return {
+                    is_empty = function()
+                        return #items == 0
+                    end,
+                    take = function()
+                        return items
+                    end,
+                }
+            end
+
+            it("sends only the attachment elements and the input", function()
+                local base64_stub = spy.stub(FileSystem, "read_file_base64")
+                base64_stub:returns("data")
+                MiniTest.finally(function()
+                    base64_stub:revert()
+                end)
+                local sink = {}
+                local session = make_session(nil, sink)
+                session.code_selection = list_of({
+                    {
+                        lines = { "x" },
+                        start_line = 1,
+                        end_line = 1,
+                        file_path = "/tmp/a.lua",
+                        file_type = "lua",
+                    },
+                })
+                session.file_list = list_of({ "/tmp/b.txt", "/tmp/c.png" })
+                session.diagnostics_list = list_of({
+                    {
+                        bufnr = 1,
+                        lnum = 0,
+                        col = 0,
+                        severity = vim.diagnostic.severity.ERROR,
+                        message = "bad",
+                        file_path = "/tmp/a.lua",
+                    },
+                })
+
+                session:_handle_input_submit("hello")
+
+                local texts = {}
+                local images = 0
+                for _, block in ipairs(sink.prompts[1]) do
+                    if block.type == "text" then
+                        table.insert(texts, block.text)
+                    else
+                        images = images + 1
+                    end
+                end
+                local parsed = Attachments.parse(table.concat(texts, "\n\n"))
+                assert.equal("hello", parsed.input)
+                assert.same(
+                    { "selection", "file", "file", "diagnostic" },
+                    vim.tbl_map(function(item)
+                        return item.kind
+                    end, parsed.items)
+                )
+                assert.equal("/tmp/c.png", parsed.items[3].path)
+                assert.equal(1, images)
+
+                start_turn(session)
+                assert.truthy(
+                    vim.list_contains(sink.extra_lines, "  - @/tmp/b.txt")
+                )
+            end)
+        end)
 
         describe("in-flight gate accounting", function()
             it("releases the gate when the turn ends", function()
@@ -4556,7 +4625,6 @@ describe("agentic.SessionManager", function()
             session = {
                 session_id = "s-1",
                 id = 1,
-                _is_first_message = false,
                 _foreground = "idle",
                 _untaken = {},
                 _taken = {},
@@ -5293,14 +5361,8 @@ describe("agentic.SessionManager", function()
                 kind = "execute",
                 argument = "grep x f",
                 status = "pending",
-                shell = "zsh",
             })
         end
-
-        it("records the call's shell in history", function()
-            tool_call("tc-1")
-            assert.equal("zsh", session.chat_history.messages[1].shell)
-        end)
 
         it("takes a call that reports no status as pending", function()
             session:_on_tool_call({
@@ -6286,7 +6348,6 @@ describe("agentic.SessionManager", function()
             session = {
                 session_id = "s-1",
                 id = 1,
-                _is_first_message = false,
                 _foreground = "idle",
                 _untaken = {},
                 _taken = {},

@@ -137,7 +137,6 @@ end
 --- @field read_range? { offset: integer, limit?: integer } Line range for partial reads
 --- @field failure_reason? string[] Error message shown in place of kind-specific body when status == "failed" (e.g. hook-denial reason, tool error). Extracted from rawOutput, so no ``` fences.
 --- @field description? string Model-provided one-line summary of the call (e.g. a Bash command's `description`), rendered as a title line under the header. Distinct from body (the output) and argument (the command).
---- @field shell? "bash"|"zsh" Shell the provider runs commands in, when known
 --- @field exits_plan? boolean The call asks the user to approve a plan and leave plan mode
 --- @field file_created? boolean Whether the call created the file rather than changing existing content. Reported after the tool runs, so absent until then — a mutation with no value here has not been told either way, which is not the same as false.
 --- @field hunk_ranges? agentic.ui.MessageWriter.HunkRange[] Post-edit line range of each changed hunk, as reported by the provider. Not rendered; recorded so the range survives in the session file, which re-deriving from disk cannot (the file is post-edit by then).
@@ -155,7 +154,7 @@ end
 --- @field stopped_job_output_file? string `output_file` of the job this call stops
 --- @field stopped_by? string Tool call id of the call that stopped this call's background job
 --- @field provider_note? agentic.ui.MessageWriter.ProviderNote
---- @field duration_ms? integer How long the call ran, from its allow answer when the client gave one
+--- @field duration_ms? integer How long the call ran: the client's measure when it gave one, else the call's run clock
 --- @class agentic.ui.MessageWriter.ToolCallBlock : agentic.ui.MessageWriter.ToolCallBase
 --- @field kind agentic.ToolKind
 --- @field argument string
@@ -3451,8 +3450,9 @@ local function shift_across_block(row, start_row, old_end_row, new_end_row)
     return new_end_row + 1
 end
 
---- Apply an update to its tracked block, and stamp `duration_ms` on the
---- given update when it ends the call: the time its run clock measured.
+--- Apply an update to its tracked block. An update that ends the call
+--- removes its run clock, and gets the clock's time as `duration_ms` when it
+--- has none.
 --- @param tool_call_block agentic.ui.MessageWriter.ToolCallBase
 function MessageWriter:update_tool_call_block(tool_call_block)
     local tracker = self.tool_call_blocks[tool_call_block.tool_call_id]
@@ -3475,8 +3475,8 @@ function MessageWriter:update_tool_call_block(tool_call_block)
         and is_final_status(tool_call_block.status)
         and not is_final_status(tracker.status)
     then
-        tool_call_block.duration_ms =
-            self.run_clocks:finish(tool_call_block.tool_call_id)
+        local ms = self.run_clocks:finish(tool_call_block.tool_call_id)
+        tool_call_block.duration_ms = tool_call_block.duration_ms or ms
     end
 
     -- Some ACP providers don't send the diff on the first tool_call

@@ -202,19 +202,18 @@ function M.subagent_heading(subagent)
     )
 end
 
---- Fence info-string for a shell command. Normally the shell label, but the
---- chat buffer injects that label as the tree-sitter-zsh parser (zsh is aliased
---- to bash), which hangs the editor forever on the `${…/…[…)` shape (see
---- ZshParseGuard). Fall back to a non-injecting "text" label on that shape so
---- the command still renders, without syntax colouring.
+--- Fence info-string for a shell command: `bash`, which the chat buffer
+--- injects as the tree-sitter-zsh parser (zsh is aliased to bash). That parser
+--- hangs the editor forever on the `${…/…[…)` shape (see ZshParseGuard), so
+--- that shape gets the non-injecting `text` label: the command still renders,
+--- without syntax colouring.
 --- @param argument string Shell command text
---- @param lang string Shell label to use when the command is safe to inject
 --- @return string
-local function shell_fence_lang(argument, lang)
+local function shell_fence_lang(argument)
     if ZshParseGuard.contains_hang_trigger(argument) then
         return "text"
     end
-    return lang
+    return "bash"
 end
 
 --- First single- or double-quoted string in a command, unquoted, skipping
@@ -506,13 +505,9 @@ local HEADS = {
                     ),
                 },
             },
-            -- The shell label is cosmetic: the zsh parser is aliased to
-            -- "bash", so highlighting is identical either way and the label
-            -- only shows at conceallevel=0. "bash" keeps it from going blank
-            -- on an unknown shell.
             {
                 rows = cmd_rows,
-                lang = shell_fence_lang(call.argument, block.shell or "bash"),
+                lang = shell_fence_lang(call.argument),
                 fold = command_fold_state(
                     call,
                     block.shell_facts ~= nil and block.shell_facts.read_only
@@ -536,7 +531,7 @@ local HEADS = {
             },
             {
                 rows = vim.split(call.argument, "\n", { plain = true }),
-                lang = shell_fence_lang(call.argument, "bash"),
+                lang = shell_fence_lang(call.argument),
                 -- A search is read-only by kind.
                 fold = command_fold_state(call, true),
                 fold_next = true,

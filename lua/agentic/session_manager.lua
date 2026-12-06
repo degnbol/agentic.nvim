@@ -3,6 +3,8 @@
 -- When the user creates a new session, the SessionManager should be responsible for cleaning the existing session (if any) and initializing a new one.
 
 local AgentClient = require("agentic.agent_client")
+local Attachments = require("agentic.attachments")
+local AttachmentRows = require("agentic.ui.attachment_rows")
 local Payloads = require("agentic.payloads")
 local ToolKind = require("agentic.utils.tool_kind")
 local AgentConfigOptions = require("agentic.agent_config_options")
@@ -16,7 +18,6 @@ local CodeSelection = require("agentic.ui.code_selection")
 local Config = require("agentic.config")
 local DiagnosticsList = require("agentic.ui.diagnostics_list")
 local DiffJump = require("agentic.ui.diff_jump")
-local EnvironmentInfo = require("agentic.environment_info")
 local FileSystem = require("agentic.utils.file_system")
 local FileTail = require("agentic.utils.file_tail")
 local Glyphs = require("agentic.glyphs")
@@ -35,7 +36,6 @@ local SessionResume = require("agentic.session_resume")
 local SideRecords = require("agentic.ui.side_records")
 local SlashCommands = require("agentic.slash_commands")
 local States = require("agentic.states")
-local ToolTimings = require("agentic.tool_timings")
 local WidgetLayout = require("agentic.ui.widget_layout")
 
 --- @class agentic._SessionManagerPrivate
@@ -103,7 +103,6 @@ end
 --- @field _model_note? string The note on the next turn footer after a model switch (`_model_note_of`)
 --- @field _permission_owner agentic.ui.PermissionManager.Owner This session as the owner of its permission requests
 --- @field session_id? string
---- @field _is_first_message boolean Whether this is the first message in the session, used to add system info only once
 --- @field is_generating boolean The running state the chat header shows
 --- @field widget agentic.ui.ChatWidget
 --- @field agent agentic.AgentClient
@@ -462,7 +461,6 @@ function SessionManager:new(create_opts)
     self = setmetatable({
         id = last_id,
         session_id = nil,
-        _is_first_message = true,
         is_generating = false,
         parent_id = create_opts.parent_id,
         _agent_opts = create_opts.parent_id and {
@@ -2622,9 +2620,9 @@ end
 
 --- Send `text` as a prompt written by `author`, not the user. The prompt sign
 --- and the history row carry `author`, and the `on_prompt_submit` hook does
---- not run. It carries none of the pending context, title, history prefix or
---- system info of a user submit, and clears no idle state, todo panel or user
---- control. A prompt the submit gate or the usage limit holds is dropped, not
+--- not run. It carries none of the pending context, title or history prefix
+--- of a user submit, and clears no idle state, todo panel or user control.
+--- A prompt the submit gate or the usage limit holds is dropped, not
 --- queued.
 --- @param author string A key of `Glyphs.AUTHOR`
 --- @param text string
@@ -2874,12 +2872,11 @@ end
 --- Dispatch one block: a local command, an immediate command, or one turn
 --- to the provider.
 ---
---- Blocks arrive one at a time — the submit's first from
---- `_handle_input_submit`, the rest from `_drain_queue` — so what used to
+--- Blocks arrive one at a time (the submit's first from
+--- `_handle_input_submit`, the rest from `_drain_queue`), so what used to
 --- happen once per submit happens on the first *prose* block instead: the
---- session title, the history prefix, the system info and the context
---- panels. A command is not a message about the work, and any text block ahead
---- of one shadows it.
+--- session title, the history prefix and the context panels. A command is
+--- not a message about the work, and any text block ahead of one shadows it.
 --- @param input_text string
 --- @param delivery agentic.AgentClient.Delivery
 function SessionManager:_handle_input_submit_inner(input_text, delivery)
@@ -2938,129 +2935,54 @@ function SessionManager:_handle_input_submit_inner(input_text, delivery)
         end
     end
 
-    -- Context blocks (system info, selected code, files, diagnostics) go
-    -- BEFORE the user text for regular messages. For slash commands (/compact,
-    -- /model, etc.), context blocks are omitted entirely: `PiClient` joins all
-    -- text blocks into one message, and pi expands a command only at the
-    -- message's start, so any preceding text would shadow the command.
-    if self._is_first_message and not is_command then
-        self._is_first_message = false
-
-        table.insert(prompt, {
-            type = "text",
-            text = EnvironmentInfo.build(self._cwd, self.agent:exec_shell()),
-        })
-    end
-
-    local timings = not is_command
-        and self._run_clocks
-        and ToolTimings.prompt_text(
-            self._run_clocks:take_reports(),
-            self.message_writer.tool_call_blocks,
-            self._run_clocks.threshold_ms
-        )
-    if timings then
-        table.insert(prompt, { type = "text", text = timings })
-    end
-
-    --- Display-only lines appended after the prompt body in the chat widget
-    --- (heading and region signs are owned by MessageWriter:write_user_prompt)
-    local extra_lines = {}
+    -- The attachments (selected code, files, diagnostics) go BEFORE the user
+    -- text for regular messages, as `Attachments` elements. For slash
+    -- commands (/compact, /model, etc.) they are omitted entirely:
+    -- `PiClient` joins all text blocks into one message, and pi expands a
+    -- command only at the message's start, so any preceding text would
+    -- shadow the command.
+    --- @type string[]
+    local attachments = {}
 
     if not is_command and not self.code_selection:is_empty() then
-        table.insert(extra_lines, "\n- **Selected code**:\n")
-
-        table.insert(prompt, {
-            type = "text",
-            text = table.concat({
-                "IMPORTANT: Focus and respect the line numbers provided in the <line_start> and <line_end> tags for each <selected_code> tag.",
-                "The selection shows ONLY the specified line range, not the entire file!",
-                "The file may contain duplicated content of the selected snippet.",
-                "When using edit tools, on the referenced files, MAKE SURE your changes target the correct lines by including sufficient surrounding context to make the match unique.",
-                "After you make edits to the referenced files, go back and read the file to verify your changes were applied correctly.",
-            }, "\n"),
-        })
-
-        local selections = self.code_selection:take() --[[@as agentic.Selection[] ]]
-        consumed.selections = selections
-
-        for _, selection in ipairs(selections) do
-            if selection and #selection.lines > 0 then
-                local numbered_lines = {}
-                for i, line in ipairs(selection.lines) do
-                    local line_num = selection.start_line + i - 1
-                    table.insert(
-                        numbered_lines,
-                        string.format("Line %d: %s", line_num, line)
-                    )
-                end
-                local numbered_snippet = table.concat(numbered_lines, "\n")
-
-                table.insert(prompt, {
-                    type = "text",
-                    text = string.format(
-                        table.concat({
-                            "<selected_code>",
-                            "<path>%s</path>",
-                            "<line_start>%s</line_start>",
-                            "<line_end>%s</line_end>",
-                            "<snippet>",
-                            "%s",
-                            "</snippet>",
-                            "</selected_code>",
-                        }, "\n"),
-                        FileSystem.to_absolute_path(selection.file_path),
-                        selection.start_line,
-                        selection.end_line,
-                        numbered_snippet
-                    ),
-                })
-
-                table.insert(
-                    extra_lines,
-                    table.concat(CodeSelection.fence_rows(selection), "\n")
-                )
+        consumed.selections = self.code_selection:take() --[[@as agentic.Selection[] ]]
+        for _, selection in ipairs(consumed.selections) do
+            if #selection.lines > 0 then
+                table.insert(attachments, Attachments.selection(selection))
             end
         end
     end
 
     if not is_command and not self.file_list:is_empty() then
-        table.insert(extra_lines, "\n- **Referenced files**:")
-
-        local files = self.file_list:take() --[[@as string[] ]]
-        consumed.files = files
-
-        for _, file_path in ipairs(files) do
-            table.insert(prompt, Payloads.create_file_content(file_path))
-
-            table.insert(
-                extra_lines,
-                string.format("  - @%s", FileSystem.to_smart_path(file_path))
-            )
+        consumed.files = self.file_list:take() --[[@as string[] ]]
+        for _, file_path in ipairs(consumed.files) do
+            local content = Payloads.create_file_content(file_path)
+            if content.type == "text" then
+                table.insert(attachments, content.text)
+            else
+                table.insert(attachments, Attachments.file(file_path))
+                table.insert(prompt, content)
+            end
         end
     end
 
     if not is_command and not self.diagnostics_list:is_empty() then
-        table.insert(extra_lines, "\n- **Diagnostics**:")
-
-        local diagnostics = self.diagnostics_list:take() --[[@as agentic.ui.DiagnosticsList.Diagnostic[] ]]
-        consumed.diagnostics = diagnostics
-
-        local DiagnosticsContext = require("agentic.ui.diagnostics_context")
-
-        local formatted_diagnostics = DiagnosticsContext.format_diagnostics(
-            diagnostics,
-            Config.windows.wrap_width
-        )
-
-        for _, prompt_entry in ipairs(formatted_diagnostics.prompt_entries) do
-            table.insert(prompt, prompt_entry)
-        end
-
-        for _, summary_line in ipairs(formatted_diagnostics.summary_lines) do
-            table.insert(extra_lines, summary_line)
+        consumed.diagnostics = self.diagnostics_list:take() --[[@as agentic.ui.DiagnosticsList.Diagnostic[] ]]
+        for _, diagnostic in ipairs(consumed.diagnostics) do
+            table.insert(attachments, Attachments.diagnostic(diagnostic))
         end
     end
+
+    for _, text in ipairs(attachments) do
+        table.insert(prompt, { type = "text", text = text })
+    end
+
+    -- The rows come from the parse of the sent elements, so the chat shows
+    -- what the message holds.
+    local extra_lines = AttachmentRows.rows(
+        Attachments.parse(table.concat(attachments, "\n\n")).items,
+        Config.windows.wrap_width
+    )
 
     self:_send_user_prompt(
         input_text,
@@ -3547,8 +3469,6 @@ function SessionManager:new_session(opts)
         end
 
         self:_set_initial_mode(opts.mode)
-
-        self._is_first_message = true
 
         -- Defer to avoid fast event context issues
         -- For a re-create from history: write welcome first, then replay via on_created

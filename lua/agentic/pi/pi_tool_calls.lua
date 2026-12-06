@@ -101,6 +101,7 @@ function M.from_end(event)
     local update = {
         tool_call_id = event.toolCallId,
         status = event.isError and "failed" or "completed",
+        duration_ms = event.durationMs,
     }
     if event.isError and event.durationMs == nil then
         update.rejection = table.remove(lines, 1)

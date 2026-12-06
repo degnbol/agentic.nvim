@@ -180,18 +180,23 @@ describe("agentic.pi.PiClient", function()
         local process = processes[1]
         local args = process.opts.args
         assert.equal("/w", process.opts.cwd)
-        assert.same({ "--mode", "rpc", "--extension" }, { unpack(args, 1, 3) })
-        assert.is_true(args[4]:match("/pi/dist/permissions%.js$") ~= nil)
-        assert.equal("--extension", args[5])
-        assert.is_true(args[6]:match("/pi/agents%.ts$") ~= nil)
-        assert.equal("--extension", args[7])
-        assert.is_true(args[8]:match("/pi/bash%.ts$") ~= nil)
-        assert.equal("--extension", args[9])
-        assert.is_true(args[10]:match("/pi/compaction%.ts$") ~= nil)
-        assert.equal("--extension", args[11])
-        assert.is_true(args[12]:match("/pi/prompt%.ts$") ~= nil)
-        assert.equal("--extension", args[13])
-        assert.is_true(args[14]:match("/pi/views%.ts$") ~= nil)
+        local names = {}
+        local i = 3
+        while args[i] == "--extension" do
+            table.insert(names, args[i + 1]:match("/pi/(.*)$"))
+            i = i + 2
+        end
+        assert.same({ "--mode", "rpc" }, { unpack(args, 1, 2) })
+        assert.same({
+            "dist/permissions.js",
+            "agents.ts",
+            "bash.ts",
+            "compaction.ts",
+            "environment.ts",
+            "prompt.ts",
+            "tool-timings.ts",
+            "views.ts",
+        }, names)
         answer_setup(process, "s1")
         assert.equal("s1", result.sessionId)
         local model = result.configOptions[1]
@@ -216,10 +221,16 @@ describe("agentic.pi.PiClient", function()
         it("adds each named extension once, after the fixed ones", function()
             local fixed = args_with({})
             local args = args_with({ "plans", "plans" })
+            local n_fixed = #fixed - 4
             assert.equal(#fixed + 2, #args)
-            assert.same(fixed, vim.list_slice(args, 1, #fixed))
-            assert.equal("--extension", args[#fixed + 1])
-            assert.is_true(args[#args]:match("/pi/dist/plans%.js$") ~= nil)
+            assert.same(
+                vim.list_slice(fixed, 1, n_fixed),
+                vim.list_slice(args, 1, n_fixed)
+            )
+            assert.equal("--extension", args[n_fixed + 1])
+            assert.is_true(
+                args[n_fixed + 2]:match("/pi/dist/plans%.js$") ~= nil
+            )
         end)
 
         it("adds none by default", function()
@@ -242,6 +253,74 @@ describe("agentic.pi.PiClient", function()
             assert.equal(0, #processes)
             assert.is_true(err.message:find('"nope"', 1, true) ~= nil)
             assert.is_true(err.message:find("plans", 1, true) ~= nil)
+        end)
+    end)
+
+    describe("flags", function()
+        --- The args of the pi process that a session starts, with `config`
+        --- merged over the test's default config.
+        --- @param config table
+        --- @return string[] args
+        local function args_with(config)
+            client = PiClient:new(
+                vim.tbl_extend(
+                    "force",
+                    { command = "pi", args = { "--user" }, env = {} },
+                    config
+                ),
+                function() end
+            )
+            client:create_session("/w", recording(), function() end)
+            return processes[#processes].opts.args
+        end
+
+        --- The value after `flag` in `args`.
+        --- @param args string[]
+        --- @param flag string
+        --- @return string
+        local function value_of(args, flag)
+            local i = vim.fn.index(args, flag)
+            assert.is_true(i >= 0)
+            return args[i + 2]
+        end
+
+        it("come after every extension, before the user's args", function()
+            local args = args_with({ extensions = { "plans" } })
+            local last_extension = 0
+            for i, arg in ipairs(args) do
+                if arg == "--extension" then
+                    last_extension = i
+                end
+            end
+            assert.equal("--agentic-editor", args[last_extension + 2])
+            assert.equal("--agentic-inject", args[last_extension + 4])
+            assert.equal("--user", args[last_extension + 6])
+        end)
+
+        it("name the editor as one argument", function()
+            assert.equal(
+                "Neovim " .. tostring(vim.version()),
+                value_of(args_with({}), "--agentic-editor")
+            )
+        end)
+
+        it("pass the inject config as a JSON object", function()
+            assert.equal(
+                7000,
+                vim.json.decode(
+                    value_of(
+                        args_with({ inject = { duration = 7000 } }),
+                        "--agentic-inject"
+                    )
+                ).duration
+            )
+            for _, inject in ipairs({ vim.NIL, false, {} }) do
+                local config = inject == vim.NIL and {} or { inject = inject }
+                assert.equal(
+                    "{}",
+                    value_of(args_with(config), "--agentic-inject")
+                )
+            end
         end)
     end)
 

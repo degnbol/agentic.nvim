@@ -41,17 +41,6 @@ describe("Payloads", function()
         end)
     end)
 
-    describe("create_resource_link_content", function()
-        it("creates resource link with correct URI and name", function()
-            local result =
-                Payloads.create_resource_link_content("/tmp/test.lua")
-
-            assert.equal("resource_link", result.type)
-            assert.equal("file:///tmp/test.lua", result.uri)
-            assert.equal("test.lua", result.name)
-        end)
-    end)
-
     describe("create_file_content", function()
         it("returns image content for image extensions", function()
             read_base64_stub = spy.stub(FileSystem, "read_file_base64")
@@ -78,12 +67,15 @@ describe("Payloads", function()
             assert.equal("audiobase64", result.data)
         end)
 
-        it("returns resource link for non-media files", function()
+        it("returns the file element for non-media files", function()
             local result = Payloads.create_file_content("/tmp/code.lua")
 
-            assert.equal("resource_link", result.type)
-            --- @cast result agentic.ResourceLinkContent
-            assert.equal("code.lua", result.name)
+            assert.equal("text", result.type)
+            --- @cast result agentic.TextContent
+            assert.same(
+                { { kind = "file", path = "/tmp/code.lua" } },
+                require("agentic.attachments").parse(result.text).items
+            )
         end)
     end)
 end)

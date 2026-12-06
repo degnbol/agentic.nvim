@@ -23,7 +23,9 @@ local EXTENSIONS = {
     vim.fs.joinpath(PI_DIR, "agents.ts"),
     vim.fs.joinpath(PI_DIR, "bash.ts"),
     vim.fs.joinpath(PI_DIR, "compaction.ts"),
+    vim.fs.joinpath(PI_DIR, "environment.ts"),
     vim.fs.joinpath(PI_DIR, "prompt.ts"),
+    vim.fs.joinpath(PI_DIR, "tool-timings.ts"),
     vim.fs.joinpath(PI_DIR, "views.ts"),
 }
 
@@ -273,6 +275,13 @@ function PiClient:_open(cwd, extra_args, timeout_ms, callback)
         end
         vim.list_extend(args, { "--extension", extension })
     end
+    local inject = config.inject or {}
+    vim.list_extend(args, {
+        "--agentic-editor",
+        "Neovim " .. tostring(vim.version()),
+        "--agentic-inject",
+        vim.json.encode(next(inject) and inject or vim.empty_dict()),
+    })
     vim.list_extend(args, config.args or {})
     vim.list_extend(args, extra_args)
 
@@ -491,8 +500,6 @@ local function prompt_command(prompt, delivery)
     for _, block in ipairs(prompt) do
         if block.type == "text" then
             table.insert(texts, block.text)
-        elseif block.type == "resource_link" then
-            table.insert(texts, (block.uri:gsub("^file://", "")))
         elseif block.type == "image" then
             table.insert(images, {
                 type = "image",

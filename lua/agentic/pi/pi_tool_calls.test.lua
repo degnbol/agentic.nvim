@@ -111,6 +111,7 @@ describe("agentic.pi.PiToolCalls", function()
             })
             assert.same({ "x", "y" }, bash.body)
             assert.is_nil(bash.rejection)
+            assert.equal(3, bash.duration_ms)
             local edit = PiToolCalls.from_end({
                 toolCallId = "c2",
                 toolName = "edit",

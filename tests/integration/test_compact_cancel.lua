@@ -22,8 +22,8 @@ _G.s.widget.input_dispatch:submit()
         child.stop()
     end)
 
-    --- The last line of each prompt the pi process got: the first prose
-    --- block goes after the environment info.
+    --- The last line of each prompt the pi process got: its input, after
+    --- any attachments.
     --- @return string[]
     local function prompts()
         return child.lua_get([[vim.tbl_map(function(command)

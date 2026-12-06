@@ -1,29 +1,23 @@
 --- @class agentic.ui.RunClocks.Clock
 --- @field started? number `vim.uv.hrtime()` the run started at; nil while it waits
 
---- @class agentic.ui.RunClocks.Report
---- @field id string Tool call id
---- @field ms integer How long the call ran
-
 --- How long each tool call runs, on the editor's clock. A clock runs from
 --- its start or last restart, or waits, showing no time. While any clock
 --- runs, a 1 s tick passes `on_tick` the clocks at or above the threshold.
 --- @class agentic.ui.RunClocks
 --- @field _clocks table<string, agentic.ui.RunClocks.Clock>
---- @field _reports agentic.ui.RunClocks.Report[]
---- @field threshold_ms integer The shortest run that is reported and ticked
+--- @field threshold_ms integer The shortest run that is ticked
 --- @field _on_tick fun(ids: string[])
 --- @field _timer uv.uv_timer_t
 local RunClocks = {}
 RunClocks.__index = RunClocks
 
---- @param threshold_ms integer The shortest run that is reported and ticked
+--- @param threshold_ms integer The shortest run that is ticked
 --- @param on_tick fun(ids: string[]) Called each second with the running clocks at or above `threshold_ms`
 --- @return agentic.ui.RunClocks
 function RunClocks:new(threshold_ms, on_tick)
     return setmetatable({
         _clocks = {},
-        _reports = {},
         threshold_ms = threshold_ms,
         _on_tick = on_tick,
         _timer = assert(vim.uv.new_timer()),
@@ -106,37 +100,24 @@ function RunClocks:elapsed(id)
     return math.floor((vim.uv.hrtime() - clock.started) / 1e6)
 end
 
---- Remove a clock. One at or above the threshold is queued for
---- `take_reports`.
+--- Remove a clock and return its time.
 --- @param id string
 --- @return integer|nil ms How long it ran; nil for an unknown or waiting clock
 function RunClocks:finish(id)
     local ms = self:elapsed(id)
     self._clocks[id] = nil
-    if ms and ms >= self.threshold_ms then
-        table.insert(self._reports, { id = id, ms = ms })
-    end
     return ms
 end
 
---- Remove a clock without a report.
+--- Remove a clock.
 --- @param id string
 function RunClocks:drop(id)
     self._clocks[id] = nil
 end
 
---- The reports queued since the last call.
---- @return agentic.ui.RunClocks.Report[]
-function RunClocks:take_reports()
-    local reports = self._reports
-    self._reports = {}
-    return reports
-end
-
---- Remove every clock and queued report, and stop the tick.
+--- Remove every clock, and stop the tick.
 function RunClocks:clear()
     self._clocks = {}
-    self._reports = {}
     self._timer:stop()
 end
 

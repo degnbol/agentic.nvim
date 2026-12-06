@@ -80,7 +80,7 @@ skips an optional handler that is absent.
 | `on_tool_call_update` | `tool_execution_end` | `_on_tool_call_update` |
 | `on_request_permission` | `agentic.ts` select dialog | `_on_request_permission` |
 | `on_commands` | `get_commands` at session start | `_set_available_commands` |
-| `on_config_options` | session start, `thinking_level_changed` | `_on_config_options` |
+| `on_config_options` | session start, `thinking_level_changed` | `_handle_new_config_options` |
 | `on_usage` | `get_session_stats` after each turn | `_on_usage` |
 | `on_compaction` | `compaction_start`, `compaction_end` | `_on_compaction` |
 | `on_turn_state`, `on_prompt_taken` | `PiTurns` | turn state |
@@ -163,11 +163,9 @@ current status, not by turn, so it assumes sequential turns.
 Execute tool calls render their command inside a markdown fenced code block
 instead of inline in the header. This lets the markdown treesitter parser inject
 shell syntax highlighting automatically via its built-in injection queries. The
-fence label is the block's `shell`, from `AgentClient:exec_shell()` (nil
-by default), shared with `environment_info`; `nil` renders as `bash`. The
-label is cosmetic: the zsh treesitter parser is aliased to `bash` via
-`vim.treesitter.language.register("zsh", "bash")`, so highlighting is
-identical regardless and the literal word is only visible at conceallevel=0.
+fence label is `bash`, which the zsh treesitter parser serves (see the
+requirements below), or `text` for a command that `ZshParseGuard` flags,
+which turns off injection.
 
 Commands are formatted for readability using an external formatter (`shfmt` by
 default, configurable via `tool_call_display.execute_formatter`). If the
@@ -248,7 +246,7 @@ There are two paths that use this asymmetry differently:
   session file is gone) and the chat file is readable.
 - **Path B — re-create from history: `new_session({ history })`.** Used by
   Path A's fallback, `restart_session` and a fork
-  (`_start_fork_from_history`; `PiClient` cuts no fork) (all through
+  (`_do_start_fork`; `PiClient` cuts no fork) (all through
   `replace_with_history`, which also replays the saved messages into the
   chat buffer), and `renew_session` (`session_recovery.lua`: same client,
   new session) after a usage limit. `new_session` stashes the history on

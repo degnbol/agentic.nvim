@@ -525,7 +525,6 @@ local TOOL_CALL_FIELDS = {
     "read_range",
     "failure_reason",
     "description",
-    "shell",
     "exits_plan",
     "file_created",
     "hunk_ranges",
