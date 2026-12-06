@@ -42,7 +42,7 @@ describe("agentic.Bootstrap", function()
         end)
 
         it(
-            ":AgenticResume {query} gives a chat parsed as the agentic language",
+            ":Agentic resume {query} gives a chat parsed as the agentic language",
             function()
                 child.lua([[
                     require("agentic.session_resume").find = function(_, callback)
@@ -56,7 +56,7 @@ describe("agentic.Bootstrap", function()
                     end
                     require("agentic.session_manager").load_acp_session = function() end
                 ]])
-                child.cmd("AgenticResume sid")
+                child.cmd("Agentic resume sid")
                 child.flush()
 
                 assert.equal("agentic", chat_lang())

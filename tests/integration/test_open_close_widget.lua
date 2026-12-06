@@ -126,7 +126,40 @@ _G.s.code_selection:add({
         )
     end)
 
-    describe(":AgenticResume", function()
+    describe(":Agentic new", function()
+        it("starts another session and shows its chat", function()
+            open()
+            local first = child.lua_get("_G.s.id")
+            -- Used, so the new chat does not replace it.
+            child.lua([[
+table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
+]])
+
+            open("Agentic new")
+
+            assert.equal(2, live_sessions())
+            assert.are_not.equal(first, child.lua_get("_G.s.id"))
+            assert.equal("AgenticChat", child.lua_get("vim.bo.filetype"))
+        end)
+
+        it("sends {prompt} as typed to the new session", function()
+            child.lua([[
+require("agentic.session_manager")._handle_input_submit = function(self, text)
+    _G.submitted = { id = self.id, text = text }
+    return true
+end
+]])
+
+            open("Agentic new fix  the bug")
+
+            assert.same(
+                { id = child.lua_get("_G.s.id"), text = "fix  the bug" },
+                child.lua_get("_G.submitted")
+            )
+        end)
+    end)
+
+    describe(":Agentic resume", function()
         --- Make every listing show `sessions`, and record each load as
         --- `_G.loaded`.
         --- @param sessions table[]
@@ -175,7 +208,7 @@ end
             child.flush()
             assert.equal("AgenticInput", child.lua_get("vim.bo.filetype"))
 
-            child.cmd("AgenticResume")
+            child.cmd("Agentic resume")
             child.flush()
             assert.are_not.equal(0, qf_win())
             child.type_keys("<CR>")
@@ -210,7 +243,7 @@ table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
 ]])
                     end
 
-                    child.cmd("AgenticResume")
+                    child.cmd("Agentic resume")
                     child.flush()
                     child.type_keys("<CR>")
                     child.flush()
@@ -222,7 +255,7 @@ table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
         end
 
         it(
-            ":tab AgenticResume then <CR> shows the pick in a new tabpage",
+            ":tab Agentic resume then <CR> shows the pick in a new tabpage",
             function()
                 open()
                 child.lua([[
@@ -230,7 +263,7 @@ table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
 ]])
                 local first_tab = child.api.nvim_get_current_tabpage()
 
-                child.cmd("tab AgenticResume")
+                child.cmd("tab Agentic resume")
                 child.flush()
                 child.type_keys("<CR>")
                 child.flush()
@@ -251,7 +284,7 @@ table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
                 meta("sid-a2", "Foo"),
             })
 
-            child.cmd("AgenticResume sid-a")
+            child.cmd("Agentic resume sid-a")
             child.flush()
 
             assert.are_not.equal(0, qf_win())

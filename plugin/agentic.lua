@@ -44,8 +44,8 @@ map("x", "<Plug>(agentic-send)", agentic("add_selection"))
 
 --- A subcommand of `:Agentic`.
 --- @class agentic.Subcommand
---- @field run fun(args: string[], mods: vim.api.keyset.cmd_mods) Run with the arguments after the subcommand name
---- @field complete fun(): string[] The candidates for its first argument
+--- @field run fun(args: string[], mods: vim.api.keyset.cmd_mods, text: string) Run with the arguments after the subcommand name, split and as typed
+--- @field complete? fun(): string[] The candidates for its first argument
 
 --- The subcommands of `:Agentic`, by name.
 --- @type table<string, agentic.Subcommand>
@@ -63,6 +63,21 @@ local subcommands = {
         end,
         complete = function()
             return require("agentic.pi.pi_views").ids()
+        end,
+    },
+    new = {
+        run = function(_args, mods, text)
+            require("agentic").new_session({
+                mods = mods,
+                auto_add_to_context = false,
+                prompt = text ~= "" and text or nil,
+            })
+        end,
+    },
+    resume = {
+        run = function(_args, mods, text)
+            -- As typed: a title can hold runs of spaces.
+            require("agentic").resume_session(text, mods)
         end,
     },
 }
@@ -84,7 +99,8 @@ vim.api.nvim_create_user_command("Agentic", function(args)
         )
         return
     end
-    subcommand.run(vim.list_slice(args.fargs, 2), args.smods)
+    local text = args.args:gsub("^%s*%S+%s*", "", 1)
+    subcommand.run(vim.list_slice(args.fargs, 2), args.smods, text)
 end, {
     nargs = "*",
     complete = function(arg_lead, cmd_line)
@@ -98,7 +114,11 @@ end, {
         if position == 1 then
             values = vim.tbl_keys(subcommands)
             table.sort(values)
-        elseif position == 2 and subcommands[args[1]] then
+        elseif
+            position == 2
+            and subcommands[args[1]]
+            and subcommands[args[1]].complete
+        then
             values = subcommands[args[1]].complete()
         else
             return {}
@@ -107,12 +127,5 @@ end, {
             return vim.startswith(value, arg_lead)
         end, values)
     end,
-    desc = "Show the agentic chat or start a session. `view {id}`: show a view of the session. A split or tab modifier opens a new window.",
-})
-
-vim.api.nvim_create_user_command("AgenticResume", function(args)
-    require("agentic").resume_session(args.args, args.smods)
-end, {
-    nargs = "?",
-    desc = "Resume the saved session a session id prefix or exact title matches, else pick one; split and tab modifiers open a new window",
+    desc = "Show the agentic chat or start a session. `new [{prompt}]`: start another session. `view {id}`: show a view of the session. `resume [{query}]`: resume the saved session a session id prefix or exact title matches, else pick one. A split or tab modifier opens a new window.",
 })

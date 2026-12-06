@@ -28,6 +28,21 @@ local function notify_unless_shown(session, message)
     end
 end
 
+--- Send `text` as a prompt to `session`, or queue it in the input when the
+--- session cannot take it yet.
+--- @param session agentic.SessionManager
+--- @param text string
+local function submit(session, text)
+    session:on_user_submit()
+    -- The submit path of the input, which the API shares.
+    --- @diagnostic disable-next-line: invisible
+    if session:_handle_input_submit(text) then
+        notify_unless_shown(session, "Sent the prompt to the chat")
+    else
+        notify_unless_shown(session, "Queued the prompt in the input")
+    end
+end
+
 --- Show the chat of the current session (`SessionRegistry.current`), created
 --- when there is none, and add the current selection or file to its context unless
 --- `opts.auto_add_to_context` is false.
@@ -153,6 +168,7 @@ function Agentic.add_buffer_diagnostics()
 end
 
 --- @class agentic.ui.NewSessionOpts : agentic.OpenOpts
+--- @field prompt? string Send as the first prompt, as `send_prompt` does
 
 --- Start another session and show its chat. The previous sessions stay
 --- alive.
@@ -166,6 +182,9 @@ function Agentic.new_session(opts)
             session:add_selection_or_file_to_session()
         end
         session.widget:show(opts.mods, SessionRegistry.target_win())
+        if opts.prompt then
+            submit(session, opts.prompt)
+        end
     end
     return session
 end
@@ -218,12 +237,7 @@ function Agentic.send_prompt(text)
     if not session then
         return
     end
-    session:on_user_submit()
-    if session:_handle_input_submit(text) then
-        notify_unless_shown(session, "Sent the prompt to the chat")
-    else
-        notify_unless_shown(session, "Queued the prompt in the input")
-    end
+    submit(session, text)
 end
 
 --- Operatorfunc callback for sending a motion or line to the chat context.

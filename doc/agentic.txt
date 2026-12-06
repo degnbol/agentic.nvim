@@ -31,7 +31,6 @@ CONTENTS                                                    *agentic-contents*
        7.2 Forwarded commands ................... |agentic-commands-forwarded|
        7.3 Command notices ................................. |agentic-notices|
        7.4 :Agentic ................................ |agentic-commands-open|
-       7.5 :AgenticResume ........................ |agentic-commands-resume|
     8. Permissions ..................................... |agentic-permissions|
        8.1 The permission prompt ................ |agentic-permissions-prompt|
        8.2 Auto-approval .......................... |agentic-permissions-auto|
@@ -283,7 +282,7 @@ All options with defaults are in `lua/agentic/config_default.lua`.
         Prompt before `/delete`.
     `cd_on_load`        boolean (default: true)
         Change nvim's working directory to the session's recorded cwd on
-        resume. Applies to every resume: the picker, |:AgenticResume| and
+        resume. Applies to every resume: the picker, |:Agentic-resume| and
         |agentic.load_acp_session()|. When the recorded cwd no longer
         exists, the session runs in nvim's working directory instead.
 
@@ -439,7 +438,10 @@ when the chat's window is not in the current tabpage.
                                                        *agentic.new_session()*
 agentic.new_session({opts})
     Start another chat session and show it as |agentic.open()| does. The
-    previous sessions stay alive. Takes the `opts` of |agentic.open()|.
+    previous sessions stay alive. Takes the `opts` of |agentic.open()|,
+    and:
+      `prompt`               Send as the first prompt, as
+                             |agentic.send_prompt()| does.
 
                                                   *agentic.load_acp_session()*
 agentic.load_acp_session({id}, {cwd}, {model}, {mods})
@@ -460,7 +462,7 @@ agentic.resolve_session({query}, {callback})
 
                                                     *agentic.resume_session()*
 agentic.resume_session({query}, {mods})
-    Resume a saved session, as |:AgenticResume| does. {query} and {mods}
+    Resume a saved session, as |:Agentic-resume| does. {query} and {mods}
     are optional.
 
                                                  *agentic.send_operatorfunc()*
@@ -720,6 +722,13 @@ notification. `[[` and `]]` stop on notices as well as prompts
     current file. Takes |:command-modifiers|: `:tab Agentic`, `:vert Agentic`
     and `:bo Agentic` open the chat in a new window.
 
+                                                                *:Agentic-new*
+:Agentic new [{prompt}]
+    Start another chat session and show it, as |agentic.new_session()|
+    does, without adding the current file. The previous sessions stay
+    alive. With {prompt}, send it as the first prompt. Takes
+    |:command-modifiers| as |:Agentic| does.
+
                                                                *:Agentic-view*
 :Agentic view {id}
     Show a view of the session: a read-only buffer of the session's tool
@@ -732,19 +741,16 @@ notification. `[[` and `]]` stop on notices as well as prompts
     |:command-modifiers|: `:vert Agentic view tool:bash` opens it in a new
     window.
 
-------------------------------------------------------------------------------
-7.5 :AGENTICRESUME                                   *agentic-commands-resume*
-
-                                                              *:AgenticResume*
-:AgenticResume [{query}]
+                                                             *:Agentic-resume*
+:Agentic resume [{query}]
     Without {query}, open the session picker for this project. With
     {query}, resume the saved session it matches (|agentic.resolve_session()|)
     as |agentic.load_acp_session()| does. Several matches open the picker
     on those matches, across all projects. No match notifies and opens the
     picker for this project. The picker opens also when it has no
-    sessions, so its scope can be toggled. Takes |:command-modifiers|: `:tab AgenticResume`
-    shows the resumed chat in a new tabpage. `sessions.cd_on_load`
-    governs the working directory.
+    sessions, so its scope can be toggled. Takes |:command-modifiers|:
+    `:tab Agentic resume` shows the resumed chat in a new tabpage.
+    `sessions.cd_on_load` governs the working directory.
 
 ==============================================================================
 8. PERMISSIONS                                           *agentic-permissions*
@@ -967,7 +973,7 @@ session file, kept across a restart:
 
 |:edit|, |:split|, |:tabedit|, |gf|, |CTRL-W_f| and |CTRL-W_gf| on a name
 show that buffer, made again if it was wiped. On the name of a chat no
-session holds, they resume the saved chat (|agentic-commands-resume|) in the
+session holds, they resume the saved chat (|:Agentic-resume|) in the
 window they open.
 
 The chat shows in any window, like any buffer. Its panels attach to one

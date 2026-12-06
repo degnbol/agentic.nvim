@@ -7,7 +7,7 @@ description: Session lifecycle races, epoch guard, cross-turn MessageWriter stat
 
 | Term | Meaning | Not |
 |---|---|---|
-| resume | The user action: go on with a saved conversation (picker, `:AgenticResume`, `agentic.load_acp_session()`). Ends on Path A or Path B. | ACP `session/resume`, which the plugin does not send |
+| resume | The user action: go on with a saved conversation (picker, `:Agentic resume`, `agentic.load_acp_session()`). Ends on Path A or Path B. | ACP `session/resume`, which the plugin does not send |
 | load | Path A: render the saved chat file, then start the agent on its session (`AgentClient:load_session`). The agent replays nothing. Every resume of a session not open in a chat starts here. | reading the session file ("read the saved file") |
 | re-create from history | Path B: a new ACP session carrying the saved history (`new_session({ history })`). Callers: `provider-system` § "Chat buffer is UI only". | |
 | replay | Saved messages written into a chat buffer from the file (`replay_messages`). | |
