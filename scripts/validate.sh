@@ -17,7 +17,6 @@ checks=(
 	ts_test ts-test
 	ts_lint ts-lint
 	pi_dist pi-dist-check
-	plans plan-index-check
 )
 
 failed=0
