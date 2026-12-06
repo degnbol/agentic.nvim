@@ -422,7 +422,26 @@ end
 
 --- @type agentic.ui.ToolCallLayout.Builder
 local function default_head(call)
-    local name = call.argument
+    return {
+        {
+            rows = {
+                collapsed_header(
+                    call.kind,
+                    call.argument,
+                    call.wrap_width,
+                    false
+                ),
+            },
+        },
+    }
+end
+
+--- The head of a call whose argument is an absolute path: the path as
+--- `FileSystem.to_smart_path` gives it, which `gf` resolves against the
+--- window's cwd, and `call.head_line` appended as `path:N`.
+--- @type agentic.ui.ToolCallLayout.Builder
+local function path_head(call)
+    local name = FileSystem.to_smart_path(call.argument)
     if name ~= "" and call.head_line then
         name = name .. ":" .. call.head_line
     end
@@ -454,6 +473,12 @@ end
 
 --- @type table<string, agentic.ui.ToolCallLayout.Builder>
 local HEADS = {
+    read = path_head,
+    edit = path_head,
+    create = path_head,
+    write = path_head,
+    delete = path_head,
+
     execute = function(call)
         local block = call.block
         local cmd_rows = vim.split(

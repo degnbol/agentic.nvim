@@ -2412,6 +2412,37 @@ describe("agentic.ui.ToolCallLayout", function()
             assert.equal("### `/tmp/file.txt`", lines[1])
         end)
 
+        it("heads a path under home with ~", function()
+            local home = vim.fs.normalize("~")
+            --- @type agentic.ui.MessageWriter.ToolCallBlock
+            local block = {
+                tool_call_id = "read-home",
+                status = "pending",
+                kind = "read",
+                argument = home .. "/agentic-no-such-dir/file.txt",
+                body = { "line1" },
+                read_range = { offset = 4 },
+            }
+
+            local lines = Layout.build(block, 80, strwidth).lines
+
+            assert.equal("### `~/agentic-no-such-dir/file.txt:4`", lines[1])
+        end)
+
+        it("heads a path under the cwd relative to it", function()
+            --- @type agentic.ui.MessageWriter.ToolCallBlock
+            local block = {
+                tool_call_id = "edit-cwd",
+                status = "pending",
+                kind = "edit",
+                argument = vim.fn.getcwd() .. "/lua/file.lua",
+            }
+
+            local lines = Layout.build(block, 80, strwidth).lines
+
+            assert.equal("### `lua/file.lua`", lines[1])
+        end)
+
         it("shows line range in read info when read_range is set", function()
             --- @type agentic.ui.MessageWriter.ToolCallBlock
             local block = {
