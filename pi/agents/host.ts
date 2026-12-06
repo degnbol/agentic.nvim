@@ -12,7 +12,9 @@ export type HostOp =
   /** Send `text` to agent `to`. */
   | { op: "send"; to: string; text: string }
   /** Abort the run of agent `id`. */
-  | { op: "stop"; id: string };
+  | { op: "stop"; id: string }
+  /** Send `text` to this agent's parent as its report. */
+  | { op: "report"; text: string };
 
 /** The host's answer to an operation. */
 export type HostReply = { id?: string } | { error: string };

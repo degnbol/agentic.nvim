@@ -3293,8 +3293,8 @@ end
 --- Apply a change of the agent's foreground work. An `idle` ends the turn
 --- running, if one runs; an `idle` while idle is a snapshot and ends nothing.
 --- A turn start clears a due report: the report starts that turn.
---- `notify_parent` runs after `_end_turn`, so the report that `_end_turn`
---- sends is already due when the parent reads `_own_work_pending`.
+--- `notify_parent` runs after `_end_turn`, so a report is already due when
+--- the parent reads `_own_work_pending`.
 --- @param state agentic.AgentClient.TurnState
 function SessionManager:_on_turn_state(state)
     local was = self._foreground
@@ -3317,8 +3317,8 @@ end
 
 --- End the turn `state` reports `idle`: per-turn state reset, error
 --- dispatch, finalization, attention notification, the report to the
---- parent of a child agent, hooks and queue drain. The
---- turn's prompt is the oldest taken in; work no prompt started has none.
+--- parent of a child agent whose pi process exited, hooks and queue drain.
+--- The turn's prompt is the oldest taken in; work no prompt started has none.
 ---
 --- The turn returns its prompt when the usage limit turns it away before any
 --- reply (`"usage_limit"`). A turned-away prompt and the limit's notice are
@@ -3404,11 +3404,12 @@ function SessionManager:_end_turn(state)
 
     if not busy then
         self:_notify_attention(true)
-        if self.parent_id and stop_reason ~= "cancelled" then
-            self:_report_to_parent(
-                err and (err.message or "The run failed.")
-                    or self.chat_history:last_agent_text()
-            )
+        if
+            self.parent_id
+            and err
+            and err.code == AgentClient.ERROR_CODES.TRANSPORT_ERROR
+        then
+            self:_report_to_parent(err.message)
         end
     end
 
@@ -3963,11 +3964,18 @@ end
 ---   Replies `{}`.
 --- - `stop`: stop the run of a child agent of this session. Replies
 ---   `{ id }`.
+--- - `report`: send `text` to this session's parent as its report, see
+---   `_report_to_parent`. Replies `{}`, also without a parent.
 --- @param op agentic.pi.PiAgents.Op
 --- @param respond fun(reply: table|nil, err: string|nil)
 function SessionManager:_on_agent_request(op, respond)
     if op.op == "spawn" then
         self:_spawn_agent(op.prompt --[[@as string]], respond)
+        return
+    end
+    if op.op == "report" then
+        self:_report_to_parent(op.text)
+        respond({}, nil)
         return
     end
     if op.op == "send" then

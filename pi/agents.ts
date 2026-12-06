@@ -4,13 +4,14 @@
 // ask agentic.nvim to run each operation (./agents/host.ts), so they work
 // only when agentic.nvim hosts pi. A child agent gets the cwd, model and
 // thinking level of its parent, and `--agent-parent <parent id>`.
-// agentic.nvim sends the final reply of each run of a child agent to its
-// parent. It delivers notes to an agent as the command
-// `/agent-message <JSON of a Note>`.
+// A child agent's extension sends the report of each run that is not aborted
+// to its parent (./agents/report.ts). agentic.nvim delivers notes to an agent as the
+// command `/agent-message <JSON of a Note>`.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Delivery, type Note } from "./agents/delivery.ts";
 import { request } from "./agents/host.ts";
+import { reportText } from "./agents/report.ts";
 
 /**
  * Adapted from the Claude Code 2.1.332 system prompt sentence on waiting for a
@@ -70,6 +71,21 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("agent_start", () => delivery.startRun());
   pi.on("agent_settled", () => delivery.settle());
+
+  // Before settle, so the parent knows a report is due before this agent is
+  // idle. An aborted run skips this event and sends no report. A later
+  // handler that returns `continue` makes the run go on, and its next
+  // settle sends a second report.
+  pi.on("agent_before_settle", async (_event, ctx) => {
+    if (typeof pi.getFlag("agent-parent") !== "string") return;
+    const text = reportText(ctx.sessionManager.getBranch());
+    if (text === undefined) return;
+    try {
+      await request(ctx.ui, { op: "report", text });
+    } catch {
+      // The dialog was dismissed, or the host is not agentic.nvim.
+    }
+  });
 
   pi.registerCommand("agent-message", {
     description: "Deliver a note from another agent (JSON {customType, text, from}).",

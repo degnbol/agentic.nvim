@@ -448,24 +448,6 @@ function ChatHistory.note_kind(note)
     return note.customType == "agent-report" and "Report" or "Message"
 end
 
---- The agent's final reply since the last prompt from the user (not
---- synthetic) or agent note: the text of the last agent message after it.
---- @return string|nil text Nil when no agent message follows it
-function ChatHistory:last_agent_text()
-    for i = #self.messages, 1, -1 do
-        local msg = self.messages[i]
-        if msg.type == "agent" then
-            return vim.trim(msg.text)
-        elseif
-            (msg.type == "user" and not msg.synthetic)
-            or msg.type == "agent_note"
-        then
-            return nil
-        end
-    end
-    return nil
-end
-
 --- Append text to the last message when it has the same type, or add a new
 --- message.
 --- @param msg { type: "agent"|"thought", text: string, provider_name: string }

@@ -1053,49 +1053,6 @@ describe("ChatHistory", function()
         end)
     end)
 
-    describe("last_agent_text", function()
-        --- @param text string
-        --- @return agentic.ui.ChatHistory.Message
-        local function agent(text)
-            return { type = "agent", text = text, provider_name = "p" }
-        end
-
-        --- @type agentic.ui.ChatHistory.Message
-        local prompt =
-            { type = "user", text = "go", timestamp = 0, provider_name = "p" }
-
-        it("is the last agent message after the last prompt", function()
-            assert.equal(
-                "second",
-                history_of({
-                    agent("old"),
-                    prompt,
-                    agent("first"),
-                    {
-                        type = "tool_call",
-                        tool_call_id = "t",
-                        kind = "read",
-                        status = "completed",
-                    },
-                    agent(" second\n"),
-                }):last_agent_text()
-            )
-        end)
-
-        it("is nil without an agent message after the last note", function()
-            assert.is_nil(history_of({
-                prompt,
-                agent("first"),
-                {
-                    type = "agent_note",
-                    customType = "agent-message",
-                    from = "p-1",
-                    text = "hi",
-                },
-            }):last_agent_text())
-        end)
-    end)
-
     describe("message operations", function()
         it("add_message preserves insertion order", function()
             local history = ChatHistory:new()

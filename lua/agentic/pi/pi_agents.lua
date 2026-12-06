@@ -1,6 +1,6 @@
 --- Agent operations from the `agents.ts` pi extension, which asks the host
---- to spawn, message and stop agents through an extension `input` dialog,
---- and the notes the host delivers to an agent.
+--- to spawn, message and stop agents, and to send reports, through an
+--- extension `input` dialog, and the notes the host delivers to an agent.
 --- @class agentic.pi.PiAgents
 local M = {}
 
@@ -14,11 +14,12 @@ M.NOTE_COMMAND = "agent-message"
 --- - `spawn`: start a new agent on `prompt`
 --- - `send`: send `text` to the agent with pi session id `to`
 --- - `stop`: abort the run of the agent with pi session id `id`
+--- - `report`: send `text` to the requesting agent's parent as its report
 --- @class agentic.pi.PiAgents.Op
---- @field op "spawn"|"send"|"stop"
+--- @field op "spawn"|"send"|"stop"|"report"
 --- @field prompt? string With `spawn`
 --- @field to? string With `send`
---- @field text? string With `send`
+--- @field text? string With `send` and `report`
 --- @field id? string With `stop`
 
 --- A note from one agent to another.
@@ -33,6 +34,7 @@ local OP_FIELDS = {
     spawn = { "prompt" },
     send = { "to", "text" },
     stop = { "id" },
+    report = { "text" },
 }
 
 --- The operation an extension UI request asks the host to run.

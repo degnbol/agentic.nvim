@@ -3165,28 +3165,46 @@ describe("agentic.SessionManager", function()
         end)
 
         describe("of a child agent", function()
-            --- A child agent whose reply so far is `reply`, its reports
-            --- recorded by `_report_to_parent`.
-            --- @param reply string|nil
+            --- A child agent, its reports recorded by `_report_to_parent`.
             --- @return agentic.SessionManager
-            local function make_agent(reply)
+            local function make_agent()
                 local session = make_session()
                 session.parent_id = 99
-                session.chat_history.last_agent_text = function()
-                    return reply
-                end
                 session._report_to_parent = spy.new(function() end)
                 return session
             end
 
-            it("rings no bell at its turn end and reports its reply", function()
-                local session = make_agent("done")
+            --- The `idle` fields of a turn that ended as its pi process
+            --- exited.
+            local exited = {
+                stop_reason = "error",
+                error = {
+                    code = AgentClient.ERROR_CODES.TRANSPORT_ERROR,
+                    message = "pi exited",
+                },
+            }
+
+            -- A run that settles reports from the child's pi extension. An
+            -- instant turn (an extension command) ends as `run_turn` does.
+            it("rings no bell and sends no report at its turn end", function()
+                local session = make_agent()
                 session:_handle_input_submit("hello")
                 run_turn(session)
+                session:_handle_input_submit("again")
+                run_turn(session, failed_turn("overloaded"))
+                session:_handle_input_submit("stop")
+                run_turn(session, { stop_reason = "cancelled" })
                 assert.spy(bell_stub).was.called(0)
+                assert.spy(session._report_to_parent).was.called(0)
+            end)
+
+            it("reports the exit of its pi process", function()
+                local session = make_agent()
+                session:_handle_input_submit("hello")
+                run_turn(session, exited)
                 assert
                     .spy(session._report_to_parent).was
-                    .called_with(session, "done")
+                    .called_with(session, "pi exited")
             end)
 
             -- The parent reads the due report when it hears of the change,
@@ -3194,7 +3212,7 @@ describe("agentic.SessionManager", function()
             it("reports before it tells its parent it stopped", function()
                 local SessionRegistry = require("agentic.session_registry")
                 local log = {}
-                local session = make_agent("done")
+                local session = make_agent()
                 SessionRegistry.by_id[99] = {
                     permission_manager = session.permission_manager,
                     on_child_changed = function()
@@ -3208,7 +3226,7 @@ describe("agentic.SessionManager", function()
                     table.insert(log, "report")
                 end
                 session:_handle_input_submit("hello")
-                run_turn(session)
+                run_turn(session, exited)
 
                 assert.same(
                     { "report", "changed" },
@@ -3216,25 +3234,9 @@ describe("agentic.SessionManager", function()
                 )
             end)
 
-            it("reports the error text of a failed run", function()
-                local session = make_agent("partial")
-                session:_handle_input_submit("hello")
-                run_turn(session, failed_turn("overloaded"))
-                assert
-                    .spy(session._report_to_parent).was
-                    .called_with(session, "overloaded")
-            end)
-
-            it("reports nothing for an interrupted run", function()
-                local session = make_agent("partial")
-                session:_handle_input_submit("hello")
-                run_turn(session, { stop_reason = "cancelled" })
-                assert.spy(session._report_to_parent).was.called(0)
-            end)
-
             it("reports a task that failed before it was taken in", function()
                 local sink = {}
-                local session = make_agent(nil)
+                local session = make_agent()
                 session.agent.send_prompt = function(_, _, _, _, cb)
                     table.insert(sink, cb)
                 end
@@ -3252,7 +3254,7 @@ describe("agentic.SessionManager", function()
             --- @param host_win integer|nil
             --- @return agentic.SessionManager
             local function with_float(host_win)
-                local session = make_agent(nil)
+                local session = make_agent()
                 session._permission_owner = {}
                 session.permission_manager.current_request =
                     { owner = session._permission_owner }
@@ -7332,6 +7334,37 @@ describe("agentic.SessionManager", function()
                 text = "hi",
                 from = "p-1",
             }, child.receive_note.calls[1][2])
+            assert.same({ { {} } }, replies)
+        end)
+
+        it("sends a report to the parent before it answers", function()
+            local log = {}
+            local parent = make_parent()
+            parent.receive_report = function(_, note)
+                table.insert(log, note)
+            end
+            SessionRegistry.by_id[1] = parent
+            MiniTest.finally(function()
+                SessionRegistry.by_id[1] = nil
+            end)
+            child._on_agent_request = SessionManager._on_agent_request
+            child._report_to_parent = SessionManager._report_to_parent
+            child:_on_agent_request(
+                { op = "report", text = "done" },
+                function(reply, err)
+                    table.insert(log, { reply, err })
+                end
+            )
+            assert.same({
+                { customType = "agent-report", text = "done", from = "p-2" },
+                { {} },
+            }, log)
+        end)
+
+        it("answers a report with no parent", function()
+            local parent = make_parent()
+            parent._report_to_parent = SessionManager._report_to_parent
+            parent:_on_agent_request({ op = "report", text = "done" }, respond)
             assert.same({ { {} } }, replies)
         end)
 
