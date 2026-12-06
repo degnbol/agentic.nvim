@@ -17,7 +17,7 @@ local PiTransport = require("agentic.pi.pi_transport")
 --- See https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md
 --- @class agentic.pi.PiProcess
 --- @field _transport agentic.pi.PiTransport.Instance
---- @field _pending table<string, fun(data: table|nil, err: agentic.AgentClient.Error|nil)>
+--- @field _pending table<string, fun(data: table|nil, err: agentic.AgentClient.Error|nil, line: string|nil)>
 --- @field _next_id integer
 --- @field _exited boolean
 --- @field _exit_waiters fun(code: integer|nil)[]
@@ -97,7 +97,7 @@ function PiProcess:_on_record(record, line, opts)
         end
         self._pending[record.id] = nil
         if record.success then
-            callback(record.data or {}, nil)
+            callback(record.data or {}, nil, line)
         else
             callback(nil, {
                 code = AgentClient.ERROR_CODES.INTERNAL_ERROR,
@@ -137,7 +137,7 @@ end
 
 --- Send a command and match its `response`.
 --- @param command table An RPC command without `id`
---- @param callback fun(data: table|nil, err: agentic.AgentClient.Error|nil) Gets the response's `data` (`{}` when it has none), or `INTERNAL_ERROR` with pi's `error` when it failed, `TRANSPORT_ERROR` when the process exits first
+--- @param callback fun(data: table|nil, err: agentic.AgentClient.Error|nil, line: string|nil) Gets the response's `data` (`{}` when it has none) and its JSON line, or `INTERNAL_ERROR` with pi's `error` when it failed, `TRANSPORT_ERROR` when the process exits first
 function PiProcess:request(command, callback)
     self._next_id = self._next_id + 1
     local id = "agentic-" .. self._next_id

@@ -172,6 +172,16 @@ describe("agentic.pi.PiClient", function()
     local ASSISTANT =
         { type = "message_start", message = { role = "assistant" } }
 
+    describe("with a session id", function()
+        it("starts pi on that id", function()
+            client:create_session("/w", recording(), function() end, {
+                session_id = "ab12cd34",
+            })
+
+            assert.equal("ab12cd34", processes[1]:arg("--session-id"))
+        end)
+    end)
+
     it("starts pi in the session's cwd with the extensions", function()
         local result
         client:create_session("/w", recording(), function(r)
@@ -572,7 +582,7 @@ describe("agentic.pi.PiClient", function()
         "reports the first system message of a loaded session as a change",
         function()
             local handlers, log = recording()
-            client:load_session("s1", "/w", nil, handlers, function() end)
+            client:load_session("s1", "/w", {}, handlers, function() end)
             local process = processes[#processes]
             answer_setup(process, "s1")
             process:emit({ system_line('"skills":"x"') })
@@ -1138,27 +1148,78 @@ describe("agentic.pi.PiClient", function()
         assert.is_false(errs[3])
     end)
 
-    it("refuses a second process for a session already open", function()
-        local handlers = recording()
-        local results = {}
-        for _ = 1, 2 do
-            client:load_session("s1", "/w", nil, handlers, function(r, e)
-                table.insert(results, { r, e })
-            end)
-        end
-        answer_setup(processes[2], "s1")
-        answer_setup(processes[1], "s1")
-        assert.equal("s1", results[1][1].sessionId)
-        assert.equal(AgentClient.ERROR_CODES.INTERNAL_ERROR, results[2][2].code)
-        assert.is_true(processes[1].stopped)
-        assert.is_false(processes[2].stopped)
-        assert.equal(handlers, client.subscribers.s1)
+    describe("a second load of a session", function()
+        it("starts once the first has answered", function()
+            local results = {}
+            for _ = 1, 2 do
+                client:load_session("s1", "/w", {}, recording(), function(r, e)
+                    table.insert(results, { r, e })
+                end)
+            end
+            assert.equal(1, #processes)
+
+            answer_setup(processes[1], "s1")
+
+            assert.equal("s1", results[1][1].sessionId)
+            assert.equal(2, #processes)
+        end)
+
+        it("refuses a second process while the first is open", function()
+            local handlers = recording()
+            local results = {}
+            for _ = 1, 2 do
+                client:load_session("s1", "/w", {}, handlers, function(r, e)
+                    table.insert(results, { r, e })
+                end)
+            end
+            answer_setup(processes[1], "s1")
+            answer_setup(processes[2], "s1")
+
+            assert.equal(
+                AgentClient.ERROR_CODES.INTERNAL_ERROR,
+                results[2][2].code
+            )
+            assert.is_false(processes[1].stopped)
+            assert.is_true(processes[2].stopped)
+            assert.equal(handlers, client.subscribers.s1)
+        end)
+
+        it(
+            "waits for the first's process to exit once it is given up",
+            function()
+                local second = recording()
+                client:load_session("s1", "/w", {}, recording(), function()
+                    client:unsubscribe("s1")
+                end)
+                client:load_session("s1", "/w", {}, second, function() end)
+
+                answer_setup(processes[1], "s1")
+
+                assert.is_true(processes[1].stopped)
+                assert.equal(1, #processes)
+                processes[1]:exit()
+                assert.equal(2, #processes)
+                assert.equal(second, client.subscribers.s1)
+            end
+        )
+    end)
+
+    it("passes the parent of a child agent's session", function()
+        client:load_session(
+            "s1",
+            "/w",
+            { parent_session_id = "p1" },
+            recording(),
+            function() end
+        )
+
+        assert.equal("p1", processes[1]:arg("--agent-parent"))
     end)
 
     it("fails a load that pi never answers, without a disconnect", function()
         local handlers, log = recording()
         local err
-        client:load_session("s9", "/w", nil, handlers, function(_, e)
+        client:load_session("s9", "/w", {}, handlers, function(_, e)
             err = e
         end)
         local process = processes[1]
@@ -1188,7 +1249,7 @@ describe("agentic.pi.PiClient", function()
     it("waits for a stopping process before loading its session", function()
         local process = created()
         client:unsubscribe("s1")
-        client:load_session("s1", "/w", nil, recording(), function() end)
+        client:load_session("s1", "/w", {}, recording(), function() end)
         assert.equal(1, #processes)
         deferred.drain()
         assert.is_true(process.exited)

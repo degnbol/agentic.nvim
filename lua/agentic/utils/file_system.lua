@@ -1,4 +1,3 @@
-local BufHelpers = require("agentic.utils.buf_helpers")
 local Logger = require("agentic.utils.logger")
 
 --- @class agentic.utils.FileSystem
@@ -288,43 +287,6 @@ function FileSystem.watch(abs_path, on_change)
     return handle, nil
 end
 
---- Replace the lines of the loaded buffer for the file at `path` with the
---- file on disk and mark it unmodified. Keeps its 'modifiable' value.
---- No-op when no buffer is loaded for the file or the file cannot be read.
---- @param path string Absolute or relative to the cwd
-function FileSystem.reload_buffer(path)
-    local bufnr = loaded_buffer(path)
-    if not bufnr then
-        return
-    end
-    local disk_lines = FileSystem.read_from_disk(path)
-    if not disk_lines then
-        return
-    end
-    -- Not `:edit!`: inside `nvim_buf_call` that fires autocmds (BufReadPost,
-    -- FileType, swap file dialog) in the wrong window context (curwin doesn't
-    -- match curbuf), causing crashes and [O]k prompts.
-    BufHelpers.with_modifiable(bufnr, function()
-        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, disk_lines)
-        vim.bo[bufnr].modified = false
-    end)
-end
-
---- @param abs_path string
---- @param content string
---- @param callback fun(error: string|nil)
-function FileSystem.write_file(abs_path, content, callback)
-    local saved, err = FileSystem.save_to_disk(abs_path, content)
-
-    if saved then
-        FileSystem.reload_buffer(abs_path)
-        callback(nil)
-        return
-    end
-
-    callback(err or ("Failed to write file: " .. abs_path))
-end
-
 --- @param path string
 --- @return string the base64-encoded content of the file or an empty string otherwise
 function FileSystem.read_file_base64(path)
@@ -456,8 +418,7 @@ function FileSystem.get_file_extension(file_path)
     return vim.fn.fnamemodify(file_path, ":e"):lower()
 end
 
---- Create directory recursively (equivalent to mkdir -p). Kept as a named
---- function (not inlined) because chat_history.test.lua stubs it.
+--- Create directory recursively (equivalent to mkdir -p).
 --- @param path string
 --- @return boolean success
 --- @return string|nil error

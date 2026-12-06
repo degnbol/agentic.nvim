@@ -17,14 +17,18 @@ require("agentic.utils.logger").notify = function(message, level)
     table.insert(_G.notes, { message = message, level = level })
 end
 
-local ChatHistory = require("agentic.ui.chat_history")
-local saved = ChatHistory:new("sid-saved")
-saved.session_id = "sid-saved"
-saved.timestamp = 1000
-saved.messages = {
-    { type = "user", text = "saved prompt", timestamp = 0, provider_name = "p" },
+require("tests.mocks.pi_sessions_mock").sessions = {
+    { id = "sid-saved", path = "/x/sid-saved.jsonl", cwd = vim.uv.fs_realpath("/tmp"),
+      first_message = "saved prompt", modified = 0, agent_task = false },
 }
-assert(saved:save(vim.uv.fs_realpath("/tmp")) == nil)
+--- Answer the load of the saved session: its setup and its one prompt.
+_G.answer_saved = function()
+    local pi = _G.Pi.resuming("sid-saved")
+    pi:answer_setup("sid-saved")
+    pi:answer("get_entries", { leafId = "u1", entries = {
+        { type = "message", id = "u1", message = { role = "user", content = "saved prompt" } },
+    } })
+end
 
 _G.name = function(bufnr)
     return vim.api.nvim_buf_get_name(bufnr)
@@ -33,22 +37,20 @@ _G.has_row = function(bufnr, text)
     return vim.tbl_contains(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), text)
 end
 _G.loaded = function()
-    return _G.Registry.session_for_key("sid-saved")
+    return _G.Registry.session_for_acp_id("sid-saved")
 end
 ]])
         child.flush()
         child.lua([[
 _G.s:new_session()
 _G.Pi.last():answer_setup("sid-live")
-_G.live = "agentic://" .. _G.s.chat_history.chat_id
+_G.live = "agentic://sid-live"
 ]])
         child.flush()
         -- A used session: an unused one closes when its chat leaves the
         -- window. Away from the chat, so `:e` does not replace it.
         child.lua([[
-_G.s.chat_history:add_message({
-    type = "user", text = "go", timestamp = 0, provider_name = "p",
-})
+_G.s.message_writer:write_user_prompt("go", nil, nil, { text = "go" })
 _G.notes = {}
 vim.cmd("tabnew")
 ]])
@@ -58,7 +60,7 @@ vim.cmd("tabnew")
         child.stop()
     end)
 
-    it("names a session's buffers after its chat id", function()
+    it("names a session's buffers after its pi session id", function()
         assert.is_true(
             child.lua_get("_G.name(_G.s.widget.buf_nrs.agent) == _G.live")
         )
@@ -81,7 +83,8 @@ _G.tabs = #vim.api.nvim_list_tabpages()
 ]])
             child.cmd(cmd .. " agentic://sid-saved")
             child.lua([[_G.shown = vim.api.nvim_get_current_win()]])
-            child.lua([[_G.Pi.last():answer_setup("sid-saved")]])
+            child.flush()
+            child.lua([[_G.answer_saved()]])
             child.flush()
 
             assert.is_true(child.lua_get("_G.loaded() ~= _G.s"))
@@ -113,16 +116,22 @@ _G.tabs = #vim.api.nvim_list_tabpages()
     it("a second :e during a load shows the same chat", function()
         child.lua([[
 vim.cmd("edit agentic://sid-saved")
-_G.first = vim.api.nvim_get_current_buf()
+_G.first = vim.api.nvim_get_current_win()
 vim.cmd("tabedit agentic://sid-saved")
-_G.second = vim.api.nvim_get_current_buf()
+_G.second = vim.api.nvim_get_current_win()
 ]])
+        child.flush()
 
         assert.equal(2, child.lua_get("vim.tbl_count(_G.Registry.by_id)"))
-        assert.is_true(child.lua_get("_G.first == _G.second"))
-        assert.is_true(
-            child.lua_get("_G.first == _G.loaded().widget.buf_nrs.agent")
-        )
+        for _, win in ipairs({ "_G.first", "_G.second" }) do
+            assert.is_true(
+                child.lua_get(
+                    "vim.api.nvim_win_get_buf("
+                        .. win
+                        .. ") == _G.loaded().widget.buf_nrs.agent"
+                )
+            )
+        end
     end)
 
     it("reads nothing into a buffer loaded in no window", function()
@@ -135,6 +144,7 @@ _G.second = vim.api.nvim_get_current_buf()
 
     it("notifies an error for an unknown id", function()
         child.cmd("edit agentic://sid-unknown")
+        child.flush()
 
         assert.equal(1, child.lua_get("vim.tbl_count(_G.Registry.by_id)"))
         assert.equal(
@@ -143,18 +153,12 @@ _G.second = vim.api.nvim_get_current_buf()
         )
     end)
 
-    it("reaches a session before its session/new returns", function()
+    it("names a new session's buffers by the id pi gets", function()
         child.new_session()
-        child.lua([[
-_G.n = _G.Registry.current()
-vim.cmd("tabnew")
-vim.cmd("edit agentic://" .. _G.n.chat_history.chat_id)
-]])
 
-        assert.is_true(
-            child.lua_get(
-                "vim.api.nvim_get_current_buf() == _G.n.widget.buf_nrs.agent"
-            )
+        assert.equal(
+            "agentic://" .. child.lua_get([[_G.Pi.last():arg("--session-id")]]),
+            child.lua_get("_G.name(_G.Registry.current().widget.buf_nrs.agent)")
         )
     end)
 
@@ -177,26 +181,14 @@ vim.cmd("edit " .. _G.live .. "/files")
         assert.same({}, child.lua_get("_G.notes"))
     end)
 
-    it("keeps the names when the conversation moves to a new id", function()
-        child.lua([[_G.s:_adopt_session("sid-next", {})]])
-
-        assert.is_true(
-            child.lua_get(
-                [[_G.name(_G.s.widget.buf_nrs.files) == _G.live .. "/files"]]
-            )
-        )
-    end)
-
-    it("names the buffers after a new chat id on /new", function()
+    it("renames the buffers on /new by the new session's id", function()
         child.lua([[_G.s:new_session()]])
+        local new_id = child.lua_get([[_G.Pi.last():arg("--session-id")]])
 
-        assert.is_true(
-            child.lua_get(
-                "_G.name(_G.s.widget.buf_nrs.agent) == 'agentic://' .. _G.s.chat_history.chat_id"
-            )
+        assert.equal(
+            "agentic://" .. new_id .. "/files",
+            child.lua_get("_G.name(_G.s.widget.buf_nrs.files)")
         )
-        assert.is_false(
-            child.lua_get("_G.name(_G.s.widget.buf_nrs.agent) == _G.live")
-        )
+        assert.are_not.equal(child.lua_get("_G.live"), "agentic://" .. new_id)
     end)
 end)

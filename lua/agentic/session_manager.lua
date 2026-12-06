@@ -13,7 +13,6 @@ local Bootstrap = require("agentic.bootstrap")
 local BufHelpers = require("agentic.utils.buf_helpers")
 local Budget = require("agentic.budget")
 local CanonicalToolCall = require("agentic.canonical_tool_call")
-local ChatHistory = require("agentic.ui.chat_history")
 local CodeSelection = require("agentic.ui.code_selection")
 local Config = require("agentic.config")
 local DiagnosticsList = require("agentic.ui.diagnostics_list")
@@ -26,6 +25,7 @@ local Logger = require("agentic.utils.logger")
 local MessageWriter = require("agentic.ui.message_writer")
 local PermissionOptions = require("agentic.permission_options")
 local PiAgents = require("agentic.pi.pi_agents")
+local PiTranscript = require("agentic.pi.pi_transcript")
 local ViewBuffer = require("agentic.ui.view_buffer")
 local PromptBlocks = require("agentic.utils.prompt_blocks")
 local Recovery = require("agentic.session_recovery")
@@ -34,6 +34,7 @@ local SessionRegistry = require("agentic.session_registry")
 local SessionResume = require("agentic.session_resume")
 local SlashCommands = require("agentic.slash_commands")
 local States = require("agentic.states")
+local SessionId = require("agentic.utils.session_id")
 local WidgetLayout = require("agentic.ui.widget_layout")
 
 --- @class agentic._SessionManagerPrivate
@@ -74,12 +75,9 @@ end
 --- the source can be destroyed or move to another session before the fork
 --- starts.
 --- @class agentic.SessionManager.ForkStart
---- @field source_chat_id string Chat id of the source
---- @field source_cwd string
+--- @field source_id string pi session id of the source
+--- @field entry_id string The source's user entry the fork leaves out
 --- @field source_name? string The source session's name, nil when it has none
---- @field history agentic.ui.ChatHistory The conversation the fork starts with
---- @field before? agentic.ui.ChatHistory.UserMessage The source's prompt the fork leaves out, above which the source gets its link
---- @field model? string
 
 --- How to create a session.
 --- @class agentic.SessionManager.Opts
@@ -88,6 +86,7 @@ end
 --- @field thinking? string Thinking level of the first session
 --- @field parent_id? integer `SessionManager.id` of the session whose agent spawned this one
 --- @field parent_session_id? string The parent's pi session id, which the agent's pi gets
+--- @field session_id? string The pi session the chat opens with, by load or fork; names its buffers. Else the chat's first session gets a new id
 --- @field on_ready? fun(err: string|nil) Called once: when the first session is created, or with why it was not
 
 --- @class agentic.SessionManager
@@ -103,7 +102,7 @@ end
 --- @field is_generating boolean The running state the chat header shows
 --- @field widget agentic.ui.ChatWidget
 --- @field agent agentic.AgentClient
---- @field main_view agentic.ui.AgentView The chat's. Its response boundary is never reset: every session starts with the writer's prose run closed and history ending on a user message, where a stale verdict writes no break
+--- @field main_view agentic.ui.AgentView The chat's. Its response boundary is never reset: every session starts with the writer's prose run closed and the transcript ending on a user message, where a stale verdict writes no break
 --- @field message_writer agentic.ui.MessageWriter `main_view.writer`
 --- @field permission_manager agentic.ui.PermissionManager
 --- @field tail_lines agentic.ui.TailLines `main_view.tail_lines`
@@ -117,13 +116,12 @@ end
 --- @field config_options agentic.AgentConfigOptions
 --- @field todo_list agentic.ui.TodoList
 --- @field agents_panel agentic.ui.AgentsPanel
---- @field chat_history agentic.ui.ChatHistory
 --- @field _compacting? boolean True while the foreground work is a manual compaction
---- @field _history_to_send? agentic.ui.ChatHistory History whose messages to prepend on next prompt submit, as a text transcript (the history prefix)
---- @field _session_epoch integer Monotonic counter incremented on each new_session/load; guards stale create_session callbacks
---- @field _loading boolean A load waits for the agent to open its session
---- @field _pending_fork? agentic.SessionManager.ForkStart A fork the constructor's on-ready starts instead of a new session
---- @field _cwd string Working directory of the agent session, canonical. Also selects the project folder of its session file. After construction, only `_set_cwd` writes it
+--- @field _session_epoch integer Monotonic counter incremented on each new_session/load/fork; guards stale callbacks
+--- @field _loading boolean A load or fork waits for the agent to open its session and for its transcript to render
+--- @field _new_session_id? string The id the first `new_session` gives pi; the buffers carry it from creation
+--- @field _reload_due? boolean An `:e` of the chat during a turn waits for the turn's end
+--- @field _cwd string Working directory of the agent session, canonical. After construction, only `_set_cwd` writes it
 --- @field _usage? agentic.ui.InfoPanel.Usage
 --- @field _name? string The provider's name for the session as last reported
 --- @field _first_prompt? string Text of the first prompt the chat shows
@@ -296,68 +294,26 @@ function SessionManager._generate_welcome_header(_, session_id)
     return string.format("# %s · %s", ts, short_id)
 end
 
---- Refresh `history`'s provider / provider_version / model / file_activity from
---- current state so the next save records which provider, provider version and
---- model produced the conversation, and which files it changed.
----
---- Takes its target rather than reading `self.chat_history`, which an async
---- caller holding an earlier history is not necessarily writing back.
---- @param history agentic.ui.ChatHistory
-function SessionManager:_sync_history_context(history)
-    history.file_activity = self.file_activity:serialize()
-    history.provider = self.agent.provider_name
-    -- Guarded: a provider that reports no agentInfo, or whose initialize is
-    -- still in flight, must not erase the version a resumed session recorded.
-    local agent_info = self.agent.agent_info
-    if agent_info then
-        history.provider_version = agent_info.version
-    end
-    history.model = self.config_options:current_model_id()
-end
-
---- Sync the session context onto `history` and write it to disk. A history
---- with no session id is left alone, and so is one without a prompt from the
---- user: it holds no conversation to resume.
---- @param history agentic.ui.ChatHistory
-function SessionManager:_persist_history(history)
-    if not history.session_id or not history:has_prompt() then
-        return
-    end
-
-    self:_sync_history_context(history)
-    local save_err = history:save(self._cwd)
-    if save_err then
-        -- Not a debug-only line: this is the write that makes a conversation
-        -- survive a crash, so a failure has to reach whoever would otherwise
-        -- assume it is on disk.
-        Logger.notify(
-            "Chat history save failed: " .. save_err,
-            vim.log.levels.WARN
-        )
-    end
-    self:_sync_modified(history)
-end
-
 --- Set the chat's `modified` flag. This function is its only owner. It is
---- true while `history` is unsaved, and while a turn or a child agent
---- (at any depth) works. Running work counts even once written: quitting
---- would cut it off, so `:qa`, `:wqa` and `:bd` refuse until it ends. A
---- history without a prompt from the user has nothing to save. A no-op for
---- any history but the current one, so a callback holding a replaced history cannot touch the
---- flags.
---- @param history agentic.ui.ChatHistory
-function SessionManager:_sync_modified(history)
-    if history ~= self.chat_history then
-        return
-    end
-    local unsaved = history.dirty and history:has_prompt()
+--- true while a turn or a child agent (at any depth) works: quitting would
+--- cut the work off, so `:qa`, `:wqa` and `:bd` refuse until it ends. pi
+--- writes the session itself, so nothing else is unsaved.
+function SessionManager:_sync_modified()
     -- Nil once the widget is destroyed.
     local chat = self.widget.buf_nrs.agent
     if chat and vim.api.nvim_buf_is_valid(chat) then
-        vim.bo[chat].modified = unsaved
-            or self:_in_flight()
-            or agents_work(self)
+        vim.bo[chat].modified = self:_in_flight() or agents_work(self)
     end
+end
+
+--- Whether the chat holds a conversation: it loads or forks one, a turn
+--- runs, or it shows a prompt. A load and a running `:e` show no prompt
+--- until pi's entries render.
+--- @return boolean
+function SessionManager:_holds_conversation()
+    return self._loading
+        or self:_in_flight()
+        or self.message_writer:first_prompt_payload() ~= nil
 end
 
 --- Whether the agent works in the foreground or holds a prompt sent and not
@@ -422,18 +378,6 @@ function SessionManager:_set_generating(generating)
     self.widget:set_running(generating)
 end
 
---- Handle a mutation of `history`. With no turn open the change is written
---- at once. Otherwise only the chat's `modified` flag follows it, and the
---- turn's end writes it.
---- @param history agentic.ui.ChatHistory
-function SessionManager:_history_changed(history)
-    if not self:_turn_open() then
-        self:_persist_history(history)
-    else
-        self:_sync_modified(history)
-    end
-end
-
 --- Last `SessionManager.id` handed out.
 local last_id = 0
 
@@ -480,6 +424,9 @@ function SessionManager:new(create_opts)
         _held_tool_call_updates = {},
         _views = {},
     }, self)
+    if not create_opts.session_id then
+        self._new_session_id = SessionId.new()
+    end
 
     local agent = AgentInstance.get_instance(function(_client)
         vim.schedule(function()
@@ -487,11 +434,7 @@ function SessionManager:new(create_opts)
                 return
             end
 
-            if self._pending_fork then
-                local fork = self._pending_fork --[[@as agentic.SessionManager.ForkStart]]
-                self._pending_fork = nil
-                self:_do_start_fork(fork)
-            elseif not self._loading then
+            if not self._loading then
                 self:new_session({ keep_cwd = true })
             end
         end)
@@ -499,11 +442,9 @@ function SessionManager:new(create_opts)
 
     self.agent = agent
 
-    self.chat_history = ChatHistory:new()
-
     self.widget = ChatWidget:new(
         self.id,
-        self.chat_history.chat_id,
+        create_opts.session_id or self._new_session_id,
         function(input_text, opts)
             self:on_user_submit()
             return self:_handle_input_submit(input_text, opts)
@@ -694,24 +635,6 @@ function SessionManager:_bind_fork_keymaps(bufnr)
     end
 end
 
---- Insert `link` above the prompt `before`: in the history, and in the chat
---- when the chat shows that prompt. Nothing when the history no longer holds
---- `before`.
---- @param link agentic.ui.ChatHistory.ForkLink
---- @param before agentic.ui.ChatHistory.UserMessage
-function SessionManager:add_fork_link(link, before)
-    local index = self.chat_history:index_of(before)
-    if not index then
-        return
-    end
-    self.chat_history:insert_message(index, link)
-    local mark = self.message_writer:prompt_mark_of(before)
-    if mark then
-        self.message_writer:write_fork_link(link, mark)
-    end
-    self:_history_changed(self.chat_history)
-end
-
 --- Bind the session's maps and those of the panel's owner in a panel buffer.
 --- For the input, also set the chat it completes words from and the
 --- advertised slash commands. Renders nothing.
@@ -810,10 +733,9 @@ end
 
 --- 'tagfunc' (`:h tag-function`) over this session's buffers: each message id
 --- is a tag at the message's rows, rows in other buffers before the current
---- buffer's, and each background job id a tag at the head of the job's block.
---- With the `c` flag (`CTRL-]`) the tag is the message whose row holds the
---- cursor, else the job the tool call block there stops, instead of
---- `pattern`. Falls back to `vim.lsp.tagfunc` when nothing matches.
+--- buffer's. With the `c` flag (`CTRL-]`) the tag is the message whose row
+--- holds the cursor instead of `pattern`. Falls back to `vim.lsp.tagfunc`
+--- when nothing matches.
 --- @param pattern string
 --- @param flags string
 --- @return { name: string, filename: string, cmd: string }[]|vim.NIL
@@ -830,24 +752,12 @@ function SessionManager:_tagfunc(pattern, flags)
         if name and vim.startswith(name, FORK_NOTICE) then
             name = nil
         end
-        if writer and not name then
-            local block = DiffJump.find_block_at_row(
-                current,
-                row,
-                writer.tool_call_blocks
-            )
-            name = block and block.stopped_job_id
-        end
     end
     if not name then
         return vim.lsp.tagfunc(pattern, flags)
     end
     local writer = self.message_writer
     local row = writer:notice_row(name)
-    if not row then
-        local record = self:_background_job_record(name)
-        row = record and writer:tool_call_row(record.tool_call_id)
-    end
     if not row then
         return vim.lsp.tagfunc(pattern, flags)
     end
@@ -863,61 +773,6 @@ function SessionManager:_tagfunc(pattern, flags)
             cmd = tostring(row + 1),
         },
     }
-end
-
---- The newest history record of the tool call that went to the background
---- as `job_id`.
---- @param job_id string
---- @return agentic.ui.ChatHistory.ToolCall|nil
-function SessionManager:_background_job_record(job_id)
-    local messages = self.chat_history.messages
-    for i = #messages, 1, -1 do
-        local msg = messages[i]
-        if msg.type == "tool_call" and msg.background_job_id == job_id then
-            return msg
-        end
-    end
-    return nil
-end
-
---- Link a call that stops a background job to the job's block: head it with
---- the job's description and show the job's output file, and once the stop
---- has completed, mark the job's block stopped. Does nothing for a call that
---- stops no job, or a job with no record in the history. Does not persist the
---- history.
---- @param tool_call_id string
-function SessionManager:_sync_job_stop(tool_call_id)
-    local writer = self.message_writer
-    local tracker = writer.tool_call_blocks[tool_call_id]
-    local job_id = tracker and tracker.stopped_job_id
-    local record = job_id and self:_background_job_record(job_id)
-    if not record then
-        return
-    end
-
-    local description = record.description
-    if description == "" then
-        description = nil
-    end
-    -- Compared, not set once: a later update can set the head back to the
-    -- job id.
-    if
-        (description and description ~= tracker.argument)
-        or record.output_file ~= tracker.stopped_job_output_file
-    then
-        AgentView.merge_tool_call_fields(writer, self.chat_history, {
-            tool_call_id = tool_call_id,
-            argument = description,
-            stopped_job_output_file = record.output_file,
-        })
-    end
-
-    if tracker.status == "completed" and not record.stopped_by then
-        AgentView.merge_tool_call_fields(writer, self.chat_history, {
-            tool_call_id = record.tool_call_id,
-            stopped_by = tool_call_id,
-        })
-    end
 end
 
 --- Bind the widget keymaps that act on a whole session to a buffer of this
@@ -944,38 +799,30 @@ function SessionManager:_bind_owner_keymaps(bufnr)
 
     BufHelpers.multi_keymap_set(keymaps.restart_session, bufnr, function()
         self:restart_session()
-    end, { desc = "Agentic: Restart session (re-create from history)" })
+    end, { desc = "Agentic: Restart the session's pi process" })
 
     BufHelpers.multi_keymap_set(keymaps.resume_session, bufnr, function()
-        SessionResume.pick(nil, { marked_id = self:chat_id() })
+        SessionResume.pick(nil, { marked_id = self.session_id })
     end, { desc = "Agentic: Pick a saved session" })
 end
 
---- Write the history to the session file. Warns and writes nothing before
---- the session exists.
+--- `:w` of the chat: pi writes the session itself, so there is nothing to
+--- write. Warns while the chat stays modified, as Vim gives no reason when
+--- `:wqa` stops on it.
 function SessionManager:_write_session()
-    if not self.chat_history.session_id then
-        Logger.notify(
-            "No session yet, so no session file to write",
-            vim.log.levels.WARN
-        )
-        return
-    end
-    self:_persist_history(self.chat_history)
-    -- Vim gives no reason when `:wqa` stops on a buffer its write left
-    -- modified.
     if self:_in_flight() or agents_work(self) then
         Logger.notify(
-            "History written; the chat stays modified while a turn or a child agent runs",
+            "The chat stays modified while a turn or a child agent runs",
             vim.log.levels.WARN
         )
     end
 end
 
 --- Tie the session to its chat buffer the way a file ties to its buffer:
---- `:w` writes the history, `:bd` ends the session, `:e` re-renders the chat
---- from the session's state, and a session nobody used goes when its chat
---- is no longer shown, as a scratch buffer with `bufhidden=wipe` would.
+--- `:w` writes nothing (pi saves the session), `:bd` ends the session, `:e`
+--- renders the chat again from pi's session, and a session nobody used goes
+--- when its chat is no longer shown, as a scratch buffer with
+--- `bufhidden=wipe` would.
 function SessionManager:_setup_buffer_lifecycle()
     local buf_nrs = self.widget.buf_nrs
     local chat = buf_nrs.agent
@@ -1005,7 +852,7 @@ function SessionManager:_setup_buffer_lifecycle()
                     not self.destroyed
                     -- A child agent lives until its chat is deleted.
                     and not self.parent_id
-                    and not self.chat_history:has_prompt()
+                    and not self:_holds_conversation()
                     -- A wiped input holds no draft.
                     and not (vim.api.nvim_buf_is_valid(input) and vim.bo[input].modified)
                     and #vim.fn.win_findbuf(chat) == 0
@@ -1026,20 +873,81 @@ function SessionManager:_setup_buffer_lifecycle()
     })
 end
 
---- Re-render the chat from the in-memory history, which is the session file
---- plus the running turn. What the history does not hold is not rendered
---- again: notices, errors and the session-start marker.
+--- `:e` of the chat: clear the chat at once, as `:edit` has emptied the
+--- buffer, then render pi's session again. During a turn the render waits
+--- for the turn's end, as pi's entries lack the streaming message. A chat
+--- that loads, or has no pi session, stays empty until its load renders it.
 function SessionManager:_reload_chat()
     self.main_view:restart()
-    SessionResume.replay_messages(
-        self.message_writer,
-        self:_rendered_messages(),
-        function(id)
-            return self.chat_history:session_label(id)
+    self.tail_lines:reposition()
+    self:_render_session()
+end
+
+--- Render pi's session into the emptied chat, at once or, while a turn
+--- runs, at its end. No-op while the chat loads or has no pi session.
+function SessionManager:_render_session()
+    if self._loading or not self.session_id then
+        return
+    end
+    if self:_turn_open() then
+        self._reload_due = true
+        return
+    end
+    self._reload_due = nil
+    local epoch = self._session_epoch
+    self.agent:get_entries(
+        self.session_id,
+        nil,
+        function(entries, leaf_id, line, err)
+            if self.destroyed or epoch ~= self._session_epoch then
+                return
+            end
+            -- A turn that started meanwhile writes into the chat.
+            if self:_turn_open() then
+                self._reload_due = true
+                return
+            end
+            if not entries then
+                Logger.notify(
+                    "Could not read the session: "
+                        .. (err and err.message or "unknown error"),
+                    vim.log.levels.WARN
+                )
+                return
+            end
+            self.main_view:restart()
+            self.file_activity:clear()
+            self:_write_transcript(entries, leaf_id, line)
         end
     )
+end
+
+--- Write the active branch of pi session entries into the chat, record the
+--- file changes of its tool calls, and take the first prompt it shows as
+--- the chat's.
+--- @param entries table[] pi's `get_entries` answer
+--- @param leaf_id string|nil
+--- @param line string|nil The answer's JSON text
+function SessionManager:_write_transcript(entries, leaf_id, line)
+    PiTranscript.replay(
+        self.message_writer,
+        PiTranscript.branch(entries, leaf_id),
+        {
+            cwd = self._cwd,
+            section_keys = line and PiTranscript.section_keys(entries, line)
+                or {},
+            system_prompt_preset = function(model)
+                return self.agent:system_prompt_preset(model)
+            end,
+            on_tool_call = function(block)
+                self:_record_file_op(block.tool_call_id)
+            end,
+        }
+    )
     self.tail_lines:reposition()
-    self:_sync_modified(self.chat_history)
+    local first = self.message_writer:first_prompt_payload() --[[@as agentic.PromptPayload|nil]]
+    self._first_prompt = first and first.text
+    self:_show_title()
 end
 
 --- The writer rendering a buffer of this session, if it is the chat.
@@ -1052,8 +960,8 @@ function SessionManager:_writer_of_buf(bufnr)
     return nil
 end
 
---- Write an agent's message or thought chunk to the chat, and append its
---- text to the history. While a turn runs, a message chunk shows the prose
+--- Write an agent's message or thought chunk to the chat. While a turn
+--- runs, a message chunk shows the prose
 --- cursor. A message chunk that opens a new response loses its leading
 --- newlines, and is dropped if no text is left. A thought chunk is written
 --- as sent.
@@ -1081,14 +989,6 @@ function SessionManager:_on_agent_chunk(chunk, role)
         view.writer:write_thought_chunk(chunk)
     end
     view.tail_lines:reposition()
-    if chunk.content and chunk.content.text then
-        self.chat_history:append_agent_text({
-            type = role,
-            text = chunk.content.text,
-            provider_name = self.agent.provider_config.name,
-        }, starts_response)
-        self:_history_changed(self.chat_history)
-    end
 end
 
 --- Keep the session's context use and cost, record the usage-limit windows
@@ -1111,30 +1011,18 @@ function SessionManager:_on_usage(usage)
     self:render_info()
 end
 
---- Write a note from another agent in the chat, and add it to the history.
---- @param received agentic.pi.PiAgents.Note
-function SessionManager:_on_agent_note(received)
-    --- @type agentic.ui.ChatHistory.AgentNoteMessage
-    local note = {
-        type = "agent_note",
-        customType = received.customType,
-        from = received.from,
-        text = received.text,
-    }
+--- Write a note from another agent in the chat.
+--- @param note agentic.pi.PiAgents.Note
+function SessionManager:_on_agent_note(note)
     self.message_writer:write_agent_note(note, self:_turn_open())
     self.tail_lines:reposition()
-    self.chat_history:add_message(note)
-    self:_history_changed(self.chat_history)
 end
 
---- Write a system message in the chat, and add it to the history.
+--- Write a system message in the chat.
 --- @param message agentic.SystemMessage
 function SessionManager:_on_system_message(message)
-    local record = vim.tbl_extend("force", { type = "system_message" }, message) --[[@as agentic.ui.ChatHistory.SystemMessage]]
-    self.message_writer:write_system_message(record)
+    self.message_writer:write_system_message(message)
     self.tail_lines:reposition()
-    self.chat_history:add_message(record)
-    self:_history_changed(self.chat_history)
 end
 
 --- The notice titles of a compaction's end, by status.
@@ -1273,62 +1161,56 @@ function SessionManager:_rename_session(new_name)
     end)
 end
 
---- Delete the current session from disk and clear the UI.
---- With confirm_delete enabled (default), prompts before proceeding.
+--- Delete the current session: stop its pi process, then remove pi's
+--- session file, and clear the UI. With confirm_delete enabled (default),
+--- prompts before proceeding.
 function SessionManager:_delete_session()
-    local chat_id = self.chat_history.chat_id
-    if not self.chat_history.session_id then
+    local session_id = self.session_id
+    if not session_id then
         self.message_writer:write_message(
             Payloads.text_chunk("No active session to delete.")
         )
         self:_finalize_turn()
         return
     end
+    local short_id = session_id:sub(1, 8)
 
     local function do_delete()
-        local paths = ChatHistory.find_files(chat_id)
-        local failures = {} --- @type string[]
-        for _, path in ipairs(paths) do
-            local ok, err = ChatHistory.remove_file(path)
-            if not ok then
-                table.insert(failures, path .. ": " .. (err or "unknown error"))
-            end
-        end
-        --- @type string|nil
-        local problem
-        if #paths == 0 then
-            problem = "No saved file for this session"
-        elseif #failures > 0 then
-            problem = string.format(
-                "removed %d of %d files; %s",
-                #paths - #failures,
-                #paths,
-                table.concat(failures, "; ")
-            )
-        end
-        if not problem then
-            self:_cancel_session()
-            -- Deleting is the one transition with no new_session after it, so
-            -- nothing else supersedes the callbacks left in flight: a turn
-            -- callback would write the file back, a renewal callback would
-            -- renew what the user just removed.
-            self:_advance_session_epoch()
-            self:_truncate_queue()
-            Logger.notify(
-                "Session " .. chat_id:sub(1, 8) .. " deleted.",
-                vim.log.levels.INFO
-            )
-        else
+        local path = self.agent:session_file(session_id)
+        if not (path and vim.uv.fs_stat(path)) then
             self.message_writer:write_message(
-                Payloads.text_chunk("Failed to delete session: " .. problem)
+                Payloads.text_chunk(
+                    "Failed to delete session: No saved file for this session"
+                )
             )
             self:_finalize_turn()
+            return
         end
+        -- pi could write the file again until its process has exited.
+        self.agent:close_session(session_id, function()
+            local removed, err = os.remove(path)
+            if removed then
+                Logger.notify(
+                    "Session " .. short_id .. " deleted.",
+                    vim.log.levels.INFO
+                )
+            else
+                Logger.notify(
+                    "Failed to delete session: " .. tostring(err),
+                    vim.log.levels.ERROR
+                )
+            end
+        end)
+        self:_reset_conversation()
+        -- Deleting is the one transition with no new_session after it, so
+        -- nothing else supersedes the callbacks left in flight.
+        self:_advance_session_epoch()
+        self:_truncate_queue()
     end
 
     if Config.sessions.confirm_delete ~= false then
         local choice = vim.fn.confirm( -- no nvim_* equivalent
-            "Delete session " .. chat_id:sub(1, 8) .. "?",
+            "Delete session " .. short_id .. "?",
             "&Yes\n&No",
             2
         )
@@ -1410,9 +1292,9 @@ function SessionManager:_build_handlers()
             end
         end,
 
-        on_prompt_taken = function()
+        on_prompt_taken = function(entry_backed)
             if not self.destroyed then
-                self:_on_prompt_taken()
+                self:_on_prompt_taken(entry_backed)
             end
         end,
 
@@ -1455,7 +1337,7 @@ local function has_ended(status)
     return status == "completed" or status == "failed"
 end
 
---- Handle initial tool_call: write to UI, store in history.
+--- Handle initial tool_call: write it to the chat.
 --- @param tool_call agentic.ui.MessageWriter.ToolCallBlock
 function SessionManager:_on_tool_call(tool_call)
     local id = tool_call.tool_call_id
@@ -1464,18 +1346,16 @@ function SessionManager:_on_tool_call(tool_call)
         self._held_tool_call_updates[id] = nil
         tool_call = vim.tbl_extend("force", tool_call, held) --[[@as agentic.ui.MessageWriter.ToolCallBlock]]
     end
-    tool_call = self.main_view:write_tool_call(self.chat_history, tool_call)
+    tool_call = self.main_view:write_tool_call(tool_call)
     if self._run_clocks and not has_ended(tool_call.status) then
         self._run_clocks:start(id)
     end
-    self:_sync_job_stop(id)
-    self:_history_changed(self.chat_history)
 
     self:_record_file_op(tool_call.tool_call_id)
 end
 
 --- Show what decided the permission of one of this session's tool calls,
---- and what it found in a shell call, on its block and in the history. No-op
+--- and what it found in a shell call, on its block. No-op
 --- once the session is destroyed.
 --- @param decision agentic.PermissionDecision
 function SessionManager:_on_permission_decided(decision)
@@ -1598,10 +1478,6 @@ function SessionManager:toggle_file_activity()
         end)
     end, function()
         self.file_activity:mark_viewed()
-        -- Persist immediately rather than waiting for the next turn to save.
-        -- The marker's whole point is surviving a quit-and-resume, and quitting
-        -- straight after looking at the panel is the ordinary case.
-        self:_persist_history(self.chat_history)
     end)
 end
 
@@ -1673,7 +1549,8 @@ local function agent_entries(session)
                 or agent:_waiting() and "waiting"
                 or "idle",
             name = agent.widget:buffer_name(),
-            title = agent:_chat_title() or "",
+            -- Not `_chat_title`: the name already shows the id.
+            title = agent:_own_title() or "",
         }
         return entry
     end, SessionRegistry.children(session))
@@ -1694,7 +1571,7 @@ function SessionManager:on_child_changed()
         return
     end
     self:render_agents()
-    self:_sync_modified(self.chat_history)
+    self:_sync_modified()
     self:_sync_waiting()
     notify_parent(self)
     -- A `/new` held while the agents worked can run now.
@@ -1765,8 +1642,8 @@ function SessionManager:_on_request_permission(request, callback)
     end
 end
 
---- Add `update` to the block and history record of its tool call. Before
---- the call is reported, hold `update` for the call's first report instead.
+--- Add `update` to the block of its tool call. Before the call is reported,
+--- hold `update` for the call's first report instead.
 --- @param update agentic.ui.MessageWriter.ToolCallBase
 function SessionManager:_apply_tool_call_fields(update)
     local id = update.tool_call_id
@@ -1779,8 +1656,7 @@ function SessionManager:_apply_tool_call_fields(update)
         ) --[[@as agentic.ui.MessageWriter.ToolCallBase]]
         return
     end
-    AgentView.merge_tool_call_fields(writer, self.chat_history, update)
-    self:_history_changed(self.chat_history)
+    writer:update_tool_call_block(update)
 end
 
 --- End every tool call in the chat left open by a turn that ended unfinished
@@ -1793,9 +1669,7 @@ end
 function SessionManager:_end_open_tool_calls(word)
     -- Not through `_on_tool_call_update`: that would also re-record edit
     -- ranges.
-    self.chat_history:update_tool_calls(
-        self.message_writer:stamp_open_calls(word, "failed")
-    )
+    self.message_writer:stamp_open_calls(word, "failed")
 end
 
 --- Close out a turn dispatched to the agent: end it in the chat buffer and
@@ -1809,18 +1683,15 @@ function SessionManager:_finalize_turn(usage)
     self._held_tool_call_updates = {}
 end
 
---- Apply a tool call update to its chat block, the chat history and the
---- pending permission requests. When a file-mutating call completes, reload
+--- Apply a tool call update to its chat block and the pending permission
+--- requests. When a file-mutating call completes, reload
 --- changed buffers (debounced).
 --- @param tool_call_update agentic.ui.MessageWriter.ToolCallBase
 function SessionManager:_on_tool_call_update(tool_call_update)
     local id = tool_call_update.tool_call_id
     local writer = self.message_writer
-    tool_call_update =
-        self.main_view:update_tool_call(self.chat_history, tool_call_update)
+    tool_call_update = self.main_view:update_tool_call(tool_call_update)
     self:_record_file_op(id)
-    self:_sync_job_stop(id)
-    self:_history_changed(self.chat_history)
 
     -- Remove the permission request if the tool call failed before user granted it
     if tool_call_update.status == "failed" then
@@ -2026,41 +1897,11 @@ end
 --- (`AgentView:announce_model`).
 ---
 --- Prose rather than a notice because it marks the model a session starts or
---- resumes on, under the `#` welcome header or after a replay. An explicit
---- switch renders as a notice instead (`_notice_model_switched`).
+--- resumes on, under the `#` welcome header or after a transcript. An
+--- explicit switch renders as a notice instead (`_notice_model_switched`).
 --- @param model_id string|nil
 function SessionManager:announce_model_loaded(model_id)
     self.main_view:announce_model(self.config_options, model_id)
-end
-
---- Announce the current model at the end of the chat, then switch the session
---- to `model_id`.
----
---- The switch announces `model_id` only once it succeeds; a turn sent before
---- then runs on the current model. A `model_id` the provider does not offer
---- keeps the current model and warns. Before any model options arrive,
---- `model_id` is queued until they do.
---- @param model_id string|nil nil keeps the current model
-function SessionManager:_reapply_model(model_id)
-    local options = self.config_options
-    local current_model_id = options:current_model_id()
-    self:announce_model_loaded(current_model_id)
-    if not model_id then
-        return
-    end
-
-    if current_model_id and not options:has_model(model_id) then
-        Logger.notify(
-            string.format(
-                "Saved model '%s' not offered by the provider. Using '%s'",
-                model_id,
-                current_model_id
-            ),
-            vim.log.levels.WARN
-        )
-        return
-    end
-    options:set_pending_initial_model(model_id)
 end
 
 --- The note on the footer of the first turn after a switch to `model_id`:
@@ -2282,13 +2123,8 @@ end
 
 --- @alias agentic.SubmitDeferReason "usage_limited"|"in_flight"|"compacting"|"loading"|"not_ready"|"agents_working"
 
---- How a turn returned its prompt to the user: the provider's usage limit
---- turned it away before it produced anything, or the agent never took it in.
---- @alias agentic.ReturnReason "usage_limit"|"untaken"
-
---- Called when a turn returns its prompt. `held`, for `"usage_limit"`: the
---- limit still holds and a lift will drain the queue.
---- @alias agentic.OnReturned fun(reason: agentic.ReturnReason, held: boolean|nil)
+--- Called when a prompt returns to the user: the agent never took it in.
+--- @alias agentic.OnReturned fun()
 
 --- The defer reasons that hold a prompt the user sends, each as a phrase.
 --- `in_flight` and `usage_limited` hold only the queue's automatic drain:
@@ -2450,9 +2286,8 @@ function SessionManager:_queue_input(text, opts)
 end
 
 --- Send `text` as a prompt written by `author`, not the user. The prompt sign
---- and the history row carry `author`, and the `on_prompt_submit` hook does
---- not run. It carries none of the pending context, title or history prefix
---- of a user submit, and clears no idle state, todo panel or user control.
+--- carries `author`, and the `on_prompt_submit` hook does not run. It
+--- carries none of the pending context or title of a user submit, and clears no idle state, todo panel or user control.
 --- A prompt the submit gate or the usage limit holds is dropped, not
 --- queued.
 --- @param author string A key of `Glyphs.AUTHOR`
@@ -2481,7 +2316,7 @@ end
 --- Resetting the turn state belongs here rather than in `_cancel_session`:
 --- every epoch bump strands the outgoing session's turn, whose `idle` no
 --- longer arrives, and the prompts it had not taken in, which go back to the
---- input. A load or a re-create from history leaves `_cancel_session` unrun.
+--- input. A load or a fork leaves `_cancel_session` unrun.
 --- The same holds for the loading flag of a load the refused callback would
 --- have ended, and for `is_generating` and the step line, which the refused
 --- callbacks would have cleared. The usage limit is the provider account's,
@@ -2509,7 +2344,7 @@ function SessionManager:_reset_turn_state()
     -- Newest first: each goes on top of the input, so the oldest ends on top.
     for i = #untaken, 1, -1 do
         if untaken[i].on_returned then
-            untaken[i].on_returned("untaken")
+            untaken[i].on_returned()
         end
     end
 end
@@ -2526,9 +2361,7 @@ function SessionManager:stop_generation()
     if not self.session_id then
         return
     end
-    self.chat_history:update_tool_calls(
-        self.message_writer:stamp_open_calls("interrupted")
-    )
+    self.message_writer:stamp_open_calls("interrupted")
     self.agent:stop_generation(self.session_id)
     permissions(self):cancel_requests(self._permission_owner)
     self:_set_generating(false)
@@ -2706,7 +2539,7 @@ end
 --- Blocks arrive one at a time (the submit's first from
 --- `_handle_input_submit`, the rest from `_drain_queue`), so what used to
 --- happen once per submit happens on the first *prose* block instead: the
---- session title, the history prefix and the context panels. A command is
+--- session title and the context panels. A command is
 --- not a message about the work, and any text block ahead of one shadows it.
 --- @param input_text string
 --- @param delivery agentic.AgentClient.Delivery
@@ -2755,10 +2588,6 @@ function SessionManager:_handle_input_submit_inner(input_text, delivery)
     local consumed = { selections = {}, files = {}, diagnostics = {} }
 
     if not is_command then
-        if self._history_to_send then
-            self._history_to_send:prepend_history_messages(prompt)
-            self._history_to_send = nil
-        end
         if not self._first_prompt then
             self._first_prompt = input_text
             self:_show_title()
@@ -2816,20 +2645,9 @@ function SessionManager:_handle_input_submit_inner(input_text, delivery)
         self._cwd
     )
 
-    self:_send_user_prompt(
-        input_text,
-        delivery,
-        prompt,
-        extra_lines,
-        function(_reason, held)
-            if held then
-                Recovery.requeue_limited_prompt(self, input_text, consumed)
-            else
-                -- Never taken in, or no lift to wait for.
-                Recovery.return_as_draft(self, input_text, consumed)
-            end
-        end
-    )
+    self:_send_user_prompt(input_text, delivery, prompt, extra_lines, function()
+        Recovery.return_as_draft(self, input_text, consumed)
+    end)
 end
 
 --- A prompt sent to the agent, from its send until its turn ends.
@@ -2837,14 +2655,13 @@ end
 --- @field input_text string
 --- @field extra_lines string[] Display-only lines below the prompt in the chat
 --- @field author? string Who wrote the prompt, a key of `Glyphs.AUTHOR`; nil for the user
---- @field user_msg agentic.ui.ChatHistory.UserMessage Its history row
+--- @field payload agentic.PromptPayload Its payload in the chat
 --- @field on_returned? agentic.OnReturned Called when the turn returns the prompt
 --- @field delivery agentic.AgentClient.Delivery
 
 --- Send the user's prompt as a turn: `input_text` after the `prompt` blocks
 --- assembled so far. Once the agent takes it in, it shows in the chat with
---- `extra_lines` below it and is recorded in the history as the user's
---- message.
+--- `extra_lines` below it.
 --- @param input_text string
 --- @param delivery agentic.AgentClient.Delivery
 --- @param prompt agentic.Content[] Blocks to send ahead of the text. The text block is appended to it
@@ -2877,38 +2694,8 @@ function SessionManager:_send_user_prompt(
         author = author,
         on_returned = on_returned,
         delivery = delivery,
-        user_msg = {
-            type = "user",
-            text = input_text,
-            timestamp = os.time(),
-            provider_name = self.agent.provider_config.name,
-            author = author,
-            model = self.config_options:current_model_id(),
-        },
+        payload = { text = input_text },
     })
-end
-
---- Whether the agent's reply to `prompt` is only agent messages whose joined
---- text, trimmed, is part of `text`. Any other row (a thought, a tool call,
---- a later prompt) fails. False when `prompt` is not in `messages`.
---- @param messages agentic.ui.ChatHistory.Message[]
---- @param prompt agentic.ui.ChatHistory.Message
---- @param text string
---- @return boolean
-local function replied_only_with(messages, prompt, text)
-    local replies = {}
-    for i = #messages, 1, -1 do
-        local msg = messages[i]
-        if msg == prompt then
-            local reply = vim.trim(table.concat(replies))
-            return text:find(reply, 1, true) ~= nil
-        end
-        if msg.type ~= "agent" then
-            return false
-        end
-        table.insert(replies, 1, msg.text)
-    end
-    return false
 end
 
 --- Send an assembled prompt and hold it as not yet taken in until the agent
@@ -2940,7 +2727,7 @@ function SessionManager:_dispatch_turn(prompt, sent)
                 end
             end
             if sent.on_returned then
-                sent.on_returned("untaken")
+                sent.on_returned()
             end
             -- The idle signals the turn's end held back for this prompt. A cancel
             -- fails the prompts not taken in around the turn's `idle`.
@@ -2985,28 +2772,28 @@ function SessionManager:_untaken_changed()
         })
     end
     self.tail_lines:show_prompts(prompts)
-    self:_sync_modified(self.chat_history)
+    self:_sync_modified()
     self:_sync_waiting()
     notify_parent(self)
 end
 
---- Take the oldest prompt not yet taken in as taken: write it to the chat,
---- and add its row to the history. A no-op when none is held.
-function SessionManager:_on_prompt_taken()
+--- Take the oldest prompt not yet taken in as taken, and write it to the
+--- chat. A no-op when none is held.
+--- @param entry_backed boolean pi wrote a user entry for the prompt (`agentic.PromptPayload`)
+function SessionManager:_on_prompt_taken(entry_backed)
     local sent = table.remove(self._untaken, 1)
     if not sent then
         return
     end
     table.insert(self._taken, sent)
     self:_untaken_changed()
+    sent.payload.entry_backed = entry_backed
     self.message_writer:write_user_prompt(
         sent.input_text,
         sent.extra_lines,
         sent.author,
-        sent.user_msg
+        sent.payload
     )
-    self.chat_history:add_message(sent.user_msg)
-    self:_history_changed(self.chat_history)
 end
 
 --- Apply a change of the agent's foreground work. An `idle` ends the turn
@@ -3025,7 +2812,7 @@ function SessionManager:_on_turn_state(state)
         self._report_due = false
     end
     self:_sync_waiting()
-    self:_sync_modified(self.chat_history)
+    self:_sync_modified()
     if state.state ~= "idle" then
         self:_set_generating(true)
     elseif was ~= "idle" then
@@ -3038,19 +2825,13 @@ end
 
 --- End the turn `state` reports `idle`: per-turn state reset, error
 --- dispatch, finalization, attention notification, the report to the
---- parent of a child agent whose pi process exited, hooks and queue drain.
---- The turn's prompt is the oldest taken in; work no prompt started has none.
----
---- The turn returns its prompt when the usage limit turns it away before any
---- reply (`"usage_limit"`). A turned-away prompt and the limit's notice are
---- removed from the chat history.
+--- parent of a child agent whose pi process exited, hooks, a chat reload
+--- `:e` asked for during the turn, and queue drain. The turn's prompt is the
+--- oldest taken in; work no prompt started has none.
 --- @param state agentic.AgentClient.TurnState
 --- @param compaction boolean The turn was a manual compaction
 function SessionManager:_end_turn(state, compaction)
-    local sent = table.remove(self._taken, 1)
-    local user_msg = sent and sent.user_msg
-    local on_returned = sent and sent.on_returned
-    local chat_history = self.chat_history
+    table.remove(self._taken, 1)
     local err = state.error
 
     -- A turn that ends with another prompt still to run still owes the
@@ -3073,49 +2854,18 @@ function SessionManager:_end_turn(state, compaction)
         local error_type, reset_epoch =
             self.message_writer:write_error_message(err)
         if error_type == "usage_limit" then
-            -- The renewal below works around claude-agent-acp, which
-            -- reused a stalled query after this error, so the next prompt
-            -- could end with no content. A new session got a fresh query.
-            -- See `.agents/skills/issues/references/chunk-flush.md`. It
-            -- stays until step 9 of `notes/REFACTOR-pi-only.md` (Plan usage
-            -- limits) decides it.
-            -- Hold before the renewal, not after: the renewal's
-            -- new_session drains when it completes, which would otherwise
-            -- dispatch into a still-limited provider.
             local limit = self.agent.usage_limit
             if reset_epoch then
                 limit:hold(reset_epoch)
             end
-            -- The limit turned the prompt away when the turn has no reply,
-            -- or only the limit's notice as an agent message, as
-            -- claude-agent-acp sent it. Truncated before the renewal, so
-            -- the prompt reaches no history prefix.
-            if
-                on_returned
-                and user_msg
-                and replied_only_with(
-                    chat_history.messages,
-                    user_msg,
-                    err.message or ""
-                )
-                and chat_history:truncate_from(user_msg)
-            then
-                self:_history_changed(chat_history)
-                on_returned("usage_limit", limit:holds_drain())
-            end
-            -- A manual compaction leaves no stalled query to renew and no
-            -- reply to continue.
-            if not compaction then
-                Recovery.renew_session(self)
-                if reset_epoch then
-                    Recovery.offer_auto_continue(self, limit)
-                end
+            -- A manual compaction leaves no reply to continue.
+            if not compaction and reset_epoch then
+                Recovery.offer_auto_continue(self, limit)
             end
         end
     end
 
-    -- Above the history save below, so the corrected statuses are the ones
-    -- persisted. A turn without a stop reason ends as a normal Stop.
+    -- A turn without a stop reason ends as a normal Stop.
     local stop_reason = err and "error" or state.stop_reason or "end_turn"
     if stop_reason ~= "end_turn" then
         self:_end_open_tool_calls(
@@ -3141,10 +2891,10 @@ function SessionManager:_end_turn(state, compaction)
         success = err == nil,
         error = err,
     })
-    -- Persist on failure too: the user prompt is already in `chat_history`,
-    -- so a turn that dies before the session's first success would
-    -- otherwise leave the conversation with no on-disk copy at all.
-    self:_persist_history(chat_history)
+
+    if self._reload_due and not busy then
+        self:_render_session()
+    end
 
     if stop_reason == "end_turn" and not busy then
         -- Only a normal Stop. `cancelled` is <C-c>, where the user is
@@ -3157,41 +2907,37 @@ function SessionManager:_end_turn(state, compaction)
 end
 
 --- Make the just-created agent session `session_id` this session's: take its
---- id, clear the name, give the history its id, announce the change, and
---- apply and show the model and thought level options of `response`.
+--- id and name, announce the change, and apply and show the model and
+--- thought level options of `response`.
 --- @param session_id string
 --- @param response table The `create_session` result
 function SessionManager:_adopt_session(session_id, response)
     self.session_id = session_id
     -- Before `on_created`, which can read it.
     self:_show_name(self.agent:name(session_id))
-    self.chat_history.session_id = session_id
     self:_session_changed(session_id)
     self:_apply_session_options(response)
     self:render_info()
 end
 
---- Fire `AgenticSessionChanged` for the session `session_id`.
+--- Name the session's buffers after the pi session `session_id`, and fire
+--- `AgenticSessionChanged` for it.
 --- @param session_id string
 function SessionManager:_session_changed(session_id)
+    self.widget:rename_buffers(session_id)
     vim.api.nvim_exec_autocmds("User", {
         pattern = "AgenticSessionChanged",
         data = { session_id = session_id },
     })
 end
 
---- Create a new agent session. Without `history`, first cancel the current
---- session and keep its selected model. With `history`, carry that
---- conversation into the new session: it becomes the session's history under
---- the new session id, and its messages are prepended to the next submit.
---- The agent's session is empty, so that is the only way they reach the
---- agent. A child agent keeps its cwd, and its model and thinking level go
---- on the pi command line. The first create answers `Opts.on_ready`.
---- @param opts {history?: agentic.ui.ChatHistory, keep_cwd?: boolean, quiet_welcome?: boolean, on_created?: fun(), name?: string}|nil `keep_cwd` keeps the session's working directory instead of taking the editor cwd. `history` implies it. `name` names the new session
+--- Create a new agent session: first cancel the current session and keep
+--- its selected model. A child agent keeps its cwd, and its model and
+--- thinking level go on the pi command line. The first call reports its
+--- result to `Opts.on_ready`.
+--- @param opts {keep_cwd?: boolean, on_created?: fun(), name?: string}|nil `keep_cwd` keeps the session's working directory instead of taking the editor cwd. `name` names the new session
 function SessionManager:new_session(opts)
     opts = opts or {}
-    local history = opts.history
-    local quiet_welcome = opts.quiet_welcome or false
     local on_created = opts.on_created
 
     -- Read before the cancel below clears the config options.
@@ -3199,25 +2945,27 @@ function SessionManager:new_session(opts)
             and agent_create_opts(self._agent_opts, self.config_options)
         or {}
     create_opts.name = opts.name
+    -- The buffers take the new session's name at once: a name lets `:w`
+    -- reach the input's submit, and keeps `:edit` from reusing the chat.
+    create_opts.session_id = self._new_session_id or SessionId.new()
+    self._new_session_id = nil
     -- Preserve the user-selected model across /new and /clear. The provider's
     -- session/new response carries its default configOptions, which would
     -- otherwise revert the model to the provider default.
     local preserved_model
-    if not history then
-        -- A child agent's model goes on the pi command line.
-        if not self.parent_id then
-            preserved_model = self.config_options:current_model_id()
-        end
-        -- The "continue" refers to the conversation that hit the usage limit.
-        -- Scheduled: a `/new` sent from the input runs before its submit
-        -- deletes the sent rows, by number.
-        vim.schedule(function()
-            if not self.destroyed then
-                self:_withdraw_auto_continue()
-            end
-        end)
-        self:_cancel_session()
+    -- A child agent's model goes on the pi command line.
+    if not self.parent_id then
+        preserved_model = self.config_options:current_model_id()
     end
+    -- The "continue" refers to the conversation that hit the usage limit.
+    -- Scheduled: a `/new` sent from the input runs before its submit
+    -- deletes the sent rows, by number.
+    vim.schedule(function()
+        if not self.destroyed then
+            self:_withdraw_auto_continue()
+        end
+    end)
+    self:_cancel_session()
 
     local handlers = self:_build_handlers()
 
@@ -3227,10 +2975,11 @@ function SessionManager:new_session(opts)
     local epoch = self._session_epoch
     self.tail_lines:show_step("starting session")
 
-    if not (history or opts.keep_cwd or self.parent_id) then
+    if not (opts.keep_cwd or self.parent_id) then
         self:_set_cwd(vim.fn.getcwd())
     end
     self:_leave_deleted_cwd()
+    self.widget:rename_buffers(create_opts.session_id)
     -- Answers the first create only, however it ends.
     local on_ready = self._on_ready or function() end
     self._on_ready = nil
@@ -3269,13 +3018,6 @@ function SessionManager:new_session(opts)
             return
         end
 
-        if history then
-            self.chat_history = history
-            if history:has_prompt() then
-                self._history_to_send = history
-            end
-            self:_sync_modified(history)
-        end
         self:_adopt_session(response.sessionId, response)
 
         if preserved_model then
@@ -3283,34 +3025,21 @@ function SessionManager:new_session(opts)
         end
 
         -- Defer to avoid fast event context issues
-        -- For a re-create from history: write welcome first, then replay via on_created
-        -- quiet_welcome is used by a session renewal so the chat does not
-        -- get a session-header divider mid-conversation.
         vim.schedule(function()
-            if not quiet_welcome then
-                local welcome_message = SessionManager._generate_welcome_header(
-                    self.agent.provider_config.name,
-                    self.session_id
-                )
-
-                self.message_writer:write_message(
-                    Payloads.text_chunk(welcome_message)
-                )
-
-                -- A re-create from history replays after this, so its
-                -- on_created announces the model. The switch to
-                -- preserved_model announces itself.
-                if not history then
-                    self:announce_model_loaded(
-                        self.config_options:current_model_id()
-                    )
-                end
-            end
+            local welcome_message = SessionManager._generate_welcome_header(
+                self.agent.provider_config.name,
+                self.session_id
+            )
+            self.message_writer:write_message(
+                Payloads.text_chunk(welcome_message)
+            )
+            -- The switch to preserved_model announces itself.
+            self:announce_model_loaded(self.config_options:current_model_id())
 
             if on_created then
                 on_created()
             end
-            -- After the model and a replayed history are in place.
+            -- After the model is in place.
             if not self.destroyed and epoch == self._session_epoch then
                 self:_on_session_ready()
             end
@@ -3321,16 +3050,14 @@ function SessionManager:new_session(opts)
     end, create_opts)
 end
 
---- Load a saved chat: render its history and start the agent on its
---- session, which the agent does not replay. A session of the agent with no
---- saved chat loads into an empty chat. When the agent cannot open the
---- session, the session is re-created from the history.
---- @param chat_id string The chat id, or the full session id of an agent session with no saved chat
---- @param cwd? string Original working directory for the session.
----   When nil, the cwd recorded in the saved session file, else vim.fn.getcwd().
---- @param model? string Model id saved with the session, applied after load
-function SessionManager:load_acp_session(chat_id, cwd, model)
-    self:_do_load_acp_session(chat_id, cwd, model)
+--- Load the pi session `session_id`: start pi on it, then render the active
+--- branch of its entries. pi restores the session's model and thinking
+--- level. When pi cannot open the session, an empty session starts in the
+--- same working directory.
+--- @param session_id string
+--- @param cwd string|nil Working directory of the session; nil takes the editor's
+function SessionManager:load_acp_session(session_id, cwd)
+    self:_do_load_acp_session(session_id, cwd)
 end
 
 --- Take the editor's cwd as the session's working directory when the
@@ -3371,16 +3098,6 @@ function SessionManager:_set_cwd(cwd)
     self.file_activity:render()
 end
 
---- @return string
-function SessionManager:chat_id()
-    return self.chat_history.chat_id
-end
-
---- Name the session's buffers after `chat_id()`.
-function SessionManager:_name_buffers()
-    self.widget:rename_buffers(self:chat_id())
-end
-
 --- The live buffer of this session for the part of its name: the chat or a
 --- panel. Makes nothing.
 --- @param part string|nil
@@ -3403,19 +3120,20 @@ function SessionManager:open_buf(part)
     return self:buf_of()
 end
 
---- Internal: render the saved chat and start the agent on its session, once
---- the agent is ready.
---- @param chat_id string See `load_acp_session`
---- @param cwd? string See `load_acp_session`
---- @param model? string Model id to reapply after load (queued until options arrive).
-function SessionManager:_do_load_acp_session(chat_id, cwd, model)
-    local saved_data = ChatHistory.read_saved(chat_id)
-    local saved_history = saved_data
-        and ChatHistory.from_data(saved_data, chat_id)
-    -- Without a file, the id given is the agent's session id.
-    local session_id = saved_data and saved_data.session_id or chat_id
-
-    cut_parent_link(self)
+--- Internal: start pi on the session `session_id`, then render its
+--- transcript.
+--- @param session_id string
+--- @param cwd string|nil See `load_acp_session`
+--- @param opts {keep_parent?: boolean}|nil `keep_parent` keeps a child agent its parent's, as a restart does; else the load makes it an ordinary chat
+function SessionManager:_do_load_acp_session(session_id, cwd, opts)
+    opts = opts or {}
+    --- @type agentic.AgentClient.LoadOpts
+    local load_opts = {}
+    if opts.keep_parent and self.parent_id then
+        load_opts.parent_session_id = self._agent_opts.parent_session_id
+    else
+        cut_parent_link(self)
+    end
     -- The loading flag stops the constructor's deferred new_session, the
     -- epoch rejects an in-flight one.
     self:_advance_session_epoch()
@@ -3430,22 +3148,14 @@ function SessionManager:_do_load_acp_session(chat_id, cwd, model)
     self.tail_lines:show_step("loading session")
 
     self.session_id = session_id
-    self:_set_cwd(cwd or saved_data and saved_data.cwd or vim.fn.getcwd())
+    self:_set_cwd(cwd or vim.fn.getcwd())
     self:_leave_deleted_cwd()
     self:_session_changed(session_id)
-
-    if saved_history then
-        self:_install_history(saved_history)
-        self:_render_history()
-    else
-        self.chat_history.session_id = session_id
-        self.chat_history.timestamp = os.time()
-    end
 
     self.agent:load_session(
         session_id,
         self._cwd,
-        {},
+        load_opts,
         self:_build_handlers(),
         function(result, err)
             -- `/new` (exempt from the load gate) or a destroy superseded this
@@ -3457,21 +3167,19 @@ function SessionManager:_do_load_acp_session(chat_id, cwd, model)
                 end
                 return
             end
-            self._loading = false
             if err then
+                self._loading = false
                 Logger.notify(
                     string.format(
-                        "Could not open session %s: %s — re-creating it from the chat history",
+                        "Could not open session %s: %s",
                         session_id:sub(1, 8),
                         err.message or "Unknown error"
                     ),
                     vim.log.levels.WARN
                 )
-                -- The same object as `self.chat_history`.
-                self:_new_session_after_failed_load(chat_id, saved_history)
+                self:_new_session_after_failed_load()
                 return
             end
-            self.tail_lines:clear_step()
 
             -- The options the agent returned with the load, so they hold the
             -- loaded session's model rather than stale state from a
@@ -3480,55 +3188,109 @@ function SessionManager:_do_load_acp_session(chat_id, cwd, model)
                 self:_apply_session_options(result)
                 self:render_info()
             end
-
-            self.message_writer:write_notice({
-                glyph = Glyphs.RESUME,
-                title = session_id:sub(1, 8),
-                body = {
-                    string.format(
-                        "Provider: **%s**",
-                        self.agent.provider_config.name
-                            or self.agent.provider_name
-                    ),
-                },
-            })
-            self:_reapply_model(model)
             self:_show_name(self.agent:name(session_id))
-            self:_on_session_ready()
 
-            -- The only drain on this path: the loading flag keeps the
-            -- constructor's on-ready from running new_session, and
-            -- replace_with_history does not run. The error branch above
-            -- reaches a drain of its own.
-            --
-            -- `_reapply_model` switches to the saved model asynchronously,
-            -- so a drained turn may run on the agent's default rather than
-            -- the session's own model.
-            self:_drain_queue()
+            self:_show_transcript(epoch, function()
+                self.message_writer:write_notice({
+                    glyph = Glyphs.RESUME,
+                    title = session_id:sub(1, 8),
+                    body = {
+                        string.format(
+                            "Provider: **%s**",
+                            self.agent.provider_config.name
+                                or self.agent.provider_name
+                        ),
+                    },
+                })
+                self:announce_model_loaded(
+                    self.config_options:current_model_id()
+                )
+            end)
         end
     )
 end
 
---- Fallback when the agent cannot open a loaded session: re-create the
---- session from `history`. Without a history, warn, leave the queue as draft
+--- Render the transcript of the running pi session: a link to the session
+--- it was forked from, then the active branch. Then call `after_render`, end
+--- the load, make the session ready and drain the queue. When pi cannot give
+--- its entries, the chat gets no transcript. Does nothing when the session
+--- has moved on from `epoch`.
+--- @param epoch integer The `_session_epoch` of the load or fork
+--- @param after_render fun()
+--- @param known_parent string|nil The session it was forked from, when known: pi may not have written a new fork's file yet
+function SessionManager:_show_transcript(epoch, after_render, known_parent)
+    local session_id = self.session_id --[[@as string]]
+    local parent_id = known_parent
+    --- @type { entries: table[], leaf_id: string|nil, line: string|nil }|nil
+    local transcript
+    local pending = known_parent and 1 or 2
+
+    local function render()
+        pending = pending - 1
+        if pending > 0 or self.destroyed or epoch ~= self._session_epoch then
+            return
+        end
+        self._loading = false
+        self.tail_lines:clear_step()
+        if parent_id then
+            local parent = SessionRegistry.session_for_acp_id(parent_id)
+            self.message_writer:write_fork_link({
+                session_id = parent_id,
+                title = parent and parent._name or PiAgents.short_id(parent_id),
+            })
+        end
+        if transcript then
+            self:_write_transcript(
+                transcript.entries,
+                transcript.leaf_id,
+                transcript.line
+            )
+        end
+        after_render()
+        self:_on_session_ready()
+        self:_drain_queue()
+    end
+
+    if not known_parent then
+        self.agent:get_parent_session(session_id, self._cwd, function(id, err)
+            if err then
+                Logger.debug("No parent session of", session_id, err.message)
+            end
+            parent_id = id
+            render()
+        end)
+    end
+    self.agent:get_entries(
+        session_id,
+        nil,
+        function(entries, leaf_id, line, err)
+            if entries then
+                transcript = {
+                    entries = entries,
+                    leaf_id = leaf_id,
+                    line = line,
+                }
+            elseif not self.destroyed and epoch == self._session_epoch then
+                Logger.notify(
+                    "Could not read the session: "
+                        .. (err and err.message or "unknown error"),
+                    vim.log.levels.WARN
+                )
+            end
+            render()
+        end
+    )
+end
+
+--- Fallback when pi cannot open a loaded session: leave the queue as draft
 --- and start an empty session in the same working directory.
---- @param chat_id string The id the load was asked for
---- @param history agentic.ui.ChatHistory|nil The session's file, nil when it could not be read
-function SessionManager:_new_session_after_failed_load(chat_id, history)
+function SessionManager:_new_session_after_failed_load()
     -- Keeps `new_session` from sending `session/cancel` for the failed id.
     self.session_id = nil
-    if not history then
-        Logger.notify(
-            "No local history found for session " .. chat_id:sub(1, 8),
-            vim.log.levels.WARN
-        )
-        -- Queued for the conversation that failed to load, not for an empty
-        -- agent.
-        self.widget.input_dispatch:cancel_queue()
-        self:new_session({ keep_cwd = true })
-        return
-    end
-    self:replace_with_history(history)
+    -- Queued for the conversation that failed to load, not for an empty
+    -- agent.
+    self.widget.input_dispatch:cancel_queue()
+    self:new_session({ keep_cwd = true })
 end
 
 --- Wipe the conversation out of the chat panels: their text, the region signs
@@ -3552,12 +3314,9 @@ end
 --- Return the session to an empty conversation with no agent session. Sends
 --- nothing to the provider. With a session, also clears the chat, the
 --- context panels, the config options and the file tally, and ends a
---- running turn. Without one, keeps the context the user added before the
---- first session, and an unchanged empty history stays. Leaves the load
---- gate as it is.
+--- running turn. Without one, keeps the context the user
+--- added before the first session. Leaves the load gate as it is.
 function SessionManager:_reset_conversation()
-    local history = self.chat_history
-    local used = self.session_id or history.dirty or #history.messages > 0
     if self.session_id then
         self:clear_chat()
         self.todo_list:clear()
@@ -3565,8 +3324,8 @@ function SessionManager:_reset_conversation()
         self.code_selection:clear()
         self.diagnostics_list:clear()
         self.config_options:clear()
-        -- The tally belongs to the conversation. Installing a history brings
-        -- back the incoming one from its file.
+        -- The tally belongs to the conversation. A load records the
+        -- incoming one as it renders the transcript.
         self.file_activity:clear()
 
         -- Tearing down a live session ends any in-flight turn. Reset the
@@ -3580,15 +3339,11 @@ function SessionManager:_reset_conversation()
     permissions(self):cancel_requests(self._permission_owner)
     self:_set_available_commands({})
     self._held_tool_call_updates = {}
+    self._reload_due = nil
 
-    if used then
-        self.chat_history = ChatHistory:new()
-        self:_sync_modified(self.chat_history)
-        self:_name_buffers()
-    end
+    self:_sync_modified()
     self.widget:set_chat_title(nil)
     self.widget:set_idle(false)
-    self._history_to_send = nil
     self._usage = nil
     self._name = nil
     self._first_prompt = nil
@@ -3733,8 +3488,10 @@ function SessionManager:_on_agent_request(op, respond)
     respond({ id = op.id }, nil)
 end
 
---- Spawn an agent on `prompt`, see `_on_agent_request`. A child agent whose
---- task cannot be sent is destroyed.
+--- Spawn an agent on `prompt`, see `_on_agent_request`. The child's pi gets
+--- the author command first, so the task's user entry is marked as an
+--- agent's (`PiAgents.AUTHOR_COMMAND`). A child agent whose task cannot be
+--- sent is destroyed.
 --- @param prompt string
 --- @param respond fun(reply: table|nil, err: string|nil)
 function SessionManager:_spawn_agent(prompt, respond)
@@ -3748,13 +3505,35 @@ function SessionManager:_spawn_agent(prompt, respond)
         parent_session_id = self.session_id,
         on_ready = function(err)
             local agent = child --[[@as agentic.SessionManager]]
-            local held = err or agent:send_from("agent", prompt)
-            if held then
+            --- @param cause string
+            local function give_up(cause)
                 SessionRegistry.destroy(agent)
-                respond(nil, "The agent did not start: " .. held)
+                respond(nil, "The agent did not start: " .. cause)
+            end
+            if err then
+                give_up(err)
                 return
             end
-            respond({ id = agent.session_id }, nil)
+            agent.agent:send_command(
+                agent.session_id --[[@as string]],
+                "/" .. PiAgents.AUTHOR_COMMAND,
+                function(command_err)
+                    if agent.destroyed then
+                        respond(
+                            nil,
+                            "The agent did not start: The session was closed."
+                        )
+                        return
+                    end
+                    local held = command_err and command_err.message
+                        or agent:send_from("agent", prompt)
+                    if held then
+                        give_up(held)
+                        return
+                    end
+                    respond({ id = agent.session_id }, nil)
+                end
+            )
         end,
     })
     if not child then
@@ -3930,96 +3709,26 @@ function SessionManager:_report_to_parent(text)
     end
 end
 
---- Replace the conversation with `history` in a new agent session: clear the
---- chat, take the history's first prompt and file tally, and once the session
---- is created, replay the messages into the chat and put the session back on
---- its model. The history is sent with the first prompt.
---- @param history agentic.ui.ChatHistory
---- @param opts {model?: string, name?: string, quiet_welcome?: boolean, on_created?: fun()}|nil `model` overrides the model saved in `history`. `name`, `quiet_welcome` and `on_created` go to `new_session`, with `on_created` run after the replay
-function SessionManager:replace_with_history(history, opts)
-    opts = opts or {}
-    local model = opts.model or history.model
-    self:clear_chat()
-    -- Held while session/new is in flight, and kept if it fails.
-    self:_install_history(history)
-    self:new_session({
-        history = history,
-        name = opts.name,
-        quiet_welcome = opts.quiet_welcome,
-        on_created = function()
-            self:_render_history()
-            self:_reapply_model(model)
-            if opts.on_created then
-                opts.on_created()
-            end
-        end,
-    })
-end
-
---- Make `history` the session's: the history, its modified flag, file tally
---- and first prompt, and the buffers' names.
---- @param history agentic.ui.ChatHistory
-function SessionManager:_install_history(history)
-    self.chat_history = history
-    self:_sync_modified(history)
-    self:_name_buffers()
-
-    -- Rendering the history writes tool-call blocks straight to the chat
-    -- buffer, bypassing the handlers that record ops, so the tally has to come
-    -- from the history. Cleared first: `load` deliberately keeps ops recorded
-    -- before it ran, but the tally of the conversation being replaced must not
-    -- follow the user into the new one.
-    self.file_activity:clear()
-    self.file_activity:load(history.file_activity)
-
-    local first = ChatHistory.first_prompt(history.messages)
-    self._first_prompt = first and first.text
-    self:_show_title()
-end
-
---- Render the messages of `self.chat_history` the chat shows.
-function SessionManager:_render_history()
-    SessionResume.replay_messages(
-        self.message_writer,
-        self:_rendered_messages(),
-        function(id)
-            return self.chat_history:session_label(id)
-        end
-    )
-    self.tail_lines:reposition()
-end
-
---- The messages of the history the chat shows: those from
---- `ChatHistory.render_start` on. A fork's copied conversation is in its
---- source's chat.
---- @return agentic.ui.ChatHistory.Message[]
-function SessionManager:_rendered_messages()
-    local messages = self.chat_history.messages
-    return vim.list_slice(messages, ChatHistory.render_start(messages))
-end
-
---- Restart the current session: cancel it and re-create it from chat history.
---- Use when a session becomes stuck or unresponsive.
+--- Restart the session's pi process: cancel it and load the same pi session
+--- again. A chat with no conversation starts a new session. Use when a
+--- session becomes stuck or unresponsive. A child agent stays its parent's.
 function SessionManager:restart_session()
-    local name = self._name
-    if not self.chat_history:has_prompt() then
-        self:new_session({ keep_cwd = true, name = name })
+    local session_id = self.session_id
+    if not (session_id and self:_holds_conversation()) then
+        self:new_session({ keep_cwd = true, name = self._name })
         return
     end
-
-    local saved_history = vim.deepcopy(self.chat_history)
-    -- The history's model is the one at its last save.
-    local model = self.config_options:current_model_id()
+    local cwd = self._cwd
     self:_cancel_session()
-    self:replace_with_history(saved_history, { model = model, name = name })
+    self:_do_load_acp_session(session_id, cwd, { keep_parent = true })
 end
 
 --- Fork the conversation into a new chat that changes the turn the cursor
 --- is in: the new chat holds the conversation before the prompt at or above
 --- the cursor, with that prompt as its draft. Above the chat's first prompt
---- it holds what the chat does not show, with no draft. A prompt the history
---- no longer holds gives way to the one above it. Warns instead while the
---- session loads or is not ready. Works during a running turn.
+--- it is a new session. A prompt pi wrote no entry for gives way to the one
+--- above it. Warns instead while the session loads or is not ready. Works
+--- during a running turn; the source chat is not touched.
 --- @param mods vim.api.keyset.cmd_mods|nil A split or tab modifier shows the new chat in a new window
 function SessionManager:fork_at_cursor(mods)
     local hold = SUBMIT_HOLDS[self:_busy_reason()]
@@ -4028,95 +3737,203 @@ function SessionManager:fork_at_cursor(mods)
         return
     end
 
-    local history = self.chat_history
     local writer = self.message_writer
-    local target =
-        writer:prompt_payload_at(vim.api.nvim_win_get_cursor(0)[1] - 1)
-    while target and not history:index_of(target.payload) do
-        target = writer:prompt_payload_at(target.row - 1)
-    end
-    --- @type agentic.ui.ChatHistory.UserMessage|nil
-    local prompt = target and target.payload
-    local count = (
-        prompt and history:index_of(prompt)
-        or ChatHistory.render_start(history.messages)
-    ) - 1
-
-    local prefix = history:copy_prefix(count)
-
-    local new = SessionRegistry.create({ cwd = self._cwd })
-    if not new then
-        return
-    end
-    -- Before the constructor's deferred on-ready runs.
-    new._pending_fork = {
-        source_chat_id = history.chat_id,
-        source_cwd = self._cwd,
-        source_name = self._name,
-        history = prefix,
-        before = prompt or history:next_prompt(count),
-        model = prompt and prompt.model
-            or self.config_options:current_model_id(),
-    }
-    if prompt then
-        new.widget:panel_buf("input")
-        new.widget.input_dispatch:prepend_draft(prompt.text)
-    end
-    new.widget:show(mods, SessionRegistry.target_win())
-end
-
---- Start the session of a fork. A fork holding no prompt is a new session
---- without links. Otherwise the fork's history gets its link to the source,
---- and is sent as text with the first prompt.
---- @param fork agentic.SessionManager.ForkStart
-function SessionManager:_do_start_fork(fork)
-    local history = fork.history
-    local name = fork.source_name and fork.source_name .. " (fork)"
-    if not history:has_prompt() then
-        if fork.model then
-            self.config_options:set_pending_initial_model(fork.model)
+    local cursor_row = vim.api.nvim_win_get_cursor(0)[1] - 1
+    --- @type agentic.PromptPayload[]
+    local payloads = {}
+    --- @type integer|nil
+    local index
+    for _, prompt in ipairs(writer:prompt_payloads()) do
+        local payload = prompt.payload --[[@as agentic.PromptPayload]]
+        if payload.entry_id or payload.entry_backed then
+            table.insert(payloads, payload)
+            if prompt.row <= cursor_row then
+                index = #payloads
+            end
         end
-        self:new_session({ keep_cwd = true, name = name })
-        return
     end
 
-    --- @type agentic.ui.ChatHistory.ForkLink
-    local link = {
-        type = "fork_link",
-        direction = "from",
-        chat_id = fork.source_chat_id,
-        cwd = fork.source_cwd,
-        title = fork.source_name or fork.source_chat_id:sub(1, 8),
-    }
-    history:add_message(link)
+    local source_id = self.session_id --[[@as string]]
+    local cwd = self._cwd
+    local source_name = self._name
 
-    self:replace_with_history(history, {
-        model = fork.model,
-        name = name,
-        quiet_welcome = true,
-        on_created = function()
-            self:_started_fork(fork)
-        end,
-    })
+    --- @param entry_id string|nil Nil for a new session
+    local function open(entry_id)
+        if entry_id then
+            self:_start_fork({
+                source_id = source_id,
+                entry_id = entry_id,
+                source_name = source_name,
+            }, mods)
+            return
+        end
+        local new = SessionRegistry.create({ cwd = cwd })
+        if new then
+            new.widget:show(mods, SessionRegistry.target_win())
+        end
+    end
+
+    local target = index and payloads[index]
+    if not target then
+        open(nil)
+        return
+    end
+    if target.entry_id then
+        open(target.entry_id)
+        return
+    end
+    self.agent:get_entries(source_id, nil, function(entries, leaf_id, _, err)
+        if self.destroyed then
+            return
+        end
+        -- The n-th prompt with a user entry is the branch's n-th user entry.
+        local entry_id = entries
+            and PiTranscript.user_entry_id(
+                PiTranscript.branch(entries, leaf_id),
+                index --[[@as integer]],
+                payloads[
+                    index --[[@as integer]]
+                ].text
+            )
+        if not entry_id then
+            Logger.notify(
+                "Cannot fork: "
+                    .. (
+                        err and err.message
+                        or "the session holds no entry for this prompt"
+                    ),
+                vim.log.levels.WARN
+            )
+            return
+        end
+        open(entry_id)
+    end)
 end
 
---- Save the history of this fork, and give its source, when a session has the
---- source chat open, the link to this fork above `fork.before`.
+--- Fork this chat's session at `fork.entry_id` into a new chat. This chat
+--- shows the step until pi gives the fork its id. Then the new chat opens,
+--- with buffers named after that id, and renders the fork at pi's answer. A
+--- fork pi refuses before it has an id opens no chat.
 --- @param fork agentic.SessionManager.ForkStart
-function SessionManager:_started_fork(fork)
-    self:_history_changed(self.chat_history)
-    local source = SessionRegistry.session_for_key(fork.source_chat_id)
-    if not (source and fork.before) then
+--- @param mods vim.api.keyset.cmd_mods|nil A split or tab modifier shows the fork's chat in a new window
+function SessionManager:_start_fork(fork, mods)
+    local cwd = self._cwd
+    --- @type agentic.SessionManager|nil
+    local new
+    --- @type integer
+    local epoch
+    self.tail_lines:show_step("forking session")
+
+    --- Clear the step, unless the chat moved on to another.
+    local function clear_step()
+        if not self.destroyed then
+            self.tail_lines:clear_step("forking session")
+        end
+    end
+    self.agent:fork(fork.source_id, cwd, fork.entry_id, function(fork_id)
+        clear_step()
+        new = SessionRegistry.create({ cwd = cwd, session_id = fork_id })
+        if not new then
+            -- `create` has warned; the fork's events go nowhere until the
+            -- callback below closes it.
+            --- @type table
+            local none = {}
+            return none --[[@as agentic.AgentClient.ClientHandlers]]
+        end
+        epoch = new:_begin_fork(fork_id)
+        new.widget:show(mods, SessionRegistry.target_win())
+        return new:_build_handlers()
+    end, function(fork_id, result, text, err)
+        if new then
+            --- @diagnostic disable-next-line: invisible
+            new:_end_fork(fork, epoch, fork_id, result, text, err)
+            return
+        end
+        if fork_id then
+            self.agent:unsubscribe(fork_id)
+        end
+        clear_step()
+        Logger.notify(
+            "Could not fork the session: "
+                .. (err and err.message or "unknown error"),
+            vim.log.levels.WARN
+        )
+    end)
+end
+
+--- Make the fork `fork_id` this new chat's session and show the step until
+--- pi's answer renders the fork.
+--- @param fork_id string
+--- @return integer epoch The `_session_epoch` of the fork
+function SessionManager:_begin_fork(fork_id)
+    self:_advance_session_epoch()
+    -- Before the constructor's deferred on-ready, which then starts no new
+    -- session.
+    self._loading = true
+    self.session_id = fork_id
+    self:_session_changed(fork_id)
+    self.tail_lines:show_step("loading session")
+    return self._session_epoch
+end
+
+--- At pi's answer to the fork: the fork takes the source's name with
+--- ` (fork)`, renders its transcript under a link to the source, and gets
+--- the prompt it leaves out as draft. A fork that failed after it got its id
+--- gives way to a new session.
+--- @param fork agentic.SessionManager.ForkStart
+--- @param epoch integer The `_session_epoch` of the fork
+--- @param fork_id string|nil
+--- @param result agentic.SessionCreationResponse|nil
+--- @param text string|nil The text of the prompt the fork leaves out
+--- @param err agentic.AgentClient.Error|nil
+function SessionManager:_end_fork(fork, epoch, fork_id, result, text, err)
+    if self.destroyed or epoch ~= self._session_epoch then
+        if fork_id and not err then
+            self.agent:unsubscribe(fork_id)
+        end
         return
     end
-    local chat_id = self.chat_history.chat_id
-    source:add_fork_link({
-        type = "fork_link",
-        direction = "to",
-        chat_id = chat_id,
-        cwd = self._cwd,
-        title = self._name or chat_id,
-    }, fork.before)
+    if err or not fork_id then
+        self._loading = false
+        self.tail_lines:clear_step()
+        Logger.notify(
+            "Could not fork the session: "
+                .. (err and err.message or "unknown error"),
+            vim.log.levels.WARN
+        )
+        self:new_session({ keep_cwd = true })
+        return
+    end
+
+    if result then
+        self:_apply_session_options(result)
+        self:render_info()
+    end
+    self:_show_name(self.agent:name(fork_id))
+    if fork.source_name then
+        self.agent:set_session_name(
+            fork_id,
+            fork.source_name .. " (fork)",
+            function(name_err)
+                if name_err then
+                    Logger.notify(
+                        "Failed to name the fork: " .. name_err.message,
+                        vim.log.levels.WARN
+                    )
+                end
+            end
+        )
+    end
+
+    self:_show_transcript(epoch, function()
+        if text then
+            self.widget:panel_buf("input")
+            self.widget.input_dispatch:prepend_draft(
+                Attachments.parse(text).input
+            )
+        end
+        self:announce_model_loaded(self.config_options:current_model_id())
+    end, fork.source_id)
 end
 
 return SessionManager

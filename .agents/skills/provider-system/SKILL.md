@@ -42,8 +42,11 @@ SessionManager    -- the session's handlers (`_build_handlers`)
   v
 MessageWriter     -- writes to chat buffer, tracks tool call state
 PermissionManager -- queues permission prompts, manages keymaps
-ChatHistory       -- accumulates messages for persistence
 ```
+
+pi saves the session. A load, a fork and `:e` read it back with
+`get_entries` and render its active branch with `PiTranscript.replay`
+through the same `MessageWriter` calls as the live handlers.
 
 ## pi (`lua/agentic/pi/`)
 
@@ -63,9 +66,17 @@ ChatHistory       -- accumulates messages for persistence
 - **Permissions.** The permission extension (`pi/dist/permissions.js`)
   decides every tool call and asks with a `select` after a request record;
   `PiPermission` pairs the two and reads the decision records. An edit's
-  diff is read from disk (`PiToolCalls.edit_diff`) before the request.
+  diff is read from disk (`PiToolCalls.edit_diff`) before the request; a
+  replay takes it from the saved patch of the result
+  (`PiToolCalls.patch_diff`).
   Flow: `permissions` skill.
 - **Process output.** Non-JSON stdout and all stderr go to the debug log.
+- **Fork.** `PiClient:fork` starts a process of its own with `--session
+  <source>`, which pi does not write at open, and sends pi's `fork`. Until
+  pi answers, the process runs under a temporary key (`PiClient.Session.key`, read by
+  the process's callbacks); `_rekey` moves it to the fork's id.
+- **Session list.** `PiSessions` runs `pi/dist/session-summary.js` (pi's own
+  session reader) for the picker, its preview and a session's parent.
 
 ## Client handlers
 
@@ -140,7 +151,7 @@ keeps its first `ended_as`, and a subagent's launch block gets none: its
 status reports the launch, not the run.
 
 A turn that ends with any stop reason but `end_turn`, or with an error, then
-ends every still-non-final block in the main chat and history `failed` with
+ends every still-non-final block in the main chat `failed` with
 its word (`CanonicalToolCall.stop_reason_word`). The sweep selects by
 current status, not by turn, so it assumes sequential turns.
 
@@ -227,9 +238,9 @@ path: `AgentClient:send_command`, never deferred.
 
 ### Chat buffer is UI only — the model never reads it
 
-The chat buffer is a client-side rendering artefact. On a load pi resumes
-its own session file, not anything the client stored, and on a prompt the
-model only sees the prompt content the client sends.
+The chat buffer is a client-side rendering artefact of pi's session. On a
+load pi resumes its own session file, and on a prompt the model only sees
+the prompt content the client sends.
 
 Consequence for feature design: anything that needs to reach the model
 must travel in a prompt — either embedded in the next user prompt or via a
@@ -237,25 +248,9 @@ synthetic prompt turn. Text rendered into the chat buffer (status footers,
 decorations, trailing annotations on tool-call blocks) is visible to the
 user only, and does not survive a resume into the model's context.
 
-There are two paths that use this asymmetry differently:
-
-- **Path A — load: `AgentClient:load_session`.** The chat renders from
-  the saved chat file, and `PiClient` starts pi on the saved session id
-  (`--session`); pi replays nothing. `_history_to_send` is *not* set. Used
-  by `SessionResume.resume`. Path B when pi cannot open the session (its
-  session file is gone) and the chat file is readable.
-- **Path B — re-create from history: `new_session({ history })`.** Used by
-  Path A's fallback, `restart_session` and a fork
-  (`_do_start_fork`; `PiClient` cuts no fork) (all through
-  `replace_with_history`, which also replays the saved messages into the
-  chat buffer), and `renew_session` (`session_recovery.lua`: same client,
-  new session) after a usage limit. `new_session` stashes the history on
-  `self._history_to_send`. On the first `send_prompt`,
-  `ChatHistory.prepend_history_messages` (`ui/chat_history.lua`) injects
-  them as text content blocks (`"User: …"`, `"Assistant: …"`,
-  `"Assistant (thinking): …"`, `"Tool call (…): …\nResult:\n…"`) ahead of
-  the user's prompt. The model sees one large user message — tool-call
-  provenance is collapsed into prose, no native conversation state.
+Restart, fork and resume all reopen pi sessions (`--session`, pi's `fork`):
+the model gets the real messages, and a fork reads the prompt cache for its
+prefix. No client path sends the conversation as prose.
 
 ### Error classification reads the message text
 

@@ -43,7 +43,7 @@ describe("agentic.pi.PiTurns", function()
         })
         assert.same({
             { turn = { state = "running" } },
-            { taken = p1 },
+            { taken = p1, entry = true },
             {
                 turn = {
                     state = "idle",
@@ -68,7 +68,7 @@ describe("agentic.pi.PiTurns", function()
         })
         assert.same({
             { turn = { state = "running" } },
-            { taken = p1 },
+            { taken = p1, entry = true },
             {
                 turn = {
                     state = "idle",
@@ -77,7 +77,7 @@ describe("agentic.pi.PiTurns", function()
                 },
             },
             { turn = { state = "running" } },
-            { taken = p2 },
+            { taken = p2, entry = true },
         }, signals)
         assert.equal(p2, signals[5].taken)
     end)

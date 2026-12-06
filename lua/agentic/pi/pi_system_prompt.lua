@@ -6,6 +6,10 @@ local MarkdownGuard = require("agentic.utils.markdown_guard")
 --- @class agentic.pi.PiSystemPrompt
 local M = {}
 
+--- The custom entry type whose `data.files` lists the file copies in the
+--- system prompt (`pi/prompt.ts`).
+M.FILE_COPIES_ENTRY = "agentic-file-copies"
+
 --- A text in the system prompt that is a copy of a file.
 --- @class agentic.pi.PiSystemPrompt.FileCopy
 --- @field path string Absolute path of the file
@@ -94,6 +98,35 @@ function M.mark_files(text, copies)
     end
     table.insert(parts, text:sub(from))
     return table.concat(parts)
+end
+
+--- The names of pi tools.
+--- @param tools table[]|nil pi `Tool` objects
+--- @return string[]
+local function tool_names(tools)
+    return vim.tbl_map(function(tool)
+        return tool.name
+    end, tools or {})
+end
+
+--- A pi system message as an `agentic.SystemMessage`: its `text`, with each
+--- file copy marked (`mark_files`), and the tools it adds and removes.
+--- @param message table A pi `SystemMessage`
+--- @param keys string[] See `text`
+--- @param leading boolean See `text`
+--- @param file_copies agentic.pi.PiSystemPrompt.FileCopy[] See `mark_files`
+--- @param preset string|nil Name of the preset prompt the provider puts before the text; kept only on a leading message
+--- @return agentic.SystemMessage
+function M.system_message(message, keys, leading, file_copies, preset)
+    --- @type agentic.SystemMessage
+    local system = {
+        text = M.mark_files(M.text(message, keys, leading), file_copies),
+        update = not leading,
+        preset = leading and preset or nil,
+        tools_added = tool_names(message.toolsAdded),
+        tools_removed = tool_names(message.toolsRemoved),
+    }
+    return system
 end
 
 return M

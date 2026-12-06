@@ -2,7 +2,6 @@ local BufHelpers = require("agentic.utils.buf_helpers")
 local BufferNames = require("agentic.utils.buffer_names")
 local CanonicalToolCall = require("agentic.canonical_tool_call")
 local ChatBuffer = require("agentic.ui.chat_buffer")
-local ChatHistory = require("agentic.ui.chat_history")
 local Config = require("agentic.config")
 local ErrorReport = require("agentic.error_report")
 local ExtmarkBlock = require("agentic.utils.extmark_block")
@@ -145,13 +144,9 @@ end
 --- @field shell_facts? agentic.ShellFacts What the permission decision of a shell call found in it
 --- @field rejection? string One line from the provider saying why the call was rejected before it ran
 --- @field ended_as? string How the run holding the call ended while the call was open: `interrupted` for a stop, else a `CanonicalToolCall.stop_reason_word`. Shown when the call fails
---- @field background_job_id? string Id the provider gave the command when it went to the background
 --- @field output_file? string Absolute path of the file the command's own output goes to
 --- @field output_ended? boolean The command has ended. Only meaningful with `output_file`
 --- @field is_compaction? boolean The block reports a compaction of the conversation
---- @field stopped_job_id? string `background_job_id` of the job this call stops
---- @field stopped_job_output_file? string `output_file` of the job this call stops
---- @field stopped_by? string Tool call id of the call that stopped this call's background job
 --- @field provider_note? agentic.ui.MessageWriter.ProviderNote
 --- @field duration_ms? integer How long the call ran: the client's measure when it gave one, else the call's run clock
 --- @class agentic.ui.MessageWriter.ToolCallBlock : agentic.ui.MessageWriter.ToolCallBase
@@ -194,7 +189,7 @@ end
 --- @field tool_call_blocks table<string, agentic.ui.MessageWriter.ToolCallBlock>
 --- @field run_clocks? agentic.ui.RunClocks nil shows and stamps no run times
 --- @field on_block_changed? fun(tool_call_id: string) Called after a tracked tool call block is created or its fields change
---- @field _thought_run? string Thinking streamed since the last flush, held back until the run ends because its fence has to reach the buffer in one write (see `flush_thought_run`). Dropped rather than rendered when the widget closes mid-run; the text is in `chat_history`.
+--- @field _thought_run? string Thinking streamed since the last flush, held back until the run ends because its fence has to reach the buffer in one write (see `flush_thought_run`). Dropped rather than rendered when the widget closes mid-run, as the text is in pi's session.
 --- @field _rebuild_armed boolean True while a ModeChanged autocmd waits for insert mode to end to rebuild the chat windows' folds. Guards against arming a second one.
 --- @field _augroup integer The writer's autocmd group, deleted with the buffer
 --- @field _fence_rows agentic.ui.FenceRows The buffer's zero-height fence rows, brought up to date by each `_own_edit`
@@ -1836,7 +1831,7 @@ end
 
 --- Write a note from another agent as a notice headed by its kind and
 --- sender, with its text as a folded markdown body.
---- @param note agentic.ui.ChatHistory.AgentNoteMessage
+--- @param note agentic.pi.PiAgents.Note
 --- @param mid_turn boolean See `agentic.ui.MessageWriter.Notice`
 function MessageWriter:write_agent_note(note, mid_turn)
     self:write_notice({
@@ -1845,7 +1840,7 @@ function MessageWriter:write_agent_note(note, mid_turn)
         glyph_hl = Theme.HL_GROUPS.GLYPH_AGENT,
         title = string.format(
             "%s from agent %s",
-            ChatHistory.note_kind(note),
+            PiAgents.note_kind(note),
             PiAgents.short_id(note.from)
         ),
         fold_body = vim.split(vim.trim(note.text), "\n", { plain = true }),
@@ -1853,106 +1848,54 @@ function MessageWriter:write_agent_note(note, mid_turn)
     })
 end
 
---- Extmark option keys that `write_user_prompt` sets on a prompt heading
---- mark.
-local PROMPT_MARK_KEYS = { "right_gravity", "sign_text", "sign_hl_group" }
-
 --- Start of the notice id of a fork link, followed by the other session's id.
 MessageWriter.FORK_NOTICE = "fork:"
 
---- Write a link to the other chat of a fork as a notice with id
---- `FORK_NOTICE .. link.chat_id`, showing the other chat's buffer name:
---- at the end, or above the prompt heading `before_mark` marks. Never ends a
---- turn: the link can be written while one runs.
---- @param link agentic.ui.ChatHistory.ForkLink
---- @param before_mark integer|nil A prompt heading mark in NS_USER_ACTIONS
-function MessageWriter:write_fork_link(link, before_mark)
-    --- @type agentic.ui.MessageWriter.Notice
-    local notice = {
+--- A link to the session a chat was forked from.
+--- @class agentic.ui.MessageWriter.ForkLink
+--- @field session_id string The pi session id of the source
+--- @field title string The source's name, else its short id
+
+--- Write a link to the session the chat was forked from, as a notice with
+--- id `FORK_NOTICE .. link.session_id` showing the source chat's buffer name,
+--- at the end. Never ends a turn.
+--- @param link agentic.ui.MessageWriter.ForkLink
+function MessageWriter:write_fork_link(link)
+    self:write_notice({
         glyph = Glyphs.FORK,
         title = link.title,
-        detail = string.format(
-            "Forked %s %s",
-            link.direction,
-            BufferNames.format({ key = link.chat_id })
-        ),
-        id = MessageWriter.FORK_NOTICE .. link.chat_id,
+        detail = "Forked from "
+            .. BufferNames.format({ key = link.session_id }),
+        id = MessageWriter.FORK_NOTICE .. link.session_id,
         mid_turn = true,
-    }
-    if not before_mark then
-        self:write_notice(notice)
-        return
-    end
-
-    local layout = self:_notice_layout(notice)
-    local lines = vim.list_extend(vim.list_extend({}, layout.lines), { "" })
-    self:_schedule_follow()
-    self:_own_edit(function(bufnr)
-        local mark = vim.api.nvim_buf_get_extmark_by_id(
-            bufnr,
-            MessageWriter.NS_USER_ACTIONS,
-            before_mark,
-            { details = true }
-        )
-        local row = mark[1]
-        if not row then
-            return
-        end
-        vim.api.nvim_buf_set_lines(bufnr, row, row, false, lines)
-        self:_shift_prose_rows_below(row, #lines)
-        -- The heading mark has left gravity, so it stayed on the first row
-        -- inserted. Range ends at the row, such as a dim range above, stay
-        -- there too, which leaves them where they were.
-        local opts = { id = before_mark }
-        for _, key in ipairs(PROMPT_MARK_KEYS) do
-            opts[key] = mark[3][key]
-        end
-        vim.api.nvim_buf_set_extmark(
-            bufnr,
-            MessageWriter.NS_USER_ACTIONS,
-            row + #lines,
-            0,
-            opts
-        )
-        self:_decorate_notice(row, notice, layout)
-    end)
+    })
 end
 
---- The nearest prompt heading at or above `row` that was written with a
---- payload, and its row.
---- @param row integer 0-indexed
---- @return { payload: any, row: integer }|nil
-function MessageWriter:prompt_payload_at(row)
-    if row < 0 then
-        return nil
-    end
-    -- From the end of `row` back to the buffer start.
+--- The prompt headings written with a payload, top first.
+--- @return { payload: any, row: integer }[]
+function MessageWriter:prompt_payloads()
+    local found = {}
     local marks = vim.api.nvim_buf_get_extmarks(
         self.bufnr,
         MessageWriter.NS_USER_ACTIONS,
-        { row, -1 },
         0,
+        -1,
         {}
     )
     for _, mark in ipairs(marks) do
         local payload = self._prompt_payloads[mark[1]]
         if payload ~= nil then
-            return { payload = payload, row = mark[2] }
+            table.insert(found, { payload = payload, row = mark[2] })
         end
     end
-    return nil
+    return found
 end
 
---- The prompt heading mark written with `payload`.
---- @param payload any
---- @return integer|nil mark In NS_USER_ACTIONS
-function MessageWriter:prompt_mark_of(payload)
-    for mark, value in pairs(self._prompt_payloads) do
-        if value == payload then
-            return mark
-        end
-    end
-    return nil
+--- The payload of the first prompt heading written with one.
+--- @return any|nil payload Nil when the chat shows no such prompt
+function MessageWriter:first_prompt_payload()
+    local first = self:prompt_payloads()[1]
+    return first and first.payload
 end
 
 local HEADING = "## Error"

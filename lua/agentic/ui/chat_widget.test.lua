@@ -25,7 +25,7 @@ describe("agentic.ui.ChatWidget", function()
         last_owner_id = last_owner_id + 1
         return ChatWidget:new(
             last_owner_id,
-            "c" .. last_owner_id,
+            "sid-w" .. last_owner_id,
             on_submit,
             function()
                 return session_cwd
@@ -1206,8 +1206,8 @@ describe("agentic.ui.ChatWidget", function()
             end)
         end)
 
-        it("names the chat and panels by the key given", function()
-            local key = "c" .. last_owner_id
+        it("names its buffers after the key it is made with", function()
+            local key = "sid-w" .. last_owner_id
             assert.equal(
                 "agentic://" .. key,
                 vim.api.nvim_buf_get_name(buf_nrs.agent)
@@ -1218,7 +1218,8 @@ describe("agentic.ui.ChatWidget", function()
             )
         end)
 
-        it("names its buffers, and later ones, after a new key", function()
+        it("names its buffers, and later ones, after a key", function()
+            widget:rename_buffers("sid-0")
             widget:rename_buffers("sid-a")
             vim.cmd.bwipeout(buf_nrs.files)
             local files = widget:panel_buf("files") --[[@as integer]]
@@ -1235,7 +1236,7 @@ describe("agentic.ui.ChatWidget", function()
                 "agentic://sid-a/files",
                 vim.api.nvim_buf_get_name(files)
             )
-            assert.is_nil(BufHelpers.named("agentic://c" .. last_owner_id))
+            assert.is_nil(BufHelpers.named("agentic://sid-0"))
         end)
 
         it("returns the panel's buffer while it is valid", function()

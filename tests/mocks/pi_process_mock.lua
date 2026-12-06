@@ -22,7 +22,7 @@ PiProcessMock.__index = PiProcessMock
 
 --- @class tests.mocks.PiProcessMock.Request
 --- @field command table
---- @field callback fun(data: table|nil, err: agentic.AgentClient.Error|nil)
+--- @field callback fun(data: table|nil, err: agentic.AgentClient.Error|nil, line: string|nil)
 
 --- @class tests.mocks.PiProcessMock.Setup
 --- @field state? table Merged over `{ sessionId = <session id> }`
@@ -207,12 +207,23 @@ function PiProcessMock:take(type)
     error("no unanswered " .. type .. " command")
 end
 
---- Answer the oldest unanswered command of type `type` with success.
---- Raises when there is none.
+--- Answer the oldest unanswered command of type `type` with success, and
+--- the response's JSON line, whose key order is arbitrary. Raises when
+--- there is none.
 --- @param type string
 --- @param data table|nil The response's `data`. Default `{}`, as `PiProcess` gives a response without one
 function PiProcessMock:answer(type, data)
-    self:take(type).callback(data or {}, nil)
+    data = data or {}
+    self:take(type).callback(
+        data,
+        nil,
+        vim.json.encode({
+            type = "response",
+            command = type,
+            success = true,
+            data = data,
+        })
+    )
 end
 
 --- Fail the oldest unanswered command of type `type`, as pi fails a
@@ -254,17 +265,24 @@ function PiProcessMock:answer_setup(session_id, setup)
     self:answer("get_commands", { commands = commands })
 end
 
---- The value of the `--session` argument the process started with: the
---- session it resumes.
+--- The value of the argument `flag` the process started with.
+--- @param flag string
 --- @return string|nil
-function PiProcessMock:resumed_session()
+function PiProcessMock:arg(flag)
     local args = self.opts.args
     for i, arg in ipairs(args) do
-        if arg == "--session" then
+        if arg == flag then
             return args[i + 1]
         end
     end
     return nil
+end
+
+--- The value of the `--session` argument the process started with: the
+--- session it resumes.
+--- @return string|nil
+function PiProcessMock:resumed_session()
+    return self:arg("--session")
 end
 
 --- Send session events, in order. An event given as its JSON line goes

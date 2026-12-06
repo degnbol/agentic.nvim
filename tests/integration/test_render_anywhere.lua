@@ -105,7 +105,7 @@ end, vim.fn.win_findbuf(_G.chat))
         "the home window gets the folds when show_in shows the chat again",
         function()
             child.lua([[
-_G.s.chat_history:add_message({ type = "user", text = "x", timestamp = 0, provider_name = "p" })
+_G.s.message_writer:write_user_prompt("x", nil, nil, { text = "x" })
 local writer = _G.s.message_writer
 writer:_own_edit(function(bufnr)
     vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, {
@@ -186,7 +186,7 @@ end)
         before_each(function()
             -- A message keeps the session alive once its chat is hidden.
             child.lua([[
-_G.s.chat_history:add_message({ type = "user", text = "x", timestamp = 0, provider_name = "p" })
+_G.s.message_writer:write_user_prompt("x", nil, nil, { text = "x" })
 vim.cmd("enew")
 _G.bells = 0
 require("agentic.session_manager")._ring_bell = function() _G.bells = _G.bells + 1 end
@@ -271,7 +271,7 @@ vim.keymap.set("n", "\\y", function() _G.reached_below = true end, { buf = 0 })
         "a detached permission moves to the home window when show_in shows the chat",
         function()
             child.lua([[
-_G.s.chat_history:add_message({ type = "user", text = "x", timestamp = 0, provider_name = "p" })
+_G.s.message_writer:write_user_prompt("x", nil, nil, { text = "x" })
 _G.home = _G.s.widget:home_win()
 vim.cmd("enew")
 _G.answer = nil

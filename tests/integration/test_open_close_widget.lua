@@ -132,7 +132,7 @@ _G.s.code_selection:add({
             local first = child.lua_get("_G.s.id")
             -- Used, so the new chat does not replace it.
             child.lua([[
-table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
+_G.s.message_writer:write_user_prompt("hi", nil, nil, { text = "hi" })
 ]])
 
             open("Agentic new")
@@ -166,11 +166,7 @@ end
         local function stub_saved(sessions)
             child.lua(
                 [[
-local sessions = ...
-local ChatHistory = require("agentic.ui.chat_history")
-ChatHistory.list_sessions = function(_, callback) callback(sessions) end
-ChatHistory.list_all_sessions = function(callback) callback(sessions) end
-ChatHistory.read_saved = function() end
+require("tests.mocks.pi_sessions_mock").sessions = ...
 require("agentic.session_manager").load_acp_session = function(_, sid)
     _G.loaded = sid
 end
@@ -183,11 +179,12 @@ end
         --- @param first_prompt string
         local function meta(id, first_prompt)
             return {
-                chat_id = id,
-                session_id = id,
-                first_prompt = first_prompt,
-                timestamp = 0,
-                file_path = "/x/" .. id .. ".json",
+                id = id,
+                path = "/x/" .. id .. ".jsonl",
+                cwd = child.lua_get("vim.fn.getcwd()"),
+                first_message = first_prompt,
+                modified = 0,
+                agent_task = false,
             }
         end
 
@@ -239,7 +236,7 @@ end
                     open()
                     if used then
                         child.lua([[
-table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
+_G.s.message_writer:write_user_prompt("hi", nil, nil, { text = "hi" })
 ]])
                     end
 
@@ -259,7 +256,7 @@ table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
             function()
                 open()
                 child.lua([[
-table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
+_G.s.message_writer:write_user_prompt("hi", nil, nil, { text = "hi" })
 ]])
                 local first_tab = child.api.nvim_get_current_tabpage()
 
@@ -308,7 +305,7 @@ table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
         add_code()
         -- A used session survives having no window.
         child.lua([[
-table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
+_G.s.message_writer:write_user_prompt("hi", nil, nil, { text = "hi" })
 ]])
 
         child.type_keys("<C-^>")
@@ -325,7 +322,7 @@ table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
         open()
         add_code()
         child.lua([[
-table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
+_G.s.message_writer:write_user_prompt("hi", nil, nil, { text = "hi" })
 ]])
 
         child.cmd("q")
@@ -369,7 +366,7 @@ table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
         open()
         local first = child.lua_get("_G.s.id")
         child.lua([[
-table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
+_G.s.message_writer:write_user_prompt("hi", nil, nil, { text = "hi" })
 ]])
 
         child.new_session()
@@ -406,7 +403,7 @@ table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
     it("new_session from the input shows the chat in the home", function()
         local home = open_into_input()
         child.lua([[
-table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
+_G.s.message_writer:write_user_prompt("hi", nil, nil, { text = "hi" })
 ]])
         local old_chat = child.lua_get("_G.s.widget.buf_nrs.agent")
         local old_input = child.lua_get("_G.s.widget.buf_nrs.input")

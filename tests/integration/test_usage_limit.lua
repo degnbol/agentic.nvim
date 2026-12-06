@@ -6,12 +6,7 @@ local Child = require("tests.helpers.child")
 --- one shown in its place, so `_G.s1` gets one.
 local SESSIONS = [[
 _G.s1 = require("agentic.session_registry").current()
-_G.s1.chat_history:add_message({
-    type = "user",
-    text = "earlier",
-    timestamp = 0,
-    provider_name = "p",
-})
+_G.s1.message_writer:write_user_prompt("earlier", nil, nil, { text = "earlier" })
 require("agentic").new_session({ auto_add_to_context = false })
 _G.s2 = require("agentic.session_registry").current()
 ]]

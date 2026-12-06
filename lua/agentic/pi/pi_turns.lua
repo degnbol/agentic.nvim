@@ -2,9 +2,10 @@ local AgentClient = require("agentic.agent_client")
 local Json = require("agentic.utils.json")
 
 --- A change in a session's turns: the oldest untaken prompt was taken in, or
---- the foreground work changed state.
+--- the foreground work changed state. `entry` marks a prompt a user message
+--- took in, which pi wrote as a user entry of the session.
 --- @alias agentic.pi.TurnSignal
---- | { taken: table }
+--- | { taken: table, entry?: boolean }
 --- | { turn: agentic.AgentClient.TurnState }
 
 --- How the last assistant message of a run ended.
@@ -221,7 +222,7 @@ function PiTurns:on_event(event)
             self._last_stop = nil
         end
         self._took_prompt = true
-        table.insert(signals, { taken = self:_take() })
+        table.insert(signals, { taken = self:_take(), entry = true })
     elseif event.type == "message_end" and message.role == "assistant" then
         self._last_stop = {
             reason = message.stopReason,

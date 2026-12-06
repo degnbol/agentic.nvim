@@ -23,7 +23,7 @@ describe("Panel window showing another buffer", function()
 _G.s = require("agentic.session_registry").owner_of_buf(
     vim.api.nvim_get_current_buf()
 )
-table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
+_G.s.message_writer:write_user_prompt("hi", nil, nil, { text = "hi" })
 _G.s.code_selection:add({
     lines = { "local x = 1" },
     start_line = 1,

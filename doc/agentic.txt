@@ -274,17 +274,15 @@ All options with defaults are in `lua/agentic/config_default.lua`.
 4.6 SESSIONS                                         *agentic-config-sessions*
 
 `sessions` table
-    `storage_path`      string | nil
-                        (default: `~/.cache/nvim/agentic/sessions/`)
-        Folder of the saved sessions, with one subfolder for each
-        project. Beside each session file `<chat-id>.json` is its
-        overview file `<chat-id>.meta`, which the session picker reads.
-        You can delete an overview file: the picker rebuilds a missing,
-        stale or damaged overview file from its session file.
+    The sessions are pi's: pi saves each one in its session folder
+    (`~/.pi/agent/sessions/`), and the picker lists them.
     `picker`            `"quickfix"` | `"fzf-lua"` | `"select"`
                         (default: `"quickfix"`)
         Session picker backend. `"quickfix"` offers delete, undo and a
-        scope toggle; `"fzf-lua"` adds a preview and falls back to
+        scope toggle; a delete refuses a session that a chat holds, which
+        `/delete` in that chat deletes; `"fzf-lua"` adds a preview (the session's model,
+        prompt and tool call counts, first and last prompt, and the plans
+        and files it edited) and falls back to
         quickfix when not installed; `"select"` delegates to
         |vim.ui.select()| and offers neither scope toggle nor delete.
     `confirm_delete`    boolean (default: true)
@@ -454,20 +452,18 @@ agentic.new_session({opts})
                              |agentic.send_prompt()| does.
 
                                                   *agentic.load_acp_session()*
-agentic.load_acp_session({id}, {cwd}, {model}, {mods})
-    Load the saved chat {id} into a new session and show its chat in the
-    target window, as |agentic.open()| does. {id} is a chat id (|agentic-buffer-names|),
-    or the pi session id of a session with no saved chat, which loads into
-    an empty chat. Optional {cwd} for the working directory and {model} for
-    the model id; a nil {cwd} or {model} takes the saved value. Optional
-    {mods} as in |agentic.open()|. When pi cannot open the session, the
-    saved transcript is sent as context with the next prompt. When the
-    session is already open, shows its chat instead.
+agentic.load_acp_session({id}, {cwd}, {mods})
+    Load the pi session {id} into a new session and show its chat in the
+    target window, as |agentic.open()| does. pi restores its model and
+    thinking level. Optional {cwd} for the working directory; nil takes
+    nvim's. Optional {mods} as in |agentic.open()|. When pi cannot open
+    the session, an empty session starts in its place. When the session is
+    already open, shows its chat instead.
 
                                                    *agentic.resolve_session()*
 agentic.resolve_session({query}, {callback})
-    Find the saved sessions {query} matches: those whose chat id or ACP
-    session id starts with {query}. {callback} gets the list of matching
+    Find pi's saved sessions {query} matches: those whose pi session id
+    starts with {query}. {callback} gets the list of matching
     sessions, newest first.
 
                                                     *agentic.resume_session()*
@@ -553,7 +549,7 @@ Applied to all buffers in the widget (chat, prompt, panels).
     `<localLeader>R`   `resume_session`        n       Pick a saved session
     `<localLeader>M`   `switch_model`          n       Switch model
     `<localLeader>E`   `switch_thought_level`  n       Switch thought level (effort)
-    `<localLeader>!`   `restart_session`       n       Restart session
+    `<localLeader>!`   `restart_session`       n       Restart the session's pi process
     `<localLeader>f`   `toggle_activity`       n       Toggle file activity panel (|agentic-file-activity|)
     `<localLeader>I`   `toggle_info`           n       Toggle session info panel (|agentic-info-panel|)
     `<localLeader>A`   `toggle_agents`         n       Toggle agents panel (|agentic-agents-panel|)
@@ -593,19 +589,20 @@ What the queue bindings dispatch, and when, is in |agentic-queue|.
              n       Run in the input (`to_input`)
 
                                                                 *agentic-fork*
-`fork` opens a new chat that changes the turn at the cursor: it holds the
-conversation before the prompt at or above the cursor, and that prompt is
-its draft. On a link row, that is the turn above it. Above the chat's first
-prompt, the new chat has no draft and holds only the conversation the chat
-was forked with, if any. With `<C-w>` before the key it opens in a split,
-with `<C-w>g` in a tab, as |CTRL-W_f| and |CTRL-W_gf| open a file.
+`fork` opens a new chat that changes the turn at the cursor: a new pi
+session (pi's fork) that holds the conversation before the prompt at or
+above the cursor, and that prompt is its draft. Above the chat's first
+prompt, the new chat is a new session. With `<C-w>` before the key it opens
+in a split, with `<C-w>g` in a tab, as |CTRL-W_f| and |CTRL-W_gf| open a
+file. The new chat opens once pi has made the fork; until then the
+original chat shows "forking session" and is not changed in any other
+way. A fork works during a turn.
 
-The new chat continues on the model of the changed prompt. It sends the
-conversation as text with the first prompt.
+The new chat runs its own pi process, on the original's model. A named
+original gives it its name with ` (fork)`.
 
-Each chat gets a link row to the other, holding the other chat's buffer
-name (|agentic-buffer-names|): the original above the changed prompt, the
-fork at its top.
+The fork gets a link row at its top to the original, holding the original
+chat's buffer name (|agentic-buffer-names|).
 
                                                                *agentic-paths*
 A path in the chat, the panels and the views shows relative to the
@@ -970,30 +967,31 @@ Each session has its own chat, panels and permission prompts. A session
 lives as long as its chat buffer, which is listed.
 
     Command              Effect ~
-    `:w` in the chat       Writes the history to the session file.
+    `:w` in the chat       Nothing: pi saves the session.
     `:bd` on the chat      Ends the session and wipes its buffers.
-    `:e` / `:e!`           Re-renders the buffer from its session.
+    `:e` / `:e!`           Renders the buffer again from pi's session,
+                         after the running turn.
 
-The chat is 'modified' while its history is not yet written, and while a turn
-works. With no turn running, the session writes its history as it changes.
+A chat is a view of one pi session. The chat is 'modified' while a turn or a
+child agent works.
 
-Notices, errors and the session-start line are not saved: `:e` and a
-resume do not render them again.
+Notices, errors and the session-start line are not in pi's session: `:e`
+and a resume do not render them again.
 
 A session with no messages and an empty input ends when no window shows its
 chat.
 
                                                        *agentic-buffer-names*
-Buffers are named after the chat id, `<cid>`, the name of the chat's
-session file, kept across a restart:
+Buffers are named after the pi session id, `<sid>`. A new session gets its
+id from the plugin, so the buffers have their name before pi has started:
 
     Buffer                    Name ~
-    Chat                      `agentic://<cid>`
-    Panel                     `agentic://<cid>/<panel>`
+    Chat                      `agentic://<sid>`
+    Panel                     `agentic://<sid>/<panel>`
 
 |:edit|, |:split|, |:tabedit|, |gf|, |CTRL-W_f| and |CTRL-W_gf| on a name
 show that buffer, made again if it was wiped. On the name of a chat no
-session holds, they resume the saved chat (|:Agentic-resume|) in the
+session holds, they resume pi's saved session (|:Agentic-resume|) in the
 window they open.
 
 The chat shows in any window, like any buffer. Its panels attach to one
@@ -1096,9 +1094,8 @@ A prompt sent while the agent works shows dimmed below the chat until the
 agent takes it in. One the agent drops before taking it in, as `<C-c>` does,
 goes back to the top of the input.
 
-A submit always goes to the provider, also during a usage limit. When the
-limit turns it away before the agent writes anything, it goes back into the
-input as the first queued region, with its context, and sends when the limit
+A submit always goes to the provider, also during a usage limit. A prompt
+the limit turns away stays in pi's session; the queue sends when the limit
 lifts.
 
 `/new` and `/clear` wait while a turn or a compaction runs, and while an
@@ -1158,7 +1155,7 @@ agentic.nvim hosts pi. `spawn_agent` starts a child agent: a chat session of
 its own on a new pi process, with the parent's working directory, model and
 thinking level, and returns its pi session id once the task is sent. The task
 is the agent's first prompt, marked with 󰚩. The chat streams, takes input,
-prompts for permissions, is saved and resumes like any chat; it does not show
+prompts for permissions, is saved by pi and resumes like any chat; it does not show
 in a window unless `agents.show_on_spawn` (|agentic-config-agents|). An
 agent chat with no title (|agentic-attention|) is titled `agent <id>`, where
 `<id>` is the last 8 characters of its pi session id.

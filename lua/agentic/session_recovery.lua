@@ -1,10 +1,7 @@
 -- Recovery flows for the session manager:
---   - A new agent session that carries the conversation, after a usage_limit
---     error.
 --   - The automatic "continue" queued after a usage limit.
 --   - Surfacing of turns that ended with a non-terminal stop reason.
---   - Requeue of a prompt the usage limit turned away, and return of one the
---     agent never took in.
+--   - Return of a prompt the agent never took in.
 -- All functions take the SessionManager (`sm`) as the first argument and
 -- read/write its fields (`_session_epoch`, `destroyed`, ...).
 -- LuaLS treats those underscore-prefixed fields as private to SessionManager;
@@ -69,27 +66,6 @@ local function reattach_context(sm, consumed)
     sm.diagnostics_list:add_many(consumed.diagnostics)
 end
 
---- Put a prompt the usage limit turned away back in the input, as the first
---- queued region, ahead of the text already queued, and attach the context
---- panels it consumed again. No-op once the widget is
---- destroyed.
---- @param sm agentic.SessionManager
---- @param text string The prompt as the user wrote it
---- @param consumed agentic.SessionManager.PanelContext What the prompt took from the context panels
-function M.requeue_limited_prompt(sm, text, consumed)
-    if sm.destroyed then
-        return
-    end
-    -- The automatic "continue" stays recognisable, so `/new` and a give-up
-    -- still withdraw it.
-    local is_auto_continue = sm._continue_mark ~= nil and text == "continue"
-    local mark = sm:_queue_input(text, { first = true })
-    if is_auto_continue then
-        sm._continue_mark = mark
-    end
-    reattach_context(sm, consumed)
-end
-
 --- Put a returned prompt back as a draft on top of the session's input, and
 --- attach the context panels it consumed again. Leaves the queue alone. No-op
 --- once the widget is destroyed.
@@ -104,47 +80,6 @@ function M.return_as_draft(sm, text, consumed)
     sm.widget:panel_buf("input")
     sm.widget.input_dispatch:prepend_draft(text)
     reattach_context(sm, consumed)
-end
-
---- Move the session to a new pi session on the same client, carrying its
---- model and, as context for the next submit, its conversation. Clears
---- `sm.session_id` and the todo list and cancels pending permission requests
---- at once. The old session is closed first, so its
---- cancelled turns answer before the new session exists. Nothing is created
---- when `sm` is destroyed or moves on (its epoch changes) before then.
---- @param sm agentic.SessionManager
---- @param on_created fun()|nil Runs after the new session is created
-function M.renew_session(sm, on_created)
-    local old_id = sm.session_id
-    local epoch = sm._session_epoch
-    local model = sm.config_options:current_model_id()
-    local name = sm._name
-    sm.session_id = nil
-    sm:cancel_permission_requests()
-    sm.todo_list:clear()
-
-    local function create()
-        if sm.destroyed or sm._session_epoch ~= epoch then
-            return
-        end
-        sm:new_session({
-            history = sm.chat_history,
-            name = name,
-            quiet_welcome = true,
-            on_created = function()
-                sm:_reapply_model(model)
-                if on_created then
-                    on_created()
-                end
-            end,
-        })
-    end
-
-    if old_id then
-        sm.agent:close_session(old_id, create)
-    else
-        create()
-    end
 end
 
 --- Report when queued prompts send, and queue a "continue" in an empty input

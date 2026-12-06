@@ -32,10 +32,7 @@ Buffer-wide rules:
 - Horizontal scroll moves every row by displayed columns, not raw ones, via
   the `agentic.ui.edge_conceal` decoration provider (rationale in its module
   docstring).
-- The chat is in time order: content goes at the end of the buffer. The one
-  exception is the fork link in the source chat of a fork. It goes above the
-  prompt the fork changes, where the fork starts
-  (`SessionManager:add_fork_link`).
+- The chat is in time order: content goes at the end of the buffer.
 - Every turn row is either a user action (such as a prompt or the `##`
   rows below) or model input or output (a system message, a response, a tool
   call), never both. A user action that changes model input (a model

@@ -38,15 +38,24 @@ function BufHelpers.with_modifiable(bufnr, callback)
     return response
 end
 
---- Rename a buffer without leaking a buffer under its old name.
---- `nvim_buf_set_name` keeps the old name alive as an unlisted, unloaded
---- alternate-file buffer; this wipes it. Raises E95 when a loaded buffer
---- already has `name`.
+--- Rename a buffer without leaking a buffer under its old name, and keep
+--- every window's alternate file (`:keepalt`). `:file` keeps the old name
+--- alive as an unlisted, unloaded buffer, which this wipes. A no-op for the
+--- buffer's own name. Raises E95 when a loaded buffer already has `name`.
 --- @param bufnr integer
 --- @param name string
 function BufHelpers.rename(bufnr, name)
     local old_name = vim.api.nvim_buf_get_name(bufnr)
-    vim.api.nvim_buf_set_name(bufnr, name)
+    if old_name == name then
+        return
+    end
+    vim.api.nvim_buf_call(bufnr, function()
+        vim.cmd.file({
+            name,
+            mods = { keepalt = true },
+            magic = { file = false },
+        })
+    end)
     if old_name == "" then
         return
     end

@@ -50,7 +50,7 @@ pair becomes an `agentic.RequestPermission` for
 `PermissionManager:add_request`; the answer goes back as its label. A
 decision record goes to `on_permission_decided`;
 `SessionManager:_on_permission_decided` stores `causes` and `shell_facts`
-on the block and in the history, held until the block exists.
+on the block, held until the block exists.
 
 ## Check order
 

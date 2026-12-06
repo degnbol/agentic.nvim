@@ -1,7 +1,6 @@
 --- Fallback session picker using quickfix window (no external deps).
 --- Keymaps: <CR> resume, dd delete, u undo delete, <Tab> toggle scope, q close.
---- Deletions are deferred — files are removed from disk only when the picker closes.
-local ChatHistory = require("agentic.ui.chat_history")
+--- Deletions are deferred: pi's session files are removed from disk only when the picker closes.
 local Logger = require("agentic.utils.logger")
 local SessionResume = require("agentic.session_resume")
 
@@ -11,7 +10,7 @@ local M = {}
 --- @class agentic.SessionResumeBuiltin.Opts
 --- @field scope agentic.SessionResume.Scope
 --- @field mods? vim.api.keyset.cmd_mods
---- @field marked_id? string Chat id to mark
+--- @field marked_id? string pi session id to mark
 
 --- @class agentic.SessionResumeBuiltin.DeleteEntry
 --- @field index integer Original index in items list at time of deletion
@@ -29,22 +28,20 @@ local function set_qf_items(items, scope, marked_id)
     local qf_items = {}
     local current_idx --- @type integer|nil
     for i, item in ipairs(items) do
-        local ts = item.last_activity or item.timestamp or 0
-        local date_str = os.date("%Y-%m-%d %H:%M", ts) --[[@as string]]
+        local date_str = os.date("%Y-%m-%d %H:%M", item.modified) --[[@as string]]
         local title = item.display:match("│ (.+)$") or item.display
         table.insert(qf_items, {
             filename = date_str,
-            lnum = item.prompt_count or 0,
             text = title,
         })
-        if marked_id and item.chat_id == marked_id then
+        if marked_id and item.id == marked_id then
             current_idx = i
         end
     end
     --- vim.fn.setqflist: no API equivalent; quickfixtextfunc must be a funcref
     local qf_opts = {
         title = string.format(
-            "Sessions (%s) │ date  #prompts  first prompt │ <CR>:resume  dd:delete  u:undo  <Tab>:scope  q:close",
+            "Sessions (%s) │ date  name or first prompt │ <CR>:resume  dd:delete  u:undo  <Tab>:scope  q:close",
             scope_label
         ),
         items = qf_items,
@@ -66,7 +63,7 @@ local function commit_deletes(pending)
     end
     local deleted, failed = 0, 0
     for _, entry in ipairs(pending) do
-        if ChatHistory.remove_file(entry.item.file_path) then
+        if os.remove(entry.item.path) then
             deleted = deleted + 1
         else
             failed = failed + 1
@@ -142,18 +139,25 @@ function M.show(items, on_select, opts) -- luacheck: ignore
         end,
     })
 
-    --- Remove items at indices [from, to] (1-based, inclusive) from the list.
+    --- Remove items at indices [from, to] (1-based, inclusive) from the list,
+    --- except sessions a chat holds, which it refuses with an error.
     --- @param from integer
     --- @param to integer
     local function delete_range(from, to)
         local count = 0
+        local refused = false
         for i = to, from, -1 do
             local item = items[i]
-            if item then
+            if item and SessionResume.is_open(item.id) then
+                refused = true
+            elseif item then
                 table.insert(pending_deletes, { index = i, item = item })
                 table.remove(items, i)
                 count = count + 1
             end
+        end
+        if refused then
+            Logger.notify(SessionResume.OPEN_DELETE_ERROR, vim.log.levels.ERROR)
         end
         if count > 0 then
             open_qf()

@@ -26,13 +26,6 @@ _G.started = function()
     end
     return kinds
 end
-_G.msg = function(type, text, extra)
-    return vim.tbl_extend(
-        "force",
-        { type = type, text = text, timestamp = 0, provider_name = "p" },
-        extra or {}
-    )
-end
 _G.lines = function(session)
     return vim.api.nvim_buf_get_lines(session.widget.buf_nrs.agent, 0, -1, false)
 end
@@ -46,35 +39,29 @@ end
 _G.input = function(session)
     return vim.api.nvim_buf_get_lines(session.widget.buf_nrs.input, 0, -1, false)
 end
-
-local h = _G.s.chat_history
-h.chat_id = "sid-src"
-h.session_id = "sid-src"
-_G.s:_name_buffers()
---- The fork's chat id.
-_G.fid = function()
-    return _G.f.chat_history.chat_id
+_G.user = function(id, parent, text)
+    return { type = "message", id = id, parentId = parent,
+             message = { role = "user", content = text } }
 end
+_G.reply = function(id, parent, text)
+    return { type = "message", id = id, parentId = parent,
+             message = { role = "assistant", content = { { type = "text", text = text } } } }
+end
+--- The source session: two turns.
+_G.src_entries = {
+    _G.user("u1", nil, "first question"),
+    _G.reply("a1", "u1", "first answer"),
+    _G.user("u2", "a1", "second question"),
+    _G.reply("a2", "u2", "second answer"),
+}
 _G.Pi.of("sid-src"):emit({ { type = "session_info_changed", name = "Src" } })
---- Answer the setup of the fork's pi process, which pi names as told.
-_G.answer_fork = function()
-    local process = _G.Pi.last()
-    local args = process.opts.args
-    local i = vim.fn.index(args, "--name")
-    _G.fork_name = i >= 0 and args[i + 2] or nil
-    process:answer_setup("sid-fork", { state = { sessionName = _G.fork_name } })
-end
-_G.q1 = _G.msg("user", "first question", { model = "m-old" })
-_G.q2 = _G.msg("user", "second question", { model = "m-new" })
-h:add_message(_G.q1)
-h:add_message(_G.msg("agent", "first answer"))
-h:add_message(_G.q2)
-h:add_message(_G.msg("agent", "second answer"))
-_G.s.message_writer:write_notice({ glyph = "x", title = "top" })
-_G.s:_render_history()
+_G.s:_write_transcript(_G.src_entries, "a2", nil)
+_G.src_process = _G.Pi.of("sid-src")
+_G.src_sent = #_G.src_process.sent
 
---- Fork `_G.s` with the cursor on the chat row holding `text`; the new
---- session is `_G.f`.
+--- Fork `_G.s` with the cursor on the chat row holding `text`. A new
+--- session it opens at once is `_G.f`; a fork's opens at its id
+--- (`_G.adopt_fork`).
 _G.fork_at = function(text, mods)
     local win = vim.fn.bufwinid(_G.s.widget.buf_nrs.agent)
     vim.api.nvim_set_current_win(win)
@@ -84,6 +71,28 @@ _G.fork_at = function(text, mods)
     if Registry.last_active_id ~= before then
         _G.f = Registry.by_id[Registry.last_active_id]
     end
+end
+
+--- Answer the fork's process up to the fork's id: its setup on the
+--- source, pi's fork with the text of the left-out prompt, and the setup of
+--- the fork. Its chat opens then; it is `_G.f`.
+_G.adopt_fork = function(text)
+    local pi = _G.Pi.resuming("sid-src")
+    pi:answer_setup("sid-src")
+    pi:answer("fork", { text = text, cancelled = false })
+    pi:answer_setup("sid-fork")
+    _G.f = Registry.session_for_acp_id("sid-fork")
+end
+--- Answer the fork's process, then the entries it reads.
+_G.answer_fork = function(text)
+    _G.adopt_fork(text)
+    local entries = { _G.src_entries[1], _G.src_entries[2] }
+    _G.Pi.resuming("sid-src"):answer("get_entries", { entries = entries, leafId = "a1" })
+end
+--- Answer the fork session's transcript read.
+_G.answer_transcript = function()
+    local entries = { _G.src_entries[1], _G.src_entries[2] }
+    _G.Pi.of("sid-fork"):answer("get_entries", { entries = entries, leafId = "a1" })
 end
 ]])
     end)
@@ -98,67 +107,77 @@ end
         assert.is_true(child.lua_get("(" .. expr .. ") == nil"))
     end
 
-    --- Fork at the second answer and answer its `session/new`.
-    local function fork_through_new()
+    --- Fork at the second answer and answer the fork's process.
+    local function fork_second_turn()
         child.lua([[_G.fork_at("second answer")]])
         child.flush()
-        child.lua([[_G.answer_fork()]])
+        child.lua([[_G.answer_fork("second question")]])
         child.flush()
-        child.lua([[_G.fork_cid = _G.fid()]])
+        child.lua([[_G.answer_transcript()]])
+        child.flush()
     end
 
-    --- The fork's session holds the first turn, renders from its link and
-    --- has the second prompt as its draft, and the source links to it above
-    --- that prompt.
-    local function assert_forked()
-        assert.equal("sid-fork", child.lua_get("_G.f.session_id"))
-        assert.truthy(child.lua_get("_G.f:chat_id()"):match("^%x+$"))
+    it(
+        "forks the source session at the prompt in a process of its own",
+        function()
+            fork_second_turn()
+
+            assert.same({ "sid-src" }, child.lua_get("_G.started()"))
+            assert.same(
+                { { type = "fork", entryId = "u2" } },
+                child.lua_get(
+                    [[vim.tbl_map(function(c) return { type = c.type, entryId = c.entryId } end,
+                    _G.Pi.sent_of("fork"))]]
+                )
+            )
+            assert.equal("sid-fork", child.lua_get("_G.f.session_id"))
+            assert.equal(
+                "agentic://sid-fork",
+                child.lua_get(
+                    "vim.api.nvim_buf_get_name(_G.f.widget.buf_nrs.agent)"
+                )
+            )
+        end
+    )
+
+    it(
+        "shows the branch under a link to the source, with the prompt as draft",
+        function()
+            fork_second_turn()
+
+            local link = child.lua_get(
+                [[_G.row_of(_G.f, "Forked from agentic://sid-src")]]
+            )
+            local first =
+                child.lua_get([[_G.row_of(_G.f, "## first question")]])
+            assert.is_true(link < first)
+            absent([[_G.row_of(_G.f, "## second question")]])
+            assert.same({ "second question" }, child.lua_get("_G.input(_G.f)"))
+            assert.is_false(child.lua_get("_G.f._loading"))
+        end
+    )
+
+    it("names the fork after a named source", function()
+        fork_second_turn()
+
         assert.same(
-            { "user", "agent", "fork_link" },
-            child.lua_get([[vim.tbl_map(function(m) return m.type end,
-                _G.f.chat_history.messages)]])
-        )
-        assert.equal("Src (fork)", child.lua_get("_G.fork_name"))
-        assert.equal("Src (fork)", child.lua_get("_G.f._name"))
-        absent([[_G.row_of(_G.f, "## first question")]])
-        assert.equal(1, child.lua_get([[_G.row_of(_G.f, "## Src")]]))
-        assert.equal(
-            2,
-            child.lua_get([[_G.row_of(_G.f, "Forked from agentic://sid-src")]])
-        )
-        assert.same({ "second question" }, child.lua_get("_G.input(_G.f)"))
-        assert.equal(
-            1,
+            { "Src (fork)" },
             child.lua_get(
-                [[#require("agentic.ui.chat_history").find_files(_G.fid())]]
+                [[vim.tbl_map(function(c) return c.name end, _G.Pi.sent_of("set_session_name"))]]
             )
         )
+    end)
 
-        local link = child.lua_get("_G.s.chat_history.messages[3]")
-        assert.equal("fork_link", link.type)
-        assert.equal("to", link.direction)
-        assert.equal(child.lua_get("_G.fid()"), link.chat_id)
-        assert.equal("Src (fork)", link.title)
-        local link_row = child.lua_get([[_G.row_of(_G.s, "## Src (fork)")]])
+    it("leaves the source chat and its process alone", function()
+        local before = child.lua_get("_G.lines(_G.s)")
+        fork_second_turn()
+
+        assert.same(before, child.lua_get("_G.lines(_G.s)"))
+        assert.equal("sid-src", child.lua_get("_G.s.session_id"))
         assert.equal(
-            "Forked to agentic://" .. link.chat_id,
-            child.lua_get("_G.lines(_G.s)")[link_row + 1]
+            child.lua_get("_G.src_sent"),
+            child.lua_get("#_G.src_process.sent")
         )
-        assert.equal(
-            link_row + 3,
-            child.lua_get([[_G.row_of(_G.s, "## second question")]])
-        )
-    end
-
-    it("sends the history as text", function()
-        child.lua([[_G.fork_at("second answer")]])
-        child.flush()
-        child.lua([[_G.answer_fork()]])
-        child.flush()
-
-        assert.same({ "new" }, child.lua_get("_G.started()"))
-        assert_forked()
-        assert.equal(3, child.lua_get("#_G.f._history_to_send.messages"))
     end)
 
     it("takes the source's cwd for 'path' and shown paths", function()
@@ -173,9 +192,9 @@ end
 _G.s.file_list:add(_G.dir .. "/a.lua")
 _G.rows_before = _G.files(_G.s)
 _G.s:_set_cwd(_G.dir)
-_G.fork_at("second answer")
-_G.f.file_list:add(_G.dir .. "/a.lua")
 ]])
+        fork_second_turn()
+        child.lua([[_G.f.file_list:add(_G.dir .. "/a.lua")]])
         child.flush()
 
         local dir = child.lua_get("_G.dir")
@@ -192,82 +211,60 @@ _G.f.file_list:add(_G.dir .. "/a.lua")
         assert.same({ "-   a.lua" }, child.lua_get("_G.files(_G.f)"))
     end)
 
-    it("starts a plain new session above the first prompt", function()
-        child.lua([[_G.fork_at("## top")]])
-        child.flush()
-        child.lua([[_G.answer_fork()]])
+    it("opens the fork's chat only once pi gives the fork its id", function()
+        child.lua([[_G.fork_at("second answer")]])
         child.flush()
 
-        assert.same({ "new" }, child.lua_get("_G.started()"))
-        assert.equal("sid-fork", child.lua_get("_G.f.session_id"))
-        assert.equal("Src (fork)", child.lua_get("_G.fork_name"))
-        assert.equal(0, child.lua_get("#_G.f.chat_history.messages"))
-        assert.same({ "" }, child.lua_get("_G.input(_G.f)"))
-        assert.equal(4, child.lua_get("#_G.s.chat_history.messages"))
-    end)
+        absent("_G.f")
+        assert.equal("forking session", child.lua_get("_G.s.tail_lines._step"))
 
-    it("restarts the session under its name", function()
-        child.lua([[_G.s:restart_session()]])
+        child.lua([[_G.adopt_fork("second question")]])
         child.flush()
 
-        local args = child.lua_get("_G.Pi.last().opts.args")
-        assert.same({ "--name", "Src" }, vim.list_slice(args, #args - 1))
-    end)
-
-    it("restarts a session with no prompt under its name", function()
-        child.lua([[
-_G.s.chat_history.messages = {}
-_G.s:restart_session()
-]])
-        child.flush()
-
-        local args = child.lua_get("_G.Pi.last().opts.args")
-        assert.same({ "--name", "Src" }, vim.list_slice(args, #args - 1))
+        assert.equal(
+            "agentic://sid-fork",
+            child.lua_get(
+                "vim.api.nvim_buf_get_name(_G.f.widget.buf_nrs.agent)"
+            )
+        )
+        absent("_G.s.tail_lines._step")
     end)
 
     it("forks while a turn runs", function()
-        child.lua([[_G.s._foreground = "running"]])
-        fork_through_new()
+        child.lua([[
+_G.s:_on_turn_state({ state = "running" })
+_G.fork_at("second answer")
+]])
+        child.flush()
 
-        assert_forked()
+        assert.same({ "sid-src" }, child.lua_get("_G.started()"))
     end)
 
-    it("keeps a running turn's output below its forked prompt", function()
+    it("finds the entry of a live prompt in the source's entries", function()
         child.lua([[
-_G.s:_handle_input_submit("third question")
-_G.pi = _G.Pi.of("sid-src")
-_G.pi:answer("prompt", {})
-_G.chunk = function(text)
-    return {
-        type = "message_update",
-        assistantMessageEvent = { type = "text_delta", delta = text },
-    }
-end
-_G.pi:emit({
-    { type = "agent_start" },
-    { type = "message_start", message = { role = "user" } },
-    { type = "message_start", message = { role = "assistant" } },
-    _G.chunk("early part"),
-})
-]])
-        child.flush()
-        child.lua([[_G.fork_at("early part")]])
-        child.flush()
-        child.lua([[
-_G.answer_fork()
+_G.s.message_writer:write_user_prompt("third question", nil, nil,
+    { text = "third question", entry_backed = true })
+_G.fork_at("## third question")
 ]])
         child.flush()
         child.lua([[
-_G.pi:emit({ _G.chunk(" late part") })
+local entries = vim.list_extend({}, _G.src_entries)
+table.insert(entries, _G.user("u3", "a2", "third question"))
+_G.src_process:answer("get_entries", { entries = entries, leafId = "u3" })
 ]])
+        child.flush()
+        child.lua([[_G.Pi.resuming("sid-src"):answer_setup("sid-src")]])
         child.flush()
 
-        local link = child.lua_get([[_G.row_of(_G.s, "## Src (fork)")]])
-        local prompt = child.lua_get([[_G.row_of(_G.s, "## third question")]])
-        local answer =
-            child.lua_get([[_G.row_of(_G.s, "early part late part")]])
-        assert.is_true(link < prompt)
-        assert.is_true(prompt < answer)
+        assert.equal("u3", child.lua_get([[_G.Pi.sent_of("fork")[1].entryId]]))
+    end)
+
+    it("starts a plain new session above the first prompt", function()
+        child.lua([[_G.fork_at(_G.lines(_G.s)[1])]])
+        child.flush()
+
+        assert.same({ "new" }, child.lua_get("_G.started()"))
+        assert.same({ "" }, child.lua_get("_G.input(_G.f)"))
     end)
 
     it("refuses while the session is not ready", function()
@@ -279,180 +276,64 @@ _G.fork_at("second answer")
 
         absent("_G.f")
         assert.same({}, child.lua_get("_G.started()"))
-        assert.equal(0, child.lua_get([[#_G.Pi.sent_of("prompt")]]))
         assert.equal(
             child.lua_get("vim.log.levels.WARN"),
             child.lua_get("_G.notes[1].level")
         )
     end)
 
-    it("takes the turn above a prompt the history no longer holds", function()
+    it("opens no chat when pi refuses the fork", function()
+        child.lua([[_G.fork_at("second answer")]])
+        child.flush()
         child.lua([[
-_G.s.chat_history:truncate_from(_G.q2)
-_G.fork_at("second answer")
+local pi = _G.Pi.resuming("sid-src")
+pi:answer_setup("sid-src")
+pi:fail("fork", "Invalid entry ID for forking")
 ]])
         child.flush()
 
-        -- Before the first prompt: nothing to copy.
-        assert.same({ "new" }, child.lua_get("_G.started()"))
-        assert.same({ "first question" }, child.lua_get("_G.input(_G.f)"))
+        absent("_G.f")
+        assert.same({ "sid-src" }, child.lua_get("_G.started()"))
+        absent("_G.s.tail_lines._step")
+        assert.equal(
+            child.lua_get("vim.log.levels.WARN"),
+            child.lua_get("_G.notes[1].level")
+        )
     end)
 
     it("drops the fork's id when its session is destroyed meanwhile", function()
         child.lua([[_G.fork_at("second answer")]])
         child.flush()
         child.lua([[
+_G.adopt_fork("second question")
 require("agentic.session_registry").destroy(_G.f)
-_G.answer_fork()
+_G.Pi.resuming("sid-src"):answer("get_entries", { entries = {}, leafId = nil })
 ]])
         child.flush()
 
         assert.is_true(
             child.lua_get([[_G.agent.subscribers["sid-fork"] == nil]])
         )
-        assert.equal(4, child.lua_get("#_G.s.chat_history.messages"))
     end)
 
-    it("links nothing into a source that moved to another chat", function()
-        child.lua([[_G.fork_at("second answer")]])
-        child.flush()
-        child.lua([[
-_G.s.session_id = "sid-other"
-_G.s.chat_history.chat_id = "sid-other"
-_G.answer_fork()
-]])
+    it("restarts the session on the same pi session", function()
+        child.lua([[_G.s:restart_session()]])
         child.flush()
 
-        assert.equal(
-            "sid-src",
-            child.lua_get("_G.f.chat_history.messages[3].chat_id")
-        )
-        assert.equal(4, child.lua_get("#_G.s.chat_history.messages"))
-    end)
-
-    it("links into a source whose chat moved to a new session", function()
-        child.lua([[_G.fork_at("second answer")]])
-        child.flush()
-        child.lua([[
-_G.s.session_id = "sid-switched"
-_G.answer_fork()
-]])
-        child.flush()
-
-        assert.equal(5, child.lua_get("#_G.s.chat_history.messages"))
-    end)
-
-    it("drains a submit made while session/new is in flight", function()
-        child.lua([[_G.fork_at("second answer")]])
-        child.flush()
-        child.lua([[_G.f:_handle_input_submit("go on")]])
-        assert.is_false(child.lua_get([[#_G.Pi.sent_of("prompt") > 0]]))
-        child.lua([[_G.answer_fork()]])
-        child.flush()
-
-        assert.is_true(child.lua_get([[#_G.Pi.sent_of("prompt") > 0]]))
-    end)
-
-    --- Press `keys` with the cursor on the last character of the link name
-    --- in the source chat's fork link row.
-    --- @param keys string
-    local function follow_link(keys)
-        child.lua(
-            [[
-local win = vim.fn.bufwinid(_G.s.widget.buf_nrs.agent)
-if win == -1 then
-    vim.api.nvim_set_current_buf(_G.s.widget.buf_nrs.agent)
-    win = vim.api.nvim_get_current_win()
-end
-vim.api.nvim_set_current_win(win)
-local row = _G.row_of(_G.s, "Forked to agentic://" .. _G.fork_cid)
-vim.api.nvim_win_set_cursor(win, { row, #_G.lines(_G.s)[row] - 1 })
-vim.api.nvim_feedkeys(vim.keycode(...), "mx", false)
-]],
-            { keys }
-        )
-        child.flush()
-    end
-
-    it("opens the other chat with gf on its name", function()
-        fork_through_new()
-        follow_link("gf")
-
-        assert.is_true(
-            child.lua_get(
-                "vim.api.nvim_get_current_buf() == _G.f.widget.buf_nrs.agent"
-            )
-        )
-    end)
-
-    it("loads a closed chat with gf in the window gf chose", function()
-        fork_through_new()
-        child.lua([[require("agentic.session_registry").destroy(_G.f)]])
-        child.flush()
-        child.lua([[_G.tabs = #vim.api.nvim_list_tabpages()]])
-        follow_link("<C-w>gf")
-        child.lua([[
-_G.l = require("agentic.session_registry").session_for_key(_G.fork_cid)
-_G.shown_win = vim.api.nvim_get_current_win()
-]])
-        child.lua([[_G.Pi.resuming("sid-fork"):answer_setup("sid-fork")]])
-        child.flush()
-
-        assert.equal(
-            child.lua_get("_G.tabs + 1"),
-            child.lua_get("#vim.api.nvim_list_tabpages()")
-        )
-        assert.is_true(
-            child.lua_get(
-                "vim.api.nvim_win_get_buf(_G.shown_win) == _G.l.widget.buf_nrs.agent"
-            )
-        )
-        assert.is_true(
-            child.lua_get(
-                [[vim.api.nvim_buf_get_name(_G.l.widget.buf_nrs.agent) == "agentic://" .. _G.fork_cid]]
-            )
-        )
-        assert.equal(1, child.lua_get([[_G.row_of(_G.l, "## Src")]]))
-    end)
-
-    it("renders a reloaded fork from its link", function()
-        fork_through_new()
-        child.lua([[_G.f:_reload_chat()]])
-
-        absent([[_G.row_of(_G.f, "## first question")]])
-        assert.equal(1, child.lua_get([[_G.row_of(_G.f, "## Src")]]))
-    end)
-
-    it("renders a loaded fork from its link", function()
-        fork_through_new()
-        child.lua([[
-_G.l = require("agentic.session_registry").create()
-_G.l:load_acp_session(_G.fork_cid)
-]])
-        child.flush()
-
-        absent([[_G.row_of(_G.l, "## first question")]])
-        assert.equal(1, child.lua_get([[_G.row_of(_G.l, "## Src")]]))
+        assert.same({ "sid-src" }, child.lua_get("_G.started()"))
+        assert.equal("sid-src", child.lua_get("_G.s.session_id"))
     end)
 
     it(
-        "add_fork_link writes only the history for an unrendered prompt",
+        "restarts a session with no prompt as a new one under its name",
         function()
             child.lua([[
-_G.q3 = _G.msg("user", "unrendered")
-_G.s.chat_history:add_message(_G.q3)
-_G.link = { type = "fork_link", direction = "to", chat_id = "sid-x",
-    cwd = "/c", title = "Linked" }
-_G.s:add_fork_link(_G.link, _G.q3)
-_G.s:add_fork_link(_G.link, _G.msg("user", "gone"))
+_G.s.message_writer:reset()
+_G.s:restart_session()
 ]])
+            child.flush()
 
-            assert.equal(6, child.lua_get("#_G.s.chat_history.messages"))
-            assert.equal(
-                "fork_link",
-                child.lua_get("_G.s.chat_history.messages[5].type")
-            )
-            absent([[_G.row_of(_G.s, "## Linked")]])
+            assert.same({ "new" }, child.lua_get("_G.started()"))
         end
     )
 

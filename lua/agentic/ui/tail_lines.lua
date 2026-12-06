@@ -37,8 +37,13 @@ function TailLines:show_step(text)
     self:reposition()
 end
 
---- Remove the shown step. A no-op with no step shown.
-function TailLines:clear_step()
+--- Remove the shown step. A no-op with no step shown, or with `text` and
+--- another step shown.
+--- @param text string|nil
+function TailLines:clear_step(text)
+    if text and self._step ~= text then
+        return
+    end
     self._step = nil
     self:reposition()
 end

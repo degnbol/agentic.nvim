@@ -158,4 +158,61 @@ describe("agentic.pi.PiToolCalls", function()
             }, dir))
         end)
     end)
+
+    describe("patch_diff", function()
+        it("reads each hunk's two sides, in order", function()
+            -- pi's `generateUnifiedPatch` of a 15-line file "a".."o" without
+            -- a final newline: "c" becomes "C", "C2"; "o" becomes "O".
+            local patch =
+                "--- /x.txt\n+++ /x.txt\n@@ -1,7 +1,8 @@\n a\n b\n-c\n+C\n+C2\n d\n e\n f\n g\n@@ -11,5 +12,5 @@\n k\n l\n m\n n\n-o\n\\ No newline at end of file\n+O\n\\ No newline at end of file\n"
+            assert.same({
+                old = {
+                    "a",
+                    "b",
+                    "c",
+                    "d",
+                    "e",
+                    "f",
+                    "g",
+                    "k",
+                    "l",
+                    "m",
+                    "n",
+                    "o",
+                },
+                new = {
+                    "a",
+                    "b",
+                    "C",
+                    "C2",
+                    "d",
+                    "e",
+                    "f",
+                    "g",
+                    "k",
+                    "l",
+                    "m",
+                    "n",
+                    "O",
+                },
+            }, PiToolCalls.patch_diff(patch))
+        end)
+
+        it(
+            "keeps an empty line and a line that starts like a header",
+            function()
+                local patch =
+                    "--- /x\n+++ /x\n@@ -1,3 +1,3 @@\n \n---- a\n+++++ b\n z\n"
+                assert.same({
+                    old = { "", "--- a", "z" },
+                    new = { "", "++++ b", "z" },
+                }, PiToolCalls.patch_diff(patch))
+            end
+        )
+
+        it("is nil for a patch without a hunk", function()
+            assert.is_nil(PiToolCalls.patch_diff("--- /x\n+++ /x\n"))
+            assert.is_nil(PiToolCalls.patch_diff(""))
+        end)
+    end)
 end)

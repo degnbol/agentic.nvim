@@ -20,56 +20,43 @@ describe("Buffer lifecycle", function()
         return (pcall(child.lua_get, "1"))
     end
 
-    --- Show a chat in the current window and give its session an id and a
-    --- temporary session folder, as a session/new response would. Exposes it
-    --- as `_G.s`.
-    --- @param id string|nil The ACP and chat id. Default `sid-1`
+    --- Show a chat in the current window and answer the setup of its pi
+    --- process as `id`. Exposes it as `_G.s`.
+    --- @param id string|nil Default `sid-1`
     local function open_session(id)
-        child.cmd("Agentic")
-        child.flush()
-        child.lua(
-            [[
+        child.open_session(id or "sid-1")
+        child.lua([[
 _G.s = require("agentic.session_registry").owner_of_buf(
     vim.api.nvim_get_current_buf()
 )
-_G.s.session_id = ...
-_G.s.chat_history.chat_id = ...
-_G.s.chat_history.session_id = ...
-_G.s:_name_buffers()
 _G.chat = _G.s.widget.buf_nrs.agent
--- What ACP notifications reach.
+-- What pi's events reach.
 _G.h = _G.s:_build_handlers()
-_G.user_msg = function(text)
-    return { type = "user", text = text, timestamp = 0, provider_name = "p" }
-end
-]],
-            { id or "sid-1" }
-        )
+]])
     end
 
-    --- Add a message the way a streaming update does, `mid_turn` or not.
-    --- @param mid_turn boolean
-    local function mutate(mid_turn)
+    --- Set the agent's foreground work to running or idle.
+    --- @param running boolean
+    local function set_running(running)
         child.lua(
             [[
 _G.s._foreground = ... and "running" or "idle"
-_G.s.chat_history:add_message(_G.user_msg("hello"))
-_G.s:_history_changed(_G.s.chat_history)
+_G.s:_sync_modified()
 ]],
-            { mid_turn }
+            { running }
+        )
+    end
+
+    --- Show a prompt in the chat, so the session counts as used.
+    local function with_prompt()
+        child.lua(
+            [[_G.s.message_writer:write_user_prompt("hello", nil, nil, { text = "hello" })]]
         )
     end
 
     --- @return boolean
     local function chat_modified()
         return child.lua_get("vim.bo[_G.chat].modified")
-    end
-
-    --- @return boolean
-    local function session_file_exists()
-        return child.lua_get([[
-vim.uv.fs_stat(require("agentic.ui.chat_history").get_file_path("sid-1", _G.s._cwd)) ~= nil
-]])
     end
 
     --- @return integer
@@ -80,10 +67,12 @@ vim.uv.fs_stat(require("agentic.ui.chat_history").get_file_path("sid-1", _G.s._c
     end
 
     describe("chat modified", function()
-        it("is set by a mid-turn mutation", function()
+        it("is set while a turn runs and cleared at its end", function()
             open_session()
-            mutate(true)
+            set_running(true)
             assert.is_true(chat_modified())
+            set_running(false)
+            assert.is_false(chat_modified())
         end)
 
         it("is unchanged by a render-only write", function()
@@ -96,68 +85,21 @@ _G.s.message_writer:write_message(
             assert.is_false(chat_modified())
         end)
 
-        it(
-            "is cleared by :w when idle, which writes the session file",
-            function()
-                open_session()
-                child.lua([[
-_G.s.chat_history:add_message(_G.user_msg("hello"))
-_G.s:_sync_modified(_G.s.chat_history)
-vim.api.nvim_set_current_win(_G.s.widget:home_win())
-]])
-                assert.is_true(chat_modified())
-
-                child.cmd("write")
-
-                assert.is_false(chat_modified())
-                assert.is_true(session_file_exists())
-            end
-        )
-
         it("stays set after :w while a turn runs", function()
             open_session()
-            mutate(true)
+            set_running(true)
             child.lua([[vim.api.nvim_set_current_win(_G.s.widget:home_win())]])
 
             child.cmd("write")
 
             assert.is_true(chat_modified())
-            assert.is_true(session_file_exists())
-        end)
-
-        it("is cleared by an idle mutation, which persists at once", function()
-            open_session()
-            mutate(false)
-            assert.is_false(chat_modified())
-            assert.is_true(session_file_exists())
-        end)
-
-        it("is clean after a re-create from history", function()
-            open_session()
-            child.lua([[
-_G.s.chat_history:add_message(_G.user_msg("unsaved"))
-_G.s:_sync_modified(_G.s.chat_history)
-]])
-            assert.is_true(chat_modified())
-            child.lua([[
-local history = require("agentic.ui.chat_history"):new()
-history.messages = { _G.user_msg("restored") }
-_G.s:replace_with_history(history)
-]])
-            child.flush()
-            child.lua([[
-require("tests.mocks.pi_process_mock").last():answer_setup("sid-2")
-]])
-            child.flush()
-            assert.equal("sid-2", child.lua_get("_G.s.session_id"))
-            assert.is_false(chat_modified())
         end)
     end)
 
     describe("quitting", function()
         it(":qa refuses mid-turn", function()
             open_session()
-            mutate(true)
+            set_running(true)
 
             local result = child.lua_get([[{ pcall(vim.cmd, "qa") }]])
 
@@ -166,21 +108,19 @@ require("tests.mocks.pi_process_mock").last():answer_setup("sid-2")
             assert.is_true(child_alive())
         end)
 
-        it(":wqa mid-turn writes the history and refuses to quit", function()
+        it(":wqa mid-turn refuses to quit", function()
             open_session()
-            mutate(true)
+            set_running(true)
 
             pcall(child.cmd, "wqa")
             vim.uv.sleep(100)
 
             assert.is_true(child_alive())
-            assert.is_true(session_file_exists())
             assert.is_true(chat_modified())
         end)
 
         it(":wqa when idle quits", function()
             open_session()
-            mutate(false)
 
             pcall(child.cmd, "wqa")
             vim.uv.sleep(100)
@@ -238,7 +178,7 @@ vim.cmd("stopinsert")
             it(":q on the " .. panel .. " window keeps the session", function()
                 child.cmd("vsplit")
                 open_session()
-                mutate(false)
+                with_prompt()
                 child.lua("vim.api.nvim_set_current_win(" .. wins[panel] .. ")")
 
                 child.cmd("quit")
@@ -264,17 +204,15 @@ vim.cmd("stopinsert")
                 child.cmd("vsplit")
                 open_session()
                 child.lua([[
-_G.s.chat_history:add_message({ type = "system_message", text = "", update = false, tools_added = {}, tools_removed = {} })
-_G.s:_history_changed(_G.s.chat_history)
+_G.s.message_writer:write_message(
+    require("agentic.payloads").text_chunk("no prompt")
+)
 ]])
 
                 child.cmd("quit")
                 child.flush()
 
                 assert.equal(0, live_sessions())
-                assert.is_false(child.lua_get([[vim.uv.fs_stat(
-    require("agentic.ui.chat_history").get_file_path("sid-1", _G.s._cwd)
-) ~= nil]]))
             end
         )
 
@@ -495,7 +433,7 @@ end)
     describe(":bd on the chat", function()
         it("ends an idle session and wipes its buffers", function()
             open_session()
-            mutate(false)
+            with_prompt()
             local bufs = child.lua_get("vim.tbl_values(_G.s.widget.buf_nrs)")
 
             child.cmd("bdelete " .. child.lua_get("_G.chat"))
@@ -509,7 +447,7 @@ end)
 
         it("refuses mid-turn", function()
             open_session()
-            mutate(true)
+            set_running(true)
 
             local result =
                 child.lua_get([[{ pcall(vim.cmd, "bdelete " .. _G.chat) }]])
@@ -521,7 +459,7 @@ end)
 
         it("with ! ends a dirty session once, without E937", function()
             open_session()
-            mutate(true)
+            set_running(true)
             child.lua([[
 _G.destroys = 0
 local destroy = _G.s.destroy
@@ -543,22 +481,22 @@ end
     describe(":e!", function()
         it("re-renders the chat with live trackers and highlighting", function()
             open_session()
-            child.lua([[
-_G.s.chat_history.messages = {
-    _G.user_msg("first prompt"),
-    {
-        type = "tool_call",
-        tool_call_id = "tc-1",
-        kind = "read",
-        argument = "/tmp/file.lua",
-        status = "pending",
-    },
-}
-_G.s.chat_history.dirty = true
-vim.api.nvim_set_current_win(_G.s.widget:home_win())
-]])
+            child.lua([[vim.api.nvim_set_current_win(_G.s.widget:home_win())]])
 
             child.cmd("edit!")
+            child.flush()
+            child.lua([[
+require("tests.mocks.pi_process_mock").of("sid-1"):answer("get_entries", {
+    leafId = "a1",
+    entries = {
+        { type = "message", id = "u1", message = { role = "user", content = "first prompt" } },
+        { type = "message", id = "a1", parentId = "u1", message = { role = "assistant", content = {
+            { type = "toolCall", id = "tc-1", name = "read", arguments = { path = "/tmp/file.lua" } },
+        } } },
+    },
+})
+]])
+            child.flush()
             child.lua([[
 _G.s.message_writer:write_message_chunk({
     content = { type = "text", text = "later chunk" },
@@ -583,7 +521,6 @@ _G.s.message_writer:write_message_chunk({
                     "vim.treesitter.highlighter.active[_G.chat] ~= nil"
                 )
             )
-            assert.is_true(chat_modified())
         end)
 
         it("empties the input and re-attaches completion", function()

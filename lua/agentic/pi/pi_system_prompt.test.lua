@@ -49,6 +49,54 @@ describe("agentic.pi.PiSystemPrompt", function()
         end)
     end)
 
+    describe("system_message", function()
+        local message = {
+            role = "system",
+            content = "Host.",
+            sections = { rules = "R" },
+            toolsAdded = { { name = "read" }, { name = "bash" } },
+            toolsRemoved = { { name = "ls" } },
+        }
+
+        it(
+            "gives a leading message its preset and marks file copies",
+            function()
+                assert.same(
+                    {
+                        text = "`/s.md`\n\nR",
+                        update = false,
+                        preset = "Claude Code",
+                        tools_added = { "read", "bash" },
+                        tools_removed = { "ls" },
+                    },
+                    PiSystemPrompt.system_message(
+                        message,
+                        { "rules" },
+                        true,
+                        { { path = "/s.md", text = "Host." } },
+                        "Claude Code"
+                    )
+                )
+            end
+        )
+
+        it("gives a later message as an update without a preset", function()
+            local system = PiSystemPrompt.system_message(
+                message,
+                { "rules" },
+                false,
+                {},
+                "Claude Code"
+            )
+            assert.is_true(system.update)
+            assert.is_nil(system.preset)
+            assert.equal(
+                'Host.\n\nUpdated system prompt section "rules":\n\nR',
+                system.text
+            )
+        end)
+    end)
+
     describe("mark_files", function()
         it("replaces each file copy with its path, in order", function()
             local text = "Host.\n\nUser.\n\n<project_context>\n"

@@ -1,6 +1,5 @@
-local ChatHistory = require("agentic.ui.chat_history")
-local FileSystem = require("agentic.utils.file_system")
 local Logger = require("agentic.utils.logger")
+local PiSessions = require("agentic.pi.pi_sessions")
 local SessionResume = require("agentic.session_resume")
 
 --- @class agentic.SessionResumeFzf
@@ -8,6 +7,8 @@ local M = {}
 
 --- @class agentic.SessionResumeFzf.Opts
 --- @field scope agentic.SessionResume.Scope
+--- @field mods? vim.api.keyset.cmd_mods
+--- @field marked_id? string
 
 --- Show the fzf-lua session picker with preview and scope toggle.
 --- @param items agentic.SessionResume.PickerItem[]
@@ -47,16 +48,6 @@ function M.show(items, on_select, opts)
         fzf_cb()
     end
 
-    --- Reload items after scope change or deletion.
-    local function refresh_items()
-        local show_cwd = scope == "all"
-
-        SessionResume.list(scope, function(sessions)
-            items = SessionResume.build_items(sessions, { show_cwd = show_cwd })
-        end)
-        preview_cache = {}
-    end
-
     local previewer = fzf.shell.stringify_data(function(selected)
         if type(selected) == "table" then
             selected = selected[1]
@@ -70,22 +61,11 @@ function M.show(items, on_select, opts)
             return "Unknown session: " .. selected
         end
 
-        if preview_cache[item.chat_id] then
-            return preview_cache[item.chat_id]
+        if not preview_cache[item.id] then
+            preview_cache[item.id] =
+                table.concat(PiSessions.show(item.cwd, item.id), "\n")
         end
-
-        local data, err = FileSystem.read_json(item.file_path)
-        if err then
-            return "Failed to read session: " .. err
-        end
-        if not data or not data.messages then
-            return "Failed to parse session"
-        end
-
-        local lines = SessionResume.format_preview(data.messages)
-        local result = table.concat(lines, "\n")
-        preview_cache[item.chat_id] = result
-        return result
+        return preview_cache[item.id]
     end, {}, "{}") --[[@as string]]
 
     fzf.fzf_exec(build_content, {
@@ -106,15 +86,15 @@ function M.show(items, on_select, opts)
                     on_select(item)
                 end
             end,
-            ["ctrl-g"] = {
-                fn = function()
-                    scope = scope == "all" and "local" or "all"
-                    refresh_items()
-                end,
-                reload = true,
-                noclose = true,
-                header = make_header,
-            },
+            -- pi lists sessions asynchronously, so the picker opens again
+            -- rather than reloading in place.
+            ["ctrl-g"] = function()
+                SessionResume.show_picker({
+                    scope = scope == "all" and "local" or "all",
+                    mods = opts.mods,
+                    marked_id = opts.marked_id,
+                })
+            end,
             ["ctrl-x"] = {
                 fn = function(selected)
                     if not selected or #selected == 0 then
@@ -124,15 +104,22 @@ function M.show(items, on_select, opts)
                     if not item then
                         return
                     end
-                    local ok, err = ChatHistory.remove_file(item.file_path)
+                    if SessionResume.is_open(item.id) then
+                        Logger.notify(
+                            SessionResume.OPEN_DELETE_ERROR,
+                            vim.log.levels.ERROR
+                        )
+                        return
+                    end
+                    local ok, err = os.remove(item.path)
                     if ok then
                         for i, it in ipairs(items) do
-                            if it.chat_id == item.chat_id then
+                            if it.id == item.id then
                                 table.remove(items, i)
                                 break
                             end
                         end
-                        preview_cache[item.chat_id] = nil
+                        preview_cache[item.id] = nil
                         Logger.notify("Deleted session", vim.log.levels.INFO)
                     else
                         Logger.notify(

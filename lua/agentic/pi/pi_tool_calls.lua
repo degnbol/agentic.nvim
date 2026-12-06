@@ -194,4 +194,28 @@ function M.edit_diff(input, cwd)
     return diff
 end
 
+--- The two sides of a unified patch of one file: `old` holds the context
+--- and removed lines of every hunk, `new` the context and added lines,
+--- hunks in order. The lines between hunks are not in the patch, so neither side has
+--- them.
+--- @param patch string
+--- @return agentic.ui.MessageWriter.ToolCallDiff|nil diff Nil when the patch has no hunk
+function M.patch_diff(patch)
+    --- @type agentic.ui.MessageWriter.ToolCallDiff
+    local diff = { old = {}, new = {} }
+    local in_hunk = false
+    for _, line in ipairs(vim.split(patch, "\n", { plain = true })) do
+        local mark, text = line:sub(1, 1), line:sub(2)
+        if vim.startswith(line, "@@") then
+            in_hunk = true
+        elseif in_hunk and (mark == " " or mark == "-") then
+            table.insert(diff.old, text)
+        end
+        if in_hunk and (mark == " " or mark == "+") then
+            table.insert(diff.new, text)
+        end
+    end
+    return in_hunk and diff or nil
+end
+
 return M

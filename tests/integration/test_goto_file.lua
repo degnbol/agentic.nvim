@@ -9,7 +9,7 @@ describe("gf in the chat", function()
         child.open_session("root")
         child.lua([[
 _G.s = require("agentic.session_registry").current()
-table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
+_G.s.message_writer:write_user_prompt("hi", nil, nil, { text = "hi" })
 --- Write `lines` to a new file. Returns its resolved path, the name `:edit`
 --- gives its buffer.
 local function new_file(lines)

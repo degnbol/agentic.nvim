@@ -32,9 +32,11 @@ make validate
 ```
 Outputs one line per check (exit code + log path).
 
-## Session cache location
+## Session store
 
-Persisted chat sessions: `~/.cache/nvim/agentic/sessions/<normalized-session-cwd>_<hash>/<chat-id>.json` (the session's own cwd, not the editor's).
+The plugin stores no session: a chat is a view of one pi session, saved by
+pi (`~/.pi/agent/sessions/`). Lua reads a session through pi's RPC
+(`get_entries`) and lists sessions with `pi/session-summary.ts`.
 
 ## Chat-buffer rendering and folding
 
@@ -49,7 +51,7 @@ scroll, or cursor math must be fold-aware (`:help nvim_win_text_height()` counts
 ## Session lifecycle, cross-turn state, and header pipeline
 
 Three closely related areas — all covered by the `session-lifecycle` project skill.
-Load that skill before editing `session_manager.lua`, `chat_history.lua`, or
+Load that skill before editing `session_manager.lua`, `pi/pi_transcript.lua`, or
 `window_decoration.lua`. It documents: the session load race conditions
 and their `_loading`/`_session_epoch`/`destroyed` guards; the MessageWriter
 cross-turn flag hazards (which flags exist, where each resets); and the header

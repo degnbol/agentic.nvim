@@ -170,17 +170,4 @@ function SessionRegistry.session_for_acp_id(session_id)
     return nil
 end
 
---- The live session whose `chat_id()` is `key`, the key of a buffer name
---- (`agentic.BufferNames.Parts`).
---- @param key string
---- @return agentic.SessionManager|nil
-function SessionRegistry.session_for_key(key)
-    for _, session in pairs(SessionRegistry.by_id) do
-        if session:chat_id() == key then
-            return session
-        end
-    end
-    return nil
-end
-
 return SessionRegistry

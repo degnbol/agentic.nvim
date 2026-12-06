@@ -6,8 +6,10 @@ local PiViews = require("agentic.pi.pi_views")
 local PiDialogs = require("agentic.pi.pi_dialogs")
 local PiPermission = require("agentic.pi.pi_permission")
 local PiProcess = require("agentic.pi.pi_process")
+local PiSessions = require("agentic.pi.pi_sessions")
 local PiSystemPrompt = require("agentic.pi.pi_system_prompt")
 local PiToolCalls = require("agentic.pi.pi_tool_calls")
+local PiTranscript = require("agentic.pi.pi_transcript")
 local PiTurns = require("agentic.pi.pi_turns")
 local UsageLimit = require("agentic.usage_limit")
 
@@ -35,16 +37,12 @@ local OPTIONAL_EXTENSIONS = {
     plans = vim.fs.joinpath(PI_DIR, "dist", "plans.js"),
 }
 
---- How long `load_session` waits for the resumed process to answer.
+--- How long `load_session` and `fork` wait for the process on an existing
+--- session to answer.
 local LOAD_TIMEOUT_MS = 10000
 
---- The custom message types of notes between agents.
---- @type table<string, true>
-local NOTE_TYPES = { ["agent-message"] = true, ["agent-report"] = true }
-
---- The custom entry type in which `prompt.ts` lists the file copies in the
---- system prompt.
-local FILE_COPIES_ENTRY = "agentic-file-copies"
+--- Forks started, for the temporary key of each fork's process.
+local fork_count = 0
 
 --- The pi provider of pi-claude-bridge, which puts Claude Code's system
 --- prompt before pi's.
@@ -53,20 +51,20 @@ local CLAUDE_BRIDGE = "claude-bridge"
 --- The name of the part of the system prompt that pi-claude-bridge adds.
 local CLAUDE_CODE = "Claude Code"
 
+--- A transport error for a session with no pi process.
+--- @return agentic.AgentClient.Error
+local function no_process()
+    return {
+        code = AgentClient.ERROR_CODES.TRANSPORT_ERROR,
+        message = "No pi process for this session",
+    }
+end
+
 --- Whether the model `<provider>/<id>` runs through pi-claude-bridge.
 --- @param model string|nil
 --- @return boolean
 local function on_bridge(model)
     return model ~= nil and vim.startswith(model, CLAUDE_BRIDGE .. "/")
-end
-
---- The names of pi tools or tool references.
---- @param tools table[]|nil
---- @return string[]
-local function tool_names(tools)
-    return vim.tbl_map(function(tool)
-        return tool.name
-    end, tools or {})
 end
 
 --- A prompt sent and not yet taken in.
@@ -85,6 +83,7 @@ end
 --- One pi session and its process.
 --- @class agentic.pi.PiClient.Session
 --- @field process agentic.pi.PiProcess
+--- @field key { id: string } The key the process's events, dialogs and exit are routed by: the session id, or a temporary key until a fork's answer
 --- @field cwd string
 --- @field turns agentic.pi.PiTurns
 --- @field message_count integer Assistant messages started
@@ -92,6 +91,7 @@ end
 --- @field file_copies agentic.pi.PiSystemPrompt.FileCopy[] The file copies in the system prompt, as `prompt.ts` last listed them
 --- @field leading_prompt_due? boolean The session's first system message is still to come: the session is new
 --- @field name? string The session's name
+--- @field file? string Path of pi's session file, which pi may not have written yet
 --- @field permission_request? agentic.pi.PiPermission.Request The last request record, until its prompt comes
 
 --- The client of pi in RPC mode (`pi --mode rpc`). Every session runs its own
@@ -100,6 +100,7 @@ end
 --- @class agentic.pi.PiClient : agentic.AgentClient
 --- @field _sessions table<string, agentic.pi.PiClient.Session> By session id
 --- @field _stopping table<string, agentic.pi.PiProcess> Processes of given-up sessions until they exit, by session id
+--- @field _opening table<string, fun()[]> Loads of a session id that wait for an earlier load of it to answer, by session id
 --- @field OPTIONAL_EXTENSIONS table<string, string> The optional bundled extensions: path by name
 local PiClient = AgentClient.extend()
 PiClient.OPTIONAL_EXTENSIONS = OPTIONAL_EXTENSIONS
@@ -114,6 +115,7 @@ function PiClient:new(config, on_ready)
         agent_info = { name = "pi", version = "" },
         _sessions = {},
         _stopping = {},
+        _opening = {},
     }, self) --[[@as agentic.pi.PiClient]]
     client.usage_limit = UsageLimit:new(function()
         for _, subscriber in pairs(client.subscribers) do
@@ -245,13 +247,15 @@ local function read_setup(process, callback)
 end
 
 --- Start a pi process in `cwd`, read its session setup and record the
---- session. A failure stops the process, as does a session another process
---- already has open: two processes on one session file would both write it.
+--- session under its id, or under `key` when given. A failure stops the
+--- process, as does a key another process already has: two processes on one
+--- session file would both write it.
 --- @param cwd string
 --- @param extra_args string[]
 --- @param timeout_ms integer|nil Fail when the setup takes longer
---- @param callback fun(session_id: string|nil, setup: table|nil, err: agentic.AgentClient.Error|nil)
-function PiClient:_open(cwd, extra_args, timeout_ms, callback)
+--- @param callback fun(session_id: string|nil, setup: table|nil, err: agentic.AgentClient.Error|nil) `session_id` is the key the session is recorded under
+--- @param key string|nil A temporary key for a process whose session is open in another process, which it must not write to (`fork`)
+function PiClient:_open(cwd, extra_args, timeout_ms, callback, key)
     local config = self.provider_config
     local args = { "--mode", "rpc" }
     for _, extension in ipairs(EXTENSIONS) do
@@ -285,8 +289,10 @@ function PiClient:_open(cwd, extra_args, timeout_ms, callback)
     vim.list_extend(args, config.args or {})
     vim.list_extend(args, extra_args)
 
-    --- @type string|nil
-    local session_id
+    -- A cell, not a local: a fork's process moves from its temporary key to
+    -- the fork's id (`_rekey`).
+    --- @type { id: string|nil }
+    local routed = {}
     local finished = false
     --- @type table<string, true>
     local shown_notices = {}
@@ -298,16 +304,16 @@ function PiClient:_open(cwd, extra_args, timeout_ms, callback)
         env = config.env or {},
         cwd = cwd,
         on_event = function(event, line)
-            if session_id then
-                self:_on_event(session_id, process, event, line)
+            if routed.id then
+                self:_on_event(routed.id, process, event, line)
             end
         end,
         on_ui_request = function(request)
-            self:_on_ui_request(session_id, process, request, shown_notices)
+            self:_on_ui_request(routed.id, process, request, shown_notices)
         end,
         on_exit = function()
-            if session_id then
-                self:_on_process_exit(session_id, process)
+            if routed.id then
+                self:_on_process_exit(routed.id, process)
             end
         end,
     })
@@ -351,10 +357,11 @@ function PiClient:_open(cwd, extra_args, timeout_ms, callback)
             })
             return
         end
-        if self._sessions[opened_id] then
+        local session_id = key or opened_id
+        if self._sessions[session_id] then
             fail({
                 code = AgentClient.ERROR_CODES.INTERNAL_ERROR,
-                message = "pi session " .. opened_id .. " is already open",
+                message = "pi session " .. session_id .. " is already open",
             })
             return
         end
@@ -362,15 +369,17 @@ function PiClient:_open(cwd, extra_args, timeout_ms, callback)
             return
         end
         finished = true
-        session_id = opened_id
+        routed.id = session_id
         self._sessions[session_id] = {
             process = process,
+            key = routed --[[@as { id: string }]],
             cwd = cwd,
             turns = PiTurns:new(),
             message_count = 0,
             options = setup.options,
             file_copies = {},
             name = setup.state.sessionName,
+            file = setup.state.sessionFile,
         }
         callback(session_id, setup, nil)
     end)
@@ -395,8 +404,8 @@ function PiClient:_finish_setup(session_id, setup, callback)
     --- @type agentic.AvailableCommand[]
     local commands = {}
     for _, command in ipairs(setup.commands) do
-        -- The host's own channel to the agent, not a command for the user.
-        if command.name ~= PiAgents.NOTE_COMMAND then
+        -- The host's own channels to the agent, not commands for the user.
+        if not PiAgents.HOST_COMMANDS[command.name] then
             table.insert(commands, {
                 name = command.name,
                 description = command.description or "",
@@ -421,6 +430,7 @@ function PiClient:create_session(cwd, handlers, callback, opts)
         { "--thinking", opts.thinking },
         { "--agent-parent", opts.parent_session_id },
         { "--name", opts.name },
+        { "--session-id", opts.session_id },
     }) do
         if pair[2] then
             vim.list_extend(extra_args, pair)
@@ -443,50 +453,224 @@ function PiClient:create_session(cwd, handlers, callback, opts)
 end
 
 --- Resume `session_id` in a new pi process. pi does not replay the session's
---- messages.
+--- messages. A load of an id that another load still opens starts after
+--- that load has answered.
 --- @param session_id string
 --- @param cwd string
---- @param _mcp_servers table[]|nil
+--- @param opts agentic.AgentClient.LoadOpts
 --- @param handlers agentic.AgentClient.ClientHandlers
 --- @param callback fun(result: table|nil, err: agentic.AgentClient.Error|nil)
-function PiClient:load_session(
-    session_id,
-    cwd,
-    _mcp_servers,
-    handlers,
-    callback
-)
+function PiClient:load_session(session_id, cwd, opts, handlers, callback)
+    local args = { "--session", session_id }
+    if opts.parent_session_id then
+        vim.list_extend(args, { "--agent-parent", opts.parent_session_id })
+    end
+
+    --- @param result table|nil
+    --- @param err agentic.AgentClient.Error|nil
+    local function answer(result, err)
+        callback(result, err)
+        local waiting = self._opening[session_id] or {}
+        self._opening[session_id] = nil
+        for _, load in ipairs(waiting) do
+            load()
+        end
+    end
+
     local function start()
+        self._opening[session_id] = {}
         self.subscribers[session_id] = handlers
         -- pi waits on stdin when the id matches only another directory's
         -- session, so a load that gets no answer fails.
-        self:_open(
-            cwd,
-            { "--session", session_id },
-            LOAD_TIMEOUT_MS,
-            function(opened_id, setup, err)
-                if not opened_id then
-                    if
-                        not self._sessions[session_id]
-                        and self.subscribers[session_id] == handlers
-                    then
-                        self.subscribers[session_id] = nil
-                    end
-                    callback(nil, err)
-                    return
+        self:_open(cwd, args, LOAD_TIMEOUT_MS, function(opened_id, setup, err)
+            if not opened_id then
+                if
+                    not self._sessions[session_id]
+                    and self.subscribers[session_id] == handlers
+                then
+                    self.subscribers[session_id] = nil
                 end
-                self:_finish_setup(opened_id, setup --[[@as table]], callback)
+                answer(nil, err)
+                return
             end
-        )
+            self:_finish_setup(opened_id, setup --[[@as table]], answer)
+        end)
     end
 
-    -- Two processes on one session file would both write it.
-    local stopping = self._stopping[session_id]
-    if stopping then
-        stopping:stop(start)
-    else
-        start()
+    -- Two processes on one session file would both write it: wait for the
+    -- earlier load, which its caller may then give up, and for a given-up
+    -- process to exit.
+    local function begin()
+        local stopping = self._stopping[session_id]
+        if stopping then
+            stopping:stop(start)
+        else
+            start()
+        end
     end
+    local opening = self._opening[session_id]
+    if opening then
+        table.insert(opening, begin)
+    else
+        begin()
+    end
+end
+
+--- @param session_id string
+--- @param since string|nil
+--- @param callback fun(entries: table[]|nil, leaf_id: string|nil, line: string|nil, err: agentic.AgentClient.Error|nil)
+function PiClient:get_entries(session_id, since, callback)
+    local session = self._sessions[session_id]
+    if not session then
+        vim.schedule(function()
+            callback(nil, nil, nil, no_process())
+        end)
+        return
+    end
+    session.process:request(
+        { type = "get_entries", since = since },
+        function(data, err, line)
+            if not data then
+                callback(nil, nil, nil, err)
+                return
+            end
+            callback(data.entries or {}, Json.present(data.leafId), line, nil)
+        end
+    )
+end
+
+--- @param session_id string
+--- @param cwd string
+--- @param callback fun(parent_id: string|nil, err: agentic.AgentClient.Error|nil)
+function PiClient:get_parent_session(session_id, cwd, callback)
+    PiSessions.parent(cwd, session_id, function(parent_id, err)
+        callback(parent_id, err and {
+            code = AgentClient.ERROR_CODES.INTERNAL_ERROR,
+            message = err,
+        })
+    end)
+end
+
+--- Move the session recorded under `from` to `to`, with its subscriber and
+--- the routing of its process.
+--- @param from string
+--- @param to string
+function PiClient:_rekey(from, to)
+    local session = self._sessions[from]
+    self._sessions[from] = nil
+    self._sessions[to] = session
+    session.key.id = to
+    self.subscribers[to] = self.subscribers[from]
+    self.subscribers[from] = nil
+end
+
+--- @param source_id string
+--- @param cwd string
+--- @param entry_id string
+--- @param adopt fun(fork_id: string): agentic.AgentClient.ClientHandlers
+--- @param callback fun(fork_id: string|nil, result: agentic.SessionCreationResponse|nil, text: string|nil, err: agentic.AgentClient.Error|nil)
+function PiClient:fork(source_id, cwd, entry_id, adopt, callback)
+    -- A new pi process opens `source_id` (`--session`), which pi does not
+    -- write at open, and pi's `fork` moves that process to a new session
+    -- file. Until pi answers, the process runs under a temporary key. pi
+    -- reloads its extensions at the fork, so the setup is read again. The
+    -- fork's first system message is the whole prompt only when its branch
+    -- holds none.
+    fork_count = fork_count + 1
+    local key = "fork-" .. fork_count
+    local args = { "--session", source_id }
+
+    self:_open(cwd, args, LOAD_TIMEOUT_MS, function(opened, _, open_err)
+        if not opened then
+            callback(nil, nil, nil, open_err)
+            return
+        end
+        local session = self._sessions[key]
+        local process = session.process
+        --- Whether the session is still the fork's, under `id`.
+        --- @param id string
+        local function current(id)
+            return self._sessions[id] == session
+        end
+        --- @param id string
+        --- @param err agentic.AgentClient.Error|nil
+        local function fail(id, err)
+            self:unsubscribe(id)
+            callback(id ~= key and id or nil, nil, nil, err)
+        end
+
+        process:request(
+            { type = "fork", entryId = entry_id },
+            function(forked, fork_err)
+                if not current(key) then
+                    return
+                end
+                if not forked or forked.cancelled then
+                    fail(key, fork_err or {
+                        code = AgentClient.ERROR_CODES.INTERNAL_ERROR,
+                        message = "an extension cancelled the fork",
+                    })
+                    return
+                end
+                read_setup(process, function(setup, setup_err)
+                    if not current(key) then
+                        return
+                    end
+                    if not setup then
+                        fail(key, setup_err)
+                        return
+                    end
+                    local fork_id = setup.state.sessionId
+                    if self._sessions[fork_id] then
+                        fail(key, {
+                            code = AgentClient.ERROR_CODES.INTERNAL_ERROR,
+                            message = "pi session "
+                                .. fork_id
+                                .. " is already open",
+                        })
+                        return
+                    end
+                    self:_rekey(key, fork_id)
+                    self.subscribers[fork_id] = adopt(fork_id)
+                    session.options = setup.options
+                    session.name = setup.state.sessionName
+                    session.file = setup.state.sessionFile
+                    self:get_entries(
+                        fork_id,
+                        nil,
+                        function(entries, leaf_id, _, entries_err)
+                            if not current(fork_id) then
+                                return
+                            end
+                            if not entries then
+                                fail(fork_id, entries_err)
+                                return
+                            end
+                            local prompted = vim.iter(
+                                PiTranscript.branch(entries, leaf_id)
+                            ):any(function(entry)
+                                return entry.type == "message"
+                                    and entry.message.role == "system"
+                            end)
+                            session.leading_prompt_due = not prompted or nil
+                            self:_finish_setup(
+                                fork_id,
+                                setup --[[@as table]],
+                                function(result)
+                                    callback(
+                                        fork_id,
+                                        result --[[@as agentic.SessionCreationResponse]],
+                                        forked.text,
+                                        nil
+                                    )
+                                end
+                            )
+                        end
+                    )
+                end)
+            end
+        )
+    end, key)
 end
 
 --- The text of a prompt and its images, in pi's `prompt` shape.
@@ -602,10 +786,7 @@ function PiClient:send_command(session_id, text, callback)
     local session = self._sessions[session_id]
     if not session then
         vim.schedule(function()
-            callback({
-                code = AgentClient.ERROR_CODES.TRANSPORT_ERROR,
-                message = "No pi process for this session",
-            })
+            callback(no_process())
         end)
         return
     end
@@ -636,10 +817,7 @@ function PiClient:compact(session_id, instructions)
             subscriber.on_turn_state({
                 state = "idle",
                 stop_reason = "error",
-                error = {
-                    code = AgentClient.ERROR_CODES.TRANSPORT_ERROR,
-                    message = "No pi process for this session",
-                },
+                error = no_process(),
             })
         end)
         return
@@ -660,6 +838,13 @@ function PiClient:compact(session_id, instructions)
     )
 end
 
+--- @param session_id string
+--- @return string|nil path Nil without a pi process for the session
+function PiClient:session_file(session_id)
+    local session = self._sessions[session_id]
+    return session and session.file
+end
+
 --- The session's name, as pi last reported it.
 --- @param session_id string
 --- @return string|nil name Nil when the session has no name or no pi process
@@ -678,10 +863,7 @@ function PiClient:set_session_name(session_id, name, callback)
     local session = self._sessions[session_id]
     if not session then
         vim.schedule(function()
-            callback({
-                code = AgentClient.ERROR_CODES.TRANSPORT_ERROR,
-                message = "No pi process for this session",
-            })
+            callback(no_process())
         end)
         return
     end
@@ -704,7 +886,7 @@ function PiClient:_apply_signals(session_id, session, signals)
         if signal.taken then
             local entry = signal.taken --[[@as agentic.pi.PiClient.Prompt]]
             if subscriber.on_prompt_taken then
-                subscriber.on_prompt_taken()
+                subscriber.on_prompt_taken(signal.entry == true)
             end
             settle(entry, entry.data or {}, nil)
         else
@@ -770,22 +952,13 @@ end
 --- @param line string The JSON line of the `message_end` event of `message`
 --- @return agentic.SystemMessage
 local function system_message(session, message, line)
-    local keys = Json.object_keys(line, { "message", "sections" }) or {}
-    local leading = session.leading_prompt_due == true
-    --- @type agentic.SystemMessage
-    local system = {
-        text = PiSystemPrompt.mark_files(
-            PiSystemPrompt.text(message, keys, leading),
-            session.file_copies
-        ),
-        update = not leading,
-        tools_added = tool_names(message.toolsAdded),
-        tools_removed = tool_names(message.toolsRemoved),
-    }
-    if leading then
-        system.preset = PiClient:system_prompt_preset(session.options.model)
-    end
-    return system
+    return PiSystemPrompt.system_message(
+        message,
+        Json.object_keys(line, { "message", "sections" }) or {},
+        session.leading_prompt_due == true,
+        session.file_copies,
+        PiClient:system_prompt_preset(session.options.model)
+    )
 end
 
 --- Send a pi session event to the subscriber's handler for it. Events from a replaced process are dropped.
@@ -838,7 +1011,7 @@ function PiClient:_on_event(session_id, process, event, line)
         subscriber.on_tool_call_update(PiToolCalls.from_end(event))
     elseif
         event.type == "entry_appended"
-        and event.entry.customType == FILE_COPIES_ENTRY
+        and event.entry.customType == PiSystemPrompt.FILE_COPIES_ENTRY
     then
         session.file_copies = event.entry.data.files
     elseif
@@ -866,7 +1039,7 @@ function PiClient:_on_event(session_id, process, event, line)
     elseif
         event.type == "message_end"
         and event.message.role == "custom"
-        and NOTE_TYPES[event.message.customType]
+        and PiAgents.NOTE_TYPES[event.message.customType]
     then
         if subscriber.on_agent_note then
             local details = event.message.details or {}
@@ -1118,10 +1291,7 @@ function PiClient:set_config_option(session_id, config_id, value, callback)
     local session = self._sessions[session_id]
     if not session then
         vim.schedule(function()
-            callback(nil, {
-                code = AgentClient.ERROR_CODES.TRANSPORT_ERROR,
-                message = "No pi process for this session",
-            })
+            callback(nil, no_process())
         end)
         return
     end

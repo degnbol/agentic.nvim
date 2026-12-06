@@ -70,7 +70,6 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 - [BUG-header-defaults-missing-panels.md](notes/BUG-header-defaults-missing-panels.md): panels missing from the `headers` defaults get a winbar
 - [BUG-no-reply-after-auto-continue.md](notes/BUG-no-reply-after-auto-continue.md): no reply shown after auto-continue
 - [BUG-partial-send-char-range.md](notes/BUG-partial-send-char-range.md): a charwise partial send cuts or drops the last char — draft
-- [BUG-path-b-replay-empty-argument.md](notes/BUG-path-b-replay-empty-argument.md): Path B replays tool calls with an empty argument
 - [BUG-project-root-from-process-cwd.md](notes/BUG-project-root-from-process-cwd.md): project root comes from the process cwd, not the session's cwd
 - [BUG-streamed-code-lines-get-hard-wrapped.md](notes/BUG-streamed-code-lines-get-hard-wrapped.md): a long code line inside a streamed prose fence is hard-wrapped into two
 - [BUG-table-punctuation-highlight.md](notes/BUG-table-punctuation-highlight.md): punctuation highlight lands on random cells of markdown tables

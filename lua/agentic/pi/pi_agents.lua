@@ -10,6 +10,23 @@ M.TITLE_PREFIX = "agentic-agent:"
 --- The extension command that takes a note.
 M.NOTE_COMMAND = "agent-message"
 
+--- The extension command that marks the next prompt as written by an agent:
+--- it adds an `agentic-prompt-author` entry and starts no turn.
+M.AUTHOR_COMMAND = "agent-author"
+
+--- The extension commands that are the host's channels to the agent, not
+--- commands for the user.
+--- @type table<string, true>
+M.HOST_COMMANDS = { [M.NOTE_COMMAND] = true, [M.AUTHOR_COMMAND] = true }
+
+--- The custom message types of notes between agents (`pi/agents.ts`).
+--- @type table<string, true>
+M.NOTE_TYPES = { ["agent-message"] = true, ["agent-report"] = true }
+
+--- The custom entry type that `AUTHOR_COMMAND` adds: it names the author of
+--- the user entry after it (`pi/agents/prompt-author.ts`).
+M.PROMPT_AUTHOR_ENTRY = "agentic-prompt-author"
+
 --- An operation on agents.
 --- - `spawn`: start a new agent on `prompt`
 --- - `send`: send `text` to the agent with pi session id `to`
@@ -74,13 +91,21 @@ function M.to_response(reply, err)
     return { value = vim.json.encode(value) }
 end
 
---- A short form of a pi session id for display: its last 8 characters. pi
---- session ids are UUIDv7, whose first 12 hex digits are a millisecond
---- timestamp, so their starts collide for agents spawned close in time.
+--- A short form of a pi session id for display: its last 8 characters, the
+--- whole of an id this plugin draws. An id pi draws, as for a fork, is a
+--- UUIDv7, whose first 12 hex digits are a millisecond timestamp, so the
+--- starts of ids made close in time collide.
 --- @param id string A pi session id
 --- @return string short_id
 function M.short_id(id)
     return id:sub(-8)
+end
+
+--- The word for the kind of a note: `Report` or `Message`.
+--- @param note agentic.pi.PiAgents.Note
+--- @return string kind
+function M.note_kind(note)
+    return note.customType == "agent-report" and "Report" or "Message"
 end
 
 --- The prompt text that runs the note command with `note`.

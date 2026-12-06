@@ -99,31 +99,104 @@ local function members(text, i)
     return found
 end
 
+--- The index of the `n`-th element of the array opening at `i`.
+--- @param text string Valid JSON
+--- @param i integer The index of the opening bracket
+--- @param n integer 1-based
+--- @return integer|nil value Nil when the array has fewer elements
+local function element(text, i, n)
+    local j = skip_space(text, i + 1)
+    for _ = 2, n do
+        if not j or text:sub(j, j) == "]" then
+            return nil
+        end
+        local next_char = skip_space(text, assert(value_end(text, j)) + 1)
+        if not next_char or text:sub(next_char, next_char) ~= "," then
+            return nil
+        end
+        j = skip_space(text, next_char + 1)
+    end
+    if not j or text:sub(j, j) == "]" then
+        return nil
+    end
+    return j
+end
+
+--- The index of the value `step` names in the object or array at `i`.
+--- @param text string Valid JSON
+--- @param i integer The index of the value's container
+--- @param step string|integer A key of an object, or a 1-based index into an array
+--- @return integer|nil value Nil when the container has no such value
+local function child(text, i, step)
+    local open = text:sub(i, i)
+    if type(step) == "number" then
+        return open == "[" and element(text, i, step) or nil
+    end
+    if open ~= "{" then
+        return nil
+    end
+    local value
+    for _, member in ipairs(members(text, i)) do
+        if member.key == step then
+            value = member.value
+        end
+    end
+    return value
+end
+
+--- The index of the value `path` names.
+--- @param text string Valid JSON
+--- @param path (string|integer)[]
+--- @param from integer|nil The index of the value `path` starts at; the top-level value when nil
+--- @return integer|nil value Nil when `path` names no value
+local function find(text, path, from)
+    local i = from or skip_space(text, 1)
+    for _, step in ipairs(path) do
+        if not i then
+            return nil
+        end
+        i = child(text, i --[[@as integer]], step)
+    end
+    return i
+end
+
 --- The keys of an object in JSON text, in the order the text has them,
 --- which a decoded Lua table does not keep.
 --- @param text string Valid JSON
---- @param path string[] Keys from the top-level object to the object
+--- @param path (string|integer)[] To the object: a key of an object, or a 1-based index into an array
+--- @param from integer|nil The index of the value `path` starts at (see `elements`); the top-level value when nil
 --- @return string[]|nil keys Nil when `path` names no object
-function M.object_keys(text, path)
-    local i = skip_space(text, 1)
-    for _, key in ipairs(path) do
-        if not i or text:sub(i, i) ~= "{" then
-            return nil
-        end
-        local value
-        for _, member in ipairs(members(text, i)) do
-            if member.key == key then
-                value = member.value
-            end
-        end
-        i = value
-    end
+function M.object_keys(text, path, from)
+    local i = find(text, path, from)
     if not i or text:sub(i, i) ~= "{" then
         return nil
     end
     return vim.tbl_map(function(member)
         return member.key
     end, members(text, i))
+end
+
+--- The index of each element of an array in JSON text, in one pass, for
+--- `object_keys` to start at.
+--- @param text string Valid JSON
+--- @param path (string|integer)[] From the top-level value to the array
+--- @return integer[]|nil indexes Nil when `path` names no array
+function M.elements(text, path)
+    local i = find(text, path)
+    if not i or text:sub(i, i) ~= "[" then
+        return nil
+    end
+    local found = {}
+    local j = skip_space(text, i + 1)
+    while j and text:sub(j, j) ~= "]" do
+        table.insert(found, j)
+        local next_char = skip_space(text, assert(value_end(text, j)) + 1)
+        if not next_char or text:sub(next_char, next_char) ~= "," then
+            break
+        end
+        j = skip_space(text, next_char + 1)
+    end
+    return found
 end
 
 return M

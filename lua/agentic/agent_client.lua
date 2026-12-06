@@ -64,6 +64,10 @@ end
 --- @field thinking? string The thinking level, as the `thought_level` config option's value
 --- @field parent_session_id? string The session id of the parent agent
 --- @field name? string The session's name
+--- @field session_id? string The id the new session gets. Else the agent picks one
+
+--- @class agentic.AgentClient.LoadOpts
+--- @field parent_session_id? string The session id of the parent agent, for a child agent's session
 
 --- Start a session in `cwd` and subscribe `handlers` to it.
 --- @param _cwd string Working directory of the session
@@ -78,17 +82,47 @@ end
 --- it. A failure unsubscribes them.
 --- @param _session_id string
 --- @param _cwd string
---- @param _mcp_servers table[]|nil
+--- @param _opts agentic.AgentClient.LoadOpts
 --- @param _handlers agentic.AgentClient.ClientHandlers
 --- @param _callback fun(result: table|nil, err: agentic.AgentClient.Error|nil)
 function AgentClient:load_session(
     _session_id,
     _cwd,
-    _mcp_servers,
+    _opts,
     _handlers,
     _callback
 )
     not_implemented("load_session")
+end
+
+--- Read the entries of the session `session_id` in append order, all
+--- branches, without the session header.
+--- @param _session_id string
+--- @param _since string|nil Only the entries after the entry with this id
+--- @param _callback fun(entries: table[]|nil, leaf_id: string|nil, line: string|nil, err: agentic.AgentClient.Error|nil) `leaf_id` is the current leaf. `line` is the answer's JSON text, which keeps the key order of its objects
+function AgentClient:get_entries(_session_id, _since, _callback)
+    not_implemented("get_entries")
+end
+
+--- The session id of the session that `session_id` was forked from.
+--- @param _session_id string
+--- @param _cwd string Working directory of the session
+--- @param _callback fun(parent_id: string|nil, err: agentic.AgentClient.Error|nil) Nil `parent_id` without a parent
+function AgentClient:get_parent_session(_session_id, _cwd, _callback)
+    not_implemented("get_parent_session")
+end
+
+--- Open a new session that holds the conversation of `source_id` before
+--- the user entry `entry_id`. Once the fork has its id, and before
+--- `_callback`, `_adopt` gives the handlers to subscribe to it. The source
+--- session and its subscriber are not touched.
+--- @param _source_id string
+--- @param _cwd string
+--- @param _entry_id string The id of a user entry on the source's active branch
+--- @param _adopt fun(fork_id: string): agentic.AgentClient.ClientHandlers
+--- @param _callback fun(fork_id: string|nil, result: agentic.SessionCreationResponse|nil, text: string|nil, err: agentic.AgentClient.Error|nil) `text` is the text of the user entry the fork leaves out. A `fork_id` with an error: the fork was adopted, then failed
+function AgentClient:fork(_source_id, _cwd, _entry_id, _adopt, _callback)
+    not_implemented("fork")
 end
 
 --- When a prompt sent while the agent runs reaches it.
@@ -211,7 +245,7 @@ end
 --- @field on_disconnect? fun(): nil The provider process died or failed
 --- @field on_usage_lifted? fun(): nil The provider account's usage limit lifted
 --- @field on_turn_state? fun(state: agentic.AgentClient.TurnState): nil The root session's foreground work changed state
---- @field on_prompt_taken? fun(): nil The agent took in the oldest prompt sent to the root session and not yet taken
+--- @field on_prompt_taken? fun(entry_backed: boolean): nil The agent took in the oldest prompt sent to the root session and not yet taken. `entry_backed`: the session holds a user entry for it, which a prompt an extension command handled does not have
 --- @field on_agent_note? fun(note: agentic.pi.PiAgents.Note): nil The agent took in a note from another agent
 --- @field on_agent_request? fun(op: agentic.pi.PiAgents.Op, respond: fun(reply: table|nil, err: string|nil)): nil The agent asks to spawn, message or stop an agent; `respond` answers it once, with `{ id? }` or the error
 --- @field on_system_message? fun(message: agentic.SystemMessage): nil The model got its system prompt, a change to it, or a change of tools
@@ -244,6 +278,13 @@ AgentClient.ERROR_CODES = {
 --- @param _session_id string
 --- @return string|nil name Nil when the provider has none for the session
 function AgentClient:name(_session_id)
+    return nil
+end
+
+--- Path of the file the provider saves the session in.
+--- @param _session_id string
+--- @return string|nil path Nil when the client knows none
+function AgentClient:session_file(_session_id)
     return nil
 end
 

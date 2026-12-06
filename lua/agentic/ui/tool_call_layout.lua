@@ -707,13 +707,6 @@ local BODIES = {
         return { section }
     end,
 
-    -- The result repeats the command; the stopped job's output is what is
-    -- left to read.
-    taskstop = function(call)
-        local path = call.block.stopped_job_output_file
-        return path and { path_row(path, call.cwd) } or {}
-    end,
-
     fetch = sidecar_body,
     websearch = sidecar_body,
     subagent = sidecar_body,

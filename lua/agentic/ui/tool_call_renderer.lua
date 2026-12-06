@@ -364,17 +364,13 @@ local function footer_note(block, run_clocks)
     return table.concat(parts, " · ")
 end
 
---- The word a tool call's status footer shows: `stopped` when the call
---- completed and another call stopped its background job, `background` while
---- its output is followed, else `CanonicalToolCall.status_word`. The status
+--- The word a tool call's status footer shows: `background` while its
+--- output is followed, else `CanonicalToolCall.status_word`. The status
 --- itself stays the provider's, so a running background command is not taken
 --- for an unresolved call.
 --- @param block agentic.ui.MessageWriter.ToolCallBlock
 --- @return string|nil
 local function footer_status(block)
-    if block.stopped_by and block.status == "completed" then
-        return "stopped"
-    end
     return block.output_live and "background"
         or CanonicalToolCall.status_word(block)
 end

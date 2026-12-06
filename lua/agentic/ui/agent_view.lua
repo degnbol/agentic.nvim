@@ -1,7 +1,6 @@
 local Payloads = require("agentic.payloads")
 local CanonicalToolCall = require("agentic.canonical_tool_call")
 local ChatBuffer = require("agentic.ui.chat_buffer")
-local ChatHistory = require("agentic.ui.chat_history")
 local MessageWriter = require("agentic.ui.message_writer")
 local ResponseBoundary = require("agentic.response_boundary")
 local TailLines = require("agentic.ui.tail_lines")
@@ -57,29 +56,24 @@ function AgentView:announce_model(options, model_id, fallback)
     self.writer:write_message(Payloads.text_chunk(lines))
 end
 
---- Write a new tool call's block and record it in `history`.
---- @param history agentic.ui.ChatHistory
+--- Write a new tool call's block.
 --- @param call agentic.ui.MessageWriter.ToolCallBlock
 --- @return agentic.ui.MessageWriter.ToolCallBlock written The normalised block, pending when `call` has no status
-function AgentView:write_tool_call(history, call)
+function AgentView:write_tool_call(call)
     local written = CanonicalToolCall.normalise(call, call.kind)
     -- ACP leaves `status` optional on a new call, defaulting to pending
     -- (https://agentclientprotocol.com/protocol/v2/tool-calls#status).
     written.status = written.status or "pending"
     self.writer:write_tool_call_block(written)
     self.tail_lines:reposition()
-
-    history:add_message(ChatHistory.tool_call_record(written))
     return written
 end
 
---- Apply an update to its call's block and record it in `history`. An update
---- without a kind is normalised as the block's kind. A block keeps its first
---- rejection line.
---- @param history agentic.ui.ChatHistory
+--- Apply an update to its call's block. An update without a kind is
+--- normalised as the block's kind. A block keeps its first rejection line.
 --- @param update agentic.ui.MessageWriter.ToolCallBase
 --- @return agentic.ui.MessageWriter.ToolCallBase applied The normalised update
-function AgentView:update_tool_call(history, update)
+function AgentView:update_tool_call(update)
     local existing = self.writer.tool_call_blocks[update.tool_call_id]
     local applied = CanonicalToolCall.normalise(
         update,
@@ -91,43 +85,7 @@ function AgentView:update_tool_call(history, update)
     end
     self.writer:update_tool_call_block(applied)
     self.tail_lines:reposition()
-    history:update_tool_call(
-        applied.tool_call_id,
-        ChatHistory.tool_call_record(applied)
-    )
     return applied
-end
-
---- Show what decided a tool call's permission on its block and in `history`.
---- @param history agentic.ui.ChatHistory
---- @param tool_call_id string
---- @param causes agentic.PermissionCause[]
---- @return boolean changed False when the call has no block or already shows `causes`
-function AgentView:show_causes(history, tool_call_id, causes)
-    local tracker = self.writer.tool_call_blocks[tool_call_id]
-    if not tracker or vim.deep_equal(tracker.causes, causes) then
-        return false
-    end
-    AgentView.merge_tool_call_fields(
-        self.writer,
-        history,
-        { tool_call_id = tool_call_id, causes = causes }
-    )
-    return true
-end
-
---- Merge `fields` into a tool call's history record, and into its block when
---- `writer` tracks it. Does not persist the history.
---- @param writer agentic.ui.MessageWriter|nil
---- @param history agentic.ui.ChatHistory
---- @param fields { tool_call_id: string } `ToolCallBase` fields. Fields left out keep their values.
-function AgentView.merge_tool_call_fields(writer, history, fields)
-    local update = fields --[[@as agentic.ui.MessageWriter.ToolCallBase]]
-    local id = update.tool_call_id
-    if writer and writer.tool_call_blocks[id] then
-        writer:update_tool_call_block(update)
-    end
-    history:update_tool_call(id, ChatHistory.tool_call_record(update))
 end
 
 return AgentView

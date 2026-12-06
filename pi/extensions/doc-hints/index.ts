@@ -105,7 +105,9 @@ export default function (pi: ExtensionAPI) {
     const triggers = table(ctx);
     if (!triggers) return;
     const hits = unseen(ctx, matchCwd(triggers, ctx.cwd));
-    if (hits.length) pi.sendMessage(await hintMessage(hits));
+    // nextTurn holds the hint until the next prompt, so opening a session
+    // writes nothing to its file; an idle sendMessage appends at once.
+    if (hits.length) pi.sendMessage(await hintMessage(hits), { deliverAs: "nextTurn" });
   });
 
   pi.on("input", async (event, ctx) => {

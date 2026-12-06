@@ -118,11 +118,10 @@ dispatch layer to receive.
 Anything at the MessageWriter / dispatch / ACPClient layer is a dead
 end. The two approaches that can actually recover:
 
-1. **New ACP session on a usage limit.** Implemented as
-   `renew_session` (`session_recovery.lua`): on a usage-limit error it
-   closes the session and re-creates it from history on the same
-   subprocess. The bridge keeps one SDK query per ACP session, so the new
-   session gets a fresh query; sibling sessions are untouched.
+1. **New ACP session on a usage limit.** Was implemented as
+   `renew_session`, which closed the session and re-created it from the
+   chat's saved history. Removed with the chat history: pi needs no new
+   session after a usage limit.
 2. **Report upstream and wait for a fix.** The root cause belongs in
    claude-agent-acp / claude-agent-sdk / the `claude` CLI. A minimal
    repro against `agentclientprotocol/claude-agent-acp` referencing

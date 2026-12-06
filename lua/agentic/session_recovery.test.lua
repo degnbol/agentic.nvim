@@ -6,151 +6,11 @@ local Recovery = require("agentic.session_recovery")
 local SessionManager = require("agentic.session_manager")
 
 describe("agentic.session_recovery", function()
-    describe("session renewal", function()
-        --- `on_closed` of each `close_session`, by session id.
-        --- @type table<string, fun()>
-        local close_answers
-        --- A client shared by the sessions.
-        local client
-
-        before_each(function()
-            close_answers = {}
-            client = {
-                stop = spy.new(function() end),
-                close_session = spy.new(function(_self, session_id, on_closed)
-                    close_answers[session_id] = on_closed
-                end),
-            }
-        end)
-
-        --- A session on `agent` holding agent session `session_id`.
-        --- @param id integer `SessionManager.id`
-        --- @param session_id string|nil
-        --- @param agent table|nil Default the shared client
-        --- @return agentic.SessionManager
-        local function make_session(id, session_id, agent)
-            local session = {
-                id = id,
-                session_id = session_id,
-                destroyed = false,
-                _session_epoch = 0,
-                agent = agent or client,
-                chat_history = {
-                    chat_id = session_id,
-                    session_id = session_id,
-                    timestamp = 1,
-                    messages = { { type = "user", text = "hi" } },
-                },
-                cancel_permission_requests = spy.new(function() end),
-                todo_list = { clear = function() end },
-                config_options = {
-                    current_model_id = function()
-                        return "live"
-                    end,
-                },
-                _reapply_model = function() end,
-                new_session = spy.new(function(self, opts)
-                    self._session_epoch = self._session_epoch + 1
-                    if opts.on_created then
-                        opts.on_created()
-                    end
-                end),
-            } --[[@as agentic.SessionManager]]
-            return session
-        end
-
-        describe("renew_session", function()
-            it("reapplies the model that ran before the renewal", function()
-                local session = make_session(1, "old")
-                local order = {}
-                session._reapply_model = function(_, model_id)
-                    table.insert(order, "reapply " .. model_id)
-                end
-
-                Recovery.renew_session(session, function()
-                    table.insert(order, "on_created")
-                end)
-                -- The new session's options hold no model yet when it is created.
-                session.config_options.current_model_id = function() end
-                close_answers.old()
-
-                assert.same({ "reapply live", "on_created" }, order)
-            end)
-
-            it("creates the new session after the old one closes", function()
-                local session = make_session(1, "old")
-                session._name = "named"
-                local history = session.chat_history
-                local created = spy.new(function() end)
-
-                Recovery.renew_session(session, created)
-                session._name = nil
-
-                assert.equal(client, session.agent)
-                assert.is_nil(session.session_id)
-                assert.spy(session.cancel_permission_requests).was.called(1)
-                assert.equal("old", client.close_session.calls[1][2])
-                assert.spy(session.new_session).was.called(0)
-
-                close_answers.old()
-
-                local opts = session.new_session.calls[1][2]
-                assert.equal(history, opts.history)
-                assert.equal("named", opts.name)
-                assert.is_true(opts.quiet_welcome)
-                assert.spy(created).was.called(1)
-            end)
-
-            it("creates nothing for a session destroyed meanwhile", function()
-                local session = make_session(1, "old")
-
-                Recovery.renew_session(session)
-                session.destroyed = true
-                close_answers.old()
-
-                assert.spy(session.new_session).was.called(0)
-            end)
-
-            it("creates nothing for a session that moved on", function()
-                local session = make_session(1, "old")
-
-                Recovery.renew_session(session)
-                session._session_epoch = session._session_epoch + 1
-                close_answers.old()
-
-                assert.spy(session.new_session).was.called(0)
-            end)
-
-            it("creates at once without a session id", function()
-                local session = make_session(1, nil)
-
-                Recovery.renew_session(session)
-
-                assert.spy(client.close_session).was.called(0)
-                assert.spy(session.new_session).was.called(1)
-            end)
-
-            it("leaves the shared client running", function()
-                local session = make_session(1, "old")
-                local sibling = make_session(2, "other")
-
-                Recovery.renew_session(session)
-                close_answers.old()
-
-                assert.spy(client.stop).was.called(0)
-                assert.equal(client, sibling.agent)
-                assert.equal("other", sibling.session_id)
-            end)
-        end)
-    end)
-
     describe("prompts put back in the input", function()
         local ChatWidget = require("agentic.ui.chat_widget")
         local UsageLimit = require("agentic.usage_limit")
         local MiniTest = require("mini.test")
         local last_owner_id = 9000
-        --- @type agentic.SessionManager.PanelContext
-        local NO_CONTEXT = { selections = {}, files = {}, diagnostics = {} }
 
         --- A session over a real widget whose input holds `lines`, each
         --- `{ sr, er }` of `queued` tagged as a queued region, recording what
@@ -169,7 +29,7 @@ describe("agentic.session_recovery", function()
             last_owner_id = last_owner_id + 1
             local widget = ChatWidget:new(
                 last_owner_id,
-                "c" .. last_owner_id,
+                "sid-r" .. last_owner_id,
                 function() end,
                 vim.fn.getcwd
             )
@@ -239,44 +99,6 @@ describe("agentic.session_recovery", function()
                 return { m[2], m[4].end_row }
             end, marks)
         end
-
-        describe("requeue_limited_prompt", function()
-            it(
-                "puts the text above the queue, tagged, with its context",
-                function()
-                    local session, sink = make_session(
-                        { "draft", "", "queued" },
-                        { { 2, 2 } }
-                    )
-
-                    Recovery.requeue_limited_prompt(session, "limited", {
-                        selections = {},
-                        files = { "/a.lua" },
-                        diagnostics = {},
-                    })
-
-                    assert.same(
-                        { "draft", "", "limited", "", "queued" },
-                        input_lines(session)
-                    )
-                    assert.same({ { 2, 2 }, { 4, 4 } }, tags(session))
-                    assert.same({ "/a.lua" }, sink.files)
-                    assert.same({}, sink.actions)
-                end
-            )
-
-            it("leaves no room for an automatic continue", function()
-                local session = make_session({}, {})
-                local limit = UsageLimit:new(function() end)
-                limit.lifts_at = os.time() + 600
-
-                Recovery.requeue_limited_prompt(session, "limited", NO_CONTEXT)
-                Recovery.offer_auto_continue(session, limit)
-
-                assert.same({ "limited" }, input_lines(session))
-                assert.is_nil(session._continue_mark)
-            end)
-        end)
 
         describe("return_as_draft", function()
             it("drafts the text on top, keeping the queue tagged", function()
@@ -395,12 +217,10 @@ describe("agentic.session_recovery", function()
                 )
             end)
 
-            -- The automatic "continue" drains as a prompt; the limit can
-            -- turn it away again.
-            it("withdraws a turned-away continue on giving up", function()
+            it("withdraws a queued continue on giving up", function()
                 local session = make_session({ "mine" }, { { 0, 0 } })
-                session._continue_mark = 1
-                Recovery.requeue_limited_prompt(session, "continue", NO_CONTEXT)
+                session._continue_mark =
+                    session:_queue_input("continue", { first = true })
                 assert.same({ "continue", "", "mine" }, input_lines(session))
 
                 Recovery.offer_auto_continue(

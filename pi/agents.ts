@@ -6,7 +6,9 @@
 // thinking level of its parent, and `--agent-parent <parent id>`.
 // A child agent's extension sends the report of each run that is not aborted
 // to its parent (./agents/report.ts). agentic.nvim delivers notes to an agent as the
-// command `/agent-message <JSON of a Note>`. spawn_agent can start an agent from an
+// command `/agent-message <JSON of a Note>`. Before a child agent's task,
+// agentic.nvim sends `/agent-author`, which marks the next user entry, the task,
+// as written by an agent (./agents/prompt-author.ts). spawn_agent can start an agent from an
 // agent definition (./agents/definitions.ts); the list of definitions is read
 // once, when pi loads this extension.
 import type { ExtensionAPI, Skill } from "@earendil-works/pi-coding-agent";
@@ -15,6 +17,7 @@ import { Type } from "typebox";
 import { type Definition, definitionDirs, definitionPrompt, loadDefinitions } from "./agents/definitions.ts";
 import { Delivery, type Note } from "./agents/delivery.ts";
 import { request } from "./agents/host.ts";
+import { PROMPT_AUTHOR_TYPE } from "./agents/prompt-author.ts";
 import { reportText } from "./agents/report.ts";
 
 /**
@@ -122,6 +125,13 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("agent-message", {
     description: "Deliver a note from another agent (JSON {customType, text, from}).",
     handler: async (args, ctx) => delivery.deliver(JSON.parse(args) as Note, ctx.isIdle()),
+  });
+
+  // Sends nothing and starts no turn: the entry becomes the leaf, so the next
+  // prompt's user entry is its child.
+  pi.registerCommand("agent-author", {
+    description: "Mark the next prompt as written by an agent.",
+    handler: async () => pi.appendEntry(PROMPT_AUTHOR_TYPE, { author: "agent" }),
   });
 
   pi.registerTool({

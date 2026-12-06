@@ -594,6 +594,40 @@ describe("BufHelpers", function()
             vim.api.nvim_buf_delete(bufnr, { force = true })
         end)
 
+        describe("of the current buffer", function()
+            --- @type integer
+            local alt
+            --- @type integer
+            local bufnr
+
+            before_each(function()
+                alt = vim.api.nvim_create_buf(false, true)
+                vim.api.nvim_buf_set_name(alt, "test://rename/alt")
+                bufnr = vim.api.nvim_create_buf(false, true)
+                BufHelpers.rename(bufnr, "test://rename/cur")
+                vim.api.nvim_set_current_buf(alt)
+                vim.api.nvim_set_current_buf(bufnr)
+            end)
+
+            after_each(function()
+                vim.api.nvim_buf_delete(bufnr, { force = true })
+                vim.api.nvim_buf_delete(alt, { force = true })
+            end)
+
+            it("keeps the window's alternate file, unlisted", function()
+                BufHelpers.rename(bufnr, "test://rename/next")
+
+                assert.equal(alt, vim.fn.bufnr("#"))
+                assert.is_false(vim.bo[alt].buflisted)
+            end)
+
+            it("keeps the alternate file for the buffer's own name", function()
+                BufHelpers.rename(bufnr, "test://rename/cur")
+
+                assert.equal(alt, vim.fn.bufnr("#"))
+            end)
+        end)
+
         it("raises E95 when a loaded buffer holds the name", function()
             local holder = vim.api.nvim_create_buf(false, true)
             local bufnr = vim.api.nvim_create_buf(false, true)

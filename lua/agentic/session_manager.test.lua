@@ -5,7 +5,6 @@ local spy = require("tests.helpers.spy")
 local AgentClient = require("agentic.agent_client")
 local AgentConfigOptions = require("agentic.agent_config_options")
 local AgentView = require("agentic.ui.agent_view")
-local ChatHistory = require("agentic.ui.chat_history")
 local ChatWidget = require("agentic.ui.chat_widget")
 local FileSystem = require("agentic.utils.file_system")
 local Config = require("agentic.config")
@@ -14,6 +13,7 @@ local Budget = require("agentic.budget")
 local Glyphs = require("agentic.glyphs")
 local Logger = require("agentic.utils.logger")
 local MiniTest = require("mini.test")
+local PiTranscript = require("agentic.pi.pi_transcript")
 local SessionManager = require("agentic.session_manager")
 local UsageLimit = require("agentic.usage_limit")
 
@@ -52,28 +52,6 @@ local function with_main_view(session)
         }
     session.main_view = session.main_view or fake_main_view(session)
     session.render_agents = function() end
-    return session
-end
-
---- Stub `ChatHistory.find_files` to find `paths` for `chat_id` and nothing
---- for any other id, so a new chat id is still drawn.
---- @param chat_id string
---- @param paths string[]
---- @return TestStub
-local function stub_saved_files(chat_id, paths)
-    local stub = spy.stub(ChatHistory, "find_files")
-    stub:invokes(function(id)
-        return id == chat_id and paths or {}
-    end)
-    return stub
-end
-
---- Give a fake session the chat id and buffer naming of `SessionManager`.
---- @param session agentic.SessionManager
---- @return agentic.SessionManager session
-local function with_names(session)
-    session.chat_id = SessionManager.chat_id
-    session._name_buffers = SessionManager._name_buffers
     return session
 end
 
@@ -121,7 +99,7 @@ end
 --- @param session agentic.SessionManager
 local function start_turn(session)
     session:_on_turn_state({ state = "running" })
-    session:_on_prompt_taken()
+    session:_on_prompt_taken(true)
 end
 
 --- End the running turn.
@@ -272,39 +250,6 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("_on_system_message", function()
-        it("writes the message and adds it to the history", function()
-            local written = {}
-            local changed = spy.new(function() end)
-            local session = {
-                message_writer = {
-                    write_system_message = function(_self, message)
-                        table.insert(written, message)
-                    end,
-                },
-                tail_lines = { reposition = function() end },
-                chat_history = ChatHistory:new(),
-                _history_changed = changed,
-                _on_system_message = SessionManager._on_system_message,
-            } --[[@as agentic.SessionManager]]
-            --- @type agentic.SystemMessage
-            local message = {
-                text = "Host.",
-                update = false,
-                tools_added = {},
-                tools_removed = {},
-            }
-
-            session:_on_system_message(message)
-
-            local record =
-                vim.tbl_extend("force", { type = "system_message" }, message)
-            assert.same({ record }, written)
-            assert.same({ record }, session.chat_history.messages)
-            assert.spy(changed).was.called(1)
-        end)
-    end)
-
     describe("_on_compaction", function()
         --- @type agentic.ui.MessageWriter.Notice[]
         local notices
@@ -424,14 +369,13 @@ describe("agentic.SessionManager", function()
                 render_info = function() end,
                 _set_generating = SessionManager._set_generating,
                 _update_chat_header = function() end,
-                chat_history = ChatHistory:new(),
                 _sync_modified = SessionManager._sync_modified,
                 _turn_open = SessionManager._turn_open,
                 _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
             } --[[@as agentic.SessionManager]]
-            with_names(with_main_view(session))
+            with_main_view(session)
 
             session:_cancel_session()
 
@@ -465,7 +409,7 @@ describe("agentic.SessionManager", function()
         --- @param update_chat_header fun(self: agentic.SessionManager)|nil
         --- @return agentic.SessionManager
         local function make_session(update_chat_header)
-            return with_names(with_main_view({
+            return with_main_view({
                 session_id = "old-sid",
                 permission_manager = { cancel_requests = noop },
                 todo_list = { clear = noop },
@@ -491,13 +435,12 @@ describe("agentic.SessionManager", function()
                 render_info = function() end,
                 _set_generating = SessionManager._set_generating,
                 _update_chat_header = update_chat_header or noop,
-                chat_history = ChatHistory:new(),
                 _sync_modified = SessionManager._sync_modified,
                 _turn_open = SessionManager._turn_open,
                 _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
-            } --[[@as agentic.SessionManager]]))
+            } --[[@as agentic.SessionManager]])
         end
 
         it("drops the token count before the header update", function()
@@ -507,11 +450,9 @@ describe("agentic.SessionManager", function()
                 seen = {
                     usage = this._usage,
                     session_id = this.session_id,
-                    history_to_send = this._history_to_send,
                 }
             end)
             session._usage = { used = 1000, size = 200000 }
-            session._history_to_send = {}
 
             session:_reset_conversation()
 
@@ -549,40 +490,23 @@ describe("agentic.SessionManager", function()
             assert.is_nil(usage_at_render)
         end)
 
-        it("keeps the chat id of an empty chat with no session", function()
+        it("keeps the buffer names of a chat with no session", function()
             local session = make_session()
             session.session_id = nil
-            local chat_id = session.chat_history.chat_id
+            local rename = spy.on(session.widget, "rename_buffers")
 
             session:_reset_conversation()
 
-            assert.equal(chat_id, session.chat_history.chat_id)
+            assert.spy(rename).was.called(0)
         end)
 
-        it("gives a new chat id after a session", function()
+        it("keeps the buffer names of a chat after a session", function()
             local session = make_session()
-            local chat_id = session.chat_history.chat_id
+            local rename = spy.on(session.widget, "rename_buffers")
 
             session:_reset_conversation()
 
-            assert.are_not.equal(chat_id, session.chat_history.chat_id)
-        end)
-
-        it("gives a new chat id to a chat with messages", function()
-            local session = make_session()
-            session.session_id = nil
-            session.chat_history:add_message({
-                type = "agent",
-                text = "partial",
-                timestamp = 0,
-                provider_name = "p",
-            })
-            local chat_id = session.chat_history.chat_id
-
-            session:_reset_conversation()
-
-            assert.are_not.equal(chat_id, session.chat_history.chat_id)
-            assert.equal(0, #session.chat_history.messages)
+            assert.spy(rename).was.called(0)
         end)
     end)
 
@@ -697,7 +621,6 @@ describe("agentic.SessionManager", function()
                 render_info = function() end,
                 _set_generating = SessionManager._set_generating,
                 _update_chat_header = function() end,
-                chat_history = ChatHistory:new(),
                 _sync_modified = SessionManager._sync_modified,
                 _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
@@ -707,7 +630,7 @@ describe("agentic.SessionManager", function()
                 _submit_hold = SessionManager._submit_hold,
                 _busy_reason = SessionManager._busy_reason,
             } --[[@as agentic.SessionManager]]
-            with_names(with_turn_state(with_main_view(session)))
+            with_turn_state(with_main_view(session))
 
             -- As `new_session` runs them.
             session:_cancel_session()
@@ -740,7 +663,7 @@ describe("agentic.SessionManager", function()
         local function make_load_session()
             local noop = function() end
             captured_load_cb = nil
-            return with_turn_state(with_names(with_main_view({
+            return with_turn_state(with_main_view({
                 session_id = nil,
                 _session_epoch = 0,
                 agent = {
@@ -761,24 +684,25 @@ describe("agentic.SessionManager", function()
                     end,
                     name = noop,
                     provider_config = { name = "Test" },
+                    get_parent_session = function(_self, _sid, _cwd, cb)
+                        cb(nil, nil)
+                    end,
+                    get_entries = function(_self, _sid, _leaf, cb)
+                        cb({}, nil, nil, nil)
+                    end,
                 },
                 message_writer = {
                     write_message = noop,
                     write_notice = noop,
                     reset = noop,
                     tool_call_blocks = {},
+                    first_prompt_payload = noop,
                 },
                 tail_lines = {
                     show_step = noop,
                     clear_step = noop,
                     show_prompts = noop,
                     reposition = noop,
-                },
-                chat_history = {
-                    session_id = nil,
-                    timestamp = nil,
-                    messages = {},
-                    has_prompt = ChatHistory.has_prompt,
                 },
                 widget = {
                     clear = noop,
@@ -799,7 +723,7 @@ describe("agentic.SessionManager", function()
                     current_model_id = noop,
                     set_pending_initial_model = noop,
                 },
-                file_activity = { clear = noop, load = noop, render = noop },
+                file_activity = { clear = noop, render = noop },
                 clear_chat = SessionManager.clear_chat,
                 _output_tails = {},
                 _stop_output_tails = SessionManager._stop_output_tails,
@@ -810,7 +734,8 @@ describe("agentic.SessionManager", function()
                 _apply_session_options = SessionManager._apply_session_options,
                 _adopt_session = SessionManager._adopt_session,
                 _session_changed = SessionManager._session_changed,
-                _reapply_model = SessionManager._reapply_model,
+                _show_transcript = SessionManager._show_transcript,
+                _write_transcript = noop,
                 announce_model_loaded = SessionManager.announce_model_loaded,
                 _advance_session_epoch = SessionManager._advance_session_epoch,
                 _drain_queue = noop,
@@ -822,8 +747,6 @@ describe("agentic.SessionManager", function()
                 render_info = function() end,
                 _set_generating = SessionManager._set_generating,
                 _update_chat_header = function() end,
-                _install_history = SessionManager._install_history,
-                _render_history = noop,
                 _sync_modified = SessionManager._sync_modified,
                 _untaken_changed = SessionManager._untaken_changed,
                 _reset_turn_state = SessionManager._reset_turn_state,
@@ -832,10 +755,8 @@ describe("agentic.SessionManager", function()
                 _on_tool_call_update = noop,
                 _on_session_ready = SessionManager._on_session_ready,
                 _views = {},
-            } --[[@as agentic.SessionManager]])))
+            } --[[@as agentic.SessionManager]]))
         end
-
-        local original_storage_path
 
         before_each(function()
             schedule_stub = spy.stub(vim, "schedule")
@@ -843,22 +764,18 @@ describe("agentic.SessionManager", function()
                 fn()
             end)
             exec_autocmds_stub = spy.stub(vim.api, "nvim_exec_autocmds")
-            -- A load looks up the saved file in every project folder.
-            original_storage_path = Config.sessions.storage_path
-            Config.sessions.storage_path = vim.fn.tempname()
         end)
 
         after_each(function()
             schedule_stub:revert()
             exec_autocmds_stub:revert()
-            Config.sessions.storage_path = original_storage_path
         end)
 
         it("loads at once", function()
             local session = make_load_session()
             session.load_acp_session = SessionManager.load_acp_session
 
-            session:load_acp_session("test-session-id", "/tmp", "m")
+            session:load_acp_session("test-session-id", "/tmp")
 
             assert.is_not_nil(captured_load_cb)
         end)
@@ -896,100 +813,72 @@ describe("agentic.SessionManager", function()
 
                 assert.is_true(session._loading)
             end)
-
-            it("takes the first prompt of the saved file", function()
-                local session = make_live_session()
-                local find_stub = stub_saved_files(
-                    "test-session-id",
-                    { "/saved/test-session-id.json" }
-                )
-                local read_stub = spy.stub(FileSystem, "read_json")
-                read_stub:returns({
-                    messages = { { type = "user", text = "Saved prompt" } },
-                })
-
-                local title_spy = spy.new(function() end)
-                session.widget.set_chat_title = title_spy
-                session._show_title = SessionManager._show_title
-                session._own_title = SessionManager._own_title
-
-                session:_do_load_acp_session("test-session-id", "/tmp")
-                find_stub:revert()
-                read_stub:revert()
-
-                assert.equal("Saved prompt", session._first_prompt)
-                assert.equal(
-                    "Saved prompt",
-                    title_spy.calls[#title_spy.calls][2]
-                )
-            end)
         end)
 
-        it("warns when the saved file cannot be read", function()
+        it("takes the first prompt of the transcript", function()
             local session = make_load_session()
-            local find_stub = stub_saved_files(
-                "test-session-id",
-                { "/saved/test-session-id.json" }
-            )
-            local read_stub = spy.stub(FileSystem, "read_json")
-            read_stub:invokes(function(path)
-                return nil, "JSON decode error in " .. path
-            end)
+            local replay_stub = spy.stub(PiTranscript, "replay")
+            session._write_transcript = SessionManager._write_transcript
+            session.message_writer.first_prompt_payload = function()
+                return { text = "Saved prompt" }
+            end
+            local title_spy = spy.new(function() end)
+            session.widget.set_chat_title = title_spy
+            session._show_title = SessionManager._show_title
+            session._own_title = SessionManager._own_title
+
+            session:_do_load_acp_session("test-session-id", "/tmp")
+            captured_load_cb(nil, nil)
+            replay_stub:revert()
+
+            assert.spy(replay_stub).was.called(1)
+            assert.equal("Saved prompt", session._first_prompt)
+            assert.equal("Saved prompt", title_spy.calls[#title_spy.calls][2])
+        end)
+
+        it("warns and ends the load when pi gives no transcript", function()
+            local session = make_load_session()
+            session.agent.get_entries = function(_self, _sid, _leaf, cb)
+                cb(nil, nil, nil, { message = "boom" })
+            end
+            local transcript = spy.new(function() end)
+            session._write_transcript = transcript
             local notify_stub = spy.stub(Logger, "notify")
 
             session:_do_load_acp_session("test-session-id", "/tmp")
-            find_stub:revert()
-            read_stub:revert()
+            captured_load_cb(nil, nil)
             notify_stub:revert()
 
+            assert.spy(transcript).was.called(0)
             assert.equal(1, notify_stub.call_count)
-            local message = notify_stub.calls[1][1]
-            assert.truthy(message:find("/saved/test-session-id.json", 1, true))
-            assert.truthy(message:find("JSON decode error", 1, true))
+            assert.truthy(notify_stub.calls[1][1]:find("boom", 1, true))
             assert.equal(vim.log.levels.WARN, notify_stub.calls[1][2])
-        end)
-
-        --- Load a session whose saved file records `saved_cwd`, with `given`
-        --- as the cwd argument.
-        --- @param saved_cwd string
-        --- @param given string|nil
-        --- @return agentic.SessionManager session
-        local function load_with_cwds(saved_cwd, given)
-            local session = make_load_session()
-            local find_stub = stub_saved_files(
-                "test-session-id",
-                { "/saved/test-session-id.json" }
-            )
-            local read_stub = spy.stub(FileSystem, "read_json")
-            read_stub:returns({
-                title = "",
-                cwd = saved_cwd,
-                messages = {},
-            })
-            session:_do_load_acp_session("test-session-id", given)
-            find_stub:revert()
-            read_stub:revert()
-            return session
-        end
-
-        it("takes the cwd of the saved file", function()
-            local saved = FileSystem.canonical_path(vim.fn.tempname())
-            vim.fn.mkdir(saved, "p")
-
-            assert.equal(saved, load_with_cwds(saved, nil)._cwd)
+            assert.is_falsy(session._loading)
         end)
 
         it("takes the cwd given", function()
             local given = FileSystem.canonical_path(vim.fn.tempname())
             vim.fn.mkdir(given, "p")
+            local session = make_load_session()
 
-            assert.equal(given, load_with_cwds("/tmp", given)._cwd)
+            session:_do_load_acp_session("test-session-id", given)
+
+            assert.equal(given, session._cwd)
+        end)
+
+        it("takes the editor cwd when none is given", function()
+            local session = make_load_session()
+
+            session:_do_load_acp_session("test-session-id", nil)
+
+            assert.equal(vim.fn.getcwd(), session._cwd)
         end)
 
         it("takes the editor cwd when the cwd is deleted", function()
             local notify_stub = spy.stub(Logger, "notify")
+            local session = make_load_session()
 
-            local session = load_with_cwds("/deleted/project", nil)
+            session:_do_load_acp_session("test-session-id", "/deleted/project")
             notify_stub:revert()
 
             assert.equal(vim.fn.getcwd(), session._cwd)
@@ -998,7 +887,6 @@ describe("agentic.SessionManager", function()
             assert.truthy(message:find("/deleted/project", 1, true))
             assert.equal(vim.log.levels.WARN, notify_stub.calls[1][2])
         end)
-
         it("ends the load state on successful load", function()
             local session = make_load_session()
 
@@ -1023,22 +911,25 @@ describe("agentic.SessionManager", function()
             assert.spy(notice_spy).was.called(0)
         end)
 
-        it("reapplies the saved model after the resume notice", function()
+        it("writes the resume notice and model after the transcript", function()
             local session = make_load_session()
             local order = {}
+            session._write_transcript = function()
+                table.insert(order, "transcript")
+            end
             local notice_spy = spy.new(function()
                 table.insert(order, "notice")
             end)
             session.message_writer.write_notice = notice_spy
-            session._reapply_model = function(_, model_id)
-                table.insert(order, "reapply " .. model_id)
+            session.announce_model_loaded = function()
+                table.insert(order, "model")
             end
 
-            session:_do_load_acp_session("test-session-id", "/tmp", "saved")
+            session:_do_load_acp_session("test-session-id", "/tmp")
             captured_load_cb(nil, nil)
 
             assert.same({ "Provider: **Test**" }, notice_spy.calls[1][2].body)
-            assert.same({ "notice", "reapply saved" }, order)
+            assert.same({ "transcript", "notice", "model" }, order)
         end)
 
         it("ends the load state on failed load", function()
@@ -1094,7 +985,7 @@ describe("agentic.SessionManager", function()
 
                     session:_do_load_acp_session("loaded-sid", "/tmp")
                     local load_cb = captured_load_cb
-                    session:new_session({ quiet_welcome = true })
+                    session:new_session()
                     assert.is_not_nil(create_cb)
                     --- @cast create_cb fun(result: table|nil, err: table|nil)
                     create_cb({ sessionId = "new-sid" }, nil)
@@ -1111,48 +1002,27 @@ describe("agentic.SessionManager", function()
             )
         end
 
-        it(
-            "re-creates from the rendered history when the agent cannot load",
-            function()
-                local session = make_load_session()
-                session.agent.load_session = function(
-                    _self,
-                    _sid,
-                    _cwd,
-                    _mcp,
-                    _handlers,
-                    cb
-                )
-                    cb(nil, { code = -32603, message = "gone" })
-                end
-                local read_stub = spy.stub(ChatHistory, "read_saved")
-                read_stub:returns({
-                    session_id = "test-session-id",
-                    title = "",
-                    timestamp = 0,
-                    messages = { { type = "user", text = "hi" } },
-                })
-                local notify_stub = spy.stub(Logger, "notify")
-                local fallback = spy.new(function() end)
-                session._new_session_after_failed_load = fallback
-                local render = spy.new(function() end)
-                session._render_history = render
+        it("falls back to a new session when pi cannot load", function()
+            local session = make_load_session()
+            local notify_stub = spy.stub(Logger, "notify")
+            local fallback = spy.new(function() end)
+            session._new_session_after_failed_load = fallback
+            local transcript = spy.new(function() end)
+            session._write_transcript = transcript
 
-                session:_do_load_acp_session("test-session-id", "/tmp")
-                read_stub:revert()
-                notify_stub:revert()
+            session:_do_load_acp_session("test-session-id", "/tmp")
+            captured_load_cb(nil, { code = -32603, message = "gone" })
+            notify_stub:revert()
 
-                assert.spy(notify_stub).was.called(1)
-                assert.equal("test-session-id", fallback.calls[1][2])
-                assert.equal("hi", fallback.calls[1][3].messages[1].text)
-                assert.spy(render).was.called(1)
-                assert.is_false(session._loading)
-            end
-        )
+            assert.spy(notify_stub).was.called(1)
+            assert.spy(fallback).was.called(1)
+            assert.spy(transcript).was.called(0)
+            assert.is_false(session._loading)
+        end)
 
         -- The success branch is the only drain on this path, and the failure
-        -- branch must not also drain — it reaches one via the local-history
-        -- fallback, so draining here too would double-send.
+        -- branch must not also drain — it reaches one via the new session
+        -- of its fallback, so draining here too would double-send.
         it("drains once on load success and never on failure", function()
             local drains = 0
             local session = make_load_session()
@@ -1243,31 +1113,6 @@ describe("agentic.SessionManager", function()
             end
         )
 
-        it("keeps the create response of a re-create from history", function()
-            local session = make_load_session()
-            --- @type fun(result: table|nil, err: table|nil)|nil
-            local captured_create_cb
-            session.agent.create_session = function(_self, _cwd, _handlers, cb)
-                captured_create_cb = cb
-            end
-            session.new_session = SessionManager.new_session
-            session.agent.provider_config = {}
-            local created = false
-
-            session:new_session({
-                history = ChatHistory:new(),
-                quiet_welcome = true,
-                on_created = function()
-                    created = true
-                end,
-            })
-            assert.is_not_nil(captured_create_cb)
-            captured_create_cb({ sessionId = "restored-sid" }, nil)
-
-            assert.equal("restored-sid", session.session_id)
-            assert.is_true(created)
-        end)
-
         describe("session cwd after an editor cwd change", function()
             --- @type TestStub
             local getcwd_stub
@@ -1303,35 +1148,6 @@ describe("agentic.SessionManager", function()
                 session:new_session()
                 assert.equal("/project/b", session._cwd)
             end)
-
-            it(
-                "new_session with a history adopts it and keeps the session cwd",
-                function()
-                    local session = moved_session()
-                    --- @type fun(result: table|nil, err: table|nil)|nil
-                    local create_cb
-                    session.agent.create_session = function(_, _, _, cb)
-                        create_cb = cb
-                    end
-                    local history = ChatHistory:new()
-                    history.timestamp = 1
-                    history:add_message({ type = "user", text = "hi" })
-
-                    session:new_session({
-                        history = history,
-                        quiet_welcome = true,
-                    })
-                    assert.is_not_nil(create_cb)
-                    --- @cast create_cb fun(result: table|nil, err: table|nil)
-                    create_cb({ sessionId = "new-sid" }, nil)
-
-                    assert.equal(history, session.chat_history)
-                    assert.equal("new-sid", history.session_id)
-                    assert.equal(1, history.timestamp)
-                    assert.equal(history, session._history_to_send)
-                    assert.equal(session_dir, session._cwd)
-                end
-            )
 
             it(
                 "restart_session with no messages keeps the session cwd",
@@ -1506,217 +1322,65 @@ describe("agentic.SessionManager", function()
         )
     end)
 
-    describe("_reapply_model", function()
-        --- @type TestStub
-        local notify_stub
-
-        before_each(function()
-            notify_stub = spy.stub(Logger, "notify")
-        end)
-
-        after_each(function()
-            notify_stub:revert()
-        end)
-
-        --- @param current string
-        --- @return agentic.ConfigOption
-        local function model_option(current)
-            --- @type agentic.ConfigOption
-            local option = {
-                id = "model",
-                category = "model",
-                currentValue = current,
-                description = "",
-                name = "Model",
-                options = {
-                    { value = "a", name = "A" },
-                    { value = "b", name = "B" },
-                },
-            }
-            return option
-        end
-
-        --- A session whose provider offers models `a` and `b` and runs `a`, or
-        --- reports no models yet when `offers_models` is false.
-        --- @param offers_models boolean
-        --- @return agentic.SessionManager session
-        --- @return TestSpy write_spy
-        --- @return TestSpy set_option_spy
-        local function make_session(offers_models)
-            local noop = function() end
-            local write_spy = spy.new(noop)
-            local set_option_spy = spy.new(noop)
-            --- @type agentic.SessionManager
-            local session
-            local config_options = AgentConfigOptions:new(
-                function(model_id, opts)
-                    session:_handle_model_change(model_id, opts)
-                end,
-                noop
-            )
-            if offers_models then
-                config_options:set_options({ model_option("a") })
-            end
-            session = {
-                session_id = "s",
-                agent = { set_config_option = set_option_spy },
-                config_options = config_options,
-                message_writer = { write_message = write_spy },
-                render_info = noop,
-                _handle_new_config_options = SessionManager._handle_new_config_options,
-                announce_model_loaded = SessionManager.announce_model_loaded,
-                _reapply_model = SessionManager._reapply_model,
-                _handle_model_change = SessionManager._handle_model_change,
-                _set_session_option = SessionManager._set_session_option,
-            } --[[@as agentic.SessionManager]]
-            session.main_view = fake_main_view(session)
-            return session, write_spy, set_option_spy
-        end
-
-        --- @param write_spy TestSpy
-        --- @return string[]
-        local function written_texts(write_spy)
-            return vim.tbl_map(function(call)
-                return call[2].content.text
-            end, write_spy.calls)
-        end
-
-        it("announces the current model without a saved one", function()
-            local session, write_spy, set_option_spy = make_session(true)
-
-            session:_reapply_model(nil)
-
-            assert.same({ "**Loaded A** · a" }, written_texts(write_spy))
-            assert.spy(set_option_spy).was.called(0)
-        end)
-
-        it("switches to an offered saved model", function()
-            local session, write_spy, set_option_spy = make_session(true)
-
-            session:_reapply_model("b")
-
-            assert.same({ "**Loaded A** · a" }, written_texts(write_spy))
-            assert.equal("b", set_option_spy.calls[1][4])
-        end)
-
-        it("does not switch to the saved model when it is current", function()
-            local session, _, set_option_spy = make_session(true)
-
-            session:_reapply_model("a")
-
-            assert.spy(set_option_spy).was.called(0)
-        end)
-
-        it("announces the saved model once the switch succeeds", function()
-            local session, write_spy, set_option_spy = make_session(true)
-
-            session:_reapply_model("b")
-            set_option_spy.calls[1][5]({ configOptions = { model_option("b") } })
-
-            assert.same(
-                { "**Loaded A** · a", "**Loaded B** · b" },
-                written_texts(write_spy)
-            )
-        end)
-
-        it("announces no model when the switch fails", function()
-            local session, write_spy, set_option_spy = make_session(true)
-
-            session:_reapply_model("b")
-            set_option_spy.calls[1][5](nil, { message = "refused" })
-
-            assert.same({ "**Loaded A** · a" }, written_texts(write_spy))
-            assert.equal(vim.log.levels.ERROR, notify_stub.calls[1][2])
-        end)
-
-        it("warns about a saved model the provider does not offer", function()
-            local session, write_spy, set_option_spy = make_session(true)
-
-            session:_reapply_model("gone")
-
-            assert.same({ "**Loaded A** · a" }, written_texts(write_spy))
-            assert.spy(set_option_spy).was.called(0)
-            assert.equal(vim.log.levels.WARN, notify_stub.calls[1][2])
-            assert.truthy(notify_stub.calls[1][1]:find("gone", 1, true))
-        end)
-
-        it("queues the saved model before any model options", function()
-            local session, write_spy = make_session(false)
-
-            session:_reapply_model("b")
-
-            assert.spy(write_spy).was.called(0)
-            assert.spy(notify_stub).was.called(0)
-            assert.equal("b", session.config_options._pending_initial_model)
-        end)
-    end)
-
-    describe("replace_with_history", function()
-        --- @param order string[] Receives the steps in the order they run
-        --- @return agentic.SessionManager
-        local function make_session(order)
-            local noop = function() end
-            return {
-                clear_chat = noop,
-                _install_history = noop,
-                new_session = function(_, opts)
-                    opts.on_created()
-                end,
-                _render_history = function()
-                    table.insert(order, "render")
-                end,
-                _reapply_model = function(_, model_id)
-                    table.insert(order, "reapply " .. tostring(model_id))
-                end,
-                replace_with_history = SessionManager.replace_with_history,
-            } --[[@as agentic.SessionManager]]
-        end
-
-        it("reapplies the history's model after the replay", function()
-            local order = {}
-            local history = ChatHistory:new()
-            history.model = "saved"
-
-            make_session(order):replace_with_history(history)
-
-            assert.same({ "render", "reapply saved" }, order)
-        end)
-
-        it("takes a given model over the history's", function()
-            local order = {}
-            local history = ChatHistory:new()
-            history.model = "saved"
-
-            make_session(order):replace_with_history(
-                history,
-                { model = "live" }
-            )
-
-            assert.same({ "render", "reapply live" }, order)
-        end)
-    end)
-
     describe("restart_session", function()
-        it("re-creates the session on its live model", function()
-            local history = ChatHistory:new()
-            history:add_message({ type = "user", text = "hi" })
-            history.model = "saved"
-            local replace_spy = spy.new(function() end)
-            local session = {
-                chat_history = history,
-                config_options = {
-                    current_model_id = function()
-                        return "live"
+        --- @param first_prompt table|nil What the chat's first prompt payload is
+        --- @return agentic.SessionManager
+        local function make_session(first_prompt)
+            return {
+                session_id = "sid-1",
+                _cwd = "/project",
+                _name = "Name",
+                _loading = false,
+                _in_flight = function()
+                    return false
+                end,
+                message_writer = {
+                    first_prompt_payload = function()
+                        return first_prompt
                     end,
                 },
-                _cancel_session = function() end,
-                replace_with_history = replace_spy,
+                _holds_conversation = SessionManager._holds_conversation,
+                _cancel_session = spy.new(function() end),
+                _do_load_acp_session = spy.new(function() end),
+                new_session = spy.new(function() end),
                 restart_session = SessionManager.restart_session,
             } --[[@as agentic.SessionManager]]
+        end
+
+        it("loads the same pi session in its cwd, keeping a parent", function()
+            local session = make_session({ text = "hi" })
 
             session:restart_session()
 
-            assert.same({ model = "live" }, replace_spy.calls[1][3])
+            assert.spy(session._cancel_session).was.called(1)
+            assert
+                .spy(session._do_load_acp_session).was
+                .called_with(session, "sid-1", "/project", { keep_parent = true })
+            assert.spy(session.new_session).was.called(0)
+        end)
+
+        it("loads again a chat that still loads", function()
+            local session = make_session(nil)
+            session._loading = true
+
+            session:restart_session()
+
+            assert.spy(session._do_load_acp_session).was.called(1)
+            assert.spy(session.new_session).was.called(0)
+        end)
+
+        it("starts a new session for a chat with no prompt", function()
+            local session = make_session(nil)
+            local new_session = spy.new(function() end)
+            session.new_session = new_session
+
+            session:restart_session()
+
+            assert.spy(session._do_load_acp_session).was.called(0)
+            assert.same(
+                { keep_cwd = true, name = "Name" },
+                new_session.calls[1][2]
+            )
         end)
     end)
 
@@ -1888,7 +1552,7 @@ describe("agentic.SessionManager", function()
                 _waiting = function()
                     return waiting
                 end,
-                _chat_title = function()
+                _own_title = function()
                     return "t"
                 end,
             }
@@ -2273,10 +1937,7 @@ describe("agentic.SessionManager", function()
                 _try_record_edit_range = function() end,
                 _record_file_op = function() end,
                 tail_lines = { reposition = function() end },
-                chat_history = { update_tool_call = function() end },
-                _history_changed = function() end,
                 _sync_output_tail = SessionManager._sync_output_tail,
-                _sync_job_stop = SessionManager._sync_job_stop,
             } --[[@as agentic.SessionManager]]
             with_main_view(session)
             return session
@@ -2722,16 +2383,6 @@ describe("agentic.SessionManager", function()
                     show_prompts = noop,
                     reposition = noop,
                 },
-                chat_history = {
-                    session_id = "s-1",
-                    add_message = noop,
-                    has_prompt = ChatHistory.has_prompt,
-                    save = function(this)
-                        this.dirty = false
-                    end,
-                    messages = { { type = "user", text = "go" } },
-                    dirty = false,
-                },
                 widget = {
                     buf_nrs = { agent = 0 },
                     get_chat_width = function()
@@ -2764,10 +2415,7 @@ describe("agentic.SessionManager", function()
                 _notify_attention = SessionManager._notify_attention,
                 file_activity = { serialize = noop },
                 config_options = { current_model_id = noop },
-                _sync_history_context = SessionManager._sync_history_context,
-                _persist_history = SessionManager._persist_history,
                 _turn_open = SessionManager._turn_open,
-                _history_changed = SessionManager._history_changed,
                 _sync_modified = SessionManager._sync_modified,
                 _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
@@ -2920,14 +2568,11 @@ describe("agentic.SessionManager", function()
         local MessageWriter = require("agentic.ui.message_writer")
         local Recovery = require("agentic.session_recovery")
         --- @type TestStub
-        local renew_stub
-        --- @type TestStub
         local auto_continue_stub
         --- @type TestStub
         local schedule_stub
 
         before_each(function()
-            renew_stub = spy.stub(Recovery, "renew_session")
             auto_continue_stub = spy.stub(Recovery, "offer_auto_continue")
             schedule_stub = spy.stub(vim, "schedule")
             schedule_stub:invokes(function(fn)
@@ -2936,7 +2581,6 @@ describe("agentic.SessionManager", function()
         end)
 
         after_each(function()
-            renew_stub:revert()
             auto_continue_stub:revert()
             schedule_stub:revert()
         end)
@@ -2960,8 +2604,6 @@ describe("agentic.SessionManager", function()
             sink.prompts = sink.prompts or {}
             sink.answers = sink.answers or {}
             sink.headings = sink.headings or {}
-            sink.history = sink.history or {}
-            sink.history_updates = sink.history_updates or {}
             sink.stamped = sink.stamped or {}
 
             --- Records the stamp under `key` and makes the status stick, so a
@@ -2986,8 +2628,6 @@ describe("agentic.SessionManager", function()
                 agent = {
                     provider_config = { name = "Test" },
                     send_prompt = function(_self, _sid, prompt, _delivery, cb)
-                        sink.saves_at_send = sink.saves_at_send
-                            or (sink.saves or 0)
                         table.insert(sink.prompts, prompt)
                         table.insert(sink.answers, cb)
                     end,
@@ -3024,24 +2664,6 @@ describe("agentic.SessionManager", function()
                     show_prompts = noop,
                     reposition = noop,
                 },
-                chat_history = {
-                    session_id = "s-1",
-                    add_message = function(_self, msg)
-                        table.insert(sink.history, msg)
-                    end,
-                    update_tool_call = function(_self, id, update)
-                        table.insert(sink.history_updates, { id, update })
-                    end,
-                    update_tool_calls = ChatHistory.update_tool_calls,
-                    has_prompt = ChatHistory.has_prompt,
-                    save = function(this)
-                        sink.saves = (sink.saves or 0) + 1
-                        sink.updates_at_save = #sink.history_updates
-                        this.dirty = false
-                    end,
-                    messages = { { type = "user", text = "go" } },
-                    dirty = false,
-                },
                 widget = {
                     buf_nrs = { agent = 0 },
                     get_chat_width = function()
@@ -3074,10 +2696,7 @@ describe("agentic.SessionManager", function()
                 _notify_attention = SessionManager._notify_attention,
                 file_activity = { serialize = noop },
                 config_options = { current_model_id = noop },
-                _sync_history_context = SessionManager._sync_history_context,
-                _persist_history = SessionManager._persist_history,
                 _turn_open = SessionManager._turn_open,
-                _history_changed = SessionManager._history_changed,
                 _sync_modified = SessionManager._sync_modified,
                 _in_flight = SessionManager._in_flight,
                 _untaken_changed = SessionManager._untaken_changed,
@@ -3285,32 +2904,11 @@ describe("agentic.SessionManager", function()
                 }, sink.stamped.main)
             end)
 
-            it("persists the chat's stamps", function()
-                local sink =
-                    turn_over_pending_calls({ stop_reason = "cancelled" })
-
-                assert.same({
-                    {
-                        "main-pending",
-                        {
-                            type = "tool_call",
-                            tool_call_id = "main-pending",
-                            status = "failed",
-                            ended_as = "interrupted",
-                        },
-                    },
-                }, sink.history_updates)
-                -- The sweep has to precede the save, or the footer comes back
-                -- from a resume still reading `pending`.
-                assert.equal(1, sink.updates_at_save)
-            end)
-
             it("leaves a normally-ended turn's calls alone", function()
                 local sink =
                     turn_over_pending_calls({ stop_reason = "end_turn" })
 
                 assert.same({}, sink.stamped.main)
-                assert.same({}, sink.history_updates)
             end)
         end)
 
@@ -3396,7 +2994,7 @@ describe("agentic.SessionManager", function()
                 Config.hooks = original_hooks
             end)
 
-            it("records and signs the prompt with its author", function()
+            it("signs the prompt with its author", function()
                 local sink = {}
                 local session = make_session(nil, sink)
                 local signs = {}
@@ -3413,7 +3011,6 @@ describe("agentic.SessionManager", function()
                 start_turn(session)
 
                 assert.same({ { "check", "agent" } }, signs)
-                assert.equal("agent", sink.history[1].author)
                 assert.equal("check", sink.prompts[1][1].text)
             end)
 
@@ -3454,7 +3051,7 @@ describe("agentic.SessionManager", function()
             end)
         end)
 
-        it("renews and continues a run no prompt started", function()
+        it("offers to continue a run no prompt started", function()
             local session = make_session("usage_limit")
             local reset = os.time() + 3600
             session.message_writer.write_error_message = function()
@@ -3462,7 +3059,6 @@ describe("agentic.SessionManager", function()
             end
             session:_on_turn_state({ state = "running" })
             end_turn(session, failed_turn("You've hit your limit"))
-            assert.spy(renew_stub).was.called(1)
             assert.spy(auto_continue_stub).was.called(1)
             session.agent.usage_limit:stop()
         end)
@@ -3477,179 +3073,37 @@ describe("agentic.SessionManager", function()
             session:_on_turn_state({ state = "running", compaction = true })
             end_turn(session, failed_turn("You've hit your limit"))
             assert.equal(reset, session.agent.usage_limit.resets_at)
-            assert.spy(renew_stub).was.called(0)
             assert.spy(auto_continue_stub).was.called(0)
             session.agent.usage_limit:stop()
         end)
 
-        it("billing_error offers no renewal or auto-continue", function()
+        it("billing_error offers no auto-continue", function()
             local session = make_session("billing_error")
             session:_handle_input_submit("hello")
             run_turn(session, failed_turn("boom"))
-            assert.spy(renew_stub).was.called(0)
             assert.spy(auto_continue_stub).was.called(0)
         end)
 
         describe("usage limit", function()
             local NOTICE = "You've hit your limit · resets 5pm (Europe/London)"
             local RESET = os.time() + 3600
-            --- @type TestStub
-            local requeue_stub
-            --- @type TestStub
-            local draft_stub
 
-            before_each(function()
-                requeue_stub = spy.stub(Recovery, "requeue_limited_prompt")
-                draft_stub = spy.stub(Recovery, "return_as_draft")
-            end)
-
-            after_each(function()
-                requeue_stub:revert()
-                draft_stub:revert()
-            end)
-
-            --- @param text string
-            --- @return agentic.ui.ChatHistory.AgentMessage
-            local function agent_msg(text)
-                return { type = "agent", text = text, provider_name = "Test" }
-            end
-
-            --- A session, and a submit whose turn adds `replies` to the
-            --- session's history, then fails on the usage limit, with
-            --- `reset_epoch` parsed from it.
-            --- @param replies agentic.ui.ChatHistory.Message[]
-            --- @param reset_epoch number|nil
-            --- @return agentic.SessionManager session
-            --- @return agentic.ui.ChatHistory history
-            --- @return fun() submit
-            local function limited_session(replies, reset_epoch)
+            it("holds the limit and offers to continue", function()
                 local session = make_session("usage_limit")
-                local history = ChatHistory:new()
-                session.chat_history = history
                 session.message_writer.write_error_message = function()
-                    return "usage_limit", reset_epoch
+                    return "usage_limit", RESET
                 end
-                local function submit()
-                    session:_handle_input_submit("hello")
-                    start_turn(session)
-                    for _, reply in ipairs(replies) do
-                        history:add_message(reply)
-                    end
-                    end_turn(session, failed_turn(NOTICE))
-                end
-                return session, history, submit
-            end
 
-            it(
-                "holds the limit before the renewal and offers to continue",
-                function()
-                    local session, _, submit =
-                        limited_session({ agent_msg("work") }, RESET)
-                    local held_at_renewal
-                    renew_stub:invokes(function(sm)
-                        held_at_renewal = sm.agent.usage_limit:is_held()
-                    end)
+                session:_handle_input_submit("hello")
+                run_turn(session, failed_turn(NOTICE))
 
-                    submit()
-
-                    assert.is_true(held_at_renewal)
-                    assert.equal(RESET, session.agent.usage_limit.resets_at)
-                    assert.is_true(
-                        auto_continue_stub:called_with(
-                            session,
-                            session.agent.usage_limit
-                        )
+                assert.equal(RESET, session.agent.usage_limit.resets_at)
+                assert.is_true(
+                    auto_continue_stub:called_with(
+                        session,
+                        session.agent.usage_limit
                     )
-                    session.agent.usage_limit:stop()
-                end
-            )
-
-            it(
-                "requeues a prompt that got only the notice, before the renewal",
-                function()
-                    local session, history, submit =
-                        limited_session({ agent_msg(NOTICE) }, RESET)
-                    local requeued_at_renewal
-                    renew_stub:invokes(function()
-                        requeued_at_renewal = requeue_stub.call_count
-                    end)
-
-                    submit()
-
-                    assert.equal(1, requeued_at_renewal)
-                    assert.equal("hello", requeue_stub.calls[1][2])
-                    assert.same({}, history.messages)
-                    session.agent.usage_limit:stop()
-                end
-            )
-
-            it("turns away a prompt followed by no agent row", function()
-                local session, history, submit = limited_session({}, RESET)
-
-                submit()
-
-                assert.equal(1, requeue_stub.call_count)
-                assert.same({}, history.messages)
-                session.agent.usage_limit:stop()
-            end)
-
-            for name, replies in pairs({
-                ["real text before the notice"] = {
-                    agent_msg("…availability." .. NOTICE),
-                },
-                ["a tool call"] = {
-                    { type = "tool_call", tool_call_id = "t", kind = "read" },
-                    agent_msg(NOTICE),
-                },
-                ["a thought"] = {
-                    {
-                        type = "thought",
-                        text = "hmm",
-                        provider_name = "Test",
-                    },
-                    agent_msg(NOTICE),
-                },
-                ["a second prompt"] = {
-                    {
-                        type = "user",
-                        text = "more",
-                        timestamp = 0,
-                        provider_name = "Test",
-                    },
-                },
-            }) do
-                it("keeps a prompt followed by " .. name, function()
-                    local session, history, submit =
-                        limited_session(replies, RESET)
-
-                    submit()
-
-                    assert.spy(requeue_stub).was.called(0)
-                    assert.equal(1 + #replies, #history.messages)
-                    session.agent.usage_limit:stop()
-                end)
-            end
-
-            it("returns the prompt as a draft with no reset time", function()
-                local session, history, submit =
-                    limited_session({ agent_msg(NOTICE) }, nil)
-
-                submit()
-
-                assert.spy(requeue_stub).was.called(0)
-                assert.spy(draft_stub).was.called(1)
-                assert.same({}, history.messages)
-                assert.is_false(session.agent.usage_limit:holds_drain())
-            end)
-
-            -- Minute precision and clock skew: a lift still comes.
-            it("requeues when the reported reset is already past", function()
-                local session, _, submit =
-                    limited_session({ agent_msg(NOTICE) }, os.time() - 60)
-
-                submit()
-
-                assert.equal(1, requeue_stub.call_count)
+                )
                 session.agent.usage_limit:stop()
             end)
 
@@ -3688,22 +3142,6 @@ describe("agentic.SessionManager", function()
                 })
 
                 assert.equal(2, session.agent.usage_limit.attempt)
-            end)
-        end)
-
-        describe("persisting the conversation", function()
-            -- The user prompt is in chat_history from submit, so a first turn
-            -- that fails would otherwise leave no file to recover it from.
-            it("saves the history a failed turn holds", function()
-                local sink = {}
-                local session = make_session(nil, sink)
-
-                session:_handle_input_submit("hello")
-                run_turn(session, failed_turn("boom"))
-
-                -- Saves made by the turn itself, not by the submit's
-                -- idle-session save of the user prompt.
-                assert.equal(1, sink.saves - sink.saves_at_send)
             end)
         end)
 
@@ -3850,11 +3288,10 @@ describe("agentic.SessionManager", function()
                         shown.calls[#shown.calls][2]
                     )
 
-                    session:_on_prompt_taken()
+                    session:_on_prompt_taken(true)
                     session:_on_turn_state({ state = "running" })
 
                     assert.same({ "hello" }, sink.headings)
-                    assert.equal("hello", sink.history[1].text)
                     assert.same({}, shown.calls[#shown.calls][2])
                     assert.is_true(session.is_generating)
 
@@ -3871,7 +3308,7 @@ describe("agentic.SessionManager", function()
             it("writes a prompt sent mid-turn after the turn's end", function()
                 local session, _, _, log = client_session()
                 session:_handle_input_submit("first")
-                session:_on_prompt_taken()
+                session:_on_prompt_taken(true)
                 session:_on_turn_state({ state = "running" })
 
                 session:_handle_input_submit("second")
@@ -3879,7 +3316,7 @@ describe("agentic.SessionManager", function()
                     state = "idle",
                     stop_reason = "end_turn",
                 })
-                session:_on_prompt_taken()
+                session:_on_prompt_taken(true)
                 session:_on_turn_state({ state = "running" })
 
                 assert.same({ "prompt first", "end", "prompt second" }, log)
@@ -3890,7 +3327,6 @@ describe("agentic.SessionManager", function()
                 local chunk_live = spy.new(function() end)
                 session.message_writer.write_message_chunk = chunk_live
                 session.main_view.response_boundary = ResponseBoundary:new()
-                session.chat_history.append_agent_text = function() end
                 session._on_agent_chunk = SessionManager._on_agent_chunk
 
                 session:_on_turn_state({ state = "running" })
@@ -3907,7 +3343,6 @@ describe("agentic.SessionManager", function()
                 assert.is_true(chunk_live.calls[1][4])
                 assert.same({ "end", "idle" }, log)
                 assert.spy(bell_stub).was.called(1)
-                assert.equal(1, sink.saves)
                 assert.equal(1, sink.drains)
             end)
 
@@ -4030,7 +3465,7 @@ describe("agentic.SessionManager", function()
         end)
 
         it(
-            "falls back to vim.lsp.tagfunc with no message or job at the cursor",
+            "falls back to vim.lsp.tagfunc with no message at the cursor",
             function()
                 local session = setmetatable({
                     _writer_of_buf = function()
@@ -4044,7 +3479,7 @@ describe("agentic.SessionManager", function()
         )
 
         it(
-            "falls back to vim.lsp.tagfunc when no message or job has the tag",
+            "falls back to vim.lsp.tagfunc when no message has the tag",
             function()
                 local session = setmetatable({
                     message_writer = {
@@ -4052,9 +3487,6 @@ describe("agentic.SessionManager", function()
                             return nil
                         end,
                     },
-                    _background_job_record = function()
-                        return nil
-                    end,
                 }, { __index = SessionManager }) --[[@as agentic.SessionManager]]
 
                 assert.same(lsp_tags, session:_tagfunc("f", ""))
@@ -4233,11 +3665,6 @@ describe("agentic.SessionManager", function()
                     write_error_action = noop,
                 },
                 _first_prompt = "existing",
-                chat_history = {
-                    session_id = "s-1",
-                    add_message = noop,
-                },
-                _history_changed = noop,
                 widget = {
                     buf_nrs = { input = 0 },
                     set_idle = noop,
@@ -4834,9 +4261,9 @@ describe("agentic.SessionManager", function()
             local function prompt(text)
                 return {
                     input_text = text,
-                    user_msg = {},
-                    on_returned = function(reason)
-                        table.insert(returned, { text, reason })
+                    payload = { text = text },
+                    on_returned = function()
+                        table.insert(returned, text)
                     end,
                 }
             end
@@ -4845,10 +4272,7 @@ describe("agentic.SessionManager", function()
 
             session:_refresh()
 
-            assert.same(
-                { { "newer", "untaken" }, { "older", "untaken" } },
-                returned
-            )
+            assert.same({ "newer", "older" }, returned)
             assert.same({}, session._untaken)
             assert.equal("idle", session._foreground)
         end)
@@ -4924,11 +4348,9 @@ describe("agentic.SessionManager", function()
             session = {
                 message_writer = writer,
                 permission_manager = pm,
-                chat_history = ChatHistory:new(),
                 tail_lines = { reposition = noop },
                 _held_tool_call_updates = {},
                 _sync_output_tail = SessionManager._sync_output_tail,
-                _history_changed = spy.new(noop),
                 _record_file_op = noop,
                 _on_tool_call = SessionManager._on_tool_call,
                 _foreground = "idle",
@@ -4937,8 +4359,6 @@ describe("agentic.SessionManager", function()
                 _turn_open = SessionManager._turn_open,
                 _on_tool_call_update = SessionManager._on_tool_call_update,
                 _on_permission_decided = SessionManager._on_permission_decided,
-                _sync_job_stop = SessionManager._sync_job_stop,
-                _background_job_record = SessionManager._background_job_record,
             } --[[@as agentic.SessionManager]]
             session._apply_tool_call_fields =
                 SessionManager._apply_tool_call_fields
@@ -4966,10 +4386,13 @@ describe("agentic.SessionManager", function()
                 kind = "execute",
                 argument = "ls",
             } --[[@as agentic.ui.MessageWriter.ToolCallBlock]])
-            assert.equal("pending", session.chat_history.messages[1].status)
+            assert.equal(
+                "pending",
+                session.message_writer.tool_call_blocks["tc-1"].status
+            )
         end)
 
-        it("records the fields an update adds in history", function()
+        it("adds the fields an update gives to the block", function()
             tool_call("tc-1")
             session:_on_tool_call_update({
                 tool_call_id = "tc-1",
@@ -4978,173 +4401,22 @@ describe("agentic.SessionManager", function()
                 failure_reason = { "denied" },
             })
 
-            local record = session.chat_history.messages[1]
+            local record = session.message_writer.tool_call_blocks["tc-1"]
             assert.equal("x", record.search_pattern)
             assert.same({ "denied" }, record.failure_reason)
         end)
 
-        it("keeps recorded fields an update leaves out", function()
+        it("keeps block fields an update leaves out", function()
             tool_call("tc-1")
             session:_on_tool_call_update({
                 tool_call_id = "tc-1",
                 status = "completed",
             })
 
-            local record = session.chat_history.messages[1]
+            local record = session.message_writer.tool_call_blocks["tc-1"]
             assert.equal("grep x f", record.argument)
             assert.equal("execute", record.kind)
             assert.equal("completed", record.status)
-        end)
-
-        describe("a stop of a background job", function()
-            local PATH = "/tmp/agentic-test-missing/tasks/b9.output"
-
-            before_each(function()
-                session._output_tails = {}
-                session._show_final_tail = SessionManager._show_final_tail
-            end)
-
-            --- A background command, already ended, as job `b9`.
-            --- @param output_file string|nil
-            local function background_command(output_file)
-                session:_on_tool_call({
-                    tool_call_id = "tc-bg",
-                    kind = "execute",
-                    argument = "tail -f log",
-                    description = "Watch the logs",
-                    status = "completed",
-                    background_job_id = "b9",
-                    output_file = output_file,
-                    output_ended = true,
-                })
-            end
-
-            --- @param job_id string
-            local function stop(job_id)
-                session:_on_tool_call({
-                    tool_call_id = "tc-stop",
-                    kind = "TaskStop",
-                    argument = job_id,
-                    status = "in_progress",
-                    stopped_job_id = job_id,
-                })
-            end
-
-            --- @param status agentic.ui.ToolCallStatus
-            local function end_stop(status)
-                session:_on_tool_call_update({
-                    tool_call_id = "tc-stop",
-                    status = status,
-                })
-            end
-
-            --- @param id string
-            --- @return agentic.ui.ChatHistory.ToolCall|nil
-            local function record_of(id)
-                for _, msg in ipairs(session.chat_history.messages) do
-                    if msg.type == "tool_call" and msg.tool_call_id == id then
-                        return msg
-                    end
-                end
-            end
-
-            --- Whether the job's block footer reads `stopped`.
-            --- @return boolean
-            local function chat_reads_stopped()
-                local writer = session.message_writer
-                local _, footer_row =
-                    writer:_block_rows(writer.tool_call_blocks["tc-bg"])
-                local footer = vim.api.nvim_buf_get_lines(
-                    bufnr,
-                    footer_row,
-                    footer_row + 1,
-                    true
-                )[1]
-                return footer:find("stopped", 1, true) ~= nil
-            end
-
-            it("heads the stop with the job and shows its output", function()
-                background_command(PATH)
-                stop("b9")
-
-                local tracker =
-                    session.message_writer.tool_call_blocks["tc-stop"]
-                assert.equal("Watch the logs", tracker.argument)
-                assert.equal(PATH, tracker.stopped_job_output_file)
-                assert.is_nil(tracker.output_file)
-                assert.is_nil(session._output_tails["tc-stop"])
-                local record = record_of("tc-stop")
-                assert.equal("Watch the logs", record.argument)
-                assert.equal(PATH, record.stopped_job_output_file)
-            end)
-
-            it(
-                "marks the job's block stopped once the stop completes",
-                function()
-                    background_command(PATH)
-                    stop("b9")
-                    assert.is_nil(record_of("tc-bg").stopped_by)
-                    assert.is_false(chat_reads_stopped())
-
-                    end_stop("completed")
-
-                    assert.equal("tc-stop", record_of("tc-bg").stopped_by)
-                    assert.equal(
-                        "tc-stop",
-                        session.message_writer.tool_call_blocks["tc-bg"].stopped_by
-                    )
-                    assert.is_true(chat_reads_stopped())
-                end
-            )
-
-            it("leaves the job alone when the stop fails", function()
-                background_command(PATH)
-                stop("b9")
-                end_stop("failed")
-
-                assert.is_nil(record_of("tc-bg").stopped_by)
-                assert.is_false(chat_reads_stopped())
-            end)
-
-            it("restores the job's head over a later id head", function()
-                background_command(PATH)
-                stop("b9")
-                session:_on_tool_call_update({
-                    tool_call_id = "tc-stop",
-                    status = "in_progress",
-                    argument = "b9",
-                })
-
-                assert.equal(
-                    "Watch the logs",
-                    session.message_writer.tool_call_blocks["tc-stop"].argument
-                )
-                assert.equal("Watch the logs", record_of("tc-stop").argument)
-            end)
-
-            it("keeps the id head for an unknown job", function()
-                background_command(PATH)
-                stop("zz")
-                end_stop("completed")
-
-                local tracker =
-                    session.message_writer.tool_call_blocks["tc-stop"]
-                assert.equal("zz", tracker.argument)
-                assert.is_nil(tracker.stopped_job_output_file)
-                assert.is_nil(record_of("tc-bg").stopped_by)
-            end)
-
-            it("links a job whose output file is gone", function()
-                background_command(nil)
-                stop("b9")
-                end_stop("completed")
-
-                local tracker =
-                    session.message_writer.tool_call_blocks["tc-stop"]
-                assert.equal("Watch the logs", tracker.argument)
-                assert.is_nil(tracker.stopped_job_output_file)
-                assert.equal("tc-stop", record_of("tc-bg").stopped_by)
-            end)
         end)
 
         describe("_apply_tool_call_fields", function()
@@ -5170,12 +4442,9 @@ describe("agentic.SessionManager", function()
 
                 local tracker =
                     session.message_writer.tool_call_blocks["tc-msg"]
-                local record = session.chat_history.messages[1]
-                for _, message in ipairs({ tracker, record }) do
-                    assert.equal("peer: Tell peer", message.argument)
-                    assert.same({ "hi" }, message.body)
-                    assert.equal("completed", message.status)
-                end
+                assert.equal("peer: Tell peer", tracker.argument)
+                assert.same({ "hi" }, tracker.body)
+                assert.equal("completed", tracker.status)
             end)
 
             it("holds an update until its call is in the chat", function()
@@ -5186,11 +4455,8 @@ describe("agentic.SessionManager", function()
 
                 local tracker =
                     session.message_writer.tool_call_blocks["tc-msg"]
-                local record = session.chat_history.messages[1]
-                for _, message in ipairs({ tracker, record }) do
-                    assert.equal("peer: Tell peer", message.argument)
-                    assert.same({ "hi" }, message.body)
-                end
+                assert.equal("peer: Tell peer", tracker.argument)
+                assert.same({ "hi" }, tracker.body)
                 assert.same({}, session._held_tool_call_updates)
             end)
 
@@ -5340,15 +4606,6 @@ describe("agentic.SessionManager", function()
 
                         assert.equal("interrupted", word("tc-run"))
                         assert.equal("rejected", word("tc-prompt"))
-                        local records = session.chat_history.messages
-                        assert.equal(
-                            "interrupted",
-                            CanonicalToolCall.status_word(records[1])
-                        )
-                        assert.equal(
-                            "rejected",
-                            CanonicalToolCall.status_word(records[2])
-                        )
                     end
                 )
             end
@@ -5393,15 +4650,11 @@ describe("agentic.SessionManager", function()
                     expected,
                     session.message_writer.tool_call_blocks["tc-1"].rejection
                 )
-                assert.equal(
-                    expected,
-                    session.chat_history.messages[1].rejection
-                )
             end)
 
             it("draws a prompt withdrawn without a stop as rejected", function()
                 prompt("tc-1")
-                -- What a renewal or a provider switch does to open prompts.
+                -- What a provider switch does to open prompts.
                 session.permission_manager:cancel_requests()
                 rejected(
                     "tc-1",
@@ -5415,54 +4668,25 @@ describe("agentic.SessionManager", function()
                         code = "prompt-cancel",
                         text = "the prompt closed with no answer",
                     },
-                }, session.chat_history.messages[1].causes)
+                }, session.message_writer.tool_call_blocks["tc-1"].causes)
             end)
 
-            it(
-                "queues the closed folds of a replayed rejected block",
-                function()
-                    session.message_writer:write_tool_call_block(
-                        ChatHistory.to_tool_call_block({
-                            type = "tool_call",
-                            tool_call_id = "tc-1",
-                            kind = "execute",
-                            argument = "rm -rf build",
-                            status = "failed",
-                            causes = { { code = "prompt-reject" } },
-                            rejection = "the user rejected it",
-                            failure_reason = { "No.", "Stop." },
-                        })
-                    )
-
-                    local states = vim.tbl_map(function(op)
-                        return op.open
-                    end, session.message_writer._pending_fold_ops)
-                    assert.same({ false, false }, states)
-                end
-            )
-        end)
-
-        it("records no rendering state in history", function()
-            tool_call("tc-1")
-            local record = session.chat_history.messages[1] --[[@as table]]
-            assert.is_nil(record.extmark_id)
-            assert.is_nil(record.decoration_extmark_ids)
-        end)
-
-        it("keeps fetch and todowrite bodies in history", function()
-            for i, kind in ipairs({ "fetch", "TodoWrite" }) do
-                session:_on_tool_call({
-                    tool_call_id = "tc-" .. kind,
-                    kind = kind,
-                    argument = kind,
-                    status = "pending",
-                    body = { "line 1", "line 2" },
+            it("queues the closed folds of a written rejected block", function()
+                session.message_writer:write_tool_call_block({
+                    tool_call_id = "tc-1",
+                    kind = "execute",
+                    argument = "rm -rf build",
+                    status = "failed",
+                    causes = { { code = "prompt-reject" } },
+                    rejection = "the user rejected it",
+                    failure_reason = { "No.", "Stop." },
                 })
-                assert.same(
-                    { "line 1", "line 2" },
-                    session.chat_history.messages[i].body
-                )
-            end
+
+                local states = vim.tbl_map(function(op)
+                    return op.open
+                end, session.message_writer._pending_fold_ops)
+                assert.same({ false, false }, states)
+            end)
         end)
 
         describe("read range", function()
@@ -5484,11 +4708,8 @@ describe("agentic.SessionManager", function()
 
                 local tracker =
                     session.message_writer.tool_call_blocks["tc-read"]
-                local record = session.chat_history.messages[1]
-                for _, message in ipairs({ tracker, record }) do
-                    assert.equal("/tmp/f.lua", message.argument)
-                    assert.same({ offset = 10, limit = 10 }, message.read_range)
-                end
+                assert.equal("/tmp/f.lua", tracker.argument)
+                assert.same({ offset = 10, limit = 10 }, tracker.read_range)
             end)
 
             it("takes a newer update's range over the tracker's", function()
@@ -5562,7 +4783,7 @@ describe("agentic.SessionManager", function()
             assert.truthy(footer():find("pending · read-only", 1, true))
             assert.same(
                 { { code = "read-only" } },
-                session.chat_history.messages[1].causes
+                session.message_writer.tool_call_blocks["tc-1"].causes
             )
             assert.same(
                 { read_only = true, leaves = {}, effects = {} },
@@ -5570,20 +4791,18 @@ describe("agentic.SessionManager", function()
             )
         end)
 
-        it("updates the footer and history for a later decision", function()
+        it("updates the footer and block for a later decision", function()
             tool_call("tc-1")
             assert.is_nil(footer():find("·", 1, true))
 
             decided("tc-1", "grant")
 
             assert.truthy(footer():find("pending · grant", 1, true))
-            assert.same(
-                { { code = "grant" } },
-                session.chat_history.messages[1].causes
-            )
+            local tracker = session.message_writer.tool_call_blocks["tc-1"]
+            assert.same({ { code = "grant" } }, tracker.causes)
             assert.same(
                 { read_only = true, leaves = {}, effects = {} },
-                session.chat_history.messages[1].shell_facts
+                tracker.shell_facts
             )
         end)
 
@@ -5593,7 +4812,9 @@ describe("agentic.SessionManager", function()
             decided("tc-1", "grant")
 
             assert.is_nil(footer():find("·", 1, true))
-            assert.is_nil(session.chat_history.messages[1].causes)
+            assert.is_nil(
+                session.message_writer.tool_call_blocks["tc-1"].causes
+            )
         end)
 
         describe("run clocks", function()
@@ -5920,12 +5141,6 @@ describe("agentic.SessionManager", function()
                     end,
                 },
                 _first_prompt = "existing",
-                chat_history = {
-                    chat_id = "s-1",
-                    session_id = "s-1",
-                    add_message = noop,
-                },
-                _history_changed = noop,
                 widget = {
                     buf_nrs = { input = 0 },
                     set_idle = noop,
@@ -6115,33 +5330,37 @@ describe("agentic.SessionManager", function()
         end)
 
         describe("/delete", function()
-            local confirm_stub, find_files_stub, delete_file_stub, notify_stub
-            --- The files of chat `s-1`.
-            --- @type string[]
-            local saved_paths
+            local confirm_stub, notify_stub
+            --- pi's session file of `s-1`.
+            --- @type string
+            local saved_path
+            --- The `close_session` callback, held until the test answers it.
+            --- @type fun()|nil
+            local closed_cb
 
             before_each(function()
                 session._delete_session = SessionManager._delete_session
-                session._cancel_session = function(this)
+                session._reset_conversation = function(this)
                     this.session_id = nil
                 end
                 session._advance_session_epoch = function() end
                 confirm_stub = spy.stub(vim.fn, "confirm")
-                saved_paths = { "/saved/sid.json" }
-                find_files_stub = spy.stub(ChatHistory, "find_files")
-                find_files_stub:invokes(function(id)
-                    return id == "s-1" and saved_paths or {}
+                saved_path = vim.fn.tempname()
+                vim.fn.writefile({ "{}" }, saved_path)
+                closed_cb = nil
+                session.agent.session_file = function(_self, id)
+                    return id == "s-1" and saved_path or nil
+                end
+                session.agent.close_session = spy.new(function(_self, _id, cb)
+                    closed_cb = cb
                 end)
-                delete_file_stub = spy.stub(ChatHistory, "remove_file")
-                delete_file_stub:returns(true)
                 notify_stub = spy.stub(Logger, "notify")
             end)
 
             after_each(function()
                 confirm_stub:revert()
-                find_files_stub:revert()
-                delete_file_stub:revert()
                 notify_stub:revert()
+                vim.fn.delete(saved_path, "rf")
             end)
 
             it("truncates the sequence once confirmed", function()
@@ -6149,39 +5368,49 @@ describe("agentic.SessionManager", function()
 
                 submit("/delete", { "foo", "bar" })
 
-                assert.equal(1, delete_file_stub.call_count)
-                assert.same(
-                    { "/saved/sid.json", n = 1 },
-                    delete_file_stub.calls[1]
-                )
+                assert.is_nil(session.session_id)
                 assert.spy(dispatch_spy).was.called(0)
                 assert.equal(0, #queued)
                 assert.is_true(errors[1]:match("^/delete: 2 queued") ~= nil)
             end)
 
-            it("removes every copy of the session file", function()
+            it("removes the session file once pi has closed it", function()
                 confirm_stub:returns(1)
-                saved_paths = { "/a/sid.json", "/b/sid.json" }
 
                 submit("/delete", {})
 
-                assert.same(
-                    { "/a/sid.json", "/b/sid.json" },
-                    vim.tbl_map(function(call)
-                        return call[1]
-                    end, delete_file_stub.calls)
-                )
+                assert.equal("s-1", session.agent.close_session.calls[1][2])
+                assert.is_not_nil(vim.uv.fs_stat(saved_path))
+                --- @cast closed_cb fun()
+                closed_cb()
+                assert.is_nil(vim.uv.fs_stat(saved_path))
+                assert.equal(vim.log.levels.INFO, notify_stub.calls[1][2])
             end)
 
-            it("reports a copy that cannot be removed", function()
+            it("reports a file that cannot be removed", function()
                 confirm_stub:returns(1)
-                saved_paths = { "/a/sid.json", "/b/sid.json" }
-                delete_file_stub:invokes(function(path)
-                    if path == "/b/sid.json" then
-                        return false, "Permission denied"
-                    end
-                    return true
-                end)
+                -- A directory that is not empty: os.remove fails on it.
+                vim.fn.delete(saved_path)
+                vim.fn.mkdir(saved_path .. "/x", "p")
+
+                submit("/delete", {})
+                --- @cast closed_cb fun()
+                closed_cb()
+
+                assert.equal(1, notify_stub.call_count)
+                assert.truthy(
+                    notify_stub.calls[1][1]:find(
+                        "Failed to delete session",
+                        1,
+                        true
+                    )
+                )
+                assert.equal(vim.log.levels.ERROR, notify_stub.calls[1][2])
+            end)
+
+            it("reports a session with no saved file", function()
+                confirm_stub:returns(1)
+                vim.fn.delete(saved_path)
                 local written = spy.new(function() end)
                 session.message_writer.write_message = written
                 session._finalize_turn = function() end
@@ -6189,23 +5418,7 @@ describe("agentic.SessionManager", function()
                 submit("/delete", {})
 
                 assert.equal("s-1", session.session_id)
-                local text = written.calls[1][2].content.text
-                assert.truthy(
-                    text:find("/b/sid.json: Permission denied", 1, true)
-                )
-                assert.truthy(text:find("removed 1 of 2 files", 1, true))
-            end)
-
-            it("reports a session with no saved file", function()
-                confirm_stub:returns(1)
-                saved_paths = {}
-                local written = spy.new(function() end)
-                session.message_writer.write_message = written
-                session._finalize_turn = function() end
-
-                submit("/delete", {})
-
-                assert.equal(0, delete_file_stub.call_count)
+                assert.spy(session.agent.close_session).was.called(0)
                 local text = written.calls[1][2].content.text
                 assert.truthy(
                     text:find("No saved file for this session", 1, true)
@@ -6217,7 +5430,7 @@ describe("agentic.SessionManager", function()
 
                 submit("/delete", { "foo", "bar" })
 
-                assert.equal(0, delete_file_stub.call_count)
+                assert.spy(session.agent.close_session).was.called(0)
                 assert.spy(dispatch_spy).was.called(1)
                 assert.equal(1, #queued)
                 assert.equal(0, #errors)
@@ -6449,117 +5662,6 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("_sync_history_context", function()
-        --- @param agent_info? agentic.AgentInfo
-        --- @param recorded_version? string
-        --- @return agentic.SessionManager
-        local function make_session(agent_info, recorded_version)
-            return {
-                chat_history = { provider_version = recorded_version },
-                agent = {
-                    agent_info = agent_info,
-                    provider_name = "pi",
-                },
-                file_activity = { serialize = function() end },
-                config_options = { current_model_id = function() end },
-                _sync_history_context = SessionManager._sync_history_context,
-            } --[[@as agentic.SessionManager]]
-        end
-
-        it("records the session's provider", function()
-            local session = make_session(nil)
-
-            session:_sync_history_context(session.chat_history)
-
-            assert.equal("pi", session.chat_history.provider)
-        end)
-
-        it("records the version the agent reported", function()
-            local session = make_session({ name = "acp", version = "0.66.0" })
-
-            session:_sync_history_context(session.chat_history)
-
-            assert.equal("0.66.0", session.chat_history.provider_version)
-        end)
-
-        it("keeps a saved version when the agent reports none", function()
-            local session = make_session(nil, "0.65.0")
-
-            session:_sync_history_context(session.chat_history)
-
-            assert.equal("0.65.0", session.chat_history.provider_version)
-        end)
-    end)
-
-    describe("_persist_history", function()
-        --- @param saves table Collects each history that reached `save`
-        --- @return agentic.SessionManager
-        local function make_session(saves)
-            return with_main_view({
-                chat_history = {
-                    session_id = "current",
-                    save = function(this)
-                        table.insert(saves, this)
-                    end,
-                    has_prompt = function()
-                        return true
-                    end,
-                },
-                agent = { agent_info = { name = "acp", version = "0.66.0" } },
-                widget = { buf_nrs = {} },
-                file_activity = { serialize = function() end },
-                config_options = { current_model_id = function() end },
-                _sync_history_context = SessionManager._sync_history_context,
-                _persist_history = SessionManager._persist_history,
-                _turn_open = SessionManager._turn_open,
-                _sync_modified = SessionManager._sync_modified,
-                _in_flight = SessionManager._in_flight,
-                _untaken_changed = SessionManager._untaken_changed,
-                _reset_turn_state = SessionManager._reset_turn_state,
-            } --[[@as agentic.SessionManager]])
-        end
-
-        -- A turn callback holds the history captured at dispatch, which the
-        -- session may since have swapped for another.
-        it("syncs the history it was handed", function()
-            local saves = {}
-            local session = make_session(saves)
-            local captured = {
-                session_id = "captured",
-                save = session.chat_history.save,
-                has_prompt = session.chat_history.has_prompt,
-            }
-
-            session:_persist_history(captured)
-
-            assert.equal("0.66.0", captured.provider_version)
-            assert.is_nil(session.chat_history.provider_version)
-            assert.equal("captured", saves[1].session_id)
-        end)
-
-        it("writes nothing before a session exists", function()
-            local saves = {}
-            local session = make_session(saves)
-            session.chat_history.session_id = nil
-
-            session:_persist_history(session.chat_history)
-
-            assert.equal(0, #saves)
-        end)
-
-        it("writes nothing before the user's first prompt", function()
-            local saves = {}
-            local session = make_session(saves)
-            session.chat_history.has_prompt = function()
-                return false
-            end
-
-            session:_persist_history(session.chat_history)
-
-            assert.equal(0, #saves)
-        end)
-    end)
-
     describe("_on_agent_chunk", function()
         local ResponseBoundary = require("agentic.response_boundary")
 
@@ -6577,13 +5679,12 @@ describe("agentic.SessionManager", function()
                     tail_lines = { reposition = noop },
                     response_boundary = ResponseBoundary:new(),
                 }, { __index = AgentView }),
-                chat_history = ChatHistory:new(),
                 agent = { provider_config = { name = "test-provider" } },
                 widget = { buf_nrs = {} },
                 -- A prompt's turn.
                 _foreground = "running",
                 _untaken = {},
-                _taken = { { user_msg = {} } },
+                _taken = { { payload = { text = "go" } } },
             }, { __index = SessionManager }) --[[@as agentic.SessionManager]]
             with_main_view(session)
         end)
@@ -6622,10 +5723,6 @@ describe("agentic.SessionManager", function()
                 { " more", false },
                 { "Next", true },
             }, writes(main_write))
-            assert.equal(
-                "reviewer. more\n\nNext",
-                session.chat_history.messages[1].text
-            )
         end)
 
         it("leaves the update it was given unchanged", function()
@@ -6646,7 +5743,6 @@ describe("agentic.SessionManager", function()
 
             assert.same({ { "answer", false } }, writes(main_write))
             assert.equal("\nhm", write_thought.calls[1][2].content.text)
-            assert.equal("thought", session.chat_history.messages[2].type)
         end)
 
         --- Whether each call a writer received was live.
@@ -6907,6 +6003,12 @@ describe("agentic.SessionManager", function()
                 id = 2,
                 session_id = "p-2",
                 parent_id = 1,
+                destroyed = false,
+                agent = {
+                    send_command = spy.new(function(_self, _sid, _text, cb)
+                        cb(nil)
+                    end),
+                },
                 send_from = spy.new(function() end),
                 stop_generation = spy.new(function() end),
                 receive_note = spy.new(function(_, _, on_sent)
@@ -6943,8 +6045,28 @@ describe("agentic.SessionManager", function()
 
             opts.on_ready(nil)
 
+            local PiAgents = require("agentic.pi.pi_agents")
+            assert.equal(
+                "/" .. PiAgents.AUTHOR_COMMAND,
+                child.agent.send_command.calls[1][3]
+            )
             assert.spy(child.send_from).was.called_with(child, "agent", "task")
             assert.same({ { { id = "p-2" } } }, replies)
+        end)
+
+        it("answers an error when the author command fails", function()
+            child.agent.send_command = spy.new(function(_self, _sid, _text, cb)
+                cb({ message = "unknown command" })
+            end)
+            make_parent():_on_agent_request(
+                { op = "spawn", prompt = "t" },
+                respond
+            )
+            spawn_opts.on_ready(nil)
+
+            assert.truthy(replies[1][2]:find("unknown command", 1, true))
+            assert.spy(child.send_from).was.called(0)
+            assert.spy(destroy_stub).was.called_with(child)
         end)
 
         it(
@@ -7113,12 +6235,6 @@ describe("agentic.SessionManager", function()
                     id = id,
                     parent_id = parent_id,
                     destroyed = false,
-                    chat_history = {
-                        dirty = false,
-                        has_prompt = function()
-                            return false
-                        end,
-                    },
                     widget = {
                         buf_nrs = { agent = chat },
                         set_idle = ChatWidget.set_idle,

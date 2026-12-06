@@ -18,7 +18,7 @@ BufferNames.PANELS = {
 }
 
 --- @class agentic.BufferNames.Parts
---- @field key string The chat id (`ChatHistory.chat_id`)
+--- @field key string The pi session id of the chat
 --- @field part? string A `PANELS` value
 
 --- The name of the buffer `parts` stand for.

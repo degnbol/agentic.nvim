@@ -31,7 +31,7 @@ local WidgetLayout = require("agentic.ui.widget_layout")
 --- attach below the chat's home window in `Config.windows.stack` order.
 --- @class agentic.ui.ChatWidget
 --- @field _owner_id integer `SessionManager.id` of the owning session
---- @field _name_key string The `key` of the session's buffer names
+--- @field _name_key string The `key` of the session's buffer names: the pi session id
 --- @field _get_cwd fun(): string The session cwd
 --- @field buf_nrs agentic.ui.ChatWidget.BufNrs
 --- @field win_nrs agentic.ui.ChatWidget.WinNrs Panel windows
@@ -45,17 +45,17 @@ local ChatWidget = {}
 ChatWidget.__index = ChatWidget
 
 --- @param owner_id integer `SessionManager.id` of the session owning the widget
---- @param name_key string See `agentic.BufferNames.Parts`
+--- @param name_key string The `key` of the buffer names, see `agentic.BufferNames.Parts`
 --- @param on_submit_input fun(prompt: string, opts: agentic.SessionManager.SubmitOpts): boolean
 --- @param get_cwd fun(): string The session cwd, which file search in the widget's buffers starts at
 function ChatWidget:new(owner_id, name_key, on_submit_input, get_cwd)
     self = setmetatable({}, self)
 
     self.win_nrs = {}
+    self._name_key = name_key
 
     self._on_submit_input = on_submit_input
     self._owner_id = owner_id
-    self._name_key = name_key
     self._get_cwd = get_cwd
 
     self:_initialize()
@@ -808,14 +808,14 @@ end
 
 --- The name of one of the session's buffers.
 --- @param part string|nil See `agentic.BufferNames.Parts`
---- @return string
+--- @return string name
 function ChatWidget:buffer_name(part)
     return BufferNames.format({ key = self._name_key, part = part })
 end
 
 --- The name of the widget's `panel` buffer.
 --- @param panel agentic.ui.ChatWidget.PanelNames
---- @return string
+--- @return string name
 function ChatWidget:_panel_name(panel)
     return self:buffer_name(panel ~= "agent" and panel or nil)
 end

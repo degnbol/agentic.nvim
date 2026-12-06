@@ -3,7 +3,7 @@
 local MiniTest = require("mini.test")
 
 --- @class tests.helpers.Child : MiniTest.child
---- @field launch fun() Restart child, put the plugin on the runtimepath with each pi process a stand-in (`tests.mocks.pi_process_mock`) the pi command set to `true` and a throwaway session store, and source its `plugin/` file as startup does
+--- @field launch fun() Restart child, put the plugin on the runtimepath with each pi process a stand-in (`tests.mocks.pi_process_mock`), pi's session list a stand-in (`tests.mocks.pi_sessions_mock`) and the pi command set to `true`, and source its `plugin/` file as startup does
 --- @field setup fun() `launch`, then run agentic.setup()
 --- @field flush fun() Flush pending scheduled callbacks in child neovim and wait a bit to ensure they are processed
 --- @field new_session fun() Start another session with nothing added to its context, show its chat, then `flush`
@@ -23,14 +23,10 @@ function M.new()
         child.lua("vim.opt.rtp:prepend(...)", { root_dir })
 
         child.lua([[require("tests.mocks.pi_process_mock").install()]])
+        child.lua([[require("tests.mocks.pi_sessions_mock").install()]])
 
-        -- The plugin checks that the pi command is executable. Chats save
-        -- to a throwaway folder.
-        child.lua([[
-            local Config = require("agentic.config")
-            Config.pi.command = "true"
-            Config.sessions.storage_path = vim.fn.tempname()
-        ]])
+        -- The plugin checks that the pi command is executable.
+        child.lua([[require("agentic.config").pi.command = "true"]])
 
         -- `-u NONE` skips loading plugins.
         child.cmd("runtime plugin/agentic.lua")

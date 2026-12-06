@@ -189,23 +189,18 @@ function Agentic.new_session(opts)
     return session
 end
 
---- Resume the saved chat `id` on its saved provider and show it. When a
---- session already holds `id`, show that chat instead.
---- @param id string A chat id, or the full agent session id of a session with no saved file
---- @param cwd string|nil Working directory of the session. When nil, the saved one, else vim.fn.getcwd()
---- @param model string|nil Model id. When nil, the saved one
+--- Resume the pi session `id` and show it. When a session already holds
+--- `id`, show that chat instead.
+--- @param id string The full pi session id
+--- @param cwd string|nil Working directory of the session. When nil, vim.fn.getcwd()
 --- @param mods vim.api.keyset.cmd_mods|nil Command modifiers. A split or tab modifier shows the chat in a new window
-function Agentic.load_acp_session(id, cwd, model, mods)
-    SessionResume.resume(
-        { chat_id = id, cwd = cwd, model = model },
-        { mods = mods }
-    )
+function Agentic.load_acp_session(id, cwd, mods)
+    SessionResume.resume({ id = id, cwd = cwd }, { mods = mods })
 end
 
---- Saved sessions of all projects whose chat id or agent session id starts
---- with `query`.
+--- pi's saved sessions of all directories whose id starts with `query`.
 --- @param query string
---- @param callback fun(matches: agentic.ui.ChatHistory.SessionMeta[])
+--- @param callback fun(matches: agentic.pi.PiSessions.Info[])
 function Agentic.resolve_session(query, callback)
     SessionResume.find(query, callback)
 end
@@ -219,7 +214,7 @@ function Agentic.resume_session(query, mods)
     local owner = SessionRegistry.owner_of_buf(vim.api.nvim_get_current_buf())
     SessionResume.pick(query, {
         mods = mods,
-        marked_id = owner and owner:chat_id(),
+        marked_id = owner and owner.session_id,
     })
 end
 

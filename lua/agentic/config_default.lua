@@ -463,7 +463,6 @@ local ConfigDefault = {
     },
 
     --- @class agentic.UserConfig.Sessions
-    --- @field storage_path? string Path to store session data; if nil, default path is used: ~/.cache/nvim/agentic/sessions/
     --- @field picker? "quickfix"|"fzf-lua"|"select" Session picker backend.
     --- "quickfix" (default) — quickfix window with delete/undo/scope toggle keymaps.
     --- "fzf-lua" — fzf-lua with preview and scope toggle; falls back to quickfix if not installed.
@@ -471,7 +470,6 @@ local ConfigDefault = {
     --- @field confirm_delete? boolean Prompt for confirmation before /delete (default: true)
     --- @field cd_on_load? boolean Change nvim's working directory to the session's recorded cwd on resume (default: true). Applies to every resume: the picker, `:Agentic resume` and `load_acp_session`.
     sessions = {
-        storage_path = nil,
         picker = "quickfix",
         confirm_delete = true,
         cd_on_load = true,
