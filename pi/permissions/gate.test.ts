@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import type { ExtensionAPI, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
-import { GATE_CHANNEL, GATED, type GateCheck, registerGate } from "./gate.ts";
+import type { ExtensionAPI, ToolCallEvent, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
+import docHints from "../extensions/doc-hints/index.ts";
+import { GATE_CHANNEL, GATED, type GateCheck, gateBlock, registerGate } from "./gate.ts";
 import { stubPi } from "../test/stub-pi.ts";
 
 /**
@@ -73,6 +75,24 @@ describe("registerGate", () => {
     await emit("tool_execution_end", { toolCallId: "a" });
     await call("a");
     assert.equal(runs(), 2);
+  });
+});
+
+describe("gateBlock", () => {
+  test("a gate after a block still delivers its guidance once", async (t) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "gate-block-")));
+    t.after(() => rmSync(root, { recursive: true }));
+    mkdirSync(join(root, "docs"));
+    writeFileSync(join(root, "docs", "req.md"), "---\ntriggers:\n  paths: ['*.req']\nrequire: edit\ninject: true\n---\nRequired guidance\n");
+    const stub = stubPi(root, { docHints: { roots: [join(root, "docs")] } });
+    registerGate(stub.pi, () => ({ block: true, reason: "first" }));
+    docHints(stub.pi);
+    const edit = (id: string) => ({ type: "tool_call", toolName: "edit", toolCallId: id, input: { path: "y.req", edits: [] } }) as ToolCallEvent;
+    stub.assistantMessage("c1");
+    const block = await gateBlock(stub.pi.events, edit("c1"), stub.ctx);
+    assert.match(block?.reason ?? "", /^first\n\nDoc: .*req\.md .*\nRequired guidance/);
+    stub.assistantMessage("c2");
+    assert.deepEqual(await gateBlock(stub.pi.events, edit("c2"), stub.ctx), { block: true, reason: "first" });
   });
 });
 

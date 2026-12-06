@@ -125,26 +125,40 @@ describe("gate check", () => {
     );
   });
 
-  test("the first block stops later thunks", async () => {
-    const { call, gate } = await load();
+  test("every thunk runs, and the blocks join in push order into one block and one gate cause", async () => {
+    const { call, gate, decisions } = await load();
     const runs: string[] = [];
     gate("a", () => undefined, runs);
     gate("b", () => ({ block: true, reason: "b" }), runs);
     gate("c", () => ({ block: true, reason: "c" }), runs);
-    assert.deepEqual((await call("bash", ls)).result, { block: true, reason: "b" });
-    assert.deepEqual(runs, ["a", "b"]);
+    assert.deepEqual((await call("bash", ls)).result, { block: true, reason: "b\n\nc" });
+    assert.deepEqual(runs, ["a", "b", "c"]);
+    assert.deepEqual(
+      decisions().map((d) => d.causes.map((c) => [c.code, c.text])),
+      [[["gate", "b\n\nc"]]],
+    );
   });
 
-  test("a rejected thunk blocks with its error", async () => {
+  test("a rejected thunk blocks with its error, and later thunks still run", async () => {
     const { call, gate } = await load();
+    const runs: string[] = [];
     gate(
       "a",
       () => {
         throw new Error("broken");
       },
-      [],
+      runs,
     );
-    assert.deepEqual((await call("bash", ls)).result, { block: true, reason: "broken" });
+    gate("b", () => ({ block: true, reason: "b" }), runs);
+    assert.deepEqual((await call("bash", ls)).result, { block: true, reason: "broken\n\nb" });
+    assert.deepEqual(runs, ["a", "b"]);
+  });
+
+  test("the joined block terminates when any block does, and has no reason when none has one", async () => {
+    const { call, gate } = await load();
+    gate("a", () => ({ block: true }), []);
+    gate("b", () => ({ block: true, reason: "", terminate: true }), []);
+    assert.deepEqual((await call("bash", ls)).result, { block: true, terminate: true });
   });
 
   test("the check carries the call and the context", async () => {

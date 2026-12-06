@@ -27,7 +27,8 @@ nothing: it shows the extension's prompts and records.
 
 ```
 pi tool_call
-  -> gate:check on pi.events (other extensions' gates; first block wins)
+  -> gate:check on pi.events (other extensions' gates; all run)
+  -> any block: one block of all, cause "gate"; decide is skipped
   -> decide(toolName, event.input, state, ctx)            decide.ts
   -> undecided, with a UI: appendEntry("agentic-permission-request")
                            ctx.ui.select(title, LABELS)

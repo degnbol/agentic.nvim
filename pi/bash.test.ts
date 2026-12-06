@@ -79,8 +79,7 @@ test("a short sleep, a sleep in a loop and a sleep with a unit are not blocked",
  * Runs the gates that the bash extension adds for a tool call.
  * @param toolName The tool's name.
  * @param input The tool call's input.
- * @returns The result of the first gate that blocks the call, or undefined
- *   when no gate blocks.
+ * @returns The result of `gateBlock` for the call.
  */
 function gateResult(toolName: string, input: Record<string, unknown>): Promise<ToolCallEventResult | undefined> {
   const events = createEventBus();

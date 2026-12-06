@@ -11,10 +11,9 @@ export const GATE_CHANNEL = "gate:check";
 
 /**
  * The payload of a `gate:check` event. Each gate pushes one thunk to `gates`
- * synchronously, as pi's event bus does not await listeners. The thunks run
- * in push order until the first block, which blocks the call; a thunk that
- * rejects is a block. A gate may change `event.input`: the decision reads it
- * after the gates.
+ * synchronously, as pi's event bus does not await listeners. All thunks run in
+ * push order, also the thunks after a block. A thunk that rejects is a block.
+ * A gate may change `event.input`: the decision reads it after the gates.
  */
 export type GateCheck = {
   event: ToolCallEvent;
@@ -30,9 +29,12 @@ export type GateCheck = {
  * @param event The tool call.
  * @param ctx The handler context.
  *
- * @returns The first block, in push order, or undefined when no gate blocks. A
- *          rejected thunk is a block with the error message as reason, as pi
- *          treats a `tool_call` handler that throws.
+ * @returns One block that merges the blocks of all gates, or undefined when no
+ *          gate blocks. Its `reason` is the non-empty reasons in push order,
+ *          separated by a blank line, and is absent when no block has a
+ *          reason. It sets `terminate` when a block sets it. A thunk that
+ *          rejects is a block with the error message as reason, as pi treats
+ *          a `tool_call` handler that throws.
  */
 export async function gateBlock(
   events: ExtensionAPI["events"],
@@ -41,16 +43,24 @@ export async function gateBlock(
 ): Promise<ToolCallEventResult | undefined> {
   const check: GateCheck = { event, ctx, gates: [] };
   events.emit(GATE_CHANNEL, check);
+  const blocks: ToolCallEventResult[] = [];
   for (const gate of check.gates) {
-    let result: ToolCallEventResult | undefined;
     try {
-      result = await gate();
+      const result = await gate();
+      if (result?.block) blocks.push(result);
     } catch (error) {
-      return { block: true, reason: error instanceof Error ? error.message : String(error) };
+      blocks.push({ block: true, reason: error instanceof Error ? error.message : String(error) });
     }
-    if (result?.block) return result;
   }
-  return undefined;
+  if (blocks.length === 0) return undefined;
+  const reason = blocks
+    .map((b) => b.reason)
+    .filter(Boolean)
+    .join("\n\n");
+  const joined: ToolCallEventResult = { block: true };
+  if (reason) joined.reason = reason;
+  if (blocks.some((b) => b.terminate)) joined.terminate = true;
+  return joined;
 }
 
 /**

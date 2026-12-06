@@ -17315,16 +17315,21 @@ var GATE_CHANNEL = "gate:check";
 async function gateBlock(events, event, ctx) {
   const check = { event, ctx, gates: [] };
   events.emit(GATE_CHANNEL, check);
+  const blocks = [];
   for (const gate of check.gates) {
-    let result;
     try {
-      result = await gate();
+      const result = await gate();
+      if (result?.block) blocks.push(result);
     } catch (error) {
-      return { block: true, reason: error instanceof Error ? error.message : String(error) };
+      blocks.push({ block: true, reason: error instanceof Error ? error.message : String(error) });
     }
-    if (result?.block) return result;
   }
-  return void 0;
+  if (blocks.length === 0) return void 0;
+  const reason = blocks.map((b) => b.reason).filter(Boolean).join("\n\n");
+  const joined = { block: true };
+  if (reason) joined.reason = reason;
+  if (blocks.some((b) => b.terminate)) joined.terminate = true;
+  return joined;
 }
 
 // ../pi/permissions/grants/command.ts
