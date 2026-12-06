@@ -23,6 +23,8 @@
  *   anything it could expand to.
  * - `deny` gates reject when they match in every parse, and ask when they
  *   match in some parse only.
+ * - A bundled ask or deny gate that matches in some parse only leaves the
+ *   call to the auto mode verdict, when it is on; a user gate prompts.
  * - An `unless` gate uses the opposite quantifier of its parent gate: it
  *   cancels an ask or deny gate when it holds in every parse, and an allow
  *   gate when it holds in some parse.

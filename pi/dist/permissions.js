@@ -30,6 +30,7 @@ var CAUSE_TEXT = {
   "auto-mode-reject": "the auto mode classifier flagged it",
   "no-allow": "no allow rule matches it",
   ask: "an ask rule matches it",
+  "may-ask": "an ask or deny rule matches it in some parse only",
   dynamic: "a word in it has no value until it runs",
   "code-builtin": "it runs code the check cannot see (eval, source, a redefined function)",
   "inner-code": "code it runs (-c code, a wrapped command, a script, makefile or config file, find -exec) is not approved",
@@ -9576,11 +9577,14 @@ function classify(leaf, rules) {
   const holds = (kind) => allowEntries.filter((e) => (e.entry[kind] ?? []).some((g) => gateMust(g, ctx))).map((e) => e === own2 && e.userKinds.has(kind));
   const readOnly = holds("read_only");
   const safeWrite = holds("safe_write");
-  const deny = gates("deny").some((g) => gateMust(g, ctx)) ? "every" : gates("deny").some((g) => gateMay(g, ctx)) ? "some" : void 0;
+  const holding = (kind) => gates(kind).some((g) => gateMust(g, ctx)) ? "every" : gates(kind).some((g) => gateMay(g, ctx)) ? "some" : void 0;
+  const deny = holding("deny");
+  const ask = holding("ask");
+  const userGates = entries.flatMap((e) => ["ask", "deny"].flatMap((k) => e.userKinds.has(k) ? e.entry[k] ?? [] : []));
   return {
     ...deny ? { deny } : {},
-    ask: gates("ask").some((g) => gateMay(g, ctx)),
-    userAsk: entries.some((e) => e.userKinds.has("ask") && (e.entry.ask ?? []).some((g) => gateMay(g, ctx))),
+    ...ask ? { ask } : {},
+    userGated: userGates.some((g) => gateMay(g, ctx)),
     readOnly: readOnly.length > 0,
     safeWrite: safeWrite.length > 0,
     userAllow: [...readOnly, ...safeWrite].includes(true),
@@ -16876,7 +16880,7 @@ var Walker = class _Walker {
       else this.refuse("deny", node, frame, void 0, text);
       return false;
     }
-    if (name2 === "rm" && !userAllow && c.deny === void 0 && !c.userAsk) {
+    if (name2 === "rm" && !userAllow && c.deny === void 0 && !c.userGated) {
       const { operands, recursive } = rmOperands(words2);
       if (!recursive && operands.length > 0 && operands.every((o) => !o.dynamic && !o.path.endsWith("/"))) {
         for (const o of operands) this.effect("delete", o.path, cwds);
@@ -16885,8 +16889,9 @@ var Walker = class _Walker {
       }
     }
     if (c.deny === "some" || c.ask) {
+      const code = c.ask === "every" || c.userGated || frame.readCode ? "ask" : "may-ask";
       const detail = this.dynamicReason(name2, words2, true) ? DYNAMIC_ASK : void 0;
-      this.refuse("ask", node, frame, detail, text);
+      this.refuse(code, node, frame, detail, text);
       return false;
     }
     const kind = allowKind(c, this.options.tier);
@@ -18841,22 +18846,22 @@ var rules_default = {
   },
   awk: {
     read_only: [
-      {}
-    ],
-    deny: [
       {
-        positionals: [
-          "*system*"
+        unless: [
+          {
+            positionals: [
+              "*|*"
+            ]
+          },
+          {
+            positionals: [
+              "*system*"
+            ]
+          }
         ]
       }
     ],
     ask: [
-      {
-        any_positionals: [
-          "*|*",
-          "*system*"
-        ]
-      },
       {
         options: [
           "e",
@@ -18866,10 +18871,32 @@ var rules_default = {
           "i",
           "include",
           "l",
-          "load"
+          "load",
+          "E",
+          "exec",
+          "d",
+          "dump-variables",
+          "p",
+          "profile",
+          "o",
+          "pretty-print"
         ]
       }
-    ]
+    ],
+    arity: {
+      "": {
+        takers: [
+          "-v",
+          "--assign",
+          "-F",
+          "--field-separator",
+          "-i",
+          "--include",
+          "-l",
+          "--load"
+        ]
+      }
+    }
   },
   bc: {
     read_only: [
@@ -20821,7 +20848,24 @@ var rules_default = {
   },
   mlr: {
     read_only: [
-      {}
+      {
+        unless: [
+          {
+            any_positionals: [
+              "*system*",
+              "*exec*",
+              "*tee*>*",
+              "*emit*>*",
+              "*print*>*",
+              "*dump*>*",
+              "*tee*|*",
+              "*emit*|*",
+              "*print*|*",
+              "*dump*|*"
+            ]
+          }
+        ]
+      }
     ],
     ask: [
       {
@@ -20833,17 +20877,7 @@ var rules_default = {
       {
         any_positionals: [
           "split",
-          "tee",
-          "*system*",
-          "*exec*",
-          "*tee*>*",
-          "*emit*>*",
-          "*print*>*",
-          "*dump*>*",
-          "*tee*|*",
-          "*emit*|*",
-          "*print*|*",
-          "*dump*|*"
+          "tee"
         ]
       },
       {

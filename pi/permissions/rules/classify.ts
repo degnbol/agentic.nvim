@@ -9,10 +9,10 @@ export type Tier = "read_only" | "safe_write" | undefined;
 export type LeafClass = {
   /** A deny gate holds: `every` in every parse, `some` in some parse only. */
   deny?: "every" | "some";
-  /** An ask gate holds in some parse. */
-  ask: boolean;
-  /** An ask gate of the user rules holds in some parse. */
-  userAsk: boolean;
+  /** An ask gate holds: `every` in every parse, `some` in some parse only. */
+  ask?: "every" | "some";
+  /** An ask or deny gate of the user rules holds in some parse. */
+  userGated: boolean;
   /** A read_only gate holds in every parse. */
   readOnly: boolean;
   /** A safe_write gate holds in every parse. */
@@ -47,11 +47,15 @@ export function classify(leaf: Leaf, rules: Rules): LeafClass {
     allowEntries.filter((e) => (e.entry[kind] ?? []).some((g) => gateMust(g, ctx))).map((e) => e === own && e.userKinds.has(kind));
   const readOnly = holds("read_only");
   const safeWrite = holds("safe_write");
-  const deny = gates("deny").some((g) => gateMust(g, ctx)) ? "every" : gates("deny").some((g) => gateMay(g, ctx)) ? "some" : undefined;
+  const holding = (kind: "ask" | "deny") =>
+    gates(kind).some((g) => gateMust(g, ctx)) ? "every" : gates(kind).some((g) => gateMay(g, ctx)) ? "some" : undefined;
+  const deny = holding("deny");
+  const ask = holding("ask");
+  const userGates = entries.flatMap((e) => (["ask", "deny"] as const).flatMap((k) => (e.userKinds.has(k) ? (e.entry[k] ?? []) : [])));
   return {
     ...(deny ? { deny } : {}),
-    ask: gates("ask").some((g) => gateMay(g, ctx)),
-    userAsk: entries.some((e) => e.userKinds.has("ask") && (e.entry.ask ?? []).some((g) => gateMay(g, ctx))),
+    ...(ask ? { ask } : {}),
+    userGated: userGates.some((g) => gateMay(g, ctx)),
     readOnly: readOnly.length > 0,
     safeWrite: safeWrite.length > 0,
     userAllow: [...readOnly, ...safeWrite].includes(true),

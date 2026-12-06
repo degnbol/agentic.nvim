@@ -26,6 +26,7 @@ const RULES = {
   sort: { read_only: [{}], writes: [{ options: ["o", "output"] }] },
   sed: { read_only: [{ unless: [{ options: ["i"] }] }] },
   git: { read_only: [{ positionals: ["log"] }] },
+  tool: { read_only: [{}], deny: [{ positionals: ["bad"] }] },
   prettier: { read_only: [{}], runs: [{ path: "prettier.config.*", up: true }] },
 };
 
@@ -275,11 +276,15 @@ describe("code a command reads", () => {
     writeFileSync(join(dir, "ok.sh"), "ls\ncat x\n");
     writeFileSync(join(dir, "bad.sh"), "ls\nfrob\n");
     writeFileSync(join(dir, "deny.sh"), "find . -delete\n");
+    writeFileSync(join(dir, "may.sh"), "tool -x bad\n");
     assert.equal(outcome(run("zsh ok.sh", { cwd: dir })), "allow");
     assert.equal(outcome(run("source ./ok.sh", { cwd: dir })), "allow");
     assert.equal(outcome(run("zsh bad.sh", { cwd: dir })), "no-allow");
     // A deny in read code prompts.
     assert.equal(outcome(run("zsh deny.sh", { cwd: dir })), "ask");
+    // So does a gate that holds in some parse only: the classifier sees only the command that reads the code.
+    assert.equal(outcome(run("tool -x bad", { cwd: dir })), "may-ask");
+    assert.equal(outcome(run("zsh may.sh", { cwd: dir })), "ask");
     assert.deepEqual(refusedTexts("zsh bad.sh", run("zsh bad.sh", { cwd: dir })), ["zsh bad.sh"]);
     assert.equal(outcome(run("zsh ok.sh")), "no-allow");
   });

@@ -15,6 +15,7 @@ const rules = rulesFrom({
   echo: { read_only: [{}] },
   git: { read_only: [{ positionals: ["log"] }], ask: [{ positionals: ["push"] }] },
   rm: { ask: [{}], deny: [{ options: ["f"] }], arity: { "*": { booleans: ["-r", "-f"] } } },
+  sed: { read_only: [{}], deny: [{ positionals: ["bad"] }] },
 });
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "decide-")));
 after(() => rmSync(dir, { recursive: true }));
@@ -74,11 +75,19 @@ test("a shell command is allowed by its rules, and its writes by the grants", as
   assert.equal(await outcome("bash", { command: "echo x > out" }, state), "allow read-only grant");
 });
 
-test("the auto mode verdict decides what the rules leave undecided, except an ask", async () => {
+test("the auto mode verdict decides what the rules leave undecided, except an ask that holds in every parse", async () => {
   assert.equal(await outcome("bash", { command: "frob" }, new SessionState(), notFlagged), "allow auto-mode-allow");
   assert.equal(await outcome("bash", { command: "git push" }, new SessionState(), notFlagged), "undecided ask");
-  assert.equal(await outcome("bash", { command: "git $sub" }, new SessionState(), notFlagged), "undecided ask");
   assert.equal(await outcome("bash", { command: "rm $x y" }, new SessionState(), notFlagged), "undecided ask");
+  // An ask or deny gate that holds in some parse only: of a dynamic word, or of an option of unknown arity.
+  assert.equal(await outcome("bash", { command: "git $sub" }, new SessionState(), notFlagged), "allow auto-mode-allow");
+  assert.equal(await outcome("bash", { command: "sed -x bad" }, new SessionState(), notFlagged), "allow auto-mode-allow");
+  assert.equal(await outcome("bash", { command: "sed -x bad" }, new SessionState()), "undecided may-ask");
+  // A user ask or deny gate that holds in some parse.
+  const userRules = rulesFrom({ git: { read_only: [{}] }, sed: { read_only: [{}] } }, { git: { ask: [{ positionals: ["push"] }] }, sed: { deny: [{ positionals: ["bad"] }] } });
+  const user = { ...notFlagged, loadShell: async () => ({ parser, rules: userRules }) };
+  assert.equal(await outcome("bash", { command: "git $sub" }, new SessionState(), user), "undecided ask");
+  assert.equal(await outcome("bash", { command: "sed -x bad" }, new SessionState(), user), "undecided ask");
   assert.equal(await outcome("bash", { command: "frob" }, new SessionState(), { safeguard: { outcome: "flagged" } }), "reject auto-mode-reject");
   assert.equal(await outcome("bash", { command: "frob" }, new SessionState(), { ...notFlagged, options: { ...ctx().options, autoMode: false } }), "undecided no-allow");
 });

@@ -195,7 +195,7 @@ describe("a deny rejects only when it holds in every parse", () => {
   test("a deny wins over ask and allow", () => {
     const rules = { foo: { read_only: [{}], deny: [{ options: ["force"] }], ask: [{ positionals: ["run"] }] } };
     const c = classify({ name: "foo", words: ["run", "--force"].map(word) }, rulesFrom(rules));
-    assert.deepEqual([c.deny, c.ask, c.readOnly], ["every", true, true]);
+    assert.deepEqual([c.deny, c.ask, c.readOnly], ["every", "every", true]);
   });
 });
 
@@ -298,9 +298,9 @@ describe("entries", () => {
   });
 
   test("allowKind gives the kind the tier admits, read_only first", () => {
-    const base = { ask: false, userAsk: false, readOnly: false, safeWrite: false, userAllow: false, writes: [], runs: [] };
-    const cases: [Partial<typeof base> & { deny?: "every" | "some" }, Tier, string | undefined][] = [
-      [{ readOnly: true, safeWrite: true, ask: true }, "safe_write", undefined],
+    const base = { userGated: false, readOnly: false, safeWrite: false, userAllow: false, writes: [], runs: [] };
+    const cases: [Partial<typeof base> & { deny?: "every" | "some"; ask?: "every" | "some" }, Tier, string | undefined][] = [
+      [{ readOnly: true, safeWrite: true, ask: "some" }, "safe_write", undefined],
       [{ readOnly: true, deny: "some" }, "safe_write", undefined],
       [{ readOnly: true }, "read_only", "read_only"],
       [{ readOnly: true }, "safe_write", "read_only"],
@@ -317,7 +317,7 @@ describe("entries", () => {
     const user = { make: { read_only: [{ positionals: ["test"] }], ask: [] } };
     const rules = rulesFrom(bundled, user);
     const of = (name: string, words: string[]) => classify({ name, words: words.map(word) }, rules);
-    assert.deepEqual([of("cat", ["x"]).userAllow, of("make", ["test"]).userAllow, of("make", ["test"]).ask], [false, true, false]);
+    assert.deepEqual([of("cat", ["x"]).userAllow, of("make", ["test"]).userAllow, of("make", ["test"]).ask], [false, true, undefined]);
   });
 });
 

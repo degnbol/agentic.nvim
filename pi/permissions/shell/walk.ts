@@ -984,7 +984,7 @@ class Walker {
       return false;
     }
     // An rm of literal files is a delete effect per file, in place of its ask.
-    if (name === "rm" && !userAllow && c.deny === undefined && !c.userAsk) {
+    if (name === "rm" && !userAllow && c.deny === undefined && !c.userGated) {
       const { operands, recursive } = rmOperands(words);
       if (!recursive && operands.length > 0 && operands.every((o) => !o.dynamic && !o.path.endsWith("/"))) {
         for (const o of operands) this.effect("delete", o.path, cwds);
@@ -993,9 +993,12 @@ class Walker {
       }
     }
     if (c.deny === "some" || c.ask) {
-      // An ask, also one that a dynamic word may match: no other check may approve it.
+      // No rule or grant approves it. The auto mode verdict decides it, unless
+      // an ask gate holds in every parse, a user gate holds in some parse, or
+      // it is in code a command reads, which the classifier does not see.
+      const code = c.ask === "every" || c.userGated || frame.readCode ? "ask" : "may-ask";
       const detail = this.dynamicReason(name, words, true) ? DYNAMIC_ASK : undefined;
-      this.refuse("ask", node, frame, detail, text);
+      this.refuse(code, node, frame, detail, text);
       return false;
     }
     const kind = allowKind(c, this.options.tier);

@@ -86,22 +86,60 @@ test("the bundled deny gates reject only when every parse matches", () => {
     ["find . -delete", "reject"],
     ["find . -name x -delete", "reject"],
     ["date -s 12:00", "reject"],
-    ["awk '{system(\"x\")}' f", "reject"],
-    ["awk -F, '{print $1}' systems.csv", "prompt"],
-    ["awk -f stats.awk /var/log/system.log", "prompt"],
   ];
   for (const [src, expected] of cases) assert.equal(outcome(src), expected, src);
 });
 
-test("the bundled awk rules ask on code from options, pipes to commands and system", () => {
+/**
+ * The gates of a command under the bundled rules.
+ *
+ * @param src One simple command.
+ *
+ * @returns The deny and ask holding (`every`, `some`, or `-`) and the allow
+ *          kind at the read_only tier (or `-`), space-separated.
+ */
+function gates(src: string): string {
+  const c = classify(leafOf(src), rules);
+  return [c.deny, c.ask, allowKind(c, "read_only")].map((x) => x ?? "-").join(" ");
+}
+
+test("the bundled awk rules ask on code from options, and withhold the allow on a | or system that may be in the program", () => {
   const cases: [string, string][] = [
-    ["awk '{print | \"sh\"}' f", "prompt"],
-    ["awk -e'BEGIN{system(\"x\")}'", "prompt"],
-    ["awk --source='BEGIN{system(\"x\")}'", "prompt"],
-    ["awk -f prog.awk f", "prompt"],
-    ["awk -i lib.awk '{print}' f", "prompt"],
-    ["awk -F, '{print $1}' f.csv", "read_only"],
-    ["awk '$1 > 3' f", "read_only"],
+    ["awk -e'BEGIN{system(\"x\")}'", "- every -"],
+    ["awk --source='BEGIN{system(\"x\")}'", "- every -"],
+    ["awk -E prog.awk f", "- every -"],
+    ["awk --exec=prog.awk f", "- every -"],
+    ["awk -f prog.awk f", "- every -"],
+    ["awk -i lib.awk '{print}' f", "- every -"],
+    ["awk -p '{print}' f", "- every -"],
+    ["awk -oout.awk '{print}' f", "- every -"],
+    ["awk --dump-variables '{print}' f", "- every -"],
+    ["awk -f stats.awk /var/log/system.log", "- every -"],
+    ["awk '{system(\"x\")}' f", "- - -"],
+    ["awk -v x=1 '{system(\"x\")}' f", "- - -"],
+    ["awk '/filesystem/' f", "- - -"],
+    ["awk -F, '{print $1}' systems.csv", "- - -"],
+    ["awk '{print | \"sh\"}' f", "- - -"],
+    ["awk '/a|b/' f", "- - -"],
+    ["awk -v x=1 '{print | \"sh\"}' f", "- - -"],
+    ["awk -F '|' '{print $1}' f", "- - -"],
+    ["awk -v x=system '{print x}' f", "- - -"],
+    ["awk -F'|' '{print $1}' f", "- - read_only"],
+    ["awk '{print}' 'a|b.txt' system.log", "- - read_only"],
+    ["awk -F, '{print $1}' f.csv", "- - read_only"],
+    ["awk '$1 > 3' f", "- - read_only"],
   ];
-  for (const [src, expected] of cases) assert.equal(outcome(src), expected, src);
+  for (const [src, expected] of cases) assert.equal(gates(src), expected, src);
+});
+
+test("the bundled mlr rules ask on the verbs that write files, and withhold the allow on DSL text that may write or run code", () => {
+  const cases: [string, string][] = [
+    ["mlr -t cat then tee t.tsv x.tsv", "- every -"],
+    ["mlr -t cat + split -n 1 x.tsv", "- every -"],
+    ["mlr -n put 'end{print system(\"touch x\")}'", "- - -"],
+    ["mlr -n put 'end{print | \"sh\", \"x\"}'", "- - -"],
+    ["mlr -t put '$y = $filesystem' x.tsv", "- - -"],
+    ["mlr -t sort -nr a x.tsv", "- - read_only"],
+  ];
+  for (const [src, expected] of cases) assert.equal(gates(src), expected, src);
 });

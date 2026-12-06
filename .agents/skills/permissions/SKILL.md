@@ -57,7 +57,9 @@ on the block and in the history, held until the block exists.
 wins; a cached allow does not cover a protected path) → approved kinds →
 shell rules with the grants, or the grants for an edit/write → auto mode
 verdict → prompt. A check that throws leaves the call undecided with an
-`error` cause and no auto mode verdict. An `ask` cause keeps it undecided.
+`error` cause and no auto mode verdict. An `ask` cause keeps it undecided
+with no auto mode verdict; a `may-ask` cause goes to the auto mode verdict
+(which refusal gets which: [references/parsing.md](references/parsing.md)).
 Under a shell the walk does not model (`shellMismatch`: `shellPath` not
 zsh) every shell call is undecided. A `shellCommandPrefix` is analysed with
 the command, as pi joins them (`withoutPrefix` maps the result back). With

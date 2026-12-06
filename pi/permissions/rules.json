@@ -1450,22 +1450,22 @@
   },
   "awk": {
     "read_only": [
-      {}
-    ],
-    "deny": [
       {
-        "positionals": [
-          "*system*"
+        "unless": [
+          {
+            "positionals": [
+              "*|*"
+            ]
+          },
+          {
+            "positionals": [
+              "*system*"
+            ]
+          }
         ]
       }
     ],
     "ask": [
-      {
-        "any_positionals": [
-          "*|*",
-          "*system*"
-        ]
-      },
       {
         "options": [
           "e",
@@ -1475,10 +1475,32 @@
           "i",
           "include",
           "l",
-          "load"
+          "load",
+          "E",
+          "exec",
+          "d",
+          "dump-variables",
+          "p",
+          "profile",
+          "o",
+          "pretty-print"
         ]
       }
-    ]
+    ],
+    "arity": {
+      "": {
+        "takers": [
+          "-v",
+          "--assign",
+          "-F",
+          "--field-separator",
+          "-i",
+          "--include",
+          "-l",
+          "--load"
+        ]
+      }
+    }
   },
   "bc": {
     "read_only": [
@@ -3430,7 +3452,24 @@
   },
   "mlr": {
     "read_only": [
-      {}
+      {
+        "unless": [
+          {
+            "any_positionals": [
+              "*system*",
+              "*exec*",
+              "*tee*>*",
+              "*emit*>*",
+              "*print*>*",
+              "*dump*>*",
+              "*tee*|*",
+              "*emit*|*",
+              "*print*|*",
+              "*dump*|*"
+            ]
+          }
+        ]
+      }
     ],
     "ask": [
       {
@@ -3442,17 +3481,7 @@
       {
         "any_positionals": [
           "split",
-          "tee",
-          "*system*",
-          "*exec*",
-          "*tee*>*",
-          "*emit*>*",
-          "*print*>*",
-          "*dump*>*",
-          "*tee*|*",
-          "*emit*|*",
-          "*print*|*",
-          "*dump*|*"
+          "tee"
         ]
       },
       {

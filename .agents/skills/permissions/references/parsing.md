@@ -108,8 +108,8 @@ word may or may not take the next word as its value, so one command has
 several absorption parses; `arity` hints cut them.
 
 - Allow gates must hold in every parse (`gateMust`); `ask` holds in some
-  parse (`gateMay`); `deny` rejects when it holds in every parse and asks
-  when it holds in some. An `unless` gate takes the opposite quantifier of
+  parse (`gateMay`); `deny` rejects when it holds in every parse and is
+  refused like an ask when it holds in some. An `unless` gate takes the opposite quantifier of
   its parent. A deny gate takes no `unless` or `option_values`: a dynamic
   word fails a universal `unless`, and a deny must stay a plain match.
 - Option identifiers over-approximate for ask/deny (a cluster `-uo` is
@@ -123,9 +123,12 @@ several absorption parses; `arity` hints cut them.
   on the command's own entry (`userAllow`) skips the `runs` withhold and
   the `rm`/`writes` effects.
 
-`Walker.verdict` turns a class into a verdict: deny (an `ask` refusal in
-code a command reads), `rm` of literal files as delete effects, ask, the
-tier (`allowKind`), the `runs` withhold, and `writes` effects.
+`Walker.verdict` turns a class into a verdict: deny (in code a command
+reads, an `ask` refusal), `rm` of literal files as delete effects, an
+`ask` refusal (an ask gate in every parse, a user ask or deny gate in
+some parse, or any of these in code a command reads) or a `may-ask` refusal (a bundled ask or deny gate in some
+parse only, which the auto mode verdict decides), the tier (`allowKind`),
+the `runs` withhold, and `writes` effects.
 
 ## Executed code (`shell/readers/`)
 

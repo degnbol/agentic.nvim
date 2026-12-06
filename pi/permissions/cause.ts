@@ -14,6 +14,7 @@ export type CauseCode =
   | "auto-mode-reject"
   | "no-allow"
   | "ask"
+  | "may-ask"
   | "dynamic"
   | "code-builtin"
   | "inner-code"
@@ -42,6 +43,7 @@ const CAUSE_TEXT: Record<CauseCode, string> = {
   "auto-mode-reject": "the auto mode classifier flagged it",
   "no-allow": "no allow rule matches it",
   ask: "an ask rule matches it",
+  "may-ask": "an ask or deny rule matches it in some parse only",
   dynamic: "a word in it has no value until it runs",
   "code-builtin": "it runs code the check cannot see (eval, source, a redefined function)",
   "inner-code":

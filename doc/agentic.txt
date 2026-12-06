@@ -813,7 +813,7 @@ writes the outcome of each call to the session, and the chat shows it in
 the call's status footer (`✔ completed · grant`). The first check that
 decides wins:
 
-- A `deny` rule matches a part of a shell command. `deny`
+- A `deny` rule matches a part of a shell command in every reading. `deny`
 - A remembered "Reject always" or "Allow always" answer
   (|agentic-permissions-prompt|). `session-reject`, `session-allow`
 - Its kind is in `approvedKinds` (|agentic-permissions-config|). `kind`
@@ -830,11 +830,15 @@ decides wins:
   A flagged call is rejected with Claude Code's denial text
   (`auto-mode-reject`); after 3 flags in a row or 20 in the session, a
   flagged call prompts. With no verdict, the call prompts.
+  A bundled `ask` or `deny` rule that matches only in some readings of the
+  command (a word with no value until it runs, an option of unknown arity)
+  does not count (`may-ask`). It counts in a script or other code the
+  command runs, and a user `ask` or `deny` rule always counts.
 
 A check that fails, or a shell other than zsh (pi's `shellPath`), leaves a
 call undecided, and the auto mode classifier does not decide it. A shell
 construct the check does not model leaves a call undecided, and the auto
-mode verdict then applies, unless an `ask` rule matches. pi's
+mode verdict then applies, unless an `ask` rule stops it, as above. pi's
 `shellCommandPrefix` is checked with each command, as pi runs it. A
 prompted call shows `prompt-allow` or `prompt-reject`, or `prompt-cancel` when its prompt closed unanswered. A
 rejected call shows the text the agent got as its result. With no UI (pi's
