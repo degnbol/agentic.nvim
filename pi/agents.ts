@@ -6,9 +6,13 @@
 // thinking level of its parent, and `--agent-parent <parent id>`.
 // agentic.nvim sends the final reply of each run of a child agent to its
 // parent. It delivers notes to an agent as the command
-// `/agent-message <JSON of a Note>`.
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+// `/agent-message <JSON of a Note>`. spawn_agent can start an agent from an
+// agent definition (./agents/definitions.ts); the list of definitions is read
+// once, when pi loads this extension.
+import type { ExtensionAPI, Skill } from "@earendil-works/pi-coding-agent";
+import { homedir } from "node:os";
 import { Type } from "typebox";
+import { type Definition, definitionDirs, definitionPrompt, loadDefinitions } from "./agents/definitions.ts";
 import { Delivery, type Note } from "./agents/delivery.ts";
 import { request } from "./agents/host.ts";
 
@@ -38,6 +42,23 @@ const SPAWN_DESCRIPTION =
   "Message it with send_message.";
 
 /**
+ * Returns the spawn_agent tool description. It lists each of `definitions` as
+ * `- name: description`, as Claude Code's Agent tool lists each `subagent_type`.
+ * @param definitions The agent definitions by name.
+ * @returns The description.
+ */
+function spawnDescription(definitions: Map<string, Definition>): string {
+  if (definitions.size === 0) return SPAWN_DESCRIPTION;
+  const lines = [...definitions.values()].map((d) => `- ${d.name}: ${d.description.replace(/\s+/g, " ").trim()}`);
+  return (
+    `${SPAWN_DESCRIPTION}\n\n` +
+    "Set `agent` to start the agent from a definition: it gets the definition's instructions and skills, " +
+    "and `prompt` is its task. Available agents:\n" +
+    lines.join("\n")
+  );
+}
+
+/**
  * The system prompt section that gives an agent its id, its parent if any,
  * and the rule to end its turn while it waits for an agent it spawned.
  * @param id The agent's id.
@@ -54,6 +75,16 @@ function identity(id: string, parentId: string | undefined): string {
 
 export default function (pi: ExtensionAPI) {
   const delivery = new Delivery(pi);
+  const dirs = definitionDirs(process.cwd(), homedir());
+  const { definitions, problems } = loadDefinitions(dirs);
+  /** The skills in the system prompt of the current run. */
+  let skills: Skill[] = [];
+
+  // Each child agent is a pi process of its own: only the root agent reports.
+  pi.on("session_start", (event, ctx) => {
+    if (event.reason !== "startup" || typeof pi.getFlag("agent-parent") === "string") return;
+    for (const problem of problems) ctx.ui.notify(`agent definition skipped: ${problem}`, "error");
+  });
 
   pi.registerFlag("agent-parent", {
     description: "The id of the agent that spawned this one.",
@@ -61,6 +92,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("before_agent_start", (event, ctx) => {
+    skills = event.systemPromptOptions.skills;
     const parentId = pi.getFlag("agent-parent");
     event.systemPromptOptions.sections.agent = identity(
       ctx.sessionManager.getSessionId(),
@@ -79,10 +111,18 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "spawn_agent",
     label: "Spawn agent",
-    description: SPAWN_DESCRIPTION,
-    parameters: Type.Object({ prompt: Type.String({ description: "The new agent's task." }) }),
+    description: spawnDescription(definitions),
+    parameters: Type.Object({
+      prompt: Type.String({ description: "The new agent's task." }),
+      ...(definitions.size > 0
+        ? { agent: Type.Optional(Type.Enum([...definitions.keys()], { description: "The agent definition to start from." })) }
+        : {}),
+    }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      const { id } = await request(ctx.ui, { op: "spawn", prompt: params.prompt }, signal);
+      // Read again, so an edit to the definition applies without a new session.
+      const prompt =
+        typeof params.agent === "string" ? definitionPrompt(dirs, params.agent, skills, params.prompt) : params.prompt;
+      const { id } = await request(ctx.ui, { op: "spawn", prompt }, signal);
       return { content: [{ type: "text", text: `Spawned agent ${id}.` }], details: { id } };
     },
   });

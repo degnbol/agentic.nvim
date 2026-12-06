@@ -1143,6 +1143,22 @@ in a window unless `agents.show_on_spawn` (|agentic-config-agents|). An
 agent chat with no title (|agentic-attention|) is titled `agent <id>`, where
 `<id>` is the last 8 characters of its pi session id.
 
+                                                   *agentic-agent-definitions*
+`spawn_agent` takes an optional `agent`: the name of an agent definition, a
+Markdown file in the Claude Code subagent format (YAML frontmatter, then the
+agent's instructions). The first prompt of the agent is then the
+instructions, the text of each skill in `skills`, and the task. pi reads the
+frontmatter fields `name`, `description` and `skills`, and ignores the
+others. `skills` is a YAML list or a comma-separated string of the names of
+skills that pi loaded. The definitions are the `*.md` files in
+`~/.claude/agents`, then in `.claude/agents` of each directory from the git
+root down to the working directory. A nearer file replaces a definition of
+the same name. A file with no `name` or `description`, or whose frontmatter
+is not YAML, is skipped, with an error when the session starts. The tool
+lists the names and descriptions that were there when the session started,
+so a new or renamed definition needs a new session. A change to the instructions or skills of a listed definition
+applies at the next spawn.
+
 When a run of the agent ends, not interrupted, its last reply, or the error
 text of a failed run, goes to the parent as a report. A run the user
 prompted in the agent's chat reports too. `send_message` gives a message to
