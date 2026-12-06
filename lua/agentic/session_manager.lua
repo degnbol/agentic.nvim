@@ -123,7 +123,7 @@ end
 --- @field agents_panel agentic.ui.AgentsPanel
 --- @field chat_history agentic.ui.ChatHistory
 --- @field _thought_response_id? string `messageId` of the main agent's last thought chunk
---- @field _compacting? boolean True from when a `/compact` request is sent until its response arrives
+--- @field _compacting? boolean True while the foreground work is a manual compaction
 --- @field _history_to_send? agentic.ui.ChatHistory History whose messages to prepend on next prompt submit, as a text transcript (the history prefix)
 --- @field _session_epoch integer Monotonic counter incremented on each new_session/load; guards stale create_session callbacks
 --- @field _loading boolean A load waits for the agent to open its session
@@ -1167,9 +1167,13 @@ local COMPACTION_ENDS = {
 }
 
 --- Write a notice at a compaction's start, and one at its end with the
---- summary in a fold.
+--- summary in a fold. A failed manual compaction gets no end notice: it is
+--- a turn, and the turn's error reports it.
 --- @param compaction agentic.Compaction
 function SessionManager:_on_compaction(compaction)
+    if compaction.status == "failed" and compaction.reason == "manual" then
+        return
+    end
     local mid_turn = self:_turn_open()
     if compaction.status == "in_progress" then
         self.message_writer:write_notice({
@@ -2326,29 +2330,12 @@ function SessionManager:_command_rename(arg)
 end
 
 --- `/compact [instructions]`: compact the conversation. `arg` is what the
---- summary must focus on, "" for none. Notifies the user when the request
---- does not reach the agent.
+--- summary must focus on, "" for none. The compaction is a turn.
 --- @param arg string
---- @param on_done fun() Runs when the compaction completes, fails or is cancelled
-function SessionManager:_command_compact(arg, on_done)
-    local epoch = self._session_epoch
-    self._compacting = true
+function SessionManager:_command_compact(arg)
     self.agent:compact(
-        self.session_id,
-        arg ~= "" and arg or nil,
-        function(_, err)
-            if self.destroyed or epoch ~= self._session_epoch then
-                return
-            end
-            self._compacting = nil
-            if err and err.code == AgentClient.ERROR_CODES.TRANSPORT_ERROR then
-                Logger.notify(
-                    "Compaction failed: " .. err.message,
-                    vim.log.levels.ERROR
-                )
-            end
-            on_done()
-        end
+        self.session_id --[[@as string]],
+        arg ~= "" and arg or nil
     )
 end
 
@@ -2362,11 +2349,6 @@ end
 --- provider as prose. For the rest, the command's method decides what an
 --- empty argument means.
 ---
---- `async` means the command can return with a dialog still open, so the
---- sequencer must wait for its `on_done` before dispatching the next block
---- rather than reading the gate — which is clear, the command needing no
---- provider round-trip.
----
 --- `takes_turn` marks a command that needs the session to itself, as a
 --- prompt does: it waits for a running turn and for a session
 --- (`_submit_defer_reason`). The other commands run at once, in any state.
@@ -2378,19 +2360,17 @@ end
 --- `_confirm_queued_command`.
 ---
 --- `method` names the `SessionManager` method that runs the command, called
---- with the argument ("" for none) and the `async` commands' `on_done`.
---- @type table<string, { takes_arg: boolean, async: boolean, session_ending: boolean, takes_turn: boolean, method: string }>
+--- with the argument ("" for none).
+--- @type table<string, { takes_arg: boolean, session_ending: boolean, takes_turn: boolean, method: string }>
 local LOCAL_COMMANDS = {
     new = {
         takes_arg = true,
-        async = false,
         session_ending = true,
         takes_turn = false,
         method = "_command_new",
     },
     clear = {
         takes_arg = true,
-        async = false,
         session_ending = true,
         takes_turn = false,
         method = "_command_new",
@@ -2399,7 +2379,6 @@ local LOCAL_COMMANDS = {
     -- one runs.
     compact = {
         takes_arg = true,
-        async = true,
         session_ending = false,
         takes_turn = true,
         method = "_command_compact",
@@ -2408,21 +2387,18 @@ local LOCAL_COMMANDS = {
     -- shows the last known usage_update locally.
     context = {
         takes_arg = false,
-        async = false,
         session_ending = false,
         takes_turn = false,
         method = "_display_context_usage",
     },
     rename = {
         takes_arg = true,
-        async = false,
         session_ending = false,
         takes_turn = false,
         method = "_command_rename",
     },
     delete = {
         takes_arg = false,
-        async = false,
         session_ending = true,
         takes_turn = false,
         method = "_delete_session",
@@ -2471,10 +2447,8 @@ end
 --- Run a local command parsed out by `parse_local_command`.
 --- @param word string A key of LOCAL_COMMANDS
 --- @param arg string
---- @param on_done? fun() Called by the `async` commands when their dialog
----   resolves. The rest are finished when this returns.
-function SessionManager:_run_local_command(word, arg, on_done)
-    self[LOCAL_COMMANDS[word].method](self, arg, on_done)
+function SessionManager:_run_local_command(word, arg)
+    self[LOCAL_COMMANDS[word].method](self, arg)
 end
 
 --- @alias agentic.SubmitDeferReason "usage_limited"|"in_flight"|"compacting"|"loading"|"not_ready"|"agents_working"
@@ -2561,7 +2535,7 @@ end
 
 --- Why the session cannot take a turn of its own right now, or nil if it
 --- can: `loading` while a load waits for the agent, `not_ready` without a
---- session, `compacting` while a `/compact` runs,
+--- session, `compacting` while the turn is a manual compaction,
 --- `in_flight` while the agent works or holds a prompt not yet taken in.
 --- @return "loading"|"not_ready"|"compacting"|"in_flight"|nil
 function SessionManager:_busy_reason()
@@ -2909,16 +2883,17 @@ end
 --- @param input_text string
 --- @param delivery agentic.AgentClient.Delivery
 function SessionManager:_handle_input_submit_inner(input_text, delivery)
-    -- The gate cannot hold the next block behind a local or immediate
-    -- command: both are exempt from it, and neither reaches a Stop for the
-    -- drain to run at. So the sequence continues from here — after the
-    -- synchronous local commands, from the completion callback for those that
-    -- leave a dialog open, and from the agent's answer to an immediate one.
+    -- The gate cannot hold the next block behind an immediate command or a
+    -- local command without `takes_turn`: both are exempt from it, and
+    -- neither reaches a Stop for the drain to run at. So the sequence
+    -- continues from here — after each local command, and from the agent's
+    -- answer to an immediate one. A local command that starts a turn, such
+    -- as `/compact`, makes the drain wait for that turn's end.
     --
     -- Scheduled rather than called outright: after a synchronous local
     -- command, the submit that dispatched it has not deleted its own lines
     -- yet, and consuming the next block edits the rows it is about to delete
-    -- by number. For the later callers the schedule does no harm.
+    -- by number. For the agent's answer the schedule does no harm.
     local function dispatch_next()
         vim.schedule(function()
             if self.destroyed then
@@ -2935,12 +2910,8 @@ function SessionManager:_handle_input_submit_inner(input_text, delivery)
 
     local word, arg = parse_local_command(input_text)
     if word then
-        if LOCAL_COMMANDS[word].async then
-            self:_run_local_command(word, arg, dispatch_next)
-        else
-            self:_run_local_command(word, arg)
-            dispatch_next()
-        end
+        self:_run_local_command(word, arg)
+        dispatch_next()
         return
     end
 
@@ -3298,7 +3269,9 @@ end
 --- @param state agentic.AgentClient.TurnState
 function SessionManager:_on_turn_state(state)
     local was = self._foreground
+    local was_compacting = self._compacting == true
     self._foreground = state.state
+    self._compacting = state.compaction or nil
     local changed = (was == "idle") ~= (state.state == "idle")
     if changed and was == "idle" then
         self._report_due = false
@@ -3308,7 +3281,7 @@ function SessionManager:_on_turn_state(state)
     if state.state ~= "idle" then
         self:_set_generating(true)
     elseif was ~= "idle" then
-        self:_end_turn(state)
+        self:_end_turn(state, was_compacting)
     end
     if changed then
         notify_parent(self)
@@ -3324,7 +3297,8 @@ end
 --- reply (`"usage_limit"`). A turned-away prompt and the limit's notice are
 --- removed from the chat history.
 --- @param state agentic.AgentClient.TurnState
-function SessionManager:_end_turn(state)
+--- @param compaction boolean The turn was a manual compaction
+function SessionManager:_end_turn(state, compaction)
     local sent = table.remove(self._taken, 1)
     local user_msg = sent and sent.user_msg
     local on_returned = sent and sent.on_returned
@@ -3384,9 +3358,13 @@ function SessionManager:_end_turn(state)
                 self:_history_changed(chat_history)
                 on_returned("usage_limit", limit:holds_drain())
             end
-            Recovery.renew_session(self)
-            if reset_epoch then
-                Recovery.offer_auto_continue(self, limit)
+            -- A manual compaction leaves no stalled query to renew and no
+            -- reply to continue.
+            if not compaction then
+                Recovery.renew_session(self)
+                if reset_epoch then
+                    Recovery.offer_auto_continue(self, limit)
+                end
             end
         end
     end

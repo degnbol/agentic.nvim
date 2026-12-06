@@ -1,4 +1,5 @@
 local AgentClient = require("agentic.agent_client")
+local Json = require("agentic.utils.json")
 
 --- A change in a session's turns: the oldest untaken prompt was taken in, or
 --- the foreground work changed state.
@@ -11,10 +12,17 @@ local AgentClient = require("agentic.agent_client")
 --- @field reason string pi's `stopReason`
 --- @field error_message? string pi's `errorMessage`
 
+--- How a manual compaction ended, from its `compaction_end`.
+--- @class agentic.pi.PiTurns.CompactionEnd
+--- @field aborted boolean
+--- @field error_message? string pi's `errorMessage`
+
 --- The turn state of one pi session, derived from pi's prompt answers and
 --- session events: when a prompt is taken in, when a turn starts and how it
 --- ends. Prompts are opaque tables of the caller's, handed back when taken
---- in or cancelled.
+--- in or cancelled. A manual compaction is a turn of its own, from its send
+--- to pi's answer. An automatic compaction is part of the run that
+--- triggers it.
 --- @class agentic.pi.PiTurns
 --- @field _untaken table[] Prompts sent and not yet taken in, oldest first
 --- @field _queued table<table, true> Untaken prompts pi answered `queued`
@@ -22,6 +30,8 @@ local AgentClient = require("agentic.agent_client")
 --- @field _running boolean A turn runs
 --- @field _took_prompt boolean The running turn has taken in a prompt
 --- @field _last_stop? agentic.pi.PiTurns.LastStop
+--- @field _compacting boolean A manual compaction runs
+--- @field _compaction_end? agentic.pi.PiTurns.CompactionEnd
 local PiTurns = {}
 PiTurns.__index = PiTurns
 
@@ -43,7 +53,41 @@ function PiTurns:new()
         _handled = {},
         _running = false,
         _took_prompt = false,
+        _compacting = false,
     }, self)
+end
+
+--- Record that a manual compaction was sent.
+--- @return agentic.pi.TurnSignal[] signals The start of the compaction's turn
+function PiTurns:on_compact()
+    self._compacting = true
+    return { { turn = { state = "running", compaction = true } } }
+end
+
+--- Record pi's answer to the `compact` command, which pi sends after the
+--- compaction's `compaction_end` event. The stop reason comes from that
+--- event, else from `err`.
+--- @param err agentic.AgentClient.Error|nil The answer's error, nil on success
+--- @return agentic.pi.TurnSignal[] signals The end of the compaction's turn
+function PiTurns:on_compact_answer(err)
+    local ending = self._compaction_end
+    self._compacting = false
+    self._compaction_end = nil
+    --- @type agentic.AgentClient.TurnState
+    local state = { state = "idle", stop_reason = "end_turn" }
+    if ending and ending.aborted then
+        state.stop_reason = "cancelled"
+    elseif ending and ending.error_message then
+        state.stop_reason = "error"
+        state.error = {
+            code = AgentClient.ERROR_CODES.INTERNAL_ERROR,
+            message = ending.error_message,
+        }
+    elseif err then
+        state.stop_reason = "error"
+        state.error = err
+    end
+    return { { turn = state } }
 end
 
 --- Hold a prompt sent and not yet taken in.
@@ -145,7 +189,19 @@ function PiTurns:on_event(event)
     --- @type agentic.pi.TurnSignal[]
     local signals = {}
     local message = event.message
-    if event.type == "agent_start" then
+    if self._compacting then
+        -- pi aborts the run that is active when the compaction starts; its
+        -- events arrive before `compaction_start` and give no signal.
+        if event.type == "agent_settled" then
+            self:_settle()
+            self._handled = {}
+        elseif event.type == "compaction_end" and event.reason == "manual" then
+            self._compaction_end = {
+                aborted = event.aborted == true,
+                error_message = Json.present(event.errorMessage),
+            }
+        end
+    elseif event.type == "agent_start" then
         if not self._running then
             self._running = true
             table.insert(signals, { turn = { state = "running" } })

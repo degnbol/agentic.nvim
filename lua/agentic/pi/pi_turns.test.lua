@@ -194,6 +194,126 @@ describe("agentic.pi.PiTurns", function()
         assert.equal(p2, untaken[1])
     end)
 
+    describe("manual compaction", function()
+        local INTERNAL =
+            require("agentic.agent_client").ERROR_CODES.INTERNAL_ERROR
+
+        it("starts a turn when the compaction is sent", function()
+            assert.same(
+                { { turn = { state = "running", compaction = true } } },
+                PiTurns:new():on_compact()
+            )
+        end)
+
+        it("ends the turn at the answer, by the compaction's end", function()
+            local cases = {
+                {
+                    name = "completed",
+                    ending = { result = { summary = "S" } },
+                    idle = { state = "idle", stop_reason = "end_turn" },
+                },
+                {
+                    name = "aborted",
+                    ending = { aborted = true },
+                    idle = { state = "idle", stop_reason = "cancelled" },
+                },
+                {
+                    name = "failed",
+                    ending = { errorMessage = "Already compacted" },
+                    idle = {
+                        state = "idle",
+                        stop_reason = "error",
+                        error = {
+                            code = INTERNAL,
+                            message = "Already compacted",
+                        },
+                    },
+                },
+            }
+            for _, case in ipairs(cases) do
+                local turns = PiTurns:new()
+                turns:on_compact()
+                local ending = vim.tbl_extend(
+                    "force",
+                    { type = "compaction_end", reason = "manual" },
+                    case.ending
+                )
+                assert.same({}, feed(turns, { ending }))
+                assert.same(
+                    { { turn = case.idle } },
+                    turns:on_compact_answer(nil)
+                )
+            end
+        end)
+
+        it("ends the turn with the answer's error when no end came", function()
+            local turns = PiTurns:new()
+            turns:on_compact()
+            local err = { code = -32000, message = "pi exited" }
+            assert.same({
+                {
+                    turn = {
+                        state = "idle",
+                        stop_reason = "error",
+                        error = err,
+                    },
+                },
+            }, turns:on_compact_answer(err))
+            assert.same({}, turns:on_exit())
+        end)
+
+        it("forgets a run that the compaction aborts", function()
+            local turns = PiTurns:new()
+            feed(turns, { { type = "agent_start" } })
+            turns:on_compact()
+            assert.same(
+                {},
+                feed(turns, { { type = "agent_settled", aborted = true } })
+            )
+            turns:on_compact_answer(nil)
+            assert.same(
+                { { turn = { state = "running" } } },
+                feed(turns, { { type = "agent_start" } })
+            )
+        end)
+
+        -- pi aborts the run that is active when the compaction starts.
+        it("gives no signal for a run during the compaction", function()
+            local turns = PiTurns:new()
+            turns:on_compact()
+            assert.same(
+                {},
+                feed(turns, {
+                    { type = "agent_start" },
+                    { type = "agent_settled", aborted = true },
+                })
+            )
+            assert.equal(
+                "end_turn",
+                turns:on_compact_answer(nil)[1].turn.stop_reason
+            )
+        end)
+
+        it("leaves an automatic compaction to its run", function()
+            local turns = PiTurns:new()
+            turns:on_send({})
+            local signals = feed(turns, {
+                { type = "agent_start" },
+                USER,
+                { type = "compaction_start", reason = "threshold" },
+                {
+                    type = "compaction_end",
+                    reason = "threshold",
+                    errorMessage = "x",
+                },
+                assistant_end("stop"),
+                { type = "agent_settled", aborted = false },
+            })
+            assert.equal(3, #signals)
+            assert.equal("end_turn", signals[3].turn.stop_reason)
+        end)
+    end)
+
     it("waits for events for a started or queued prompt", function()
         local turns = PiTurns:new()
         local p1 = { "p1" }

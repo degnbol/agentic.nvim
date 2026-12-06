@@ -54,6 +54,11 @@ ChatHistory       -- accumulates messages for persistence
   the turn `idle` with `more`, `agent_settled` ends it. A prompt an
   extension command handles has no run: `PiTurns:on_answer` takes it in,
   and when no turn runs, reports a turn that starts and ends at once.
+  A manual compaction (`PiClient:compact`) is a turn of its own:
+  `running` with `compaction` at the send, `idle` at pi's `compact`
+  answer; run events during it give no signal, and `on_compaction`
+  still gets its start and end. An automatic compaction is part of the
+  run it occurs in.
   An `immediate` command (§ Slash commands) never reaches `PiTurns`.
 - **Permissions.** The permission extension (`pi/dist/permissions.js`)
   decides every tool call and asks with a `select` after a request record;

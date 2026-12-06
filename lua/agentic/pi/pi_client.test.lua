@@ -897,26 +897,62 @@ describe("agentic.pi.PiClient", function()
         assert.same({}, named(log, "taken"))
     end)
 
-    it("sends a compaction with its instructions", function()
-        local process = created()
-        local result, err
-        client:compact("s1", "Focus on tests", function(r, e)
-            result, err = r, e
-        end)
+    it("sends a compaction as a turn that ends at its answer", function()
+        local process, log = created()
+        client:compact("s1", "Focus on tests")
+        assert.same(
+            { { "turn", { state = "running", compaction = true } } },
+            named(log, "turn")
+        )
         local request = process:take("compact")
         assert.equal("Focus on tests", request.command.customInstructions)
+        process:emit({
+            {
+                type = "compaction_end",
+                reason = "manual",
+                result = { summary = "S" },
+                aborted = false,
+            },
+        })
+        assert.equal(1, #named(log, "turn"))
         request.callback({ summary = "S" })
-        assert.equal("S", result.summary)
-        assert.is_nil(err)
+        assert.same(
+            { "turn", { state = "idle", stop_reason = "end_turn" } },
+            named(log, "turn")[2]
+        )
 
-        client:compact("s1", nil, function() end)
+        client:compact("s1", nil)
         assert.is_nil(process:take("compact").command.customInstructions)
+    end)
 
-        client:compact("gone", nil, function(_, e)
-            err = e
-        end)
+    it("ends a compaction with an error without a pi process", function()
+        created()
+        local states = {}
+        client.subscribers.gone = {
+            on_turn_state = function(state)
+                table.insert(states, state)
+            end,
+        }
+        client:compact("gone", nil)
+        assert.same({ { state = "running", compaction = true } }, states)
         deferred.drain()
-        assert.equal(AgentClient.ERROR_CODES.TRANSPORT_ERROR, err.code)
+        assert.equal("idle", states[2].state)
+        assert.equal("error", states[2].stop_reason)
+        assert.equal(
+            AgentClient.ERROR_CODES.TRANSPORT_ERROR,
+            states[2].error.code
+        )
+    end)
+
+    it("gives no signal for the answer of a replaced process", function()
+        local process = created()
+        client:compact("s1", nil)
+        local request = process:take("compact")
+        client:unsubscribe("s1")
+        local handlers, log = recording()
+        client.subscribers.s1 = handlers
+        request.callback({})
+        assert.same({}, log)
     end)
 
     it("reports a compaction's start and each kind of end", function()
@@ -952,15 +988,18 @@ describe("agentic.pi.PiClient", function()
             {
                 status = "completed",
                 summary = "S",
+                reason = "threshold",
             },
             {
                 status = "completed",
                 summary = "PI",
+                reason = "manual",
             },
-            { status = "cancelled" },
+            { status = "cancelled", reason = "manual" },
             {
                 status = "failed",
                 error = "Compaction failed: Already compacted",
+                reason = "manual",
             },
         }, updates)
     end)

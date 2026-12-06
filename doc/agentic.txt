@@ -684,11 +684,13 @@ advertises them, and appear in slash-command completion.
     `/compact [instructions]`
                        Compact the conversation: a summary takes the place
                        of its older part. The instructions say what the
-                       summary must focus on. Waits for a running turn.
+                       summary must focus on. Waits for a running turn,
+                       and runs as a turn of its own.
                        `keymaps.widget.stop_generation` cancels it. The
                        chat shows a notice at the start and at the end,
                        with the summary folded under the end notice. This
                        also applies to a compaction that pi starts itself.
+                       A failed `/compact` shows as the turn's error.
 
 A command line dispatches as its own prompt; see |agentic-queue|.
 
@@ -1056,10 +1058,10 @@ Auto-approved requests do none of this.
 Submitted text splits at command lines: a line of the form `/word`, with or
 without arguments, is a prompt of its own, and each run of other lines is one
 prompt. They dispatch in buffer order, one per turn: `/compact` above
-`Continue` compacts, then sends `Continue` when that finishes. Text with no
-command line in it is one prompt. An argument belongs on its command's own
-line; the line below it is the next prompt. A `/`-leading line indented by
-one space is ordinary text.
+`Continue` compacts, then sends `Continue` when the compaction ends normally.
+Text with no command line in it is one prompt. An argument belongs on its
+command's own line; the line below it is the next prompt. A `/`-leading line
+indented by one space is ordinary text.
 
 The queue bindings (|agentic-keymaps-prompt|) tag the covered line(s) as a
 queued region (`AgenticQueuedRegion`, |agentic-highlights|) instead of

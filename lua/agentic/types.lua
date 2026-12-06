@@ -125,6 +125,7 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @field status "in_progress"|"completed"|"failed"|"cancelled"
 --- @field summary? string The summary the conversation continues from. Set when `status` is `completed`
 --- @field error? string Why a `failed` compaction failed
+--- @field reason? "manual"|"threshold"|"overflow" What started the compaction. Set at its end
 
 --- @class agentic.PermissionOption
 --- @field optionId string

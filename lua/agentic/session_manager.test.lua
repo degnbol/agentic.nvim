@@ -369,15 +369,27 @@ describe("agentic.SessionManager", function()
             assert.is_nil(notices[1].fold_body)
         end)
 
-        it("shows why a compaction failed", function()
+        it("shows why an automatic compaction failed", function()
             make_session():_on_compaction({
                 status = "failed",
                 error = "Prompt too long",
+                reason = "threshold",
             })
 
             assert.equal("Compaction failed", notices[1].title)
             assert.equal("Prompt too long", notices[1].detail)
             assert.is_nil(notices[1].fold_body)
+        end)
+
+        -- Its turn's error reports it.
+        it("writes no end notice for a failed manual compaction", function()
+            make_session():_on_compaction({
+                status = "failed",
+                error = "Already compacted",
+                reason = "manual",
+            })
+
+            assert.same({}, notices)
         end)
 
         it("resets is_generating on reset mid-turn", function()
@@ -3647,6 +3659,26 @@ describe("agentic.SessionManager", function()
                 assert.equal(1, sink.drains)
             end)
 
+            it(
+                "drains at a compaction's end, unless it was cancelled",
+                function()
+                    for reason, drains in pairs({ end_turn = 1, cancelled = 0 }) do
+                        local sink = {}
+                        local session = make_session(nil, sink)
+                        session:_on_turn_state({
+                            state = "running",
+                            compaction = true,
+                        })
+                        assert.equal("compacting", session:_busy_reason())
+
+                        end_turn(session, { stop_reason = reason })
+
+                        assert.is_nil(session:_busy_reason())
+                        assert.equal(drains, sink.drains)
+                    end
+                end
+            )
+
             it("ends no turn for a local command", function()
                 local session = make_session(nil, {})
                 session._run_local_command = function() end
@@ -3728,6 +3760,34 @@ describe("agentic.SessionManager", function()
                 )
                 assert.same({}, sink.prompts)
             end)
+        end)
+
+        it("renews and continues a run no prompt started", function()
+            local session = make_session("usage_limit")
+            local reset = os.time() + 3600
+            session.message_writer.write_error_message = function()
+                return "usage_limit", reset
+            end
+            session:_on_turn_state({ state = "running" })
+            end_turn(session, failed_turn("You've hit your limit"))
+            assert.spy(renew_stub).was.called(1)
+            assert.spy(auto_continue_stub).was.called(1)
+            session.agent.usage_limit:stop()
+        end)
+
+        -- A compaction leaves no reply to continue.
+        it("holds a usage limit for a manual compaction", function()
+            local session = make_session("usage_limit")
+            local reset = os.time() + 3600
+            session.message_writer.write_error_message = function()
+                return "usage_limit", reset
+            end
+            session:_on_turn_state({ state = "running", compaction = true })
+            end_turn(session, failed_turn("You've hit your limit"))
+            assert.equal(reset, session.agent.usage_limit.resets_at)
+            assert.spy(renew_stub).was.called(0)
+            assert.spy(auto_continue_stub).was.called(0)
+            session.agent.usage_limit:stop()
         end)
 
         it("billing_error offers no renewal or auto-continue", function()
@@ -4768,41 +4828,47 @@ describe("agentic.SessionManager", function()
             assert.equal("/new", queue_spy.calls[1][2])
         end)
 
+        --- Give `session` the real `_on_turn_state`, with its effects
+        --- stubbed out, so a test drives the compaction's turn states.
+        local function with_turn_states()
+            local noop = function() end
+            session._on_turn_state = SessionManager._on_turn_state
+            session._sync_waiting = noop
+            session._sync_modified = noop
+            session._set_generating = noop
+            session._end_turn = noop
+        end
+
         it("sends /compact as a compaction, not as a prompt", function()
             local compact_spy = spy.new(function() end)
             session.agent.compact = compact_spy --[[@as function]]
-            session._session_epoch = 0
+            with_turn_states()
 
             session:_handle_input_submit("/compact Focus on tests")
 
             assert.equal(0, dispatch_spy.call_count)
             assert.equal("s-1", compact_spy.calls[1][2])
             assert.equal("Focus on tests", compact_spy.calls[1][3])
-            assert.equal("compacting", session:_busy_reason())
 
-            compact_spy.calls[1][4]({ summary = "S" }, nil)
+            session:_on_turn_state({ state = "running", compaction = true })
+            assert.equal("compacting", session:_busy_reason())
+            session:_on_turn_state({ state = "idle", stop_reason = "end_turn" })
             assert.is_nil(session:_busy_reason())
 
             session:_handle_input_submit("/compact")
             assert.is_nil(compact_spy.calls[2][3])
         end)
 
-        -- Its callback belongs to the conversation it compacted.
-        it(
-            "leaves a replaced session alone when its compaction ends",
-            function()
-                local compact_spy = spy.new(function() end)
-                session.agent.compact = compact_spy --[[@as function]]
-                session._session_epoch = 0
-                session:_handle_input_submit("/compact")
-                session._session_epoch = 1
-                session._compacting = true
+        it("forgets a running compaction at a session transition", function()
+            with_turn_states()
+            session._untaken_changed = function() end
+            session._reset_turn_state = SessionManager._reset_turn_state
+            session:_on_turn_state({ state = "running", compaction = true })
 
-                compact_spy.calls[1][4](nil, nil)
+            session:_reset_turn_state()
 
-                assert.is_true(session._compacting)
-            end
-        )
+            assert.is_nil(session:_busy_reason())
+        end)
 
         it("sends an unadvertised command without a warning", function()
             local warning_spy = spy.new(function() end)
@@ -6131,7 +6197,14 @@ describe("agentic.SessionManager", function()
         -- pi rejects a prompt sent during a manual compaction.
         it("holds a prompt while a compaction runs", function()
             local session, sink = gated(function(sm)
-                sm._compacting = true
+                local noop = function() end
+                sm._sync_waiting = noop
+                sm._sync_modified = noop
+                sm._set_generating = noop
+                SessionManager._on_turn_state(
+                    sm,
+                    { state = "running", compaction = true }
+                )
             end)
 
             assert.is_false(session:_handle_input_submit("hi"))
@@ -6407,18 +6480,19 @@ describe("agentic.SessionManager", function()
             assert.equal(0, #queued)
         end)
 
-        -- Dispatching before the command resolves would race it.
-        it("waits for an async command to resolve", function()
+        -- The compaction's turn holds the next block; its end drains it.
+        it("holds the next block while a compaction runs", function()
+            compact_spy = spy.new(function(this)
+                this._foreground = "running"
+                this._compacting = true
+            end)
+            session._command_compact = compact_spy
+
             submit("/compact", { "Also do X" })
 
             assert.equal(1, compact_spy.call_count)
             assert.spy(dispatch_spy).was.called(0)
-
-            -- on_done resumes the sequence.
-            compact_spy.calls[1][3]()
-            deferred.drain()
-
-            assert.spy(dispatch_spy).was.called(1)
+            assert.equal(1, #queued)
         end)
 
         describe("/delete", function()

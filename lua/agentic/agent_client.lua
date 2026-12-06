@@ -18,6 +18,7 @@ AgentClient.__index = AgentClient
 --- @field usage? table
 --- @field error? agentic.AgentClient.Error With `idle` when the work failed
 --- @field more? boolean With `idle`: other prompts are still waiting, and the next turn starts at once
+--- @field compaction? boolean With `running`: the work is a manual compaction
 
 --- @class agentic.AgentClient.Error
 --- @field code number
@@ -150,11 +151,12 @@ end
 
 --- Compact the session's conversation: a summary takes the place of its
 --- older part. The subscriber's `on_compaction` gets the start and the
---- end. Stops a running turn first.
+--- end. Stops a running turn first. The compaction is a turn of its own:
+--- `on_turn_state` gets `running` with `compaction` when it is sent, and
+--- `idle` with its stop reason when it ends.
 --- @param _session_id string A root session
 --- @param _instructions string|nil What the summary must focus on
---- @param _callback fun(result: table|nil, err: agentic.AgentClient.Error|nil) Runs when the compaction completes, fails or is cancelled
-function AgentClient:compact(_session_id, _instructions, _callback)
+function AgentClient:compact(_session_id, _instructions)
     not_implemented("compact")
 end
 

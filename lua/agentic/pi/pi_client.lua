@@ -612,24 +612,44 @@ end
 
 --- Compact the session's conversation: a summary takes the place of its
 --- older part. The subscriber's `on_compaction` gets the start and the
---- end. pi stops a running turn first.
+--- end. pi stops a running turn first. The compaction is a turn of its
+--- own: the subscriber's `on_turn_state` gets `running` at once and `idle`
+--- at pi's answer.
 --- @param session_id string
 --- @param instructions string|nil What the summary must focus on
---- @param callback fun(result: table|nil, err: agentic.AgentClient.Error|nil) Runs when the compaction completes, fails or is cancelled
-function PiClient:compact(session_id, instructions, callback)
+function PiClient:compact(session_id, instructions)
     local session = self._sessions[session_id]
     if not session then
+        local subscriber = self.subscribers[session_id] or {}
+        if not subscriber.on_turn_state then
+            return
+        end
+        subscriber.on_turn_state({ state = "running", compaction = true })
         vim.schedule(function()
-            callback(nil, {
-                code = AgentClient.ERROR_CODES.TRANSPORT_ERROR,
-                message = "No pi process for this session",
+            subscriber.on_turn_state({
+                state = "idle",
+                stop_reason = "error",
+                error = {
+                    code = AgentClient.ERROR_CODES.TRANSPORT_ERROR,
+                    message = "No pi process for this session",
+                },
             })
         end)
         return
     end
+    self:_apply_signals(session_id, session, session.turns:on_compact())
     session.process:request(
         { type = "compact", customInstructions = instructions },
-        callback
+        function(_, err)
+            if self._sessions[session_id] ~= session then
+                return
+            end
+            self:_apply_signals(
+                session_id,
+                session,
+                session.turns:on_compact_answer(err)
+            )
+        end
     )
 end
 
@@ -731,6 +751,7 @@ local function compaction_end(event)
         summary = result
             and (vim.tbl_get(result, "details", "summary") or result.summary),
         error = Json.present(event.errorMessage),
+        reason = event.reason,
     }
     return compaction
 end
