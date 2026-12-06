@@ -103,11 +103,9 @@ ORDER BY sortIndex`;
  * fragment, the host in lower case without `www.`, the path without a
  * trailing slash.
  *
- * Args:
- *     url: A URL.
+ * @param url A URL.
  *
- * Returns:
- *     The normal form, or `url` as it is when it is not an absolute URL.
+ * @returns The normal form, or `url` as it is when it is not an absolute URL.
  */
 export function normaliseUrl(url: string): string {
   let parsed: URL;
@@ -146,14 +144,12 @@ function annotationsOf(db: DatabaseSync, attachment: number): Annotation[] {
  * Reads the attachments and annotations of an item and chooses its file (see
  * the module comment).
  *
- * Args:
- *     db: The open library database.
- *     dir: The Zotero data directory.
- *     row: The item.
+ * @param db The open library database.
+ * @param dir The Zotero data directory.
+ * @param row The item.
  *
- * Returns:
- *     `item`, the item; `n_annotations`, the number of annotations of all its
- *     attachments; `type`, its Zotero item type.
+ * @returns `item`, the item; `n_annotations`, the number of annotations of all its
+ *          attachments; `type`, its Zotero item type.
  */
 function libraryItem(db: DatabaseSync, dir: string, row: ItemRow): { item: LibraryItem; n_annotations: number; type: string } {
   const attachments = (db.prepare(ATTACHMENTS_SQL).all(row.id) as AttachmentRow[]).map((attachment) => {
@@ -182,15 +178,13 @@ function libraryItem(db: DatabaseSync, dir: string, row: ItemRow): { item: Libra
  * Finds the item of a paper in a Zotero library (see the module comment for
  * the match and the choice of item and file).
  *
- * Args:
- *     dir: The Zotero data directory, which holds zotero.sqlite and storage/.
- *     keys: The DOI and the URL of the paper; an item matches either.
+ * @param dir The Zotero data directory, which holds zotero.sqlite and storage/.
+ * @param keys The DOI and the URL of the paper; an item matches either.
  *
- * Returns:
- *     `item`, the item, undefined when none matches or the library cannot be
- *     read; `note`, the other matching items, or why the library could not
- *     be read. Both are undefined when `dir` has no zotero.sqlite or no item
- *     matches.
+ * @returns `item`, the item, undefined when none matches or the library cannot be
+ *          read; `note`, the other matching items, or why the library could not
+ *          be read. Both are undefined when `dir` has no zotero.sqlite or no item
+ *          matches.
  */
 export async function findItem(dir: string, keys: { doi?: string; url?: string }): Promise<{ item?: LibraryItem; note?: string }> {
   const database = join(dir, "zotero.sqlite");
@@ -231,11 +225,9 @@ export async function findItem(dir: string, keys: { doi?: string; url?: string }
  * list item for each annotation, those of every group after the first under
  * a sub-heading with the attachment key.
  *
- * Args:
- *     groups: The annotations, by attachment; the first is of the file read.
+ * @param groups The annotations, by attachment; the first is of the file read.
  *
- * Returns:
- *     The section, or empty when there are no annotations.
+ * @returns The section, or empty when there are no annotations.
  */
 export function annotationsMarkdown(groups: AnnotationGroup[]): string {
   const squash = (text: string) => text.replace(/\s+/g, " ").trim();

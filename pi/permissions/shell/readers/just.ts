@@ -110,15 +110,13 @@ const own = <T>(record: Record<string, T>, key: string): T | undefined => (Objec
  * Evaluates a string literal, a variable naming such an assignment, or a `+`
  * concatenation of those.
  *
- * Args:
- *     expression: A dump expression: `"lit"`, `["variable", name]` or
- *         `["concatenate", lhs, rhs]`.
- *     assignments: The assignments by name.
- *     values: The value of each variable evaluated so far, undefined for one
- *         under evaluation or that cannot be evaluated.
+ * @param expression A dump expression: `"lit"`, `["variable", name]` or
+ *                   `["concatenate", lhs, rhs]`.
+ * @param assignments The assignments by name.
+ * @param values The value of each variable evaluated so far, undefined for one
+ *               under evaluation or that cannot be evaluated.
  *
- * Returns:
- *     The value, or undefined for any other expression or a cycle.
+ * @returns The value, or undefined for any other expression or a cycle.
  */
 function evaluate(expression: unknown, assignments: Assignments, values: Map<string, string | undefined>): string | undefined {
   if (typeof expression === "string") return expression;
@@ -145,15 +143,13 @@ function evaluate(expression: unknown, assignments: Assignments, values: Map<str
  * Evaluates one body line as just does: text with `{{{{` unescaped,
  * interpolations evaluated. A continued line loses its leading whitespace.
  *
- * Args:
- *     line: A body line.
- *     continued: Whether the previous line ended in `\`.
- *     evaluateIn: Evaluates an interpolated expression.
+ * @param line A body line.
+ * @param continued Whether the previous line ended in `\`.
+ * @param evaluateIn Evaluates an interpolated expression.
  *
- * Returns:
- *     The text, or undefined when an interpolation cannot be evaluated or
- *     the continued line starts with non-ASCII text, which just may trim as
- *     Unicode whitespace.
+ * @returns The text, or undefined when an interpolation cannot be evaluated or
+ *          the continued line starts with non-ASCII text, which just may trim as
+ *          Unicode whitespace.
  */
 function evaluateLine(line: Static<typeof Line>, continued: boolean, evaluateIn: (e: unknown) => string | undefined): string | undefined {
   let text = "";
@@ -179,12 +175,10 @@ function evaluateLine(line: Static<typeof Line>, continued: boolean, evaluateIn:
  * ending in `\` continue onto the next, the `@`/`-` sigils of a command's
  * first line are stripped, and empty commands are skipped.
  *
- * Args:
- *     body: The body lines.
- *     evaluateIn: Evaluates an interpolated expression.
+ * @param body The body lines.
+ * @param evaluateIn Evaluates an interpolated expression.
  *
- * Returns:
- *     The commands, or undefined when a line cannot be evaluated.
+ * @returns The commands, or undefined when a line cannot be evaluated.
  */
 function bodyCommands(body: Recipe["body"], evaluateIn: (e: unknown) => string | undefined): string[] | undefined {
   const commands: string[] = [];
@@ -213,13 +207,11 @@ function bodyCommands(body: Recipe["body"], evaluateIn: (e: unknown) => string |
 /**
  * The recipe a command-line name runs: a recipe, or an alias's target.
  *
- * Args:
- *     dump: The justfile.
- *     name: A recipe operand.
+ * @param dump The justfile.
+ * @param name A recipe operand.
  *
- * Returns:
- *     The recipe name, or undefined for an unknown name or an alias with an
- *     attribute other than `private`.
+ * @returns The recipe name, or undefined for an unknown name or an alias with an
+ *          attribute other than `private`.
  */
 function resolveName(dump: Dump, name: string): string | undefined {
   if (own(dump.recipes, name) !== undefined) return name;
@@ -233,18 +225,16 @@ function resolveName(dump: Dump, name: string): string | undefined {
  * recipe runs once per invocation, except that the dependencies after `&&`
  * run against their own record of what ran (just 1.59 behaviour).
  *
- * Args:
- *     dump: The parsed JSON of `just --dump --dump-format json`. A null
- *         member counts as absent.
- *     names: The recipe operands. Empty runs the dump's `first` recipe.
+ * @param dump The parsed JSON of `just --dump --dump-format json`. A null
+ *             member counts as absent.
+ * @param names The recipe operands. Empty runs the dump's `first` recipe.
  *
- * Returns:
- *     One command per executed body line, interpolations resolved and `@`/`-`
- *     sigils stripped. Undefined (decline) on any assignment, setting,
- *     module, unexport, recipe, attribute, dependency or interpolation whose
- *     effect is not known exactly, an unknown name, or an unknown dump field.
- *     just evaluates every assignment, used or not, so each one must
- *     evaluate.
+ * @returns One command per executed body line, interpolations resolved and `@`/`-`
+ *          sigils stripped. Undefined (decline) on any assignment, setting,
+ *          module, unexport, recipe, attribute, dependency or interpolation whose
+ *          effect is not known exactly, an unknown name, or an unknown dump field.
+ *          just evaluates every assignment, used or not, so each one must
+ *          evaluate.
  */
 export function recipeCommands(dump: unknown, names: readonly string[]): string[] | undefined {
   const value = withoutNulls(dump);

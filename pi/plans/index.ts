@@ -18,8 +18,7 @@ import { inPlanStore } from "./store.ts";
  * schema and reports a failed pattern as the regex; the store validation
  * reports the message instead.
  *
- * Args:
- *     schema: A TypeBox schema.
+ * @param schema A TypeBox schema.
  */
 function withoutMessagePatterns<T>(schema: T): T {
   if (Array.isArray(schema)) return schema.map(withoutMessagePatterns) as T;

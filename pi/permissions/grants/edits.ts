@@ -29,12 +29,10 @@ function uniqueIndex(text: string, needle: string): number | undefined {
 /**
  * Locates each replacement of an edit in the file it changes.
  *
- * Args:
- *     text: The file's text, with no byte order mark and LF line endings.
- *     edits: The replacements.
+ * @param text The file's text, with no byte order mark and LF line endings.
+ * @param edits The replacements.
  *
- * Returns:
- *     One part per replacement, in order.
+ * @returns One part per replacement, in order.
  */
 export function editParts(text: string, edits: readonly Replacement[]): EditPart[] {
   return edits.map((e) => {
@@ -50,13 +48,11 @@ export function editParts(text: string, edits: readonly Replacement[]): EditPart
  * text is empty gives no record. When a replacement is not found exactly
  * once, or two replacements overlap, there are no records.
  *
- * Args:
- *     path: The resolved path of the file.
- *     text: The file's text before the edit, as `editableText` gives it.
- *     edits: The replacements.
+ * @param path The resolved path of the file.
+ * @param text The file's text before the edit, as `editableText` gives it.
+ * @param edits The replacements.
  *
- * Returns:
- *     One record per replacement with non-empty new text, in file order.
+ * @returns One record per replacement with non-empty new text, in file order.
  */
 export function editRecords(path: string, text: string, edits: readonly Replacement[]): EditRecord[] {
   const located = edits.map((e) => ({ ...e, at: uniqueIndex(text, e.oldText) }));
@@ -88,12 +84,10 @@ export function editRecords(path: string, text: string, edits: readonly Replacem
  * The line ranges of the records whose lines the file still holds at their
  * start line.
  *
- * Args:
- *     records: Edit records of one file.
- *     lines: The file's lines now.
+ * @param records Edit records of one file.
+ * @param lines The file's lines now.
  *
- * Returns:
- *     The ranges of the intact records.
+ * @returns The ranges of the intact records.
  */
 export function ownedRanges(records: readonly EditRecord[], lines: readonly string[]): LineRange[] {
   return records

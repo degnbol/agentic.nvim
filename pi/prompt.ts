@@ -38,12 +38,10 @@ export type FileCopy = { path: string; text: string };
  * Returns the first of `paths` whose text, without a byte order mark, is
  * `text`.
  *
- * Args:
- *     text: A text in the prompt.
- *     paths: The files pi reads it from, in the order pi looks for them.
+ * @param text A text in the prompt.
+ * @param paths The files pi reads it from, in the order pi looks for them.
  *
- * Returns:
- *     The path, or undefined when no file has the text.
+ * @returns The path, or undefined when no file has the text.
  */
 function fileWithText(text: string, paths: string[]): string | undefined {
   return paths.find((path) => existsSync(path) && readFileSync(path, "utf8").replace(/^\uFEFF/, "") === text);
@@ -56,13 +54,11 @@ function fileWithText(text: string, paths: string[]): string | undefined {
  * A prompt from a `--system-prompt` or `--append-system-prompt` file, or
  * joined from several appended prompts, is not found.
  *
- * Args:
- *     options: The system prompt options of a run, before the host prompt is added.
- *     cwd: The session's working directory.
- *     agentDir: pi's agent directory.
+ * @param options The system prompt options of a run, before the host prompt is added.
+ * @param cwd The session's working directory.
+ * @param agentDir pi's agent directory.
  *
- * Returns:
- *     Each copy's file and text.
+ * @returns Each copy's file and text.
  */
 export function fileCopies(options: NormalizedBuildSystemPromptOptions, cwd: string, agentDir: string): FileCopy[] {
   const copies: FileCopy[] = [{ path: HOST_PATH, text: HOST_PROMPT }];
@@ -82,11 +78,9 @@ export function fileCopies(options: NormalizedBuildSystemPromptOptions, cwd: str
  * declared tools in `selectedTools` order, then `promptGuidelines`, each rule
  * once.
  *
- * Args:
- *     options: The system prompt options of a run.
+ * @param options The system prompt options of a run.
  *
- * Returns:
- *     One `- ` line per rule, or "" when there is none.
+ * @returns One `- ` line per rule, or "" when there is none.
  */
 export function toolRules(options: NormalizedBuildSystemPromptOptions): string {
   const declaredTools = options.selectedTools.filter((name) => !options.hiddenTools.includes(name));

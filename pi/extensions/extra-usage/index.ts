@@ -19,13 +19,11 @@ const planProviders = new Set(["anthropic", "claude-bridge"]);
 /**
  * Reads the block that stops requests to a provider now.
  *
- * Args:
- *     provider: The provider of the session's model.
+ * @param provider The provider of the session's model.
  *
- * Returns:
- *     The current block, or undefined when the provider is not on an Anthropic
- *     plan, there is no block, it has ended, or the user allowed Extra Usage
- *     until its end.
+ * @returns The current block, or undefined when the provider is not on an Anthropic
+ *          plan, there is no block, it has ended, or the user allowed Extra Usage
+ *          until its end.
  */
 function activeBlock(provider: string | undefined): Block | undefined {
   if (!planProviders.has(provider ?? "")) return undefined;
@@ -36,11 +34,9 @@ function activeBlock(provider: string | undefined): Block | undefined {
 /**
  * Returns the notice for a block.
  *
- * Args:
- *     block: The active block.
+ * @param block The active block.
  *
- * Returns:
- *     The notice text, with the end in local time.
+ * @returns The notice text, with the end in local time.
  */
 const blockedText = (block: Block) =>
   `Blocked: the next Claude request would be billed to Extra Usage, until ${new Date(block.untilMs).toLocaleString()}. /extra-usage allow continues on Extra Usage.`;

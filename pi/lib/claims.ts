@@ -12,11 +12,10 @@ interface Claim {
  * Claims `key` for the tool call `toolCallId`. The entry is written at once,
  * so a later call in the same assistant message sees it.
  *
- * Args:
- *     pi: The extension API.
- *     type: The custom entry type, which separates the claims of callers.
- *     key: The claimed key.
- *     toolCallId: The id of the tool call that claims `key`.
+ * @param pi The extension API.
+ * @param type The custom entry type, which separates the claims of callers.
+ * @param key The claimed key.
+ * @param toolCallId The id of the tool call that claims `key`.
  */
 export function claim(pi: ExtensionAPI, type: string, key: string, toolCallId: string): void {
   pi.appendEntry<Claim>(type, { key, toolCallId });
@@ -25,14 +24,12 @@ export function claim(pi: ExtensionAPI, type: string, key: string, toolCallId: s
 /**
  * Returns the tool call that claimed `key` in the active context.
  *
- * Args:
- *     ctx: The handler context.
- *     type: The custom entry type of the claims.
- *     key: The claimed key.
+ * @param ctx The handler context.
+ * @param type The custom entry type of the claims.
+ * @param key The claimed key.
  *
- * Returns:
- *     The id of the claiming tool call, or undefined when no entry in the
- *     active context claims `key`.
+ * @returns The id of the claiming tool call, or undefined when no entry in the
+ *          active context claims `key`.
  */
 export function claimOf(ctx: ExtensionContext, type: string, key: string): string | undefined {
   for (const entry of ctx.sessionManager.buildContextEntries()) {
@@ -47,10 +44,9 @@ export function claimOf(ctx: ExtensionContext, type: string, key: string): strin
  * Whether the tool calls `a` and `b` are in the same assistant message of the
  * active context.
  *
- * Args:
- *     ctx: The handler context.
- *     a: A tool call id.
- *     b: A tool call id.
+ * @param ctx The handler context.
+ * @param a A tool call id.
+ * @param b A tool call id.
  */
 export function sameMessage(ctx: ExtensionContext, a: string, b: string): boolean {
   return ctx.sessionManager.buildContextEntries().some((entry) => {

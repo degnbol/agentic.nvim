@@ -90,19 +90,16 @@ const message = (error: unknown) => (error as Error).message;
 /**
  * Reads a URL through the access ladder and converts the response by its type.
  *
- * Args:
- *     url: The URL.
- *     options: How to read (see `ReadOptions`).
- *     title: The title that the page should show, as plain text (see
- *         `blockReason`). Undefined when unknown.
+ * @param url The URL.
+ * @param options How to read (see `ReadOptions`).
+ * @param title The title that the page should show, as plain text (see
+ *              `blockReason`). Undefined when unknown.
  *
- * Returns:
- *     The converted document, with the final URL and the ladder step that
- *     got it.
+ * @returns The converted document, with the final URL and the ladder step that
+ *          got it.
  *
- * Raises:
- *     BlockedError: Every ladder step was blocked.
- *     Error: An HTTP error status.
+ * @throws {BlockedError} Every ladder step was blocked.
+ * @throws {Error} An HTTP error status.
  */
 async function readUrl(url: string, options: ReadOptions, title?: string): Promise<Doc> {
   const page = await climb(url, { title, signal: options.signal });
@@ -135,14 +132,12 @@ async function readPmc(pmcid: string, options: ReadOptions): Promise<Doc> {
  * full text (see SHORT_PAGE). A short or failed publisher landing page is
  * replaced by its PDF. The title of a copy is the expected title of its pages.
  *
- * Args:
- *     copies: The copies of one paper.
- *     index: The name of the index that listed the copies.
- *     options: How to read.
+ * @param copies The copies of one paper.
+ * @param index The name of the index that listed the copies.
+ * @param options How to read.
  *
- * Returns:
- *     `doc`, the first full-text document, else the first short one, else
- *     undefined; `notes`, the failed and short copies.
+ * @returns `doc`, the first full-text document, else the first short one, else
+ *          undefined; `notes`, the failed and short copies.
  */
 async function readCopies(copies: Copy[], index: string, options: ReadOptions): Promise<{ doc?: Doc; notes: string[] }> {
   const { signal } = options;
@@ -190,15 +185,13 @@ const withPaper = (doc: Doc, ids: PaperIds): Doc => ({ ...doc, paper: { ...doc.p
 /**
  * Reads the Zotero library item of a paper (see `findItem`).
  *
- * Args:
- *     keys: The DOI and the URL of the paper; an item matches either.
- *     options: How to read; only `zoteroDir`, `convertMs` and `signal` are
- *         used.
+ * @param keys The DOI and the URL of the paper; an item matches either.
+ * @param options How to read; only `zoteroDir`, `convertMs` and `signal` are
+ *                used.
  *
- * Returns:
- *     `doc`, the item, undefined when there is no library or no match or
- *     the item cannot be read; `notes`, other matches and why the library or
- *     the item could not be read.
+ * @returns `doc`, the item, undefined when there is no library or no match or
+ *          the item cannot be read; `notes`, other matches and why the library or
+ *          the item could not be read.
  */
 async function readFromLibrary(keys: { doi?: string; url?: string }, options: ReadOptions): Promise<{ doc?: Doc; notes: string[] }> {
   const { zoteroDir, signal } = options;
@@ -222,9 +215,8 @@ async function readFromLibrary(keys: { doi?: string; url?: string }, options: Re
  * The document is a paper, with the DOI of the item when it has one, and the
  * item's other attachments.
  *
- * Raises:
- *     Error: The item has no file, or the file cannot be read or gives no
- *     markdown.
+ * @throws {Error} The item has no file, or the file cannot be read or gives no
+ *                 markdown.
  */
 async function readLibraryItem(item: LibraryItem, options: ReadOptions): Promise<Doc> {
   if (!item.file) throw new Error("it has no PDF or HTML file on disk");
@@ -287,11 +279,10 @@ async function readPage(url: string, options: ReadOptions): Promise<Doc> {
  * and its URL holds a DOI or is a PMC `/bin/` URL, from another source of
  * the same file (see `readFailedSupplement`).
  *
- * Raises:
- *     BlockedError: Every ladder step was blocked, and the read through
- *     the DOI was blocked too or there is no DOI; for a blocked supplement
- *     URL, no other source has the file.
- *     Error: Else, when the page and the read through the DOI fail.
+ * @throws {BlockedError} Every ladder step was blocked, and the read through
+ *                        the DOI was blocked too or there is no DOI; for a blocked supplement
+ *                        URL, no other source has the file.
+ * @throws {Error} Else, when the page and the read through the DOI fail.
  */
 async function readOnlinePage(url: string, options: ReadOptions): Promise<Doc> {
   const { email, signal } = options;
@@ -337,18 +328,16 @@ async function readOnlinePage(url: string, options: ReadOptions): Promise<Doc> {
  * Zotero item: the first one that can be read of those with the same file
  * name (ignoring case), another target and no `mayBeBlocked`.
  *
- * Args:
- *     url: The supplement URL.
- *     paper: The DOI or PMCID of its paper, or both. The Zotero library is
- *         searched by the DOI only.
- *     error: The error of the failed read.
- *     options: How to read.
+ * @param url The supplement URL.
+ * @param paper The DOI or PMCID of its paper, or both. The Zotero library is
+ *              searched by the DOI only.
+ * @param error The error of the failed read.
+ * @param options How to read.
  *
- * Raises:
- *     BlockedError, Error: No other source gives the file: the class of
- *     `error`, with its message, the failed sources and the supplements
- *     of the paper.
- *     The abort reason of `signal`, when it aborts.
+ * @throws {BlockedError | Error} No other source gives the file: the class of
+ *                                `error`, with its message, the failed sources and the supplements
+ *                                of the paper.
+ * @throws The abort reason of `signal`, when it aborts.
  */
 async function readFailedSupplement(url: string, paper: PaperIds, error: Error, options: ReadOptions): Promise<Doc> {
   const { doi } = paper;
@@ -376,12 +365,10 @@ async function readFailedSupplement(url: string, paper: PaperIds, error: Error, 
  * PMCID. For a PMID, the DOI and PMCID of NCBI's ID converter. For a URL
  * that is not a supplement URL, the DOI in it.
  *
- * Returns:
- *     `paper`, the identifiers, undefined when the input names no paper or
- *     the ID converter fails; `notes`, the failed lookup.
+ * @returns `paper`, the identifiers, undefined when the input names no paper or
+ *          the ID converter fails; `notes`, the failed lookup.
  *
- * Raises:
- *     Error: The input is no URL, identifier or file (see `classify`).
+ * @throws {Error} The input is no URL, identifier or file (see `classify`).
  */
 async function inputPaper(input: string, { email, signal }: ReadOptions): Promise<{ paper?: PaperIds; notes: string[] }> {
   const target = classify(input);
@@ -407,19 +394,16 @@ async function inputPaper(input: string, { email, signal }: ReadOptions): Promis
 /**
  * Reads a URL, paper identifier or local file. For a paper, lists its
  * supplementary files in `supplements` (see `listSupplements`) and adds the
- * failed lookups to `notes`.
+ * failed lookups to `notes`. When the input names a paper, the message of
+ * either error lists its supplements and the failed lookups.
  *
- * Args:
- *     input: A URL, DOI, PMID, PMCID, absolute or `~/` path, or `file://`
- *         URL.
- *     options: How to read.
+ * @param input A URL, DOI, PMID, PMCID, absolute or `~/` path, or `file://`
+ *              URL.
+ * @param options How to read.
  *
- * Raises:
- *     BlockedError: Every ladder step was blocked.
- *     Error: The input is no URL, identifier or file; a page has an HTTP
- *     error status; a local file is missing or a directory.
- *     When the input names a paper, the message of either lists its
- *     supplements and the failed lookups.
+ * @throws {BlockedError} Every ladder step was blocked.
+ * @throws {Error} The input is no URL, identifier or file; a page has an HTTP
+ *                 error status; a local file is missing or a directory.
  */
 async function read(input: string, options: ReadOptions): Promise<Doc> {
   let doc: Doc;
@@ -510,22 +494,19 @@ export const slug = (text: string) =>
  * markdown: no second file is written. The files are named by the title,
  * else the file name, else the host name, and a hash of the input.
  *
- * Args:
- *     input: A URL, DOI, PMID, PMCID, absolute or `~/` path, or `file://`
- *         URL.
- *     options: `email`, the contact address for NCBI, Unpaywall and
- *         OpenAlex (undefined skips Unpaywall); `dir`, the output directory;
- *         `zoteroDir`, the Zotero data directory (undefined skips the
- *         library); `convertMs`, the time limit of a conversion to markdown
- *         in milliseconds; `signal`, aborts the fetch.
+ * @param input A URL, DOI, PMID, PMCID, absolute or `~/` path, or `file://`
+ *              URL.
+ * @param options `email`, the contact address for NCBI, Unpaywall and
+ *                OpenAlex (undefined skips Unpaywall); `dir`, the output directory;
+ *                `zoteroDir`, the Zotero data directory (undefined skips the
+ *                library); `convertMs`, the time limit of a conversion to markdown
+ *                in milliseconds; `signal`, aborts the fetch.
  *
- * Returns:
- *     The input, the original file, the text file to read (undefined when
- *     there is no markdown) and how the document was read.
+ * @returns The input, the original file, the text file to read (undefined when
+ *          there is no markdown) and how the document was read.
  *
- * Raises:
- *     Error: The input is no URL, identifier or file, every ladder step was
- *     blocked, or the page has an HTTP error status.
+ * @throws {Error} The input is no URL, identifier or file, every ladder step was
+ *                 blocked, or the page has an HTTP error status.
  */
 export async function webFetch(input: string, options: ReadOptions & { dir: string }): Promise<FetchResult> {
   const { dir, ...readOptions } = options;
@@ -552,8 +533,7 @@ const kB = (bytes: number) => `${Math.ceil(bytes / 1024)} kB`;
  * with its name, label, MIME type, size, licence, source, "can be blocked"
  * for `mayBeBlocked`, and URL or path.
  *
- * Args:
- *     paper: The identifier of the paper, for the heading. Undefined omits it.
+ * @param paper The identifier of the paper, for the heading. Undefined omits it.
  */
 function supplementsText(supplements: Supplement[], paper?: string): string {
   const lines = supplements.map((supplement) => {
@@ -569,9 +549,8 @@ function supplementsText(supplements: Supplement[], paper?: string): string {
  * Returns the headings and PDF page markers of markdown outside fenced code,
  * each as `<line>: <text>` with its 1-based line number.
  *
- * Args:
- *     lines: The lines of the markdown.
- *     limit: The most entries returned; a last line counts the rest.
+ * @param lines The lines of the markdown.
+ * @param limit The most entries returned; a last line counts the rest.
  */
 function outline(lines: string[], limit: number): string[] {
   const entries: string[] = [];

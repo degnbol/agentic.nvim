@@ -87,13 +87,11 @@ function stableJson(value: unknown): string {
  * The key of a call's cached answers: the command of a shell call, the file of
  * an edit or write, else the exact call.
  *
- * Args:
- *     toolName: The tool's name.
- *     target: The call's target.
- *     input: The call's input.
+ * @param toolName The tool's name.
+ * @param target The call's target.
+ * @param input The call's input.
  *
- * Returns:
- *     The key.
+ * @returns The key.
  */
 export function callKey(toolName: string, target: ToolTarget, input: Record<string, unknown>): string {
   if (target.kind === "execute") return `execute\0${target.command}`;
@@ -129,14 +127,12 @@ const failed = (error: unknown) => cause("error", { detail: `the permission chec
  * check does not model, a shell call is undecided. A check that fails
  * leaves the call undecided, with an `error` cause and no auto mode verdict.
  *
- * Args:
- *     toolName: The tool's name.
- *     input: The call's input, as the tool would run it.
- *     state: The session's state.
- *     ctx: The environment of the call.
+ * @param toolName The tool's name.
+ * @param input The call's input, as the tool would run it.
+ * @param state The session's state.
+ * @param ctx The environment of the call.
  *
- * Returns:
- *     The decision.
+ * @returns The decision.
  */
 export async function decide(toolName: string, input: Record<string, unknown>, state: DecideState, ctx: DecideContext): Promise<Decision> {
   let key = `call\0${toolName}\0${stableJson(input)}`;
@@ -182,12 +178,10 @@ export async function decide(toolName: string, input: Record<string, unknown>, s
  * prefix keeps no range, as no part of the command holds it, and its text
  * starts with `pi's shellCommandPrefix: `.
  *
- * Args:
- *     analysis: The analysis of the prefix and the command as one source.
- *     offset: The UTF-8 bytes of the prefix, with its line end.
+ * @param analysis The analysis of the prefix and the command as one source.
+ * @param offset The UTF-8 bytes of the prefix, with its line end.
  *
- * Returns:
- *     The analysis of the command.
+ * @returns The analysis of the command.
  */
 function withoutPrefix(analysis: Analysis, offset: number): Analysis {
   const shift = (r: Range): Range => [Math.max(0, r[0] - offset), Math.max(0, r[1] - offset)];
@@ -255,11 +249,9 @@ async function checkVerdict(
  * A verdict where no one can be asked: an undecided call is rejected, with
  * its causes.
  *
- * Args:
- *     verdict: The verdict.
+ * @param verdict The verdict.
  *
- * Returns:
- *     The verdict, with `allow` false when it was undecided.
+ * @returns The verdict, with `allow` false when it was undecided.
  */
 export function withoutPrompt(verdict: Verdict): Verdict {
   return verdict.allow === undefined ? { ...verdict, allow: false } : verdict;

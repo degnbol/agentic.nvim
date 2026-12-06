@@ -72,11 +72,9 @@ function pathTokens(text: string, line: number, offset: number): (Token & { offs
  * and the frontmatter; HTML comments are skipped and the text around them
  * kept. A command token is a code span right after an unescaped `!`.
  *
- * Args:
- *     text: The whole text of a markdown file.
+ * @param text The whole text of a markdown file.
  *
- * Returns:
- *     The tokens, with 1-based file lines.
+ * @returns The tokens, with 1-based file lines.
  */
 export function findTokens(text: string): Token[] {
   const found: (Token & { offset: number })[] = [];

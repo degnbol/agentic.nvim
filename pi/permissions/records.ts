@@ -52,15 +52,13 @@ export type DecisionRecord = {
 /**
  * The decision record of a tool call.
  *
- * Args:
- *     toolCallId: The tool call.
- *     allow: Whether the call runs.
- *     causes: The causes of the outcome.
- *     input: The call's input.
- *     analysis: The analysis of a shell call, if any.
+ * @param toolCallId The tool call.
+ * @param allow Whether the call runs.
+ * @param causes The causes of the outcome.
+ * @param input The call's input.
+ * @param analysis The analysis of a shell call, if any.
  *
- * Returns:
- *     The record.
+ * @returns The record.
  */
 export function decisionRecord(
   toolCallId: string,
@@ -95,11 +93,9 @@ export function decisionRecord(
  * <text>`, or `<text>` for a cause with no subject or a subject equal to its
  * text. With no causes: "the permission check rejected it".
  *
- * Args:
- *     causes: The causes of the rejection.
+ * @param causes The causes of the rejection.
  *
- * Returns:
- *     The reason.
+ * @returns The reason.
  */
 export function rejectReason(causes: readonly Cause[]): string {
   const lines = causes.map((c) => (c.subject !== undefined && c.subject !== c.text ? `${c.subject}: ${c.text}` : c.text));

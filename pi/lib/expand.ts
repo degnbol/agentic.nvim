@@ -81,13 +81,11 @@ function sectionLines(text: string, slug: string): { first: number; last: number
  * relative to `fileDir`, other relative paths to the git root of `fileDir`
  * (outside a work tree, to `fileDir`); `~/` is the home directory.
  *
- * Args:
- *     token: An inclusion token.
- *     fileDir: The directory of the file that holds the token.
+ * @param token An inclusion token.
+ * @param fileDir The directory of the file that holds the token.
  *
- * Returns:
- *     The path, not resolved through symlinks, or undefined for a command
- *     token.
+ * @returns The path, not resolved through symlinks, or undefined for a command
+ *          token.
  */
 export function tokenTarget(token: Token, fileDir: string): string | undefined {
   if (token.path === undefined) return undefined;
@@ -100,14 +98,12 @@ export function tokenTarget(token: Token, fileDir: string): string | undefined {
  * lines `a` to `b` for `#L<a>-<b>` (`#L<a>` is one line; clipped to the
  * file's end), or the section for `#<slug>`.
  *
- * Args:
- *     token: A path token.
- *     fileDir: The directory of the file that holds the token ({@link tokenTarget}).
+ * @param token A path token.
+ * @param fileDir The directory of the file that holds the token ({@link tokenTarget}).
  *
- * Returns:
- *     The inclusion, or undefined for a missing file or section, a directory,
- *     a file that is not UTF-8 text, a reversed range or a range that starts
- *     past the end.
+ * @returns The inclusion, or undefined for a missing file or section, a directory,
+ *          a file that is not UTF-8 text, a reversed range or a range that starts
+ *          past the end.
  */
 export function resolveInclusion(token: Token, fileDir: string): Inclusion | undefined {
   const target = tokenTarget(token, fileDir);
@@ -135,10 +131,9 @@ export function resolveInclusion(token: Token, fileDir: string): Inclusion | und
  * `.gitignore` files and `.git/info/exclude` of its work tree. The global
  * `core.excludesFile` is not read.
  *
- * Args:
- *     tokenFile: The real path of the file that holds the token.
- *     targetRealPath: The real path of the included file.
- *     trustedDirs: Canonical directories whose files are in every scope.
+ * @param tokenFile The real path of the file that holds the token.
+ * @param targetRealPath The real path of the included file.
+ * @param trustedDirs Canonical directories whose files are in every scope.
  */
 export async function inScope(tokenFile: string, targetRealPath: string, trustedDirs: string[]): Promise<boolean> {
   if (targetRealPath.split("/").includes(".git")) return false;
@@ -153,14 +148,12 @@ export async function inScope(tokenFile: string, targetRealPath: string, trusted
  * Cuts an inclusion to at most `limit` characters: at the last newline at or
  * before `limit`, or at `limit` when the first line is longer.
  *
- * Args:
- *     inclusion: The inclusion to cut.
- *     limit: The size limit, in characters.
+ * @param inclusion The inclusion to cut.
+ * @param limit The size limit, in characters.
  *
- * Returns:
- *     `inclusion`, the shown part, with `last` its last whole shown line
- *     (`first - 1` when the first line is cut); `note`, set when cut, which
- *     tells what was cut and how to read the rest.
+ * @returns `inclusion`, the shown part, with `last` its last whole shown line
+ *          (`first - 1` when the first line is cut); `note`, set when cut, which
+ *          tells what was cut and how to read the rest.
  */
 export function truncate(inclusion: Inclusion, limit: number): { inclusion: Inclusion; note?: string } {
   const { realPath, first, last, text } = inclusion;
@@ -297,14 +290,12 @@ async function expandFile(
  * include scope ({@link inScope}) and a token past the total limit get a
  * one-line note and no content.
  *
- * Args:
- *     file: The markdown file.
- *     lines: The 1-based first and last file lines whose tokens expand.
- *     opts: The trusted directories and the size limits.
+ * @param file The markdown file.
+ * @param lines The 1-based first and last file lines whose tokens expand.
+ * @param opts The trusted directories and the size limits.
  *
- * Returns:
- *     One block per inclusion, separated by blank lines, each headed by its
- *     chain (`a.md > @b.md > @c.lua#L3-9`); empty when nothing is included.
+ * @returns One block per inclusion, separated by blank lines, each headed by its
+ *          chain (`a.md > @b.md > @c.lua#L3-9`); empty when nothing is included.
  */
 export async function expand(file: string, lines: { first: number; last: number }, opts: ExpandOptions): Promise<string> {
   const realFile = realpathSync(file);
@@ -317,9 +308,8 @@ export async function expand(file: string, lines: { first: number; last: number 
  * Returns the path tokens of the markdown text `after` that `before` does not
  * have, compared by `raw`, with counts.
  *
- * Args:
- *     before: The whole text of a markdown file before a change.
- *     after: The whole text after the change.
+ * @param before The whole text of a markdown file before a change.
+ * @param after The whole text after the change.
  */
 export function addedTokens(before: string, after: string): Token[] {
   const counts = new Map<string, number>();

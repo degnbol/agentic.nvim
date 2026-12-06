@@ -33,12 +33,10 @@ const UNMODELLED: Redirect = { kind: "unmodelled" };
  * reads as one redirect), `<&` to a file, and a write to a target that is not
  * static.
  *
- * Args:
- *     node: A `file_redirect`, `herestring_redirect` or `heredoc_redirect`.
- *     env: The known variables.
+ * @param node A `file_redirect`, `herestring_redirect` or `heredoc_redirect`.
+ * @param env The known variables.
  *
- * Returns:
- *     The class of the redirect.
+ * @returns The class of the redirect.
  */
 export function classifyRedirect(node: Node, env: Env): Redirect {
   if (node.type === "herestring_redirect" || node.type === "heredoc_redirect") return { kind: "safe" };

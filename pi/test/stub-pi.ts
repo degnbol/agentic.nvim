@@ -12,20 +12,18 @@ type Handler = (event: unknown, ctx: ExtensionContext) => unknown;
 /**
  * Returns a stub extension API and context.
  *
- * Args:
- *     cwd: The context's working directory.
- *     settings: What `pi.getSettings()` returns.
- *     skills: The `SKILL.md` paths of the skill commands that `pi.getCommands()` returns.
+ * @param cwd The context's working directory.
+ * @param settings What `pi.getSettings()` returns.
+ * @param skills The `SKILL.md` paths of the skill commands that `pi.getCommands()` returns.
  *
- * Returns:
- *     `pi` and `ctx`; `handlers`, the registered handlers by event;
- *     `entries`, the active context entries, mutable; `sent`
- *     and `notes`, the `sendMessage` messages and `notify` texts; `tools`,
- *     the registered tools by name; `commands`, the registered commands by
- *     name; `aborts`, which returns the number of `ctx.abort` calls; `emit`,
- *     which runs the handlers of an event and returns the last defined result;
- *     `assistantMessage`, which appends an assistant message with tool calls
- *     of the given ids.
+ * @returns `pi` and `ctx`; `handlers`, the registered handlers by event;
+ *          `entries`, the active context entries, mutable; `sent`
+ *          and `notes`, the `sendMessage` messages and `notify` texts; `tools`,
+ *          the registered tools by name; `commands`, the registered commands by
+ *          name; `aborts`, which returns the number of `ctx.abort` calls; `emit`,
+ *          which runs the handlers of an event and returns the last defined result;
+ *          `assistantMessage`, which appends an assistant message with tool calls
+ *          of the given ids.
  */
 export function stubPi(cwd: string, settings: object = {}, skills: string[] = []) {
   const handlers = new Map<string, Handler[]>();

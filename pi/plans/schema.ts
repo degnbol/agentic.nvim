@@ -8,10 +8,9 @@ export const PLAN_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
  * a run of characters other than white space. White space outside `space`
  * fails the pattern.
  *
- * Args:
- *     n: The word limit, at least 1.
- *     space: A regex character class of the white space allowed between and
- *         around words. It must be a subset of `\s`.
+ * @param n The word limit, at least 1.
+ * @param space A regex character class of the white space allowed between and
+ *              around words. It must be a subset of `\s`.
  */
 function wordPattern(n: number, space: string): string {
   return `^${space}*(\\S+${space}+){0,${n - 1}}\\S*${space}*$`;

@@ -61,15 +61,13 @@ export function ownerOf(key: string): string | undefined {
  * store. A bare id names the plan in the store of `from` if it is a repo
  * store and holds one, else the plan in the global store.
  *
- * Args:
- *     target: The target as written.
- *     from: The key of the plan that holds the target.
- *     plans: The loaded plans by key.
- *     repos: The repos whose store is loaded.
+ * @param target The target as written.
+ * @param from The key of the plan that holds the target.
+ * @param plans The loaded plans by key.
+ * @param repos The repos whose store is loaded.
  *
- * Returns:
- *     The key. Otherwise `missing`: `repo` for a repo whose store is not
- *     loaded, `plan` for a plan that no loaded store holds.
+ * @returns The key. Otherwise `missing`: `repo` for a repo whose store is not
+ *          loaded, `plan` for a plan that no loaded store holds.
  */
 export function resolveTarget(target: string, from: string, plans: Map<string, Plan>, repos: Set<string>): { key: string } | { missing: "plan" | "repo" } {
   const repo = ownerOf(target);
@@ -86,12 +84,10 @@ export function resolveTarget(target: string, from: string, plans: Map<string, P
 /**
  * Builds the relation graph. Relations that fail the schema are left out.
  *
- * Args:
- *     plans: The loaded plans by key.
- *     repos: The repos whose store is loaded.
+ * @param plans The loaded plans by key.
+ * @param repos The repos whose store is loaded.
  *
- * Returns:
- *     The graph. It holds `plans` by reference.
+ * @returns The graph. It holds `plans` by reference.
  */
 export function buildGraph(plans: Map<string, Plan>, repos: Set<string>): Graph {
   const graph: Graph = { plans, edges: [], external: [], unknown: [] };
@@ -168,11 +164,10 @@ export function dependents(graph: Graph, key: string): string[] {
 /**
  * Returns how much plan `key` matters to other plans.
  *
- * Returns:
- *     `dependents`: the number of plans that depend on `key` through `after`
- *     and `only_with`, transitively. `affected`: the number of plans with an
- *     `affected_by`, `superseded_by` or `conflicts` relation to `key`, or
- *     that `key` has a `conflicts` relation to.
+ * @returns `dependents`: the number of plans that depend on `key` through `after`
+ *          and `only_with`, transitively. `affected`: the number of plans with an
+ *          `affected_by`, `superseded_by` or `conflicts` relation to `key`, or
+ *          that `key` has a `conflicts` relation to.
  */
 export function influence(graph: Graph, key: string): { dependents: number; affected: number } {
   const affected = new Set<string>();
@@ -199,13 +194,11 @@ export function tracks(graph: Graph): string[][] {
 /**
  * Returns the weakly connected components of two or more nodes.
  *
- * Args:
- *     nodes: The nodes.
- *     edges: Pairs of nodes; pairs with a node not in `nodes` are ignored.
+ * @param nodes The nodes.
+ * @param edges Pairs of nodes; pairs with a node not in `nodes` are ignored.
  *
- * Returns:
- *     The components, ordered by their first node in `nodes`, each with its
- *     nodes in `nodes` order.
+ * @returns The components, ordered by their first node in `nodes`, each with its
+ *          nodes in `nodes` order.
  */
 export function components(nodes: string[], edges: [string, string][]): string[][] {
   const parent = new Map(nodes.map((n) => [n, n]));
@@ -225,15 +218,13 @@ export function components(nodes: string[], edges: [string, string][]): string[]
  * members of a cycle come at the end, in `compare` order, and their edges are
  * ignored.
  *
- * Args:
- *     nodes: The nodes.
- *     edges: Pairs of nodes. Pairs with a node not in `nodes`, and self
- *         pairs, are ignored.
- *     compare: The order of nodes that no edge orders.
+ * @param nodes The nodes.
+ * @param edges Pairs of nodes. Pairs with a node not in `nodes`, and self
+ *              pairs, are ignored.
+ * @param compare The order of nodes that no edge orders.
  *
- * Returns:
- *     `order`: every node once. `cycles`: the strongly connected components
- *     of two or more nodes, each in `compare` order.
+ * @returns `order`: every node once. `cycles`: the strongly connected components
+ *          of two or more nodes, each in `compare` order.
  */
 export function topoOrder(
   nodes: string[],
@@ -316,14 +307,12 @@ const OPEN_ISSUES: Partial<Record<`${RelationType}/${"complete" | "drop"}`, (x: 
  * open decision whose issue names the plan and its summary. A `conflicts`
  * relation that `key` stores adds the open decision to its target.
  *
- * Args:
- *     graph: The relation graph.
- *     key: The completed or dropped plan.
- *     outcome: Whether the plan was completed or dropped.
+ * @param graph The relation graph.
+ * @param key The completed or dropped plan.
+ * @param outcome Whether the plan was completed or dropped.
  *
- * Returns:
- *     One edit for each relation to `key` and each `conflicts` relation of
- *     `key`. Self relations are skipped.
+ * @returns One edit for each relation to `key` and each `conflicts` relation of
+ *          `key`. Self relations are skipped.
  */
 export function effects(graph: Graph, key: string, outcome: "complete" | "drop"): Effect[] {
   const plan = graph.plans.get(key);

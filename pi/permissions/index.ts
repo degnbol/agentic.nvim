@@ -53,12 +53,10 @@ const PI_DIR = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
 /**
  * Whether a tool's source is a file of the plugin's `pi/` directory.
  *
- * Args:
- *     sourcePath: The tool's `sourceInfo.path`: the extension path as pi was
- *         given it, or a synthetic path such as `<sdk:name>`.
+ * @param sourcePath The tool's `sourceInfo.path`: the extension path as pi was
+ *                   given it, or a synthetic path such as `<sdk:name>`.
  *
- * Returns:
- *     True when the path exists and, symlinks resolved, is under `pi/`.
+ * @returns True when the path exists and, symlinks resolved, is under `pi/`.
  */
 export function isBundled(sourcePath: string): boolean {
   if (!isAbsolute(sourcePath)) return false;
@@ -72,11 +70,9 @@ export function isBundled(sourcePath: string): boolean {
 /**
  * Why pi's shell is not the one the shell check models.
  *
- * Args:
- *     shellPath: pi's `shellPath` setting.
+ * @param shellPath pi's `shellPath` setting.
  *
- * Returns:
- *     The reason, or undefined when pi runs commands with zsh.
+ * @returns The reason, or undefined when pi runs commands with zsh.
  */
 export function shellMismatch(shellPath: string | undefined): string | undefined {
   if (shellPath === undefined || basename(shellPath) !== "zsh") return `pi runs commands with ${shellPath ?? "its default shell"}, and the check models zsh`;
@@ -86,12 +82,10 @@ export function shellMismatch(shellPath: string | undefined): string | undefined
 /**
  * The prompt's title: the tool and what it acts on.
  *
- * Args:
- *     toolName: The tool.
- *     input: The call's input.
+ * @param toolName The tool.
+ * @param input The call's input.
  *
- * Returns:
- *     The title.
+ * @returns The title.
  */
 function promptTitle(toolName: string, input: Record<string, unknown>): string {
   const target = typeof input.command === "string" ? input.command : typeof input.path === "string" ? input.path : JSON.stringify(input);
@@ -101,13 +95,11 @@ function promptTitle(toolName: string, input: Record<string, unknown>): string {
 /**
  * The records of the lines an edit will write.
  *
- * Args:
- *     input: The edit call's input.
- *     cwd: The absolute directory that a relative path resolves against.
+ * @param input The edit call's input.
+ * @param cwd The absolute directory that a relative path resolves against.
  *
- * Returns:
- *     The records, or none when the file cannot be read or a replacement is
- *     not found exactly once.
+ * @returns The records, or none when the file cannot be read or a replacement is
+ *          not found exactly once.
  */
 function pendingEditRecords(input: Record<string, unknown>, cwd: string): EditRecord[] {
   const target = toolTarget("edit", input, cwd);
@@ -124,8 +116,7 @@ function pendingEditRecords(input: Record<string, unknown>, cwd: string): EditRe
 /**
  * Registers the decision of every tool call and the `/grant` command.
  *
- * Args:
- *     pi: The extension API.
+ * @param pi The extension API.
  */
 export default function (pi: ExtensionAPI) {
   const agentDir = getAgentDir();

@@ -29,12 +29,10 @@ export type LeafClass = {
  * Classifies a leaf by the gates of its command's entry and the `*` entry.
  * The `*` allow gates do not apply to a command named by a path (`./x.sh`).
  *
- * Args:
- *     leaf: The command name and its words.
- *     rules: The loaded rules.
+ * @param leaf The command name and its words.
+ * @param rules The loaded rules.
  *
- * Returns:
- *     The classification, independent of the tier.
+ * @returns The classification, independent of the tier.
  */
 export function classify(leaf: Leaf, rules: Rules): LeafClass {
   const own = rules.get(leaf.name);
@@ -65,13 +63,11 @@ export function classify(leaf: Leaf, rules: Rules): LeafClass {
 /**
  * The allow kind that `tier` admits for a classification, read_only first.
  *
- * Args:
- *     c: A leaf's classification.
- *     tier: The highest allow kind that approves.
+ * @param c A leaf's classification.
+ * @param tier The highest allow kind that approves.
  *
- * Returns:
- *     The kind, or undefined when a deny or ask gate holds, or the tier
- *     admits no kind that holds.
+ * @returns The kind, or undefined when a deny or ask gate holds, or the tier
+ *          admits no kind that holds.
  */
 export function allowKind(c: LeafClass, tier: Tier): "read_only" | "safe_write" | undefined {
   if (c.deny || c.ask || tier === undefined) return undefined;

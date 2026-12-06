@@ -16448,9 +16448,8 @@ var Walker = class _Walker {
    * Walks an `if` statement. The bindings of a condition reach its branch and
    * every later clause.
    *
-   * Returns:
-   *     The cwds after any branch, and after the last condition fails when
-   *     there is no `else`.
+   * @returns The cwds after any branch, and after the last condition fails when
+   *          there is no `else`.
    */
   ifStatement(node, frame, scope, cwds) {
     const split = (n) => {
@@ -16524,9 +16523,8 @@ var Walker = class _Walker {
    * Walks a `for` body. A loop over at most `forBudget` literal values is
    * unrolled: the body is walked once for each value.
    *
-   * Returns:
-   *     The cwds after the last iteration when the loop is unrolled, else
-   *     after one iteration.
+   * @returns The cwds after the last iteration when the loop is unrolled, else
+   *          after one iteration.
    */
   forStatement(node, frame, scope, cwds) {
     const variable = node.childForFieldName("variable");
@@ -16717,10 +16715,9 @@ var Walker = class _Walker {
    * `/dev/fd`. Byte-adjacent nodes (`--include=*.{ts,tsx}`) are one dynamic
    * word. A refused argument gives a dynamic word of its text.
    *
-   * Returns:
-   *     The words, and the node of each word (the first node of a joined
-   *     word). Undefined when a child is not an argument or a prefix
-   *     assignment.
+   * @returns The words, and the node of each word (the first node of a joined
+   *          word). Undefined when a child is not an argument or a prefix
+   *          assignment.
    */
   words(node, frame, scope, cwds) {
     let broken = false;
@@ -16863,8 +16860,7 @@ var Walker = class _Walker {
    * `runs` check. A command that is not read-only marks the command's files as
    * changed (`taint`), approved or not.
    *
-   * Returns:
-   *     Whether the command is approved.
+   * @returns Whether the command is approved.
    */
   judge(name2, words2, ownWords, c, userAllow, remembered, node, frame, cwds, text) {
     try {
@@ -16923,12 +16919,11 @@ var Walker = class _Walker {
    * read as written, they would clear its deny and ask gates, or match an
    * allow gate.
    *
-   * Args:
-   *     name: The command name.
-   *     words: The command's words.
-   *     gated: A deny or ask rule matched. Then the question is whether static
-   *         words would clear it, else whether they would match a read-only
-   *         or safe-write allow.
+   * @param name The command name.
+   * @param words The command's words.
+   * @param gated A deny or ask rule matched. Then the question is whether static
+   *              words would clear it, else whether they would match a read-only
+   *              or safe-write allow.
    */
   dynamicReason(name2, words2, gated) {
     if (words2.every(isStatic3)) return false;
@@ -16941,10 +16936,9 @@ var Walker = class _Walker {
    * in the source; any other quoting changes the body's text from the source,
    * so its parts map to the whole command.
    *
-   * Returns:
-   *     The source, its place, and the scope it runs in. Undefined when the
-   *     command runs no such code, the code word is not static, or xargs
-   *     replaces a string in the command.
+   * @returns The source, its place, and the scope it runs in. Undefined when the
+   *          command runs no such code, the code word is not static, or xargs
+   *          replaces a string in the command.
    */
   innerSource(name2, node, words2, nodes, frame) {
     const host = { range: this.range(node, frame) };
@@ -21541,9 +21535,8 @@ var SessionState = class {
    * missing allow rule. It also caches the whole command when it has no
    * refusals, or when a refusal has no such simple command.
    *
-   * Args:
-   *     decision: The decision the user answered.
-   *     allow: True for `allow_always`, false for `reject_always`.
+   * @param decision The decision the user answered.
+   * @param allow True for `allow_always`, false for `reject_always`.
    */
   remember(decision, allow) {
     const analysis = decision.analysis;
@@ -21565,9 +21558,8 @@ var SessionState = class {
   /**
    * Holds the records of an edit until it ends.
    *
-   * Args:
-   *     toolCallId: The edit's tool call.
-   *     records: The lines it will write.
+   * @param toolCallId The edit's tool call.
+   * @param records The lines it will write.
    */
   recordPendingEdit(toolCallId, records) {
     this.pendingEdits.set(toolCallId, records);
@@ -21576,9 +21568,8 @@ var SessionState = class {
    * Ends an edit: its records count for the session when it applied, and are
    * dropped when it did not.
    *
-   * Args:
-   *     toolCallId: The edit's tool call.
-   *     applied: The edit reached the file.
+   * @param toolCallId The edit's tool call.
+   * @param applied The edit reached the file.
    */
   endEdit(toolCallId, applied) {
     const records = this.pendingEdits.get(toolCallId);

@@ -16,22 +16,19 @@ const execFileAsync = promisify(execFile);
  * it is. A binary file has no converter. The time limit applies to PDF,
  * spreadsheet and zip conversions only.
  *
- * Args:
- *     file: The Content-Type header (empty when unknown), the contents, the
- *         file name, and the URL of the file, which is the base of relative
- *         links in HTML (a `file://` URL for a local file).
- *     options: `convertMs`, the time limit in milliseconds; `signal`,
- *         aborts the conversion.
+ * @param file The Content-Type header (empty when unknown), the contents, the
+ *             file name, and the URL of the file, which is the base of relative
+ *             links in HTML (a `file://` URL for a local file).
+ * @param options `convertMs`, the time limit in milliseconds; `signal`,
+ *                aborts the conversion.
  *
- * Returns:
- *     The file kind; the title, empty when there is none; the markdown,
- *     undefined when there is no converter or the conversion failed or
- *     timed out; `timedOut`, whether the conversion stopped at the time
- *     limit; `notes`, empty when there is markdown, else one note that says
- *     why there is none.
+ * @returns The file kind; the title, empty when there is none; the markdown,
+ *          undefined when there is no converter or the conversion failed or
+ *          timed out; `timedOut`, whether the conversion stopped at the time
+ *          limit; `notes`, empty when there is markdown, else one note that says
+ *          why there is none.
  *
- * Raises:
- *     The abort reason of `signal`, when it aborts.
+ * @throws The abort reason of `signal`, when it aborts.
  */
 export async function fileToMarkdown(
   file: { contentType: string; body: Uint8Array; name?: string; url: string },
@@ -85,14 +82,12 @@ async function convertByKind(
 /**
  * Runs tables.py on a file.
  *
- * Args:
- *     mode: `sheets` for a spreadsheet, `zip` for the entry list of a zip
- *         archive.
- *     body: The file contents, written to its stdin.
- *     signal: Stops tables.py.
+ * @param mode `sheets` for a spreadsheet, `zip` for the entry list of a zip
+ *             archive.
+ * @param body The file contents, written to its stdin.
+ * @param signal Stops tables.py.
  *
- * Returns:
- *     The markdown, without the trailing newline.
+ * @returns The markdown, without the trailing newline.
  */
 async function runTablesPy(mode: "sheets" | "zip", body: Uint8Array, signal: AbortSignal): Promise<string> {
   const run = execFileAsync(join(import.meta.dirname, "tables.py"), [mode], { signal, maxBuffer: 1024 ** 3 });

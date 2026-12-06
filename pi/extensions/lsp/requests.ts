@@ -29,17 +29,14 @@ export type Request = {
 /**
  * Returns the LSP request of an operation. `findReferences` includes the declaration.
  *
- * Args:
- *     uri: The URI of the document the operation is on.
- *     position: The 0-based position in the document. Needed by all
- *         operations but `documentSymbol` and `workspaceSymbol`.
- *     query: The symbol query. Needed by `workspaceSymbol`.
+ * @param uri The URI of the document the operation is on.
+ * @param position The 0-based position in the document. Needed by all
+ *                 operations but `documentSymbol` and `workspaceSymbol`.
+ * @param query The symbol query. Needed by `workspaceSymbol`.
  *
- * Returns:
- *     The request type, its parameters and the formatter of its reply.
+ * @returns The request type, its parameters and the formatter of its reply.
  *
- * Throws:
- *     When `position` or `query` is missing for an operation that needs it.
+ * @throws When `position` or `query` is missing for an operation that needs it.
  */
 export function toRequest(operation: Operation, uri: string, position: Position | undefined, query: string | undefined): Request {
   const textDocument = { uri };

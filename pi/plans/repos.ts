@@ -59,15 +59,12 @@ export async function readRegistry(): Promise<Registry> {
  * Registers the repo that holds `dir`, by its main work tree. A registered
  * root that no longer exists is replaced.
  *
- * Args:
- *     dir: A directory in a git work tree.
+ * @param dir A directory in a git work tree.
  *
- * Returns:
- *     The repo name.
+ * @returns The repo name.
  *
- * Throws:
- *     When `dir` is outside a work tree, or the name is registered with
- *     another root that exists.
+ * @throws When `dir` is outside a work tree, or the name is registered with
+ *         another root that exists.
  */
 export async function registerRepo(dir: string): Promise<string> {
   const roots = await gitRoots(dir);
@@ -98,18 +95,16 @@ export type StoredResolution = Resolution | { ok: false; reason: "outside"; cand
  * The stored form follows from the repo that holds the path, a submodule
  * included. That repo is registered.
  *
- * Args:
- *     input: The path as written.
- *     ctx: The cwd's repo and the store of the plan.
- *     allowNew: Whether the input can name a path that does not exist. A
- *         plain or `<repo>:` input that names no file is then relative to the
- *         repo root.
+ * @param input The path as written.
+ * @param ctx The cwd's repo and the store of the plan.
+ * @param allowNew Whether the input can name a path that does not exist. A
+ *                 plain or `<repo>:` input that names no file is then relative to the
+ *                 repo root.
  *
- * Returns:
- *     The stored path. Otherwise the reason: `none` for an input that names
- *     no file (with `allowNew`, only an input outside a repo or with an
- *     unknown repo), `ambiguous` with the candidates, or `outside` for a path
- *     outside the home directory and every repo.
+ * @returns The stored path. Otherwise the reason: `none` for an input that names
+ *          no file (with `allowNew`, only an input outside a repo or with an
+ *          unknown repo), `ambiguous` with the candidates, or `outside` for a path
+ *          outside the home directory and every repo.
  */
 export async function toStored(input: string, ctx: PathCtx, allowNew: boolean): Promise<StoredResolution> {
   const resolved = await absolutePath(input, ctx, allowNew);
@@ -131,10 +126,9 @@ export async function toStored(input: string, ctx: PathCtx, allowNew: boolean): 
 /**
  * Returns the canonical absolute path that a path input names.
  *
- * Args:
- *     input: The path as written: plain, `<repo>:<path>`, absolute or `~/`.
- *     ctx: The cwd's repo, its files, and the registry.
- *     allowNew: Whether the input can name a path that does not exist.
+ * @param input The path as written: plain, `<repo>:<path>`, absolute or `~/`.
+ * @param ctx The cwd's repo, its files, and the registry.
+ * @param allowNew Whether the input can name a path that does not exist.
  */
 async function absolutePath(input: string, ctx: PathCtx, allowNew: boolean): Promise<Resolution> {
   if (input.startsWith("/") || input.startsWith("~/"))
@@ -152,13 +146,11 @@ async function absolutePath(input: string, ctx: PathCtx, allowNew: boolean): Pro
  * Returns what is wrong with the form of a stored path: an absolute path, a
  * `..` segment, or, in the global store, a path without `<repo>:` or `~/`.
  *
- * Args:
- *     stored: The stored path.
- *     owner: The repo of the store that holds the plan; undefined for the
- *         global store.
+ * @param stored The stored path.
+ * @param owner The repo of the store that holds the plan; undefined for the
+ *              global store.
  *
- * Returns:
- *     The problem, or undefined for a valid form.
+ * @returns The problem, or undefined for a valid form.
  */
 export function storedFormProblem(stored: string, owner: string | undefined): string | undefined {
   if (stored.startsWith("/")) return `${stored} is absolute. A plan stores repo-relative or ~/ paths`;
@@ -172,14 +164,12 @@ export function storedFormProblem(stored: string, owner: string | undefined): st
 /**
  * Returns the absolute path of a stored path.
  *
- * Args:
- *     stored: The stored path.
- *     owner: The repo of the store that holds the plan. A stored path
- *         without a `<repo>:` prefix is relative to its root.
- *     registry: Repo name to the root its paths resolve against.
+ * @param stored The stored path.
+ * @param owner The repo of the store that holds the plan. A stored path
+ *              without a `<repo>:` prefix is relative to its root.
+ * @param registry Repo name to the root its paths resolve against.
  *
- * Returns:
- *     The path, or undefined for a repo not in `registry`.
+ * @returns The path, or undefined for a repo not in `registry`.
  */
 export function fromStored(stored: string, owner: string | undefined, registry: Registry): string | undefined {
   if (stored.startsWith("~/")) return expandHome(stored);

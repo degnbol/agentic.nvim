@@ -12,18 +12,16 @@ const windows = ["5h", "7d"];
  * Reads whether a response shows Extra Usage in use, or a plan window full so
  * that the next request goes to Extra Usage.
  *
- * Args:
- *     headers: The response headers, with lower-case names.
+ * @param headers The response headers, with lower-case names.
  *
- * Returns:
- *     Undefined when the response has no unified status header. Else
- *     `overageServed`: a plan window is rejected and Extra Usage serves the
- *     request; `windowFull`: a 5h or 7d window has a utilization (fraction of
- *     the window's limit) of 1 or more and Extra Usage is not rejected;
- *     `overageInUse`: the request was billed to Extra Usage; `resetsAtMs`: the
- *     latest reset time of the conditions that are true (the status reset for
- *     `overageServed`, the window's reset for `windowFull`), in ms since the
- *     Unix epoch, undefined when the headers have none.
+ * @returns Undefined when the response has no unified status header. Else
+ *          `overageServed`: a plan window is rejected and Extra Usage serves the
+ *          request; `windowFull`: a 5h or 7d window has a utilization (fraction of
+ *          the window's limit) of 1 or more and Extra Usage is not rejected;
+ *          `overageInUse`: the request was billed to Extra Usage; `resetsAtMs`: the
+ *          latest reset time of the conditions that are true (the status reset for
+ *          `overageServed`, the window's reset for `windowFull`), in ms since the
+ *          Unix epoch, undefined when the headers have none.
  */
 export function extraUsageState(
   headers: Record<string, string>,

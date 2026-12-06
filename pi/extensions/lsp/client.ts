@@ -30,13 +30,11 @@ import type { ServerConfig } from "./servers.ts";
  * Returns the value of a `workspace/configuration` section: the value at its
  * dotted path in `settings` (LSP 3.17, `ConfigurationItem.section`).
  *
- * Args:
- *     settings: The settings of a server.
- *     section: A dotted path, such as `basedpyright.analysis`.
+ * @param settings The settings of a server.
+ * @param section A dotted path, such as `basedpyright.analysis`.
  *
- * Returns:
- *     `settings` for an undefined or empty section, else the value at the
- *     path. `null` where the path is missing or `settings` is undefined.
+ * @returns `settings` for an undefined or empty section, else the value at the
+ *          path. `null` where the path is missing or `settings` is undefined.
  */
 export function configurationSection(settings: unknown, section: string | undefined): unknown {
   if (!section) return settings ?? null;
@@ -96,17 +94,14 @@ export class LspClient {
   /**
    * Starts a server and initializes it.
    *
-   * Args:
-   *     server: The server to run.
-   *     root: The canonical root directory: the cwd of the process and the one workspace folder.
-   *     timeoutMs: The time the server has to reply to `initialize`.
+   * @param server The server to run.
+   * @param root The canonical root directory: the cwd of the process and the one workspace folder.
+   * @param timeoutMs The time the server has to reply to `initialize`.
    *
-   * Returns:
-   *     The initialized client.
+   * @returns The initialized client.
    *
-   * Throws:
-   *     When the process cannot spawn. When it exits, replies with an error
-   *     or does not reply to `initialize` in time: then the process is killed.
+   * @throws When the process cannot spawn. When it exits, replies with an error
+   *         or does not reply to `initialize` in time: then the process is killed.
    */
   static async start(server: ServerConfig, root: string, timeoutMs: number): Promise<LspClient> {
     const process_ = spawn(server.command, server.args, { cwd: root, env: { ...process.env, ...server.env } });
@@ -162,8 +157,7 @@ export class LspClient {
    * sent: its full text as `didChange`, or `didClose` when the file is gone.
    * A closed document is forgotten, so a later `open` opens it again.
    *
-   * Throws:
-   *     When a file cannot be read for a reason other than ENOENT.
+   * @throws When a file cannot be read for a reason other than ENOENT.
    */
   async sync(): Promise<void> {
     for (const [file, document] of this.documents) {
@@ -189,12 +183,10 @@ export class LspClient {
   /**
    * Opens a file on the server, once per file.
    *
-   * Args:
-   *     file: The canonical absolute path. Its URI is `pathToFileURL(file)`.
-   *     languageId: The LSP language id of the file.
+   * @param file The canonical absolute path. Its URI is `pathToFileURL(file)`.
+   * @param languageId The LSP language id of the file.
    *
-   * Throws:
-   *     When the file cannot be read.
+   * @throws When the file cannot be read.
    */
   async open(file: string, languageId: string): Promise<void> {
     if (this.documents.has(file)) return;
@@ -206,13 +198,11 @@ export class LspClient {
   /**
    * Sends a request and waits for the reply.
    *
-   * Args:
-   *     type: The LSP request type, such as `DefinitionRequest.type`.
-   *     params: The parameters of `type`.
-   *     signal: Aborting it sends `$/cancelRequest` and rejects at once.
+   * @param type The LSP request type, such as `DefinitionRequest.type`.
+   * @param params The parameters of `type`.
+   * @param signal Aborting it sends `$/cancelRequest` and rejects at once.
    *
-   * Throws:
-   *     When `signal` is aborted, or the server replies with an error.
+   * @throws When `signal` is aborted, or the server replies with an error.
    */
   async request<P, R>(type: ProtocolRequestType<P, R, unknown, unknown, unknown>, params: RequestParam<P>, signal?: AbortSignal): Promise<R> {
     signal?.throwIfAborted();
@@ -236,8 +226,7 @@ export class LspClient {
   /**
    * Shuts the server down: `shutdown`, then `exit`.
    *
-   * Args:
-   *     timeoutMs: The time the server has to exit, after which it is killed.
+   * @param timeoutMs The time the server has to exit, after which it is killed.
    */
   async stop(timeoutMs: number): Promise<void> {
     if (this.exitReason !== undefined) return;

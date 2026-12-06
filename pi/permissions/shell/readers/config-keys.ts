@@ -9,15 +9,13 @@ export type ConfigFormat = "toml" | "ini" | "json";
  * An empty table, section, object or array is a leaf. Duplicate paths appear
  * once.
  *
- * Args:
- *     text: The file content.
- *     format: `toml` (TOML 1.1); `ini` (the Python configparser dialect, keys
- *         lowercased, section names as written); `json` (comments allowed,
- *         trailing commas not).
+ * @param text The file content.
+ * @param format `toml` (TOML 1.1); `ini` (the Python configparser dialect, keys
+ *               lowercased, section names as written); `json` (comments allowed,
+ *               trailing commas not).
  *
- * Returns:
- *     The paths in document order, each a list of key segments. Undefined when
- *     the text does not parse or the root is not a table.
+ * @returns The paths in document order, each a list of key segments. Undefined when
+ *          the text does not parse or the root is not a table.
  */
 export function keyPaths(text: string, format: ConfigFormat): string[][] | undefined {
   if (format === "ini") return iniPaths(text);
@@ -90,12 +88,10 @@ const JSON_STRING = /"(?:[^"\\]|\\.)*"?/sy;
  * JSON text with each `//` line comment and `/* *\/` block comment outside a
  * string replaced by a space.
  *
- * Args:
- *     text: JSON text with comments.
+ * @param text JSON text with comments.
  *
- * Returns:
- *     The text without comments, or undefined when a block comment does not
- *     end.
+ * @returns The text without comments, or undefined when a block comment does not
+ *          end.
  */
 function withoutJsonComments(text: string): string | undefined {
   let out = "";
@@ -136,13 +132,11 @@ const KEY = new RegExp(`^(.*?)${SPACE}*[=:]`, "s");
  * configparser, a key before any section and a line without `=` or `:` are
  * errors, and a `[DEFAULT]` key is also a key of every other section.
  *
- * Args:
- *     text: The INI file content.
+ * @param text The INI file content.
  *
- * Returns:
- *     The paths `[section, key]`, and `[section]` for a section without keys.
- *     Undefined when a line is not a section, key, comment or value
- *     continuation.
+ * @returns The paths `[section, key]`, and `[section]` for a section without keys.
+ *          Undefined when a line is not a section, key, comment or value
+ *          continuation.
  */
 function iniPaths(text: string): string[][] | undefined {
   const paths = new PathSet();

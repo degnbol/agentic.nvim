@@ -47,11 +47,9 @@ const ZSH_HOOK_ARRAYS = new Set(ZSH_HOOK_FUNCTIONS.map((hook) => `${hook}_functi
  * a hook function, a `TRAP*` signal trap, `command_not_found_handler`, or
  * `zsh_directory_name` (`~[…]` expansion).
  *
- * Args:
- *     name: A function name.
+ * @param name A function name.
  *
- * Returns:
- *     True when zsh may call the function on its own.
+ * @returns True when zsh may call the function on its own.
  */
 export function runsWithoutCall(name: string): boolean {
   return ZSH_HOOK_FUNCTIONS.includes(name) || name === "command_not_found_handler" || name === "zsh_directory_name" || name.startsWith("TRAP");
@@ -68,11 +66,9 @@ export function runsWithoutCall(name: string): boolean {
  * subscript (`x[1]`) binds an element of its base parameter, so the base is
  * judged.
  *
- * Args:
- *     name: A parameter name, optionally subscripted.
+ * @param name A parameter name, optionally subscripted.
  *
- * Returns:
- *     True when the binding is safe.
+ * @returns True when the binding is safe.
  */
 export function isSafeVarName(name: string): boolean {
   const base = /^[^[]*/.exec(name)![0];
@@ -93,11 +89,9 @@ const SYSTEM_BIN_DIRS = ["/usr/local/bin/", "/opt/homebrew/bin/", "/usr/bin/", "
  * A command name without a leading system binary directory: `/usr/bin/grep`
  * is `grep`. Any other leading path stays.
  *
- * Args:
- *     name: A command name as delivered.
+ * @param name A command name as delivered.
  *
- * Returns:
- *     The name without the directory.
+ * @returns The name without the directory.
  */
 export function stripCommandPath(name: string): string {
   const dir = SYSTEM_BIN_DIRS.find((d) => name.startsWith(d));
@@ -133,14 +127,12 @@ const BUILTIN_VALUE_OPTIONS: ReadonlyMap<string, OptionLetters> = new Map<string
  * The leading option words of a zsh builtin. Options end at a `--` or `-`
  * word (consumed) or at the first word that does not start with `-`.
  *
- * Args:
- *     words: The builtin's arguments.
- *     spec: The value-taking option letters.
+ * @param words The builtin's arguments.
+ * @param spec The value-taking option letters.
  *
- * Returns:
- *     The values of each `value` letter in order, the index of the first
- *     operand (`words.length` when there is none), and whether a `--` or `-`
- *     word ended the options.
+ * @returns The values of each `value` letter in order, the index of the first
+ *          operand (`words.length` when there is none), and whether a `--` or `-`
+ *          word ended the options.
  */
 function builtinOptions(words: readonly Word[], spec: OptionLetters) {
   const values: Record<string, string[]> = {};
@@ -172,13 +164,11 @@ function builtinOptions(words: readonly Word[], spec: OptionLetters) {
 /**
  * printf's leading `-v NAME` and `-vNAME` options.
  *
- * Args:
- *     words: printf's arguments.
+ * @param words printf's arguments.
  *
- * Returns:
- *     The `-v` names in order (`""` for a last bare `-v`), and the index of the
- *     first word after the options, a `--` or the format (`words.length` when
- *     there is none).
+ * @returns The `-v` names in order (`""` for a last bare `-v`), and the index of the
+ *          first word after the options, a `--` or the format (`words.length` when
+ *          there is none).
  */
 function printfOptions(words: readonly Word[]): { targets: string[]; iOperand: number } {
   const targets: string[] = [];
@@ -197,13 +187,11 @@ function printfOptions(words: readonly Word[]): { targets: string[]; iOperand: n
  * each `-v` name of printf and print, and each operand of read without its
  * `?prompt` suffix. Read's implicit `REPLY` and `reply` are not included.
  *
- * Args:
- *     name: The command name.
- *     words: The command's arguments.
+ * @param name The command name.
+ * @param words The command's arguments.
  *
- * Returns:
- *     The names; empty for any other command. Undefined when a word that may
- *     be a target, or may expand to an option, is not static.
+ * @returns The names; empty for any other command. Undefined when a word that may
+ *          be a target, or may expand to an option, is not static.
  */
 export function builtinBindTargets(name: string, words: readonly Word[]): string[] | undefined {
   if (name === "printf") {
@@ -257,12 +245,10 @@ const nameReadsValue = (word: Word, name: string) => !isStatic(word) || subscrip
  * `printf`, that is not static counts as a read. A word that is not static and
  * may expand to a `print` option is not checked.
  *
- * Args:
- *     name: The command name.
- *     words: The command's arguments.
+ * @param name The command name.
+ * @param words The command's arguments.
  *
- * Returns:
- *     True when such an argument may read a variable.
+ * @returns True when such an argument may read a variable.
  */
 export function builtinArgsReadValue(name: string, words: readonly Word[]): boolean {
   if (ARITHMETIC_ARG_BUILTINS.has(name)) return words.some(wordReadsValue);
@@ -312,16 +298,14 @@ const SHELL_LONG_VALUE_OPTIONS = new Set(["--emulate", "--rcfile", "--init-file"
  * skipped; `-o NAME`, `+o NAME`, `-O NAME` and the long options with a value
  * also skip their value.
  *
- * Args:
- *     name: The command name.
- *     words: The command's arguments.
+ * @param name The command name.
+ * @param words The command's arguments.
  *
- * Returns:
- *     The index, also of a word that is not static where options or the code
- *     may start, as that word may be the code. Undefined for a command that is
- *     not in `SHELL_C_COMMANDS`, with no `-c` before the first operand, or no
- *     operand, or an option cluster with a value letter before its end
- *     (`-oc`) or a `+c`.
+ * @returns The index, also of a word that is not static where options or the code
+ *          may start, as that word may be the code. Undefined for a command that is
+ *          not in `SHELL_C_COMMANDS`, with no `-c` before the first operand, or no
+ *          operand, or an option cluster with a value letter before its end
+ *          (`-oc`) or a `+c`.
  */
 export function shellCodeIndex(name: string, words: readonly Word[]): number | undefined {
   if (!SHELL_C_COMMANDS.has(name)) return undefined;
@@ -502,14 +486,12 @@ function isCodeOption(opt: string, spec: WrapperSpec): boolean {
 /**
  * Skips the option words of a launcher from index `i`.
  *
- * Args:
- *     words: The launcher's arguments.
- *     i: The index to start at.
- *     spec: The launcher's grammar.
+ * @param words The launcher's arguments.
+ * @param i The index to start at.
+ * @param spec The launcher's grammar.
  *
- * Returns:
- *     The next index, and whether the options end at a code option, so that
- *     the index is its value. Undefined at an unknown option.
+ * @returns The next index, and whether the options end at a code option, so that
+ *          the index is its value. Undefined at an unknown option.
  */
 function skipOptions(words: readonly Word[], i: number, spec: WrapperSpec): { i: number; code: boolean } | undefined {
   while (i < words.length && words[i]!.text.startsWith("-")) {
@@ -530,16 +512,14 @@ function skipOptions(words: readonly Word[], i: number, spec: WrapperSpec): { i:
  * (timeout's DURATION) are skipped by count, not inspected: a malformed one
  * fails when run.
  *
- * Args:
- *     name: The command name.
- *     words: The command's arguments.
- *     visible: Also accept launchers that have effects of their own (`sudo`,
- *         `env`, `nohup`, `exec`, `uv run`, …).
+ * @param name The command name.
+ * @param words The command's arguments.
+ * @param visible Also accept launchers that have effects of their own (`sudo`,
+ *                `env`, `nohup`, `exec`, `uv run`, …).
  *
- * Returns:
- *     The operands. Undefined when `name` is no launcher, an option is
- *     unknown, the subcommand is missing, or a word before the inner command
- *     is `dynamic`: it may expand to several words or to an option.
+ * @returns The operands. Undefined when `name` is no launcher, an option is
+ *          unknown, the subcommand is missing, or a word before the inner command
+ *          is `dynamic`: it may expand to several words or to an option.
  */
 export function wrapperOperands(name: string, words: readonly Word[], visible = false): WrapperOperands | undefined {
   const spec = (visible ? VISIBLE_WRAPPERS : EXEC_WRAPPERS).get(name);
@@ -650,14 +630,12 @@ type ActionSpan = { first: number; last: number; opt: string };
  * self-contained `--opt=value`, or second after a two-value option. An option
  * word inside an action is a word of it.
  *
- * Args:
- *     words: The host's arguments.
- *     spec: The host's grammar.
+ * @param words The host's arguments.
+ * @param spec The host's grammar.
  *
- * Returns:
- *     The spans in order, or undefined when unresolved, an action is empty,
- *     or an action that may not run to the end of the arguments has no
- *     terminator.
+ * @returns The spans in order, or undefined when unresolved, an action is empty,
+ *          or an action that may not run to the end of the arguments has no
+ *          terminator.
  */
 function actionSpans(words: readonly Word[], spec: ActionSpec): ActionSpan[] | undefined {
   const spans: ActionSpan[] = [];
@@ -724,16 +702,14 @@ export type HostActions = {
  * delivered word; a word that holds a placeholder becomes the runtime path as
  * a whole.
  *
- * Args:
- *     name: The command name.
- *     words: The command's arguments.
+ * @param name The command name.
+ * @param words The command's arguments.
  *
- * Returns:
- *     The actions. Undefined when `name` is no action host, it has no
- *     action, an action is empty or has no terminator where it needs one, or
- *     the host may read an action's words differently (a word that is not
- *     static, a stray terminator, an escape, or an action option that an
- *     earlier option may take as its value).
+ * @returns The actions. Undefined when `name` is no action host, it has no
+ *          action, an action is empty or has no terminator where it needs one, or
+ *          the host may read an action's words differently (a word that is not
+ *          static, a stray terminator, an escape, or an action option that an
+ *          earlier option may take as its value).
  */
 export function hostActions(name: string, words: readonly Word[]): HostActions | undefined {
   const spec = ACTION_HOSTS.get(name);
@@ -766,12 +742,10 @@ export function hostActions(name: string, words: readonly Word[]): HostActions |
  * `dynamic` word before `--` may expand to options and operands: it is a
  * dynamic operand and makes the delete recursive.
  *
- * Args:
- *     words: The words after `rm`.
+ * @param words The words after `rm`.
  *
- * Returns:
- *     The operands, each `dynamic` when its word is not static, and whether
- *     a `-r`, `-R`, `-d` or a prefix of `--recursive` or `--dir` is given.
+ * @returns The operands, each `dynamic` when its word is not static, and whether
+ *          a `-r`, `-R`, `-d` or a prefix of `--recursive` or `--dir` is given.
  */
 export function rmOperands(words: readonly Word[]): { operands: { path: string; dynamic: boolean }[]; recursive: boolean } {
   const operands: { path: string; dynamic: boolean }[] = [];
@@ -800,15 +774,13 @@ export function rmOperands(words: readonly Word[]): { operands: { path: string; 
  * directory, so they are not known. A static word is delivered, so a leading
  * `~` in it is a literal character.
  *
- * Args:
- *     name: The command name.
- *     words: The operands.
+ * @param name The command name.
+ * @param words The operands.
  *
- * Returns:
- *     The directory: absolute and normalised, or relative to the cwd before,
- *     starting `./` or `../`. False when unknown: an option, a word that is
- *     not static, two operands, or `pushd` with no operand (it swaps the
- *     directory stack).
+ * @returns The directory: absolute and normalised, or relative to the cwd before,
+ *          starting `./` or `../`. False when unknown: an option, a word that is
+ *          not static, two operands, or `pushd` with no operand (it swaps the
+ *          directory stack).
  */
 export function cdTarget(name: "cd" | "chdir" | "pushd", words: readonly Word[]): string | false {
   if (words.length === 0) return name !== "pushd" && homedir();
@@ -824,15 +796,13 @@ export function cdTarget(name: "cd" | "chdir" | "pushd", words: readonly Word[])
  * The script file operand of `<shell> <file>` (a shell in
  * `SHELL_C_COMMANDS`) or `source|. <file>`.
  *
- * Args:
- *     name: The command name.
- *     words: The command's arguments.
+ * @param name The command name.
+ * @param words The command's arguments.
  *
- * Returns:
- *     The operand's delivered text. Undefined for any other command, a
- *     missing, not static or option first argument (`-…`, and a shell's
- *     `+…`), and a `source` or `.` operand without a slash (a bare name
- *     searches `$path`).
+ * @returns The operand's delivered text. Undefined for any other command, a
+ *          missing, not static or option first argument (`-…`, and a shell's
+ *          `+…`), and a `source` or `.` operand without a slash (a bare name
+ *          searches `$path`).
  */
 export function scriptFileSource(name: string, words: readonly Word[]): string | undefined {
   const isSource = name === "source" || name === ".";

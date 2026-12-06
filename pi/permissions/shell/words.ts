@@ -27,11 +27,9 @@ export type Env = ReadonlyMap<string, string>;
  * to `text`: no IFS whitespace, no glob, brace or tilde character, no
  * character that starts an expansion or a quote. Paths, options and `option=value` words qualify.
  *
- * Args:
- *     text: A delivered word.
+ * @param text A delivered word.
  *
- * Returns:
- *     True when the text is safe to substitute for a variable.
+ * @returns True when the text is safe to substitute for a variable.
  */
 export function isSafeLiteral(text: string): boolean {
   return /^[\w\-./=:+@,]+$/.test(text);
@@ -40,15 +38,13 @@ export function isSafeLiteral(text: string): boolean {
 /**
  * The word that a word node gives to the command.
  *
- * Args:
- *     node: A word node: an argument, a command name's child, a redirect target.
- *     env: The known variables.
- *     arithmeticStatic: Treat an arithmetic expansion as static. The value is
- *         an integer. The word keeps the source text, not the value.
+ * @param node A word node: an argument, a command name's child, a redirect target.
+ * @param env The known variables.
+ * @param arithmeticStatic Treat an arithmetic expansion as static. The value is
+ *                         an integer. The word keeps the source text, not the value.
  *
- * Returns:
- *     The word, or undefined when the word is static but its text cannot be
- *     read (an unknown ANSI-C escape, a NUL) or the node is not a word.
+ * @returns The word, or undefined when the word is static but its text cannot be
+ *          read (an unknown ANSI-C escape, a NUL) or the node is not a word.
  */
 export function deliver(node: Node, env: Env, arithmeticStatic = false): Word | undefined {
   const known = knownValue(node, env);

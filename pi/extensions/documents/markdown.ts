@@ -33,14 +33,12 @@ const squash = (text: string | null | undefined) => (text ?? "").replace(/\s+/g,
  * also keeps Readability from picking a banner outside it. Relative links
  * and image sources become absolute.
  *
- * Args:
- *     html: The page.
- *     url: The URL of the page, the base of relative URLs unless the page
- *         has a `<base>` element.
+ * @param html The page.
+ * @param url The URL of the page, the base of relative URLs unless the page
+ *            has a `<base>` element.
  *
- * Returns:
- *     `title`, the `<title>`, else the first `<h1>`, else Readability's
- *     title, empty when there is none; `markdown`, the content.
+ * @returns `title`, the `<title>`, else the first `<h1>`, else Readability's
+ *          title, empty when there is none; `markdown`, the content.
  */
 export function mainContentToMarkdown(html: string, url: string): { title: string; markdown: string } {
   const { document } = parseHTML(html);
@@ -144,17 +142,15 @@ export interface ArticleIds {
  * title, authors, journal, year and identifiers, abstract, body and
  * references.
  *
- * Args:
- *     xml: The XML of one article.
+ * @param xml The XML of one article.
  *
- * Returns:
- *     `title`: the title as plain text.
- *     `markdown`: the article.
- *     `ids`: the PMCID, PMID and DOI in the XML, each when present.
- *     `manuscript`: whether the article is an author manuscript (it has a
- *     manuscript id).
- *     `hasBody`: whether the XML holds the full text. Some publishers allow
- *     only the front matter.
+ * @returns `title`: the title as plain text.
+ *          `markdown`: the article.
+ *          `ids`: the PMCID, PMID and DOI in the XML, each when present.
+ *          `manuscript`: whether the article is an author manuscript (it has a
+ *          manuscript id).
+ *          `hasBody`: whether the XML holds the full text. Some publishers allow
+ *          only the front matter.
  */
 export function jatsToMarkdown(xml: string): { title: string; markdown: string; ids: ArticleIds; manuscript: boolean; hasBody: boolean } {
   const document = new DOMParser().parseFromString(xml, "text/xml");
@@ -201,17 +197,14 @@ export function jatsToMarkdown(xml: string): { title: string; markdown: string; 
 /**
  * Returns the text of a PDF, by poppler's `pdftotext` and `pdfinfo`.
  *
- * Args:
- *     pdf: The PDF file contents.
- *     signal: Stops `pdftotext` and `pdfinfo`.
+ * @param pdf The PDF file contents.
+ * @param signal Stops `pdftotext` and `pdfinfo`.
  *
- * Returns:
- *     The title from the PDF metadata (empty when it has none or `pdfinfo`
- *     fails) and the text, each page after a line `<!-- page N -->` (N, the
- *     1-based page number).
+ * @returns The title from the PDF metadata (empty when it has none or `pdfinfo`
+ *          fails) and the text, each page after a line `<!-- page N -->` (N, the
+ *          1-based page number).
  *
- * Raises:
- *     Error: `pdftotext` is missing or fails, or `signal` aborts.
+ * @throws {Error} `pdftotext` is missing or fails, or `signal` aborts.
  */
 export async function pdfToText(pdf: Uint8Array, signal?: AbortSignal): Promise<{ title: string; text: string }> {
   const dir = await mkdtemp(join(tmpdir(), "pi-documents-pdf-"));

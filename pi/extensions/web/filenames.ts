@@ -13,11 +13,9 @@ function baseName(path: string): string | undefined {
  * `filename*` (RFC 8187) first, else `filename`, reduced to its last path
  * segment without control characters.
  *
- * Args:
- *     header: The header value.
+ * @param header The header value.
  *
- * Returns:
- *     The name, undefined when the header has none or is malformed.
+ * @returns The name, undefined when the header has none or is malformed.
  */
 export function dispositionFileName(header: string): string | undefined {
   let name: string | undefined;
@@ -34,8 +32,7 @@ export function dispositionFileName(header: string): string | undefined {
  * (a decoded `%2F` also separates segments), without control characters,
  * when that has an extension.
  *
- * Returns:
- *     The name, undefined when the segment has no extension.
+ * @returns The name, undefined when the segment has no extension.
  */
 export function urlFileName(url: string): string | undefined {
   const segment = new URL(url).pathname.split("/").pop() ?? "";
@@ -53,12 +50,10 @@ export function urlFileName(url: string): string | undefined {
  * Content-Disposition header (see `dispositionFileName`), else of its URL
  * (see `urlFileName`).
  *
- * Args:
- *     url: The final URL.
- *     disposition: The Content-Disposition header. Undefined or null when
- *         absent.
+ * @param url The final URL.
+ * @param disposition The Content-Disposition header. Undefined or null when
+ *                    absent.
  *
- * Returns:
- *     The name, undefined when neither gives one.
+ * @returns The name, undefined when neither gives one.
  */
 export const responseFileName = (url: string, disposition?: string | null) => (disposition ? dispositionFileName(disposition) : undefined) ?? urlFileName(url);

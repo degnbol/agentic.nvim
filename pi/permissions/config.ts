@@ -61,11 +61,9 @@ export type Config = { rules: Rules; options: PermissionOptions };
 /**
  * The path of the config file.
  *
- * Args:
- *     agentDir: pi's agent directory.
+ * @param agentDir pi's agent directory.
  *
- * Returns:
- *     The absolute path.
+ * @returns The absolute path.
  */
 export function configPath(agentDir: string): string {
   return join(agentDir, "agentic", "permissions.json");
@@ -107,15 +105,12 @@ let cache: { bundled: unknown; key: string; config: Config } | undefined;
  * bundled rules and the default options. The config is kept until the file
  * changes.
  *
- * Args:
- *     bundled: The bundled rules, as parsed JSON.
- *     path: The config file.
+ * @param bundled The bundled rules, as parsed JSON.
+ * @param path The config file.
  *
- * Returns:
- *     The config.
+ * @returns The config.
  *
- * Throws:
- *     When the file cannot be read or parsed, or holds invalid rules or options.
+ * @throws When the file cannot be read or parsed, or holds invalid rules or options.
  */
 export function loadConfig(bundled: unknown, path: string): Config {
   const key = `${path}:${versionOf(path)}`;

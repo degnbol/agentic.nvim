@@ -86,8 +86,7 @@ const INLINE = new Set(["a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", 
  * INLINE) joins the text around it; other elements are separated by a
  * space. Each run of whitespace collapses to one space.
  *
- * Returns:
- *     The text, trimmed.
+ * @returns The text, trimmed.
  */
 function bodyText(html: string): string {
   const texts: string[] = [];
@@ -131,15 +130,13 @@ function isChallengeRedirect(finalUrl: string, requestedUrl: string): boolean {
  * body text that needs JavaScript. The test is
  * approximate.
  *
- * Args:
- *     response: The final response.
- *     request: The requested URL, and the expected title. When the title
- *         has words, an HTML page is blocked unless its body text holds at
- *         least the fraction TITLE_WORDS of the distinct words of the title.
+ * @param response The final response.
+ * @param request The requested URL, and the expected title. When the title
+ *                has words, an HTML page is blocked unless its body text holds at
+ *                least the fraction TITLE_WORDS of the distinct words of the title.
  *
- * Returns:
- *     The reason, or undefined when the response is the page or a real
- *     error such as 404.
+ * @returns The reason, or undefined when the response is the page or a real
+ *          error such as 404.
  */
 export function blockReason(response: Fetched, request: Requested): string | undefined {
   const { status, headers } = response;
@@ -170,9 +167,8 @@ export function blockReason(response: Fetched, request: Requested): string | und
  * Returns headers from name-value pairs. A pair that `Headers` rejects,
  * such as an HTTP/2 pseudo-header, is left out.
  *
- * Args:
- *     pairs: The header names and values, in order; a header that occurs
- *         more than once has one pair for each occurrence.
+ * @param pairs The header names and values, in order; a header that occurs
+ *              more than once has one pair for each occurrence.
  */
 function toHeaders(pairs: Iterable<{ name: string; value: string }>): Headers {
   const headers = new Headers();
@@ -211,14 +207,12 @@ async function impersonate({ url }: Requested, signal?: AbortSignal): Promise<Fe
  * A URL that Chromium downloads instead of showing (such as a PDF) is
  * fetched again with the cookies of the browser context.
  *
- * Args:
- *     request: The URL, and the expected title (see `blockReason`).
- *     signal: Aborts the load.
+ * @param request The URL, and the expected title (see `blockReason`).
+ * @param signal Aborts the load.
  *
- * Returns:
- *     The final URL, the status and headers of the last main-frame
- *     navigation response, and the body. For an HTML page, the body is the
- *     DOM serialised as UTF-8.
+ * @returns The final URL, the status and headers of the last main-frame
+ *          navigation response, and the body. For an HTML page, the body is the
+ *          DOM serialised as UTF-8.
  */
 async function browser(request: Requested, signal?: AbortSignal): Promise<Fetched> {
   const { url } = request;
@@ -276,18 +270,15 @@ const STEPS: [string, (request: Requested, signal?: AbortSignal) => Promise<Fetc
  * Fetches a URL through the access ladder: each step in turn until a
  * response is not blocked (see `blockReason`).
  *
- * Args:
- *     url: The URL.
- *     options: `title`, the title the page should show (see
- *         `blockReason`); `signal`, aborts the fetch.
+ * @param url The URL.
+ * @param options `title`, the title the page should show (see
+ *                `blockReason`); `signal`, aborts the fetch.
  *
- * Returns:
- *     The response and the step that got it, with its Content-Type and file
- *     name (see `responseFileName`). The status can be an error such as 404.
+ * @returns The response and the step that got it, with its Content-Type and file
+ *          name (see `responseFileName`). The status can be an error such as 404.
  *
- * Raises:
- *     BlockedError: Every step was blocked or failed. The message lists why.
- *     The abort reason of `signal`, when it aborts.
+ * @throws {BlockedError} Every step was blocked or failed. The message lists why.
+ * @throws The abort reason of `signal`, when it aborts.
  */
 export async function climb(url: string, options: { title?: string; signal?: AbortSignal }): Promise<Page> {
   const { title, signal } = options;

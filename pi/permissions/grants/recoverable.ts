@@ -62,13 +62,11 @@ function partRisk(part: EditPart, s: FileState): string | undefined {
  * undone when the file is tracked and has no unstaged changes. A delete of
  * scratch always gives a reason.
  *
- * Args:
- *     kind: The kind of change.
- *     s: The file's state.
- *     parts: The located replacements of an `edit`. Other kinds ignore them.
+ * @param kind The kind of change.
+ * @param s The file's state.
+ * @param parts The located replacements of an `edit`. Other kinds ignore them.
  *
- * Returns:
- *     The reason, or undefined when the change can be undone.
+ * @returns The reason, or undefined when the change can be undone.
  */
 export function unrecoverableReason(kind: ChangeKind, s: FileState, parts: readonly EditPart[] = []): string | undefined {
   if (s.gitUnknown) return "git cannot tell the file's state";

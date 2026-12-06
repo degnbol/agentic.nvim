@@ -76,14 +76,12 @@ const trim = (text: string): string => text.replace(/^[ \t\n\v\f\r]+|[ \t\n\v\f\
 /**
  * Expands the variable references in `text`.
  *
- * Args:
- *     text: Makefile text.
- *     lookup: A variable's value.
+ * @param text Makefile text.
+ * @param lookup A variable's value.
  *
- * Returns:
- *     The expanded text, or undefined on a function call, a substitution or
- *     computed reference, an unterminated reference, or a value that `lookup`
- *     cannot give.
+ * @returns The expanded text, or undefined on a function call, a substitution or
+ *          computed reference, an unterminated reference, or a value that `lookup`
+ *          cannot give.
  */
 function expand(text: string, lookup: Lookup): string | undefined {
   let expanded = "";
@@ -117,12 +115,10 @@ function expand(text: string, lookup: Lookup): string | undefined {
 /**
  * Variable lookup over `vars`, which expands recursive values in the same scope.
  *
- * Args:
- *     vars: The variables in scope.
- *     automatic: The values of `$@`, `$<` and `$^`; undefined outside a recipe.
+ * @param vars The variables in scope.
+ * @param automatic The values of `$@`, `$<` and `$^`; undefined outside a recipe.
  *
- * Returns:
- *     The lookup. It gives undefined for an unassigned name or a recursive cycle.
+ * @returns The lookup. It gives undefined for an unassigned name or a recursive cycle.
  */
 function scopeLookup(vars: ReadonlyMap<string, Var>, automatic?: Readonly<Record<string, string>>): Lookup {
   const active = new Set<string>();
@@ -142,15 +138,13 @@ function scopeLookup(vars: ReadonlyMap<string, Var>, automatic?: Readonly<Record
 /**
  * The variable after an assignment.
  *
- * Args:
- *     base: The variable before the assignment.
- *     op: The assignment operator.
- *     value: The right-hand side as written.
- *     lookup: The variables at the assignment.
+ * @param base The variable before the assignment.
+ * @param op The assignment operator.
+ * @param value The right-hand side as written.
+ * @param lookup The variables at the assignment.
  *
- * Returns:
- *     The variable, or undefined for an operator other than `=`, `:=` and
- *     `+=`, a `+=` without `base`, or a value that cannot be known.
+ * @returns The variable, or undefined for an operator other than `=`, `:=` and
+ *          `+=`, a `+=` without `base`, or a value that cannot be known.
  */
 function assigned(base: Var | undefined, op: string, value: string, lookup: Lookup): Var | undefined {
   if (op === "=") return { value, recursive: true };
@@ -166,12 +160,10 @@ function assigned(base: Var | undefined, op: string, value: string, lookup: Look
  * The global variables with target-specific assignments applied in order. A
  * `+=` makes the variable recursive and keeps a simple base as a literal.
  *
- * Args:
- *     globals: The global variables.
- *     scopes: The target-specific assignments, outermost first.
+ * @param globals The global variables.
+ * @param scopes The target-specific assignments, outermost first.
  *
- * Returns:
- *     The variables, or undefined when a `+=` has no value to append to.
+ * @returns The variables, or undefined when a `+=` has no value to append to.
  */
 function scopedVars(globals: ReadonlyMap<string, Var>, scopes: readonly TargetVar[][]): Map<string, Var> | undefined {
   const vars = new Map(globals);
@@ -193,13 +185,11 @@ function scopedVars(globals: ReadonlyMap<string, Var>, scopes: readonly TargetVa
  * make expands each variable it exports (one that the environment also has)
  * for each recipe it runs, whether or not the recipe uses it.
  *
- * Args:
- *     globals: The global variables.
- *     scopes: The target-specific assignments in effect.
- *     lookup: The variables in scope.
+ * @param globals The global variables.
+ * @param scopes The target-specific assignments in effect.
+ * @param lookup The variables in scope.
  *
- * Returns:
- *     True when each variable expands.
+ * @returns True when each variable expands.
  */
 function allExpand(globals: ReadonlyMap<string, Var>, scopes: readonly TargetVar[][], lookup: Lookup): boolean {
   const names = [...globals.keys(), ...scopes.flat().map((entry) => entry.name)];
@@ -209,12 +199,10 @@ function allExpand(globals: ReadonlyMap<string, Var>, scopes: readonly TargetVar
 /**
  * The index of the first character of `chars` outside variable references.
  *
- * Args:
- *     text: Makefile text.
- *     chars: The characters to find.
+ * @param text Makefile text.
+ * @param chars The characters to find.
  *
- * Returns:
- *     The index, or undefined when there is none.
+ * @returns The index, or undefined when there is none.
  */
 function findOutsideRefs(text: string, chars: string): number | undefined {
   for (let i = 0; i < text.length; ) {
@@ -237,14 +225,12 @@ function findOutsideRefs(text: string, chars: string): number | undefined {
 /**
  * Splits a variable assignment.
  *
- * Args:
- *     text: A makefile line.
+ * @param text A makefile line.
  *
- * Returns:
- *     The trimmed name, the operator (`=`, `:=`, `::=`, `+=`, `?=` or `!=`)
- *     and the right-hand side without leading whitespace. Undefined when the
- *     first `:` or `=` outside references does not start an assignment
- *     operator.
+ * @returns The trimmed name, the operator (`=`, `:=`, `::=`, `+=`, `?=` or `!=`)
+ *          and the right-hand side without leading whitespace. Undefined when the
+ *          first `:` or `=` outside references does not start an assignment
+ *          operator.
  */
 function splitAssignment(text: string): { name: string; op: string; value: string } | undefined {
   const at = findOutsideRefs(text, ":=");
@@ -269,11 +255,9 @@ function splitAssignment(text: string): { name: string; op: string; value: strin
  * A file name as make reads it: each leading `./` removed with the slashes
  * after it, while a character follows.
  *
- * Args:
- *     name: A file name.
+ * @param name A file name.
  *
- * Returns:
- *     The file name without its leading `./`.
+ * @returns The file name without its leading `./`.
  */
 function stripDotSlash(name: string): string {
   while (/^\.\/./.test(name)) name = name.slice(2).replace(/^\/+/, "");
@@ -283,13 +267,11 @@ function stripDotSlash(name: string): string {
 /**
  * The words of a target or prerequisite list, as make reads each file name.
  *
- * Args:
- *     text: The list.
+ * @param text The list.
  *
- * Returns:
- *     The file names, or undefined for undefined `text` or a word that make
- *     reads as more than a file name (wildcard, pattern, archive member, `~`,
- *     escape) or as nothing.
+ * @returns The file names, or undefined for undefined `text` or a word that make
+ *          reads as more than a file name (wildcard, pattern, archive member, `~`,
+ *          escape) or as nothing.
  */
 function fileWords(text: string | undefined): string[] | undefined {
   if (text === undefined) return undefined;
@@ -302,11 +284,9 @@ function fileWords(text: string | undefined): string[] | undefined {
  * keeps ⌊n/2⌋ of them. An odd n quotes the `#`, an even n leaves it to start
  * the comment.
  *
- * Args:
- *     line: A makefile line other than a recipe line.
+ * @param line A makefile line other than a recipe line.
  *
- * Returns:
- *     The line without its comment.
+ * @returns The line without its comment.
  */
 function stripComment(line: string): string {
   let text = "";
@@ -330,15 +310,13 @@ function continues(line: string): boolean {
 /**
  * Reads one logical line other than a recipe line into `mk`.
  *
- * Args:
- *     mk: The makefile so far. The function adds to it.
- *     line: The line without its comment.
- *     makefile: The makefile's own name.
- *     settable: Whether the makefile may assign a variable name.
+ * @param mk The makefile so far. The function adds to it.
+ * @param line The line without its comment.
+ * @param makefile The makefile's own name.
+ * @param settable Whether the makefile may assign a variable name.
  *
- * Returns:
- *     The rule that the line starts, if any, or undefined when the reader does
- *     not model the line.
+ * @returns The rule that the line starts, if any, or undefined when the reader does
+ *          not model the line.
  */
 function readLine(mk: Makefile, line: string, makefile: string, settable: (name: string) => boolean): { rule?: Rule } | undefined {
   const first = /^[ \t\n\v\f\r]*([^ \t\n\v\f\r]+)/.exec(line)?.[1];
@@ -384,13 +362,11 @@ function readLine(mk: Makefile, line: string, makefile: string, settable: (name:
 /**
  * Parses makefile text.
  *
- * Args:
- *     text: The makefile contents.
- *     makefile: The makefile's own name.
- *     settable: Whether the makefile may assign a variable name.
+ * @param text The makefile contents.
+ * @param makefile The makefile's own name.
+ * @param settable Whether the makefile may assign a variable name.
  *
- * Returns:
- *     The makefile, or undefined when the reader does not model a line.
+ * @returns The makefile, or undefined when the reader does not model a line.
  */
 function parse(text: string, makefile: string, settable: (name: string) => boolean): Makefile | undefined {
   const mk: Makefile = { vars: new Map(), rules: [], targetVars: new Map(), mentioned: new Set() };
@@ -424,11 +400,9 @@ function parse(text: string, makefile: string, settable: (name: string) => boole
 /**
  * Merges the rules of each target.
  *
- * Args:
- *     rules: The explicit rules.
+ * @param rules The explicit rules.
  *
- * Returns:
- *     Each target, or undefined when two rules give one target a recipe.
+ * @returns Each target, or undefined when two rules give one target a recipe.
  */
 function mergeRules(rules: readonly Rule[]): Map<string, Target> | undefined {
   const merged = new Map<string, { first: string[]; rest: string[]; recipe?: string[] }>();
@@ -455,12 +429,10 @@ function mergeRules(rules: readonly Rule[]): Map<string, Target> | undefined {
 /**
  * The stem that `%` matches when `pattern` matches `name`.
  *
- * Args:
- *     pattern: A pattern with a `%`.
- *     name: A file name.
+ * @param pattern A pattern with a `%`.
+ * @param name A file name.
  *
- * Returns:
- *     The stem, or undefined when the pattern does not match or the stem is empty.
+ * @returns The stem, or undefined when the pattern does not match or the stem is empty.
  */
 function patternStem(pattern: string, name: string): string | undefined {
   const percent = pattern.indexOf("%");
@@ -479,15 +451,13 @@ function patternStem(pattern: string, name: string): string | undefined {
  * terminal rule). A chain uses each rule once. A non-terminal match-anything
  * rule never builds an intermediate file.
  *
- * Args:
- *     path: A file path.
- *     patterns: The pattern rules.
- *     known: Whether a file exists or the makefile mentions it.
- *     inUse: The indices in `patterns` of the rules in the chain so far.
- *     depth: The chain depth of `path`.
+ * @param path A file path.
+ * @param patterns The pattern rules.
+ * @param known Whether a file exists or the makefile mentions it.
+ * @param inUse The indices in `patterns` of the rules in the chain so far.
+ * @param depth The chain depth of `path`.
  *
- * Returns:
- *     True when a rule can build `path`.
+ * @returns True when a rule can build `path`.
  */
 function buildable(path: string, patterns: readonly PatternRule[], known: (path: string) => boolean, inUse = new Set<number>(), depth = 0): boolean {
   const slash = path.lastIndexOf("/") + 1;
@@ -511,11 +481,9 @@ function buildable(path: string, patterns: readonly PatternRule[], known: (path:
  * The default goal: `.DEFAULT_GOAL` if assigned, else the first rule target
  * that does not start with `.`.
  *
- * Args:
- *     mk: The makefile.
+ * @param mk The makefile.
  *
- * Returns:
- *     The goal, or undefined when there is none or `.DEFAULT_GOAL` is not one word.
+ * @returns The goal, or undefined when there is none or `.DEFAULT_GOAL` is not one word.
  */
 function defaultGoal(mk: Makefile): string | undefined {
   if (mk.vars.has(".DEFAULT_GOAL")) {
@@ -531,17 +499,15 @@ function defaultGoal(mk: Makefile): string | undefined {
  * expanded and `@`/`-` prefixes removed. A recipe line continued with a
  * backslash stays one command and keeps its backslash-newlines.
  *
- * Args:
- *     text: The makefile contents.
- *     targets: The operand targets; empty for the default goal.
- *     builtins: make's built-in implicit rules.
- *     exists: Whether a file exists, relative to the makefile's directory.
- *     makefile: The makefile's name, relative to its directory.
- *     isSafeName: Whether setting a variable of this name in the environment
- *         of a command cannot change what the command runs.
+ * @param text The makefile contents.
+ * @param targets The operand targets; empty for the default goal.
+ * @param builtins make's built-in implicit rules.
+ * @param exists Whether a file exists, relative to the makefile's directory.
+ * @param makefile The makefile's name, relative to its directory.
+ * @param isSafeName Whether setting a variable of this name in the environment
+ *                   of a command cannot change what the command runs.
  *
- * Returns:
- *     The commands, or undefined when the text does not settle them exactly.
+ * @returns The commands, or undefined when the text does not settle them exactly.
  */
 export function recipeCommands(
   text: string,
@@ -568,12 +534,10 @@ export function recipeCommands(
   /**
    * Appends the commands of `target` and its prerequisites.
    *
-   * Args:
-   *     target: The target.
-   *     scopes: The target-specific assignments in effect, outermost first.
+   * @param target The target.
+   * @param scopes The target-specific assignments in effect, outermost first.
    *
-   * Returns:
-   *     False when the commands cannot be known.
+   * @returns False when the commands cannot be known.
    */
   const build = (target: string, scopes: readonly TargetVar[][]): boolean => {
     if (done.has(target)) return true;
@@ -611,12 +575,10 @@ export function recipeCommands(
 /**
  * The suffix rules that a `.from.to` or `.from` target name reads as.
  *
- * Args:
- *     name: A target name.
- *     suffixes: The known suffixes.
+ * @param name A target name.
+ * @param suffixes The known suffixes.
  *
- * Returns:
- *     A pattern rule for each split of `name` into known suffixes.
+ * @returns A pattern rule for each split of `name` into known suffixes.
  */
 function suffixRules(name: string, suffixes: ReadonlySet<string>): PatternRule[] {
   const rules: PatternRule[] = [];
@@ -634,11 +596,9 @@ function suffixRules(name: string, suffixes: ReadonlySet<string>): PatternRule[]
  * `make -p -f /dev/null`: its pattern rules, and its suffix rules over the
  * `.SUFFIXES` list (`.c.o:` read as `%.o: %.c`, `.c:` as `%: %.c`).
  *
- * Args:
- *     dump: The output of `make -p`.
+ * @param dump The output of `make -p`.
  *
- * Returns:
- *     The rules in dump order, without repeats.
+ * @returns The rules in dump order, without repeats.
  */
 export function builtinPatterns(dump: string): PatternRule[] {
   const suffixes = new Set(words(/\n\.SUFFIXES:([^\n]*)/.exec(dump)?.[1] ?? ""));

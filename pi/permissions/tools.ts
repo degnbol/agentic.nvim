@@ -40,16 +40,14 @@ const BUNDLED_TOOLS: Record<string, ToolKind> = {
 /**
  * The kind of a pi tool call and the paths it names.
  *
- * Args:
- *     toolName: The tool's name.
- *     input: The call's input.
- *     cwd: The absolute directory relative paths resolve against.
- *     bundled: The tool is registered by an extension under the plugin's `pi/`.
+ * @param toolName The tool's name.
+ * @param input The call's input.
+ * @param cwd The absolute directory relative paths resolve against.
+ * @param bundled The tool is registered by an extension under the plugin's `pi/`.
  *
- * Returns:
- *     The target. Kind `other` for an unknown tool, or input
- *     that does not have the tool's fields. A tool of `BUNDLED_TOOLS`
- *     with `bundled` has no paths.
+ * @returns The target. Kind `other` for an unknown tool, or input
+ *          that does not have the tool's fields. A tool of `BUNDLED_TOOLS`
+ *          with `bundled` has no paths.
  */
 export function toolTarget(toolName: string, input: Record<string, unknown>, cwd: string, bundled = false): ToolTarget {
   if (bundled && Object.hasOwn(BUNDLED_TOOLS, toolName)) return { kind: BUNDLED_TOOLS[toolName]!, paths: [] };
@@ -68,12 +66,10 @@ export function toolTarget(toolName: string, input: Record<string, unknown>, cwd
  * a bash call, whose other fields (`timeout`, `description`) the decision
  * does not read, else the whole input.
  *
- * Args:
- *     toolName: The tool's name.
- *     input: The call's input.
+ * @param toolName The tool's name.
+ * @param input The call's input.
  *
- * Returns:
- *     The approved part.
+ * @returns The approved part.
  */
 export function approvedInput(toolName: string, input: Record<string, unknown>): unknown {
   return toolName === "bash" ? input.command : input;
@@ -87,12 +83,10 @@ export function approvedInput(toolName: string, input: Record<string, unknown>):
  * other forms of a missing name (NFD, a macOS screenshot name), which this
  * does not.
  *
- * Args:
- *     path: The path argument as the model wrote it.
- *     cwd: The absolute directory relative paths resolve against.
+ * @param path The path argument as the model wrote it.
+ * @param cwd The absolute directory relative paths resolve against.
  *
- * Returns:
- *     The absolute path.
+ * @returns The absolute path.
  */
 function resolveToolPath(path: string, cwd: string): string {
   let normalized = path.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ");

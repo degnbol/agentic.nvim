@@ -28,12 +28,10 @@ const hasGlobSyntax = (text: string) => /[*?[{]/.test(text);
 /**
  * Whether a path is a root or below it.
  *
- * Args:
- *     path: An absolute normalised path.
- *     root: An absolute normalised directory.
+ * @param path An absolute normalised path.
+ * @param root An absolute normalised directory.
  *
- * Returns:
- *     True when the path is the root or below it.
+ * @returns True when the path is the root or below it.
  */
 export function isAtOrBelow(path: string, root: string): boolean {
   return path === root || path.startsWith(root === "/" ? "/" : `${root}/`);
@@ -51,13 +49,11 @@ function realpath(path: string): string | undefined {
  * The path that a write to `path` lands on: the realpath of its deepest
  * existing ancestor, with the rest of its segments appended.
  *
- * Args:
- *     path: An absolute path. It need not exist.
+ * @param path An absolute path. It need not exist.
  *
- * Returns:
- *     The resolved path, or undefined when an existing part does not resolve
- *     (a broken symlink, a file as a parent, no access) or `path` has a `..` segment: the kernel applies
- *     `..` after it follows a symlink, so the text does not say where it lands.
+ * @returns The resolved path, or undefined when an existing part does not resolve
+ *          (a broken symlink, a file as a parent, no access) or `path` has a `..` segment: the kernel applies
+ *          `..` after it follows a symlink, so the text does not say where it lands.
  */
 export function resolvePath(path: string): string | undefined {
   if (segments(path).includes("..")) return undefined;
@@ -85,12 +81,10 @@ function patternMatches(pattern: string, path: string): boolean {
  * resolved form (`/tmp/x` and `/private/tmp/x` on macOS). A glob covers only
  * the paths it matches, not the paths below them.
  *
- * Args:
- *     pattern: An absolute path or glob.
- *     display: The user's input.
+ * @param pattern An absolute path or glob.
+ * @param display The user's input.
  *
- * Returns:
- *     The scope.
+ * @returns The scope.
  */
 export function compileScope(pattern: string, display: string): Scope {
   const key = posix.normalize(pattern).replace(/(.)\/+$/, "$1");
@@ -113,12 +107,10 @@ export function compileScope(pattern: string, display: string): Scope {
  * matches a pattern segment that starts with `.`. For example, `/r/.github`
  * contains `/r/.github/x` but `/r` does not.
  *
- * Args:
- *     scope: The scope.
- *     path: An absolute normalised path.
+ * @param scope The scope.
+ * @param path An absolute normalised path.
  *
- * Returns:
- *     True when the scope contains the path.
+ * @returns True when the scope contains the path.
  */
 export function scopeContains(scope: Scope, path: string): boolean {
   return scope.forms.some(
@@ -134,8 +126,7 @@ export function scopeContains(scope: Scope, path: string): boolean {
  * The temp roots: `/tmp` and the platform temp directory, each in literal and
  * resolved form.
  *
- * Returns:
- *     The roots, without duplicates.
+ * @returns The roots, without duplicates.
  */
 export function tmpRoots(): string[] {
   const roots = ["/tmp", tmpdir()].flatMap((p) => [posix.normalize(p).replace(/(.)\/+$/, "$1"), realpath(p)]);
@@ -145,12 +136,10 @@ export function tmpRoots(): string[] {
 /**
  * Whether a path is strictly below one of the roots.
  *
- * Args:
- *     path: An absolute normalised path.
- *     roots: Absolute directories.
+ * @param path An absolute normalised path.
+ * @param roots Absolute directories.
  *
- * Returns:
- *     True when the path is below a root. A root itself is not below it.
+ * @returns True when the path is below a root. A root itself is not below it.
  */
 export function isBelowAny(path: string, roots: readonly string[]): boolean {
   return roots.some((root) => path !== root && isAtOrBelow(path, root));
@@ -160,12 +149,10 @@ export function isBelowAny(path: string, roots: readonly string[]): boolean {
  * Why a scope is wide: its root is the home directory or a top-level
  * directory, in literal or resolved form, and is not a temp root.
  *
- * Args:
- *     scope: The scope.
- *     roots: The temp roots, which are never wide.
+ * @param scope The scope.
+ * @param roots The temp roots, which are never wide.
  *
- * Returns:
- *     Why the scope is wide, or undefined when it is not.
+ * @returns Why the scope is wide, or undefined when it is not.
  */
 export function wideScopeReason(scope: Scope, roots: readonly string[]): string | undefined {
   if (roots.includes(scope.root)) return undefined;
@@ -179,12 +166,10 @@ export function wideScopeReason(scope: Scope, roots: readonly string[]): string 
  * gives the git root of `cwd`. Other input has a leading `~`, `$VAR` and
  * `${VAR}` expanded, and resolves against `cwd` when relative.
  *
- * Args:
- *     input: The argument.
- *     cwd: The absolute directory that relative input resolves against.
+ * @param input The argument.
+ * @param cwd The absolute directory that relative input resolves against.
  *
- * Returns:
- *     The pattern, or an error: no git root, or a variable that is not set.
+ * @returns The pattern, or an error: no git root, or a variable that is not set.
  */
 export function resolveScopeInput(input: string, cwd: string): { pattern: string } | { error: string } {
   if (input === "root") {

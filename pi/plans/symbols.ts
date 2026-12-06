@@ -96,9 +96,8 @@ const SCOPES = new Set(["class", "interface", "module"]);
  * after the qualified name of the closest enclosing class, interface or
  * module definition and a `.`.
  *
- * Args:
- *     match: The definition.
- *     byNode: The definitions of the file by the id of their definition node.
+ * @param match The definition.
+ * @param byNode The definitions of the file by the id of their definition node.
  */
 function qualify(match: Match, byNode: Map<number, Match>): string {
   const parent = match.name.parent;
@@ -112,12 +111,10 @@ function qualify(match: Match, byNode: Map<number, Match>): string {
  * Returns the definitions in a source file, by the tags query of the grammar
  * of its extension: `.lua`, `.py`, `.ts`, `.tsx`, `.js` or `.mjs`.
  *
- * Args:
- *     path: The file.
+ * @param path The file.
  *
- * Returns:
- *     The definitions in source order; undefined for an unsupported
- *     extension.
+ * @returns The definitions in source order; undefined for an unsupported
+ *          extension.
  */
 export async function definitions(path: string): Promise<Definition[] | undefined> {
   const grammar = GRAMMARS[extname(path)];

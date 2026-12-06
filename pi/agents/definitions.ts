@@ -24,9 +24,8 @@ export type Definition = {
  * from the git root of `cwd` down to `cwd`. Outside a git work tree, the
  * second and last directory is `<cwd>/.claude/agents`.
  *
- * Args:
- *     cwd: An absolute directory.
- *     home: The home directory.
+ * @param cwd An absolute directory.
+ * @param home The home directory.
  */
 export function definitionDirs(cwd: string, home: string): string[] {
   const top = gitRoot(cwd) ?? cwd;
@@ -42,13 +41,11 @@ export function definitionDirs(cwd: string, home: string): string[] {
  * Reads the `*.md` files of `dirs` as agent definitions. A directory that
  * cannot be read is skipped.
  *
- * Args:
- *     dirs: Absolute directories, lowest precedence first: a definition
- *         replaces an earlier one of the same name.
+ * @param dirs Absolute directories, lowest precedence first: a definition
+ *             replaces an earlier one of the same name.
  *
- * Returns:
- *     `definitions`: the definitions by name. `problems`: one line for each
- *     file that is not a valid definition, with its path and the reason.
+ * @returns `definitions`: the definitions by name. `problems`: one line for each
+ *          file that is not a valid definition, with its path and the reason.
  */
 export function loadDefinitions(dirs: string[]): { definitions: Map<string, Definition>; problems: string[] } {
   const definitions = new Map<string, Definition>();
@@ -76,12 +73,10 @@ export function loadDefinitions(dirs: string[]): { definitions: Map<string, Defi
 /**
  * Parses the text of an agent definition file.
  *
- * Args:
- *     text: The file content.
- *     path: The absolute path of the file. Becomes `Definition.path`.
+ * @param text The file content.
+ * @param path The absolute path of the file. Becomes `Definition.path`.
  *
- * Throws:
- *     Error: The frontmatter is not YAML, or lacks `name` or `description`.
+ * @throws {Error} The frontmatter is not YAML, or lacks `name` or `description`.
  */
 function parseDefinition(text: string, path: string): Definition {
   const { frontmatter, body } = parseFrontmatter<{ name?: unknown; description?: unknown; skills?: unknown }>(text);
@@ -108,16 +103,14 @@ function parseDefinition(text: string, path: string): Definition {
  * Reads the definitions of `dirs` and returns the first prompt of an agent
  * started from the one named `name` (`spawnPrompt`).
  *
- * Args:
- *     dirs: Absolute directories, lowest precedence first (`loadDefinitions`).
- *     name: The definition's name.
- *     skills: The available skills (`spawnPrompt`).
- *     task: The agent's task.
+ * @param dirs Absolute directories, lowest precedence first (`loadDefinitions`).
+ * @param name The definition's name.
+ * @param skills The available skills (`spawnPrompt`).
+ * @param task The agent's task.
  *
- * Throws:
- *     Error: No definition is named `name`; the message also lists the files
- *         that are not definitions. Or a skill of the definition is not in
- *         `skills`.
+ * @throws {Error} No definition is named `name`; the message also lists the files
+ *                 that are not definitions. Or a skill of the definition is not in
+ *                 `skills`.
  */
 export function definitionPrompt(dirs: string[], name: string, skills: Skill[], task: string): string {
   const { definitions, problems } = loadDefinitions(dirs);
@@ -131,14 +124,12 @@ export function definitionPrompt(dirs: string[], name: string, skills: Skill[], 
  * each of its skills as the block that pi's `/skill:<name>` expands to (pi's
  * `AgentSession._expandSkillCommand`), then `task`.
  *
- * Args:
- *     definition: The agent definition.
- *     skills: The available skills. Each name in `definition.skills`
- *         must be the name of one of them.
- *     task: The agent's task.
+ * @param definition The agent definition.
+ * @param skills The available skills. Each name in `definition.skills`
+ *               must be the name of one of them.
+ * @param task The agent's task.
  *
- * Throws:
- *     Error: A skill of `definition` is not in `skills`.
+ * @throws {Error} A skill of `definition` is not in `skills`.
  */
 export function spawnPrompt(definition: Definition, skills: Skill[], task: string): string {
   const blocks = definition.skills.map((name) => {

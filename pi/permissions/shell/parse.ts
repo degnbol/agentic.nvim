@@ -13,11 +13,9 @@ const parsers = new Map<string, Promise<Parser>>();
  * Loads the zsh parser once per directory. A failed load is not kept, so a
  * later call tries again.
  *
- * Args:
- *     wasmDir: The directory with `web-tree-sitter.wasm` and `zsh.wasm`.
+ * @param wasmDir The directory with `web-tree-sitter.wasm` and `zsh.wasm`.
  *
- * Returns:
- *     A parser for zsh.
+ * @returns A parser for zsh.
  */
 export function loadZsh(wasmDir: string): Promise<Parser> {
   let parser = parsers.get(wasmDir);
@@ -41,13 +39,11 @@ export function loadZsh(wasmDir: string): Promise<Parser> {
  * inside a word, a redirect glued to a glob), or a word expansion that runs
  * code or assigns a parameter.
  *
- * Args:
- *     parser: A parser with the zsh language set.
- *     src: The source.
- *     timeoutMs: The time the parse may take.
+ * @param parser A parser with the zsh language set.
+ * @param src The source.
+ * @param timeoutMs The time the parse may take.
  *
- * Returns:
- *     The tree, which the caller deletes, or the cause of the refusal.
+ * @returns The tree, which the caller deletes, or the cause of the refusal.
  */
 export function parse(parser: Parser, src: string, timeoutMs = PARSE_TIMEOUT_MS): ParseResult {
   const start = Date.now();

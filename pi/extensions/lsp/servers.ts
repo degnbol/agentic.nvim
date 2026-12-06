@@ -20,15 +20,12 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 /**
  * Reads the servers of a parsed `servers.json`.
  *
- * Args:
- *     json: An object of server configurations by server name.
+ * @param json An object of server configurations by server name.
  *
- * Returns:
- *     The servers in the order of the file. `args` is empty where the file has none.
+ * @returns The servers in the order of the file. `args` is empty where the file has none.
  *
- * Throws:
- *     When `json` is not an object, or a server has no `command`, an invalid
- *     `args` or a missing or empty `extensionToLanguage`. The message names the server.
+ * @throws When `json` is not an object, or a server has no `command`, an invalid
+ *         `args` or a missing or empty `extensionToLanguage`. The message names the server.
  */
 export function parseServers(json: unknown): ServerConfig[] {
   if (!isObject(json)) throw new Error("servers.json must hold an object of servers by name");
@@ -45,12 +42,10 @@ export function parseServers(json: unknown): ServerConfig[] {
  * Returns the first server that handles the extension of `file`. A dotfile
  * such as `.envrc` has no extension, so it matches no server.
  *
- * Args:
- *     servers: The servers to search, in order.
- *     file: A file path.
+ * @param servers The servers to search, in order.
+ * @param file A file path.
  *
- * Returns:
- *     The server and the language id of the file, or undefined.
+ * @returns The server and the language id of the file, or undefined.
  */
 export function serverFor(servers: ServerConfig[], file: string): { server: ServerConfig; languageId: string } | undefined {
   const extension = extname(file).toLowerCase();

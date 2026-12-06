@@ -45,12 +45,10 @@ export type AutoModeResult = {
  * user. When there is no verdict, or its outcome is not known, the call asks
  * the user.
  *
- * Args:
- *     safeguard: The verdict, or undefined when the classifier gave none.
- *     counts: The session's flags before this call.
+ * @param safeguard The verdict, or undefined when the classifier gave none.
+ * @param counts The session's flags before this call.
  *
- * Returns:
- *     The decision, its cause, and the counts after this call.
+ * @returns The decision, its cause, and the counts after this call.
  */
 export function autoModeVerdict(safeguard: Safeguard | undefined, counts: FlagCounts): AutoModeResult {
   if (safeguard?.outcome === "not_flagged") {

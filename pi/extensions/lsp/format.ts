@@ -34,12 +34,10 @@ const displayPosition = (position: Position) => `${position.line + 1}:${position
 /**
  * Formats a definition, implementation or references reply.
  *
- * Args:
- *     result: The reply.
- *     cwd: The canonical directory that paths are relative to.
+ * @param result The reply.
+ * @param cwd The canonical directory that paths are relative to.
  *
- * Returns:
- *     One `path:line:column` per location.
+ * @returns One `path:line:column` per location.
  */
 export function formatLocations(result: Location | Location[] | LocationLink[] | null, cwd: string): string {
   const locations = result === null ? [] : Array.isArray(result) ? result : [result];
@@ -57,11 +55,9 @@ const markdown = (marked: MarkedString) => (typeof marked === "string" ? marked 
 /**
  * Formats a hover reply.
  *
- * Args:
- *     hover: The reply.
+ * @param hover The reply.
  *
- * Returns:
- *     The markdown or plain text of the contents. Marked strings are joined by blank lines.
+ * @returns The markdown or plain text of the contents. Marked strings are joined by blank lines.
  */
 export function formatHover(hover: Hover | null): string {
   if (hover === null) return NO_RESULTS;
@@ -73,15 +69,13 @@ export function formatHover(hover: Hover | null): string {
 /**
  * Formats a document or workspace symbol reply.
  *
- * Args:
- *     symbols: The reply.
- *     cwd: The canonical directory that paths are relative to.
+ * @param symbols The reply.
+ * @param cwd The canonical directory that paths are relative to.
  *
- * Returns:
- *     One `kind name path:line` line per symbol, where kind is the
- *     `SymbolKind` name, such as `Class`. A document symbol has no
- *     path, so its line is `kind name line`, indented two spaces per depth. A
- *     workspace symbol with no range gives `kind name path`.
+ * @returns One `kind name path:line` line per symbol, where kind is the
+ *          `SymbolKind` name, such as `Class`. A document symbol has no
+ *          path, so its line is `kind name line`, indented two spaces per depth. A
+ *          workspace symbol with no range gives `kind name path`.
  */
 export function formatSymbols(symbols: DocumentSymbol[] | SymbolInformation[] | WorkspaceSymbol[] | null, cwd: string): string {
   const lines: string[] = [];

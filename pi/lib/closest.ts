@@ -17,14 +17,12 @@ function levenshtein(a: string, b: string): number {
 /**
  * Returns the names closest to `target` by Levenshtein distance.
  *
- * Args:
- *     target: The string to compare with.
- *     names: The names to choose from.
- *     n: The number of names to return.
+ * @param target The string to compare with.
+ * @param names The names to choose from.
+ * @param n The number of names to return.
  *
- * Returns:
- *     At most `n` names, the smallest distance first. Names at the same
- *     distance keep their order in `names`.
+ * @returns At most `n` names, the smallest distance first. Names at the same
+ *          distance keep their order in `names`.
  */
 export function closest(target: string, names: string[], n: number): string[] {
   return names

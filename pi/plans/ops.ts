@@ -103,8 +103,7 @@ function parsedPlans(plans: Map<string, Stored>): Map<string, Plan> {
  * which names the plan in the store of the cwd's repo if it holds one, else
  * the plan in the global store.
  *
- * Throws:
- *     `Refusal` when no loaded store holds the plan.
+ * @throws `Refusal` when no loaded store holds the plan.
  */
 function resolvePlan(state: Loaded, id: string): Stored {
   // `resolveTarget` uses only the store of `from`, so a key with an empty id stands for the cwd's store.
@@ -128,13 +127,11 @@ function draft(edits: Edits, stored: Stored): Edit {
 /**
  * Opens the plan that `id` names for a change to its content.
  *
- * Returns:
- *     `stored`: the plan as loaded. `plan`: the copy that the write stores,
- *     to change in place. `changed`: the pointers of the items the write adds
- *     or replaces, to add to.
+ * @returns `stored`: the plan as loaded. `plan`: the copy that the write stores,
+ *          to change in place. `changed`: the pointers of the items the write adds
+ *          or replaces, to add to.
  *
- * Throws:
- *     `Refusal` for an unknown plan or a file that does not parse.
+ * @throws `Refusal` for an unknown plan or a file that does not parse.
  */
 function open(state: Loaded, edits: Edits, id: string): { stored: Stored; plan: Plan; changed: Set<string> } {
   const stored = parsed(resolvePlan(state, id));
@@ -188,16 +185,14 @@ function removeAt(at: ItemList & { index: number }): void {
  * Returns `item` with its path fields in stored form (`toStored`). A path
  * that does not exist is taken as written, relative to the repo root.
  *
- * Args:
- *     state: The loaded stores. Mutated: a repo that a path registers is
- *         added to its registry.
- *     stored: The plan that gets the item.
- *     list: The list of the item.
- *     item: The item, with paths as written.
- *     pointer: The pointer of the item.
+ * @param state The loaded stores. Mutated: a repo that a path registers is
+ *              added to its registry.
+ * @param stored The plan that gets the item.
+ * @param list The list of the item.
+ * @param item The item, with paths as written.
+ * @param pointer The pointer of the item.
  *
- * Throws:
- *     `Refusal` with one issue for each path that does not resolve.
+ * @throws `Refusal` with one issue for each path that does not resolve.
  */
 async function withStoredPaths(state: Loaded, stored: Stored, list: ListName, item: Item, pointer: string): Promise<Item> {
   const ctx: PathCtx = {
@@ -226,12 +221,11 @@ async function withStoredPaths(state: Loaded, stored: Stored, list: ListName, it
 /**
  * Returns the write and graph issues of some plans.
  *
- * Args:
- *     plans: The parsed plans by key.
- *     state: The loaded stores.
- *     changed: The keys of the plans to validate, each with the pointers of
- *         its added or replaced items. A key not in `plans` is skipped.
- *     definitions: The definitions of source files by absolute path.
+ * @param plans The parsed plans by key.
+ * @param state The loaded stores.
+ * @param changed The keys of the plans to validate, each with the pointers of
+ *                its added or replaced items. A key not in `plans` is skipped.
+ * @param definitions The definitions of source files by absolute path.
  */
 function issuesOf(plans: Map<string, Plan>, state: Loaded, changed: Map<string, Set<string>>, definitions: ValidateCtx["definitions"]): Issue[] {
   const graph = buildGraph(plans, state.repos);
@@ -245,12 +239,10 @@ function issuesOf(plans: Map<string, Plan>, state: Loaded, changed: Map<string, 
 /**
  * Takes the lock of the plan stores, waiting for a holder.
  *
- * Args:
- *     onCompromised: Called when the lock is lost while held: it went stale,
- *         or another process took it.
+ * @param onCompromised Called when the lock is lost while held: it went stale,
+ *                      or another process took it.
  *
- * Returns:
- *     The function that releases the lock.
+ * @returns The function that releases the lock.
  */
 async function lockStores(onCompromised: (error: Error) => void): Promise<() => Promise<void>> {
   const file = join(stateDir(), "plans.lock");
@@ -266,10 +258,9 @@ async function lockStores(onCompromised: (error: Error) => void): Promise<() => 
  * the edits introduce no error. An issue is introduced when no issue with its
  * plan, pointer and message was there before.
  *
- * Args:
- *     cwd: The current directory.
- *     apply: Fills the edits from the loaded stores. Returns the id of an
- *         added item, if any. A `Refusal` it throws becomes the result.
+ * @param cwd The current directory.
+ * @param apply Fills the edits from the loaded stores. Returns the id of an
+ *              added item, if any. A `Refusal` it throws becomes the result.
  */
 async function write(cwd: string, apply: (state: Loaded, edits: Edits) => Promise<string | undefined> | string | undefined): Promise<Result> {
   let lost: Error | undefined;
@@ -312,17 +303,15 @@ function applyFields(plan: Plan, fields: Fields): void {
 /**
  * Creates a plan.
  *
- * Args:
- *     cwd: The current directory.
- *     id: The plan id, a kebab-case slug.
- *     fields: The scalar fields; `title` and `summary` are required.
- *     opts: `store`: the store of the plan. Default: the store of the cwd's
- *         repo, or the global store outside a git repo.
+ * @param cwd The current directory.
+ * @param id The plan id, a kebab-case slug.
+ * @param fields The scalar fields; `title` and `summary` are required.
+ * @param opts `store`: the store of the plan. Default: the store of the cwd's
+ *             repo, or the global store outside a git repo.
  *
- * Returns:
- *     Not `ok` for a bad id, an id that is taken (in the store, or between
- *     the global store and any loaded store), the repo store outside a git
- *     repo, and fields that fail validation.
+ * @returns Not `ok` for a bad id, an id that is taken (in the store, or between
+ *          the global store and any loaded store), the repo store outside a git
+ *          repo, and fields that fail validation.
  */
 export function create(cwd: string, id: string, fields: Fields, opts: { store?: Stored["store"] } = {}): Promise<Result> {
   return write(cwd, async (state, edits) => {
@@ -341,10 +330,9 @@ export function create(cwd: string, id: string, fields: Fields, opts: { store?: 
 /**
  * Sets scalar fields of a plan.
  *
- * Args:
- *     cwd: The current directory.
- *     id: The plan: a bare id or `<repo>:<id>`.
- *     fields: The new values. `null` removes an optional field.
+ * @param cwd The current directory.
+ * @param id The plan: a bare id or `<repo>:<id>`.
+ * @param fields The new values. `null` removes an optional field.
  */
 export function set(cwd: string, id: string, fields: Fields): Promise<Result> {
   return write(cwd, (state, edits) => {
@@ -364,18 +352,16 @@ function changedPointers(list: ListName, pointer: string, id: string): string[] 
  * the list (`d` decisions, `c` changes, `a` alternatives, `o` outcome, `n`
  * non_goals, `r` relations) and a number.
  *
- * Args:
- *     cwd: The current directory.
- *     id: The plan: a bare id or `<repo>:<id>`.
- *     list: The list.
- *     item: The item without `id`. Its paths are as written, see
- *         `toStored`. A decision has no `changes` or `alternatives`.
- *     parent: The id of the decision that gets the item, for `changes` and
- *         `alternatives` only.
- *     itemId: The id of the new item. A taken or invalid id is refused.
+ * @param cwd The current directory.
+ * @param id The plan: a bare id or `<repo>:<id>`.
+ * @param list The list.
+ * @param item The item without `id`. Its paths are as written, see
+ *             `toStored`. A decision has no `changes` or `alternatives`.
+ * @param parent The id of the decision that gets the item, for `changes` and
+ *               `alternatives` only.
+ * @param itemId The id of the new item. A taken or invalid id is refused.
  *
- * Returns:
- *     `itemId`: the id of the new item.
+ * @returns `itemId`: the id of the new item.
  */
 export function add(cwd: string, id: string, list: ListName, item: Item, parent?: string, itemId?: string): Promise<Result> {
   return write(cwd, async (state, edits) => {
@@ -397,12 +383,11 @@ export function add(cwd: string, id: string, list: ListName, item: Item, parent?
  * Replaces one item of a plan. A decision keeps its `changes` and
  * `alternatives`.
  *
- * Args:
- *     cwd: The current directory.
- *     id: The plan: a bare id or `<repo>:<id>`.
- *     itemId: The id of the item.
- *     item: The new item without `id`. A field it leaves out is removed, the
- *         `needs` of a change included.
+ * @param cwd The current directory.
+ * @param id The plan: a bare id or `<repo>:<id>`.
+ * @param itemId The id of the item.
+ * @param item The new item without `id`. A field it leaves out is removed, the
+ *             `needs` of a change included.
  */
 export function update(cwd: string, id: string, itemId: string, item: Item): Promise<Result> {
   return write(cwd, async (state, edits) => {
@@ -435,14 +420,12 @@ function dependentChanges(plan: Plan, removed: Set<string>): string[] {
  * Removes one item of a plan. A decision goes with its changes and
  * alternatives, and from every `needs` list of the plan.
  *
- * Args:
- *     cwd: The current directory.
- *     id: The plan: a bare id or `<repo>:<id>`.
- *     itemId: The id of the item.
+ * @param cwd The current directory.
+ * @param id The plan: a bare id or `<repo>:<id>`.
+ * @param itemId The id of the item.
  *
- * Returns:
- *     Not `ok` when a change that stays needs a removed change, directly or
- *     through other changes; the issue lists each such change.
+ * @returns Not `ok` when a change that stays needs a removed change, directly or
+ *          through other changes; the issue lists each such change.
  */
 export function remove(cwd: string, id: string, itemId: string): Promise<Result> {
   return write(cwd, (state, edits) => {
@@ -466,9 +449,8 @@ export function remove(cwd: string, id: string, itemId: string): Promise<Result>
 /**
  * Records a review of a plan: the date and the hash of its content.
  *
- * Args:
- *     cwd: The current directory.
- *     id: The plan: a bare id or `<repo>:<id>`.
+ * @param cwd The current directory.
+ * @param id The plan: a bare id or `<repo>:<id>`.
  */
 export function review(cwd: string, id: string): Promise<Result> {
   return write(cwd, (state, edits) => {
@@ -501,9 +483,8 @@ function finish(cwd: string, id: string, outcome: "complete" | "drop"): Promise<
  * Removes a completed plan and applies the edits that follow to the plans
  * related to it, see {@link effects}.
  *
- * Args:
- *     cwd: The current directory.
- *     id: The plan: a bare id or `<repo>:<id>`.
+ * @param cwd The current directory.
+ * @param id The plan: a bare id or `<repo>:<id>`.
  */
 export function complete(cwd: string, id: string): Promise<Result> {
   return finish(cwd, id, "complete");
@@ -514,9 +495,8 @@ export function complete(cwd: string, id: string): Promise<Result> {
  * an open decision to some related plans, with an issue that depends on the
  * relation type, see {@link effects}.
  *
- * Args:
- *     cwd: The current directory.
- *     id: The plan: a bare id or `<repo>:<id>`.
+ * @param cwd The current directory.
+ * @param id The plan: a bare id or `<repo>:<id>`.
  */
 export function drop(cwd: string, id: string): Promise<Result> {
   return finish(cwd, id, "drop");
@@ -543,8 +523,7 @@ function rowOf(stored: Stored, graph: Graph): Row {
  * `resolvePath` resolves it, or a directory relative to the cwd or to the
  * root of its repo.
  *
- * Throws:
- *     When the input names no path or more than one file.
+ * @throws When the input names no path or more than one file.
  */
 async function touchedPath(cwd: string, input: string): Promise<string> {
   const roots = await gitRoots(cwd);
@@ -559,10 +538,9 @@ async function touchedPath(cwd: string, input: string): Promise<string> {
  * Returns the rows of the plans in the stores visible from `cwd` that pass
  * the schema. No stale check.
  *
- * Args:
- *     cwd: The current directory.
- *     filter: The values a row must have.
- *     sort: The order. Without it, and for ties, rows are in natural id order.
+ * @param cwd The current directory.
+ * @param filter The values a row must have.
+ * @param sort The order. Without it, and for ties, rows are in natural id order.
  */
 export async function list(cwd: string, filter: Filter = {}, sort?: Sort): Promise<Row[]> {
   const state = await loadAll(cwd);
@@ -595,12 +573,10 @@ export async function list(cwd: string, filter: Filter = {}, sort?: Sort): Promi
  * paths, the changes that wait on an open decision (`blocked`), and the
  * change order (`order`). An empty part is left out.
  *
- * Args:
- *     cwd: The current directory.
- *     id: The plan: a bare id or `<repo>:<id>`.
+ * @param cwd The current directory.
+ * @param id The plan: a bare id or `<repo>:<id>`.
  *
- * Throws:
- *     For an unknown plan or one that fails the schema.
+ * @throws For an unknown plan or one that fails the schema.
  */
 export async function brief(cwd: string, id: string): Promise<string> {
   const state = await loadAll(cwd);
@@ -630,24 +606,21 @@ export async function brief(cwd: string, id: string): Promise<string> {
 /**
  * Returns top-level fields of a plan as YAML.
  *
- * Args:
- *     cwd: The current directory.
- *     id: The plan: a bare id or `<repo>:<id>`.
- *     sections: The fields. Default: all but `review`. The alternatives of
- *         settled decisions are left out unless `alternatives` is a
- *         section; `alternatives` without `decisions` gives the decisions
- *         that have alternatives, with `id`, `what`, `issue` and
- *         `alternatives` only. For a plan that fails the schema, the
- *         fields are as stored, and any field that the plan stores can be
- *         given as a section. `alternatives` has no effect.
+ * @param cwd The current directory.
+ * @param id The plan: a bare id or `<repo>:<id>`.
+ * @param sections The fields. Default: all but `review`. The alternatives of
+ *                 settled decisions are left out unless `alternatives` is a
+ *                 section; `alternatives` without `decisions` gives the decisions
+ *                 that have alternatives, with `id`, `what`, `issue` and
+ *                 `alternatives` only. For a plan that fails the schema, the
+ *                 fields are as stored, and any field that the plan stores can be
+ *                 given as a section. `alternatives` has no effect.
  *
- * Returns:
- *     The fields. For a plan that fails the schema, also `issues`, one
- *     `<pointer>: <message>` line for each load issue (see `Stored.issues`),
- *     in place of a stored field `issues`.
+ * @returns The fields. For a plan that fails the schema, also `issues`, one
+ *          `<pointer>: <message>` line for each load issue (see `Stored.issues`),
+ *          in place of a stored field `issues`.
  *
- * Throws:
- *     For an unknown plan, a file that does not parse, or an unknown section.
+ * @throws For an unknown plan, a file that does not parse, or an unknown section.
  */
 export async function read(cwd: string, id: string, sections?: string[]): Promise<string> {
   const stored = parsed(resolvePlan(await loadAll(cwd), id));
@@ -670,16 +643,14 @@ export async function read(cwd: string, id: string, sections?: string[]): Promis
 /**
  * Returns the relations of plans as indented text.
  *
- * Args:
- *     cwd: The current directory.
- *     id: A plan: a bare id or `<repo>:<id>`.
+ * @param cwd The current directory.
+ * @param id A plan: a bare id or `<repo>:<id>`.
  *
- * Returns:
- *     With `id`: the plan, then one line for each relation it stores (`→`)
- *     and each relation to it (`←`): `<type> <key>: <summary>`. Without: the
- *     tracks with a plan visible from `cwd`, a blank line between them. A
- *     track starts with the plans that depend on no other; under each plan
- *     come the plans that depend on it, as `<type> <key>: <summary>`.
+ * @returns With `id`: the plan, then one line for each relation it stores (`→`)
+ *          and each relation to it (`←`): `<type> <key>: <summary>`. Without: the
+ *          tracks with a plan visible from `cwd`, a blank line between them. A
+ *          track starts with the plans that depend on no other; under each plan
+ *          come the plans that depend on it, as `<type> <key>: <summary>`.
  */
 export async function tree(cwd: string, id?: string): Promise<string> {
   const state = await loadAll(cwd);

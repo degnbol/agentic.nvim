@@ -19,16 +19,14 @@ export type Toggle = {
 /**
  * Adds the scope of a `/grant` argument.
  *
- * Args:
- *     scopes: The session's scopes, by key. Changed in place.
- *     input: The argument: a path or glob, or `root`.
- *     cwd: The absolute directory that relative input resolves against.
- *     tmpRoots: The temp roots, which are never wide.
+ * @param scopes The session's scopes, by key. Changed in place.
+ * @param input The argument: a path or glob, or `root`.
+ * @param cwd The absolute directory that relative input resolves against.
+ * @param tmpRoots The temp roots, which are never wide.
  *
- * Returns:
- *     The notices: the scope added or already granted, or why the input
- *     does not resolve; a warning for a root that does not exist and for a
- *     wide scope.
+ * @returns The notices: the scope added or already granted, or why the input
+ *          does not resolve; a warning for a root that does not exist and for a
+ *          wide scope.
  */
 export function addGrant(scopes: Map<string, Scope>, input: string, cwd: string, tmpRoots: readonly string[]): Notice[] {
   const resolved = resolveScopeInput(input, cwd);
@@ -48,10 +46,9 @@ export function addGrant(scopes: Map<string, Scope>, input: string, cwd: string,
  * Adds the scopes of `/grant` arguments with no notices. An argument that
  * does not resolve is skipped.
  *
- * Args:
- *     scopes: The session's scopes, by key. Changed in place.
- *     inputs: The arguments.
- *     cwd: The absolute directory that relative input resolves against.
+ * @param scopes The session's scopes, by key. Changed in place.
+ * @param inputs The arguments.
+ * @param cwd The absolute directory that relative input resolves against.
  */
 export function addGrantsQuietly(scopes: Map<string, Scope>, inputs: readonly string[], cwd: string): void {
   for (const input of inputs) {
@@ -66,13 +63,11 @@ export function addGrantsQuietly(scopes: Map<string, Scope>, inputs: readonly st
  * The items of the grant picker: `.` and `root`, then every active scope,
  * each once.
  *
- * Args:
- *     scopes: The session's scopes, by key.
- *     cwd: The absolute directory that `.` and `root` resolve against.
+ * @param scopes The session's scopes, by key.
+ * @param cwd The absolute directory that `.` and `root` resolve against.
  *
- * Returns:
- *     The items. The label of an active scope starts with `✓ `; `.` and
- *     `root` show the directory they resolve to.
+ * @returns The items. The label of an active scope starts with `✓ `; `.` and
+ *          `root` show the directory they resolve to.
  */
 export function grantToggles(scopes: ReadonlyMap<string, Scope>, cwd: string): Toggle[] {
   const toggles: Toggle[] = [];

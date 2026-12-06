@@ -50,11 +50,10 @@ interface Finding {
 /**
  * Whether a rule with `metadata` applies to a file.
  *
- * Args:
- *     metadata: The rule's metadata. A `when.shebang` that is not a valid
- *         regex throws.
- *     file: The canonical path of the file.
- *     text: The file's content.
+ * @param metadata The rule's metadata. A `when.shebang` that is not a valid
+ *                 regex throws.
+ * @param file The canonical path of the file.
+ * @param text The file's content.
  */
 function applies(metadata: Metadata | null, file: string, text: string): boolean {
   const { when, skipPaths = [] } = metadata ?? {};
@@ -68,11 +67,9 @@ function applies(metadata: Metadata | null, file: string, text: string): boolean
 /**
  * Groups line findings by key.
  *
- * Args:
- *     hits: One entry per finding; `line` is 1-based.
+ * @param hits One entry per finding; `line` is 1-based.
  *
- * Returns:
- *     One finding per key, in the order of each key's first hit.
+ * @returns One finding per key, in the order of each key's first hit.
  */
 function byRule(hits: { key: string; ruleId: string; message: string; line: number }[]): Finding[] {
   const rules = new Map<string, Finding>();
@@ -109,8 +106,7 @@ export default function guards(pi: ExtensionAPI) {
    * Runs the rules of the ast-grep config `config` on `file`. A failure
    * that is not an abort warns.
    *
-   * Returns:
-   *     The matches, or undefined when the scan fails.
+   * @returns The matches, or undefined when the scan fails.
    */
   async function scan(config: string, file: string, ctx: ExtensionContext): Promise<Match[] | undefined> {
     const args = ["scan", "-c", config, "--custom-languages", "allow", "--include-metadata", "--json=compact", file];

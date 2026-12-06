@@ -40,12 +40,10 @@ const squash = (text: string | null | undefined) => (text ?? "").replace(/\s+/g,
  * Returns the supplementary files of a paper on figshare: the files of the
  * figshare items whose `resource_doi` is the DOI, without link-only files.
  *
- * Args:
- *     doi: The DOI of the paper.
- *     signal: Aborts the requests.
+ * @param doi The DOI of the paper.
+ * @param signal Aborts the requests.
  *
- * Raises:
- *     Error: An HTTP error status other than 404.
+ * @throws {Error} An HTTP error status other than 404.
  */
 export async function figshareSupplements(doi: string, signal?: AbortSignal): Promise<Supplement[]> {
   type Result = { id: number; resource_doi?: string | null };
@@ -71,14 +69,12 @@ export async function figshareSupplements(doi: string, signal?: AbortSignal): Pr
 /**
  * Returns the supplementary material of a JATS article.
  *
- * Args:
- *     xml: The JATS XML.
+ * @param xml The JATS XML.
  *
- * Returns:
- *     For each `supplementary-material` element with a file: `href`, the
- *     `xlink:href` of its `media` element, else its own; `label`; `caption`,
- *     the caption title, else the caption text, shortened to CAPTION_CHARS
- *     characters at a word boundary with ` …`.
+ * @returns For each `supplementary-material` element with a file: `href`, the
+ *          `xlink:href` of its `media` element, else its own; `label`; `caption`,
+ *          the caption title, else the caption text, shortened to CAPTION_CHARS
+ *          characters at a word boundary with ` …`.
  */
 export function jatsSupplements(xml: string): { href: string; label?: string; caption?: string }[] {
   const document = new DOMParser().parseFromString(xml, "text/xml");
@@ -98,8 +94,7 @@ export function jatsSupplements(xml: string): { href: string; label?: string; ca
  * the versions of a PMC article, by key (`<PMCID>.<version>/<file>`). The listing holds at most
  * 1000 objects.
  *
- * Raises:
- *     Error: An HTTP error status.
+ * @throws {Error} An HTTP error status.
  */
 async function bucketObjects(pmcid: string, signal?: AbortSignal): Promise<Map<string, number>> {
   const response = await fetch(`${PMC_BUCKET}/?list-type=2&prefix=${pmcid}.`, { signal: withTimeout(signal, REQUEST_MS) });
@@ -116,19 +111,16 @@ async function bucketObjects(pmcid: string, signal?: AbortSignal): Promise<Map<s
  * listing fails, gets its URL on the PMC site, which often gives a bot
  * challenge or HTTP 404.
  *
- * Args:
- *     pmcid: The PMCID, `PMC` and digits.
- *     jats: The JATS XML of the article. Undefined fetches it from
- *         E-utilities.
- *     options: `email`, the contact address for NCBI; `signal`, aborts the
- *         requests.
+ * @param pmcid The PMCID, `PMC` and digits.
+ * @param jats The JATS XML of the article. Undefined fetches it from
+ *             E-utilities.
+ * @param options `email`, the contact address for NCBI; `signal`, aborts the
+ *                requests.
  *
- * Returns:
- *     `supplements`, the files; `notes`, the failed bucket listing.
+ * @returns `supplements`, the files; `notes`, the failed bucket listing.
  *
- * Raises:
- *     Error: An HTTP error status of E-utilities.
- *     The abort reason of `signal`, when it aborts.
+ * @throws {Error} An HTTP error status of E-utilities.
+ * @throws The abort reason of `signal`, when it aborts.
  */
 export async function pmcSupplements(
   pmcid: string,
@@ -172,12 +164,10 @@ export function supplementName(url: string): string {
  * `isSupplementUrl` accepts, resolved against the page's `<base>`, else its
  * URL, without duplicates.
  *
- * Args:
- *     html: The page HTML.
- *     url: The URL of the page.
+ * @param html The page HTML.
+ * @param url The URL of the page.
  *
- * Returns:
- *     The files, with the link text as label, in page order.
+ * @returns The files, with the link text as label, in page order.
  */
 export function pageSupplements(html: string, url: string): Supplement[] {
   const { document } = parseHTML(html);
@@ -211,20 +201,17 @@ const zoteroSupplement = (file: LibraryFile): Supplement => ({
  * earlier source is left out of later ones. Without a PMCID but with a DOI,
  * NCBI's ID converter gives the PMCID.
  *
- * Args:
- *     ids: The identifiers of the paper. PMC needs the PMCID and figshare
- *         the DOI.
- *     sources: `attachments`, the stored attachments of the paper's Zotero
- *         item; `html` and `pageUrl`, a fetched web page of the paper;
- *         `jats`, the JATS XML of its PMC article.
- *     options: `email`, the contact address for NCBI; `signal`, aborts the
- *         lookups.
+ * @param ids The identifiers of the paper. PMC needs the PMCID and figshare
+ *            the DOI.
+ * @param sources `attachments`, the stored attachments of the paper's Zotero
+ *                item; `html` and `pageUrl`, a fetched web page of the paper;
+ *                `jats`, the JATS XML of its PMC article.
+ * @param options `email`, the contact address for NCBI; `signal`, aborts the
+ *                lookups.
  *
- * Returns:
- *     `supplements`, the files; `notes`, the failed lookups.
+ * @returns `supplements`, the files; `notes`, the failed lookups.
  *
- * Raises:
- *     The abort reason of `signal`, when it aborts.
+ * @throws The abort reason of `signal`, when it aborts.
  */
 export async function listSupplements(
   ids: PaperIds,

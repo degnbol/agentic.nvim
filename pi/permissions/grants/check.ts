@@ -39,12 +39,10 @@ function versionKey(path: string): string {
  * Whether a path is a protected path or below one, compared in literal and
  * resolved form.
  *
- * Args:
- *     path: An absolute path.
- *     protectedPaths: Absolute paths.
+ * @param path An absolute path.
+ * @param protectedPaths Absolute paths.
  *
- * Returns:
- *     True when the path is protected.
+ * @returns True when the path is protected.
  */
 export function isProtectedPath(path: string, protectedPaths: readonly string[]): boolean {
   const roots = protectedPaths.flatMap((r) => [posix.normalize(r), resolvePath(r)]).filter((r) => r !== undefined);
@@ -65,17 +63,14 @@ function changeTarget(kind: ChangeKind, path: string, real: string): string | un
 /**
  * The state of the file a change acts on, as git and the disk give it.
  *
- * Args:
- *     target: The resolved path the change acts on.
- *     tmp: The path is below a temp root in literal and resolved form.
- *     records: The session's applied edits of `target`, for an edit.
- *     edits: The replacements of an edit, which need the file's text.
+ * @param target The resolved path the change acts on.
+ * @param tmp The path is below a temp root in literal and resolved form.
+ * @param records The session's applied edits of `target`, for an edit.
+ * @param edits The replacements of an edit, which need the file's text.
  *
- * Returns:
- *     The state, with the edit's parts.
+ * @returns The state, with the edit's parts.
  *
- * Throws:
- *     When the file's text cannot be read.
+ * @throws When the file's text cannot be read.
  */
 async function fileState(
   target: string,
@@ -116,13 +111,11 @@ async function fileState(
  * earlier changes of the list leave it. A change that clears can be unsafe
  * after the earlier changes are made.
  *
- * Args:
- *     changes: The changes, in the order they are made.
- *     env: The grants and the session's facts.
+ * @param changes The changes, in the order they are made.
+ * @param env The grants and the session's facts.
  *
- * Returns:
- *     The `grant` cause of the first change that does not clear, or the
- *     snapshots that `changedSnapshot` verifies when all clear.
+ * @returns The `grant` cause of the first change that does not clear, or the
+ *          snapshots that `changedSnapshot` verifies when all clear.
  */
 export async function checkChanges(changes: readonly Change[], env: GrantEnv): Promise<{ refusal: Cause } | { snapshots: Snapshot[] }> {
   const scopes = [...env.scopes];
@@ -170,11 +163,9 @@ export async function checkChanges(changes: readonly Change[], env: GrantEnv): P
  * The first snapshot whose path now resolves elsewhere, or whose file
  * changed on disk.
  *
- * Args:
- *     snapshots: The snapshots of `checkChanges`.
+ * @param snapshots The snapshots of `checkChanges`.
  *
- * Returns:
- *     The `grant` cause of the first change, or undefined when none changed.
+ * @returns The `grant` cause of the first change, or undefined when none changed.
  */
 export function changedSnapshot(snapshots: readonly Snapshot[]): Cause | undefined {
   for (const s of snapshots) {
@@ -191,12 +182,10 @@ export function changedSnapshot(snapshots: readonly Snapshot[]): Cause | undefin
  * The refusal of the first change that the grants do not clear
  * (`checkChanges`), or that changed during the check (`changedSnapshot`).
  *
- * Args:
- *     changes: The changes, in the order they are made.
- *     env: The grants and the session's facts.
+ * @param changes The changes, in the order they are made.
+ * @param env The grants and the session's facts.
  *
- * Returns:
- *     The `grant` cause, or undefined when all changes clear.
+ * @returns The `grant` cause, or undefined when all changes clear.
  */
 export async function grantRefusal(changes: readonly Change[], env: GrantEnv): Promise<Cause | undefined> {
   const checked = await checkChanges(changes, env);

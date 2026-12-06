@@ -25,11 +25,10 @@ const FIELD_IDS = { title: 1, DOI: 2, url: 3, extra: 4 };
  * Returns a new Zotero data directory in a temp directory. The database stays
  * open, so its WAL is not checkpointed until `close`.
  *
- * Returns:
- *     `dir`, the data directory; `item`, `attachment` and `annotation`,
- *     which add one item and return its id; `trash`, which moves an item to
- *     the trash; `key`, which returns the key of an item id; `close`, which
- *     closes the database and removes the directory.
+ * @returns `dir`, the data directory; `item`, `attachment` and `annotation`,
+ *          which add one item and return its id; `trash`, which moves an item to
+ *          the trash; `key`, which returns the key of an item id; `close`, which
+ *          closes the database and removes the directory.
  */
 export function zoteroLibrary() {
   const dir = mkdtempSync(join(tmpdir(), "pi-web-zotero-"));

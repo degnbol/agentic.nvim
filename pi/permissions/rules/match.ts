@@ -103,12 +103,10 @@ export type LeafContext = { exist: Exist; forall: () => Forall };
 /**
  * The matching context of a command's words.
  *
- * Args:
- *     words: The argument words.
- *     arity: The command's arity hints.
+ * @param words The argument words.
+ * @param arity The command's arity hints.
  *
- * Returns:
- *     The context.
+ * @returns The context.
  */
 export function leafContext(words: readonly Word[], arity: Arity | undefined): LeafContext {
   const exist = buildExist(words, everyScopeTakers(arity));
@@ -306,9 +304,8 @@ function steps(forall: Pick<Forall, "words" | "arity" | "kinds">, s: State, afte
  * several words, or a single word read as the first positional when the
  * arity has a scope of a named positional (its text would choose the scope).
  *
- * Returns:
- *     The states reached at each index, the indices that some parse takes as
- *     an option value, and the index where options can no longer be read.
+ * @returns The states reached at each index, the indices that some parse takes as
+ *          an option value, and the index where options can no longer be read.
  */
 function walkStates(forall: Pick<Forall, "words" | "arity" | "kinds">, after?: readonly string[]) {
   const { words, arity } = forall;
@@ -460,12 +457,10 @@ function optionValuesMay(cond: OptionValues, exist: Exist): boolean {
  * Whether a gate holds in some parse: its plain fields match in some parse,
  * its `option_values` may hold, and no `unless` gate holds in every parse.
  *
- * Args:
- *     gate: The gate.
- *     ctx: The context of the command's words.
+ * @param gate The gate.
+ * @param ctx The context of the command's words.
  *
- * Returns:
- *     True when the gate may hold.
+ * @returns True when the gate may hold.
  */
 export function gateMay(gate: Gate | DenyGate, ctx: LeafContext): boolean {
   const g = gate as Gate;
@@ -481,12 +476,10 @@ export function gateMay(gate: Gate | DenyGate, ctx: LeafContext): boolean {
  * its `option_values` holds in every parse, and every `unless` gate fails in
  * every parse.
  *
- * Args:
- *     gate: The gate.
- *     ctx: The context of the command's words.
+ * @param gate The gate.
+ * @param ctx The context of the command's words.
  *
- * Returns:
- *     True when the gate must hold.
+ * @returns True when the gate must hold.
  */
 export function gateMust(gate: Gate | DenyGate, ctx: LeafContext): boolean {
   const g = gate as Gate;
@@ -507,9 +500,8 @@ export type WordValue = { value: string; word: number };
  * rest of the word (also without a leading `=`), or the next word as the last
  * letter.
  *
- * Returns:
- *     The values in the order of the option words, or undefined when a next word that would be
- *     a value is not static.
+ * @returns The values in the order of the option words, or undefined when a next word that would be
+ *          a value is not static.
  */
 function possibleValues(options: readonly string[], exist: Exist): WordValue[] | undefined {
   const { words } = exist;
@@ -553,14 +545,12 @@ function possibleValues(options: readonly string[], exist: Exist): WordValue[] |
  * glob. Over-approximated: a word that names a listed option in some parse gives a
  * write whether or not the command reads it so.
  *
- * Args:
- *     gates: The write gates.
- *     ctx: The context of the command's words.
+ * @param gates The write gates.
+ * @param ctx The context of the command's words.
  *
- * Returns:
- *     The writes, in gate order and in word order per gate. Undefined when a
- *     value matches an `opaque` glob, a value word is not static, or a word
- *     may expand to an option.
+ * @returns The writes, in gate order and in word order per gate. Undefined when a
+ *          value matches an `opaque` glob, a value word is not static, or a word
+ *          may expand to an option.
  */
 export function writeValues(gates: readonly WriteGate[], ctx: LeafContext): WordValue[] | undefined {
   if (gates.length === 0) return [];

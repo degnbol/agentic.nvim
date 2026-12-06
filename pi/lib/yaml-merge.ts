@@ -13,9 +13,8 @@ const idOf = (v: unknown): unknown => (isObject(v) ? v.id : undefined);
  * position. New map keys go after the existing ones; sequence items take the
  * order of `value`.
  *
- * Args:
- *     doc: The document to edit.
- *     value: A JSON value.
+ * @param doc The document to edit.
+ * @param value A JSON value.
  */
 export function applyValue(doc: Document, value: unknown): void {
   doc.contents = merge(doc, doc.contents as Node | null, value as Json) as typeof doc.contents;
@@ -25,10 +24,9 @@ export function applyValue(doc: Document, value: unknown): void {
  * Returns `node` edited in place to hold `value`, or a new node when the
  * kinds differ.
  *
- * Args:
- *     doc: The document that creates new nodes.
- *     node: The existing node, if any.
- *     value: A JSON value.
+ * @param doc The document that creates new nodes.
+ * @param node The existing node, if any.
+ * @param value A JSON value.
  */
 function merge(doc: Document, node: Node | null | undefined, value: Json): Node {
   if (isObject(value) && isMap(node)) {

@@ -23,11 +23,9 @@ function blockFile(): string {
  * Reads the block. Does not delete an expired block's file, as another
  * process can write a new block at the same time.
  *
- * Args:
- *     nowMs: The current time, in ms since the Unix epoch.
+ * @param nowMs The current time, in ms since the Unix epoch.
  *
- * Returns:
- *     The block, or undefined when there is none or it ended at or before `nowMs`.
+ * @returns The block, or undefined when there is none or it ended at or before `nowMs`.
  */
 export function readBlock(nowMs: number): Block | undefined {
   let block: Block | undefined;
@@ -42,11 +40,9 @@ export function readBlock(nowMs: number): Block | undefined {
 /**
  * Reads whether the user allowed Extra Usage for the whole block.
  *
- * Args:
- *     block: The block.
+ * @param block The block.
  *
- * Returns:
- *     True when the allowance lasts until the end of the block.
+ * @returns True when the allowance lasts until the end of the block.
  */
 export function isAllowed(block: Block): boolean {
   return (block.allowedUntilMs ?? 0) >= block.untilMs;
@@ -59,8 +55,7 @@ export function isAllowed(block: Block): boolean {
  * allowance ends. Does not write when the end does not move later. Two
  * processes that write at the same time can lose the change of one of them.
  *
- * Args:
- *     untilMs: The end of the block, in ms since the Unix epoch.
+ * @param untilMs The end of the block, in ms since the Unix epoch.
  */
 export async function writeBlock(untilMs: number): Promise<void> {
   const current = readBlock(Date.now());

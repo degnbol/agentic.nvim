@@ -14,8 +14,7 @@ import { checkStale, symbolFiles, validateWrite } from "./validate.ts";
  * Returns the issues of the plans visible from `cwd`: load, schema, rule,
  * stale path and graph issues, and the issues of the stores.
  *
- * Args:
- *     cwd: The current directory.
+ * @param cwd The current directory.
  */
 export async function checkAll(cwd: string): Promise<Issue[]> {
   const { plans, issues, repos, registry } = await loadAll(cwd);

@@ -67,11 +67,9 @@ const main = (): Dump => JSON.parse(MAIN);
 /**
  * MAIN with top-level fields replaced by fragments of other real dumps.
  *
- * Args:
- *     fields: The JSON of each replaced field.
+ * @param fields The JSON of each replaced field.
  *
- * Returns:
- *     The decoded dump.
+ * @returns The decoded dump.
  */
 function mainWith(fields: Record<string, string>): Dump {
   const dump = main();

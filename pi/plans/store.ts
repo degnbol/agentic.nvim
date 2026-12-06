@@ -45,8 +45,7 @@ function globalStore(): string {
  * Whether a path is in a plan store: under the global store, or with a
  * `.agents/plans` directory segment, which is the repo store of any repo.
  *
- * Args:
- *     path: A canonical absolute path.
+ * @param path A canonical absolute path.
  */
 export function inPlanStore(path: string): boolean {
   return isUnder(path, canonical(globalStore())) || `${path}/`.includes(`/${REPO_STORE}/`);
@@ -75,9 +74,8 @@ async function planFiles(dir: string): Promise<string[]> {
 /**
  * Loads one plan file.
  *
- * Args:
- *     file: The plan file.
- *     store: The store that holds the file.
+ * @param file The plan file.
+ * @param store The store that holds the file.
  *
  */
 async function loadFile(file: string, store: Omit<Stored, "key" | "id" | "file" | "doc" | "plan" | "issues">): Promise<Stored> {
@@ -96,17 +94,15 @@ async function loadFile(file: string, store: Omit<Stored, "key" | "id" | "file" 
  * Loads the global store, the store of the cwd's work tree, and the store of
  * every registered repo. Reads only.
  *
- * Args:
- *     cwd: The current directory.
+ * @param cwd The current directory.
  *
- * Returns:
- *     `plans`: the plans by key, including those that fail the schema.
- *     `issues`: parse and schema errors, an id in both visible stores, and
- *     registered roots that are missing. `repos`: the repos whose store was
- *     loaded. `registry`: the repo registry, with the cwd's repo mapped to
- *     the cwd's work tree (in a linked worktree, not the main one), which is
- *     the root its stored paths resolve against. `repo`: the name of the
- *     cwd's repo; absent outside a work tree.
+ * @returns `plans`: the plans by key, including those that fail the schema.
+ *          `issues`: parse and schema errors, an id in both visible stores, and
+ *          registered roots that are missing. `repos`: the repos whose store was
+ *          loaded. `registry`: the repo registry, with the cwd's repo mapped to
+ *          the cwd's work tree (in a linked worktree, not the main one), which is
+ *          the root its stored paths resolve against. `repo`: the name of the
+ *          cwd's repo; absent outside a work tree.
  */
 export async function loadAll(
   cwd: string,
@@ -142,10 +138,9 @@ export async function loadAll(
  * Writes a plan file atomically. With `doc`, the plan is applied to it in
  * place, so the comments and key order of the file survive.
  *
- * Args:
- *     file: The plan file.
- *     plan: The plan to write.
- *     doc: The parsed document of the file. Edited in place.
+ * @param file The plan file.
+ * @param plan The plan to write.
+ * @param doc The parsed document of the file. Edited in place.
  */
 export async function writePlan(file: string, plan: Plan, doc?: Document): Promise<void> {
   if (doc) applyValue(doc, plan);

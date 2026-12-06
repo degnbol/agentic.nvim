@@ -55,12 +55,10 @@ async function trackedPaths(gitRoot: string): Promise<Set<string> | undefined> {
  * Whether a path is tracked in the index of a git root. Paths compare as
  * strings, so give both in resolved (realpath) form.
  *
- * Args:
- *     gitRoot: The root of the repository.
- *     path: An absolute path.
+ * @param gitRoot The root of the repository.
+ * @param path An absolute path.
  *
- * Returns:
- *     True when tracked, or undefined when git could not read the index.
+ * @returns True when tracked, or undefined when git could not read the index.
  */
 export async function isTracked(gitRoot: string, path: string): Promise<boolean | undefined> {
   return (await trackedPaths(gitRoot))?.has(path);
@@ -70,13 +68,11 @@ export async function isTracked(gitRoot: string, path: string): Promise<boolean 
  * The unstaged changes of a file: the hunks of `git diff -U0`, working tree
  * against the index.
  *
- * Args:
- *     gitRoot: The root of the repository.
- *     path: An absolute path.
+ * @param gitRoot The root of the repository.
+ * @param path An absolute path.
  *
- * Returns:
- *     The hunks, empty when the file has no unstaged changes, or undefined
- *     when git diff failed or gives no line ranges (a binary file).
+ * @returns The hunks, empty when the file has no unstaged changes, or undefined
+ *          when git diff failed or gives no line ranges (a binary file).
  */
 export async function diffHunks(gitRoot: string, path: string): Promise<Hunk[] | undefined> {
   let stdout: string;

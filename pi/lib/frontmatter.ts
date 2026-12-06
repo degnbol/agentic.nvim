@@ -3,16 +3,13 @@
  * frontmatter is the text between a first line `---` and the next line
  * `---`.
  *
- * Args:
- *     text: The whole text of a markdown file.
+ * @param text The whole text of a markdown file.
  *
- * Returns:
- *     `frontmatter`, without the `---` lines, or undefined when the first line
- *     is not `---`; `body`, the text after the closing `---` line, or all of
- *     `text` without a frontmatter.
+ * @returns `frontmatter`, without the `---` lines, or undefined when the first line
+ *          is not `---`; `body`, the text after the closing `---` line, or all of
+ *          `text` without a frontmatter.
  *
- * Throws:
- *     Error: The first line is `---` and no closing `---` line follows.
+ * @throws {Error} The first line is `---` and no closing `---` line follows.
  */
 export function splitFrontmatter(text: string): { frontmatter?: string; body: string } {
   const lines = text.split("\n");

@@ -9,13 +9,11 @@ import { stubPi } from "../test/stub-pi.ts";
 /**
  * Registers one gate on a stub pi.
  *
- * Args:
- *     result: Returns the gate's result.
+ * @param result Returns the gate's result.
  *
- * Returns:
- *     The stub; `check`, which emits a check of a call id and returns the
- *     thunks; `call`, which runs the `tool_call` handlers on a bash call id;
- *     `runs`, which returns the number of gate runs.
+ * @returns The stub; `check`, which emits a check of a call id and returns the
+ *          thunks; `call`, which runs the `tool_call` handlers on a bash call id;
+ *          `runs`, which returns the number of gate runs.
  */
 function load(result: () => ToolCallEventResult | undefined) {
   const stub = stubPi("/tmp");

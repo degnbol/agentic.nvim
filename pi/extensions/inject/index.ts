@@ -17,9 +17,8 @@ import { canonical, toolPath } from "../../lib/paths.ts";
  * not. When an edit does not match exactly, the texts are the joined
  * `oldText` and `newText` values, without the rest of the file.
  *
- * Args:
- *     text: The file text.
- *     edits: The `edits` input of the edit tool.
+ * @param text The file text.
+ * @param edits The `edits` input of the edit tool.
  */
 function editTexts(text: string, edits: { oldText: string; newText: string }[]): { before: string; after: string } {
   const before = text.replace(/\r\n/g, "\n");
@@ -36,15 +35,13 @@ function realOrUndefined(path: string): string | undefined {
 /**
  * Checks a path token that a write adds to a markdown file.
  *
- * Args:
- *     token: A path token.
- *     file: The canonical path of the markdown file.
- *     trustedDirs: The directories whose files are in every include scope.
- *     fileLimit: The size limit of one inclusion, in characters.
+ * @param token A path token.
+ * @param file The canonical path of the markdown file.
+ * @param trustedDirs The directories whose files are in every include scope.
+ * @param fileLimit The size limit of one inclusion, in characters.
  *
- * Returns:
- *     `block`, why the token would include nothing or too much; `warn`, set
- *     when a bare path also names a file beside `file`.
+ * @returns `block`, why the token would include nothing or too much; `warn`, set
+ *          when a bare path also names a file beside `file`.
  */
 async function checkToken(token: Token, file: string, trustedDirs: string[], fileLimit: number): Promise<{ block?: string; warn?: string }> {
   const fileDir = dirname(file);

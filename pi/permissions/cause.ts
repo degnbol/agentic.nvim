@@ -82,12 +82,10 @@ export type Verdict = {
 /**
  * Makes a cause with its text.
  *
- * Args:
- *     code: The cause code.
- *     fields: The optional fields of the cause.
+ * @param code The cause code.
+ * @param fields The optional fields of the cause.
  *
- * Returns:
- *     The cause, with `text` from `detail` or else from the code.
+ * @returns The cause, with `text` from `detail` or else from the code.
  */
 export function cause(code: CauseCode, fields: Omit<Cause, "code" | "text"> = {}): Cause {
   return { code, text: fields.detail ?? CAUSE_TEXT[code], ...fields };
@@ -96,13 +94,11 @@ export function cause(code: CauseCode, fields: Omit<Cause, "code" | "text"> = {}
 /**
  * Converts a range of JavaScript string indices to UTF-8 bytes.
  *
- * Args:
- *     text: The text the indices are in.
- *     start: The first index, in UTF-16 code units.
- *     end: The index after the last, in UTF-16 code units.
+ * @param text The text the indices are in.
+ * @param start The first index, in UTF-16 code units.
+ * @param end The index after the last, in UTF-16 code units.
  *
- * Returns:
- *     The same range in UTF-8 bytes.
+ * @returns The same range in UTF-8 bytes.
  */
 export function utf8Range(text: string, start: number, end: number): Range {
   const first = Buffer.byteLength(text.slice(0, start));

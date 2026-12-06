@@ -62,8 +62,7 @@ function bomEncoding(body: Uint8Array): string | undefined {
  * that `TextDecoder` does not support is decoded as UTF-8. The byte order
  * mark is dropped.
  *
- * Args:
- *     file: The Content-Type header (empty when unknown) and the contents.
+ * @param file The Content-Type header (empty when unknown) and the contents.
  */
 export function decodeText(file: { contentType: string; body: Uint8Array }): string {
   const charsetOf = (text: string) => text.match(/charset=["']?([^;"'\s/>]+)/i)?.[1];
@@ -96,9 +95,8 @@ function isUtf8Text(body: Uint8Array): boolean {
  * mark or UTF-8 without NUL; else binary. So an `.xls` name that holds HTML
  * or text (a common export) gives html or text.
  *
- * Args:
- *     file: The Content-Type header (empty when unknown), the contents and
- *         the file name.
+ * @param file The Content-Type header (empty when unknown), the contents and
+ *             the file name.
  */
 export async function fileKind(file: { contentType: string; body: Uint8Array; name?: string }): Promise<FileKind> {
   const { body } = file;
@@ -124,16 +122,14 @@ export async function fileKind(file: { contentType: string; body: Uint8Array; na
  * binary and the extension belongs to no other kind and is no server
  * script's (`.php`).
  *
- * Args:
- *     kind: The file kind.
- *     file: The Content-Type header (empty when unknown) and the file name.
+ * @param kind The file kind.
+ * @param file The Content-Type header (empty when unknown) and the file name.
  *
- * Returns:
- *     The extension with its dot. Else by the Content-Type: `.xls` and
- *     `.ods` for those spreadsheets; for text and binary, `.xml` for XML,
- *     `.txt` and other known text extensions, else the subtype when it is
- *     a plausible extension (`video/mp4`: `.mp4`). Else the default of
- *     `kind`: `.pdf`, `.html`, `.xlsx`, `.docx`, `.zip`, `.txt`, `.bin`.
+ * @returns The extension with its dot. Else by the Content-Type: `.xls` and
+ *          `.ods` for those spreadsheets; for text and binary, `.xml` for XML,
+ *          `.txt` and other known text extensions, else the subtype when it is
+ *          a plausible extension (`video/mp4`: `.mp4`). Else the default of
+ *          `kind`: `.pdf`, `.html`, `.xlsx`, `.docx`, `.zip`, `.txt`, `.bin`.
  */
 export function saveExtension(kind: FileKind, file: { contentType: string; name?: string }): string {
   const ext = extensionOf(file.name);

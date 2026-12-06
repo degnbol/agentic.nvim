@@ -9,13 +9,11 @@ type RulesValue = Record<string, Entry | null>;
  * Validates one layer of rules and normalises it: option identifiers lose
  * their leading dashes, so `--exec`, `-exec` and `exec` are one identifier.
  *
- * Args:
- *     value: One layer of rules, as parsed JSON.
- *     source: The layer's name in error messages.
+ * @param value One layer of rules, as parsed JSON.
+ * @param source The layer's name in error messages.
  *
- * Throws:
- *     When the value is not valid rules: the first ten schema defects, or every
- *     other defect, each with its place.
+ * @throws When the value is not valid rules: the first ten schema defects, or every
+ *         other defect, each with its place.
  */
 function parseLayer(value: unknown, source: string): RulesValue {
   if (!Value.Check(RulesFile, value)) {
@@ -81,16 +79,13 @@ function normaliseEntry(entry: Entry): Entry {
  * gives replaces the bundled one, its `runs` items add to the bundled ones,
  * and `null` removes the entry.
  *
- * Args:
- *     bundled: The bundled rules, as parsed JSON.
- *     user: The user rules, as parsed JSON.
- *     sources: The names of the two layers in errors.
+ * @param bundled The bundled rules, as parsed JSON.
+ * @param user The user rules, as parsed JSON.
+ * @param sources The names of the two layers in errors.
  *
- * Returns:
- *     The rules, with the gate kinds each user entry gave.
+ * @returns The rules, with the gate kinds each user entry gave.
  *
- * Throws:
- *     When a layer is not valid rules.
+ * @throws When a layer is not valid rules.
  */
 export function rulesFrom(bundled: unknown, user: unknown = {}, sources = { bundled: "bundled rules", user: "user rules" }): Rules {
   const rules = new Map<string, { entry: Entry; userKinds: Set<GateKind> }>();

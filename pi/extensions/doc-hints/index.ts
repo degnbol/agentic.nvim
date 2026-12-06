@@ -36,9 +36,8 @@ function claimKey(file: string): string {
  * its inclusions. Body and included text together are at most
  * `opts.totalLimit` characters.
  *
- * Args:
- *     file: The doc file.
- *     opts: The trusted directories and the size limits.
+ * @param file The doc file.
+ * @param opts The trusted directories and the size limits.
  */
 export async function docGuidance(file: string, opts: ExpandOptions): Promise<string> {
   const { body } = splitFrontmatter(readFileSync(file, "utf8"));

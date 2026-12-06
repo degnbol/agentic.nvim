@@ -39,11 +39,9 @@ export function canonical(path: string): string {
  * ancestor, `dir` included, with a `.git` entry (a directory, or a file in a
  * worktree or submodule).
  *
- * Args:
- *     dir: An absolute directory.
+ * @param dir An absolute directory.
  *
- * Returns:
- *     The root, or undefined outside a work tree.
+ * @returns The root, or undefined outside a work tree.
  */
 export function gitRoot(dir: string): string | undefined {
   for (let at = dir; ; at = dirname(at)) {
@@ -78,11 +76,9 @@ export type Resolution =
 /**
  * Runs git with `args` in `dir`.
  *
- * Returns:
- *     The stdout, or undefined when git exits with a non-zero status.
+ * @returns The stdout, or undefined when git exits with a non-zero status.
  *
- * Throws:
- *     When git cannot run, is killed, or exceeds the output limit.
+ * @throws When git cannot run, is killed, or exceeds the output limit.
  */
 async function git(dir: string, args: string[]): Promise<string | undefined> {
   try {
@@ -97,11 +93,9 @@ async function git(dir: string, args: string[]): Promise<string | undefined> {
  * Returns the index of the tracked files and the untracked, not ignored files
  * of a git work tree.
  *
- * Args:
- *     root: The root of the work tree.
+ * @param root The root of the work tree.
  *
- * Throws:
- *     When `git ls-files` fails.
+ * @throws When `git ls-files` fails.
  */
 export async function fileIndex(root: string): Promise<FileIndex> {
   const out = await git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]);
@@ -115,14 +109,12 @@ export async function fileIndex(root: string): Promise<FileIndex> {
  * that relative path, or else the one file whose path ends in `/<input>`
  * (`init.lua` names `lua/agentic/init.lua`).
  *
- * Args:
- *     index: The files the input can name. When undefined, only `/` and `~/`
- *         inputs resolve.
- *     input: The path as written.
+ * @param index The files the input can name. When undefined, only `/` and `~/`
+ *              inputs resolve.
+ * @param input The path as written.
  *
- * Returns:
- *     The canonical absolute path. Otherwise the reason it does not resolve,
- *     with the matching files relative to the root when it is ambiguous.
+ * @returns The canonical absolute path. Otherwise the reason it does not resolve,
+ *          with the matching files relative to the root when it is ambiguous.
  */
 export function resolvePath(index: FileIndex | undefined, input: string): Resolution {
   if (input.startsWith("/") || input.startsWith("~/")) {
@@ -142,11 +134,9 @@ export function resolvePath(index: FileIndex | undefined, input: string): Resolu
  * repository. They differ for a linked worktree. For a submodule, both are
  * the submodule's work tree.
  *
- * Args:
- *     dir: An existing directory.
+ * @param dir An existing directory.
  *
- * Returns:
- *     The canonical roots, or undefined outside a work tree.
+ * @returns The canonical roots, or undefined outside a work tree.
  */
 export async function gitRoots(dir: string): Promise<{ root: string; main: string } | undefined> {
   const lines = (await git(dir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"]))?.trim().split("\n");
@@ -159,12 +149,10 @@ export async function gitRoots(dir: string): Promise<{ root: string; main: strin
  * Returns the main work tree of the repository that a linked worktree
  * belongs to.
  *
- * Args:
- *     commonDir: The absolute common git directory of the repository.
- *     root: The root of the linked worktree.
+ * @param commonDir The absolute common git directory of the repository.
+ * @param root The root of the linked worktree.
  *
- * Returns:
- *     The main work tree, or `root` when git cannot list the worktrees.
+ * @returns The main work tree, or `root` when git cannot list the worktrees.
  */
 async function mainWorktree(commonDir: string, root: string): Promise<string> {
   // `worktree list` ignores core.worktree, so for a git directory that sets it (a submodule's) it gives the git directory; `--show-toplevel` applies it.
@@ -178,8 +166,7 @@ async function mainWorktree(commonDir: string, root: string): Promise<string> {
  * Returns the name of a repository: the basename of its `origin` remote URL
  * without `.git`, or the basename of `main` when it has no `origin`.
  *
- * Args:
- *     main: The root of the main work tree.
+ * @param main The root of the main work tree.
  */
 export async function repoName(main: string): Promise<string> {
   const url = (await git(main, ["remote", "get-url", "origin"]))?.trim();

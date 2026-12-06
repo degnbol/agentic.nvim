@@ -33,12 +33,10 @@ export interface ValidateCtx {
  * Returns the JSON pointer of `path` in `value` with each list index replaced
  * by the item's `id`, or by the item itself for a list of strings.
  *
- * Args:
- *     value: A JSON value.
- *     path: A JSON pointer with list indices.
+ * @param value A JSON value.
+ * @param path A JSON pointer with list indices.
  *
- * Returns:
- *     The pointer. A list index stays when its item has no string `id`.
+ * @returns The pointer. A list index stays when its item has no string `id`.
  */
 export function idPointer(value: unknown, path: string): string {
   let node = value;
@@ -84,9 +82,8 @@ function isChanged(pointer: string, changed: Set<string>): boolean {
  * kind without a symbol, in `plan` and in the plans it comes after,
  * transitively.
  *
- * Args:
- *     plan: The plan.
- *     ctx: The key of `plan`, its store, and the relation graph.
+ * @param plan The plan.
+ * @param ctx The key of `plan`, its store, and the relation graph.
  */
 function createdPaths(plan: Plan, ctx: ValidateCtx): Set<string> {
   const reached = new Set<string>();
@@ -117,12 +114,11 @@ function createdPaths(plan: Plan, ctx: ValidateCtx): Set<string> {
  * Returns an issue when a stored path neither exists nor is in `created`, or
  * a warning when its repo is not registered.
  *
- * Args:
- *     stored: The stored path.
- *     pointer: The pointer of the field that holds the path.
- *     created: Absolute paths that count as existing.
- *     ctx: The key and store of the plan.
- *     severity: The severity of a missing path.
+ * @param stored The stored path.
+ * @param pointer The pointer of the field that holds the path.
+ * @param created Absolute paths that count as existing.
+ * @param ctx The key and store of the plan.
+ * @param severity The severity of a missing path.
  */
 function existenceIssue(stored: string, pointer: string, created: Set<string>, ctx: ValidateCtx, severity: Issue["severity"]): Issue[] {
   if (storedFormProblem(stored, ctx.owner) !== undefined) return [];
@@ -137,12 +133,11 @@ function existenceIssue(stored: string, pointer: string, created: Set<string>, c
  * `path` and `to`. A `remove`, `modify` or `move` change of a file needs its
  * `path`.
  *
- * Args:
- *     pointer: The pointer of the change.
- *     change: The change.
- *     created: Absolute paths that count as existing.
- *     ctx: The key and store of the plan.
- *     severity: The severity of a missing path.
+ * @param pointer The pointer of the change.
+ * @param change The change.
+ * @param created Absolute paths that count as existing.
+ * @param ctx The key and store of the plan.
+ * @param severity The severity of a missing path.
  */
 function changeExistence(pointer: string, change: Change, created: Set<string>, ctx: ValidateCtx, severity: Issue["severity"]): Issue[] {
   const fields: ("path" | "to")[] =
@@ -174,13 +169,11 @@ function definitionsOf(change: Change, ctx: ValidateCtx): { found: Definition[] 
  * of each `remove`, `modify` or `move` change with a `symbol`, when the path
  * is a file.
  *
- * Args:
- *     plan: The plan.
- *     owner: The repo of the plan's store; undefined for the global store.
- *     registry: Repo name to the root its stored paths resolve against.
+ * @param plan The plan.
+ * @param owner The repo of the plan's store; undefined for the global store.
+ * @param registry Repo name to the root its stored paths resolve against.
  *
- * Returns:
- *     Absolute paths, without repeats.
+ * @returns Absolute paths, without repeats.
  */
 export function symbolFiles(plan: Plan, owner: string | undefined, registry: Registry): string[] {
   const paths = changes(plan)
@@ -195,11 +188,10 @@ export function symbolFiles(plan: Plan, owner: string | undefined, registry: Reg
  * `remove`, `modify` or `move` change with `path` and `symbol`, whose path
  * is in `ctx.definitions` with a supported language, can have an issue.
  *
- * Args:
- *     pointer: The pointer of the change.
- *     change: The change.
- *     ctx: The key and store of the plan, and the definitions.
- *     severity: The severity of a missing symbol.
+ * @param pointer The pointer of the change.
+ * @param change The change.
+ * @param ctx The key and store of the plan, and the definitions.
+ * @param severity The severity of a missing symbol.
  */
 function symbolIssue(pointer: string, change: Change, ctx: ValidateCtx, severity: Issue["severity"]): Issue[] {
   const names = definitionsOf(change, ctx)?.found?.map((d) => d.qualified);
@@ -296,12 +288,10 @@ function storedFormIssues(plan: Plan, key: string, owner: string | undefined): I
  * counts as existing. The symbol of a changed `remove`, `modify` or `move`
  * change must be defined in its `path`.
  *
- * Args:
- *     plan: The plan after the write.
- *     ctx: The plan's key and store, the changed items, and the definitions.
+ * @param plan The plan after the write.
+ * @param ctx The plan's key and store, the changed items, and the definitions.
  *
- * Returns:
- *     The issues; only the schema issues when the plan fails the schema.
+ * @returns The issues; only the schema issues when the plan fails the schema.
  */
 export function validateWrite(plan: Plan, ctx: ValidateCtx): Issue[] {
   const schema = schemaIssues(plan, ctx.key);
@@ -338,10 +328,9 @@ export function validateWrite(plan: Plan, ctx: ValidateCtx): Issue[] {
  * that no longer exists and that no `add` change creates, and for each
  * symbol of such a change that its path no longer defines.
  *
- * Args:
- *     plan: A plan that passes the schema.
- *     ctx: The key and store of the plan, and the definitions. `changed` is
- *         not used.
+ * @param plan A plan that passes the schema.
+ * @param ctx The key and store of the plan, and the definitions. `changed` is
+ *            not used.
  */
 export function checkStale(plan: Plan, ctx: ValidateCtx): Issue[] {
   const created = createdPaths(plan, ctx);

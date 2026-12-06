@@ -31,13 +31,12 @@ type Notice = { text: string; level: string };
  * Registers the extension on a stub pi with pi's event bus, and starts a
  * session.
  *
- * Args:
- *     opts.answer: The prompt's answer, or undefined for a cancel.
- *     opts.hasUI: Whether the context has a UI.
- *     opts.tools: The registered tools, as name and source path, for `getAllTools`.
+ * @param opts
+ * @param opts.answer The prompt's answer, or undefined for a cancel.
+ * @param opts.hasUI Whether the context has a UI.
+ * @param opts.tools The registered tools, as name and source path, for `getAllTools`.
  *
- * Returns:
- *     The bus, the handlers, the entries, the prompts, the notices and helpers.
+ * @returns The bus, the handlers, the entries, the prompts, the notices and helpers.
  */
 async function load(opts: { answer?: string; hasUI?: boolean; tools?: { name: string; path: string }[] } = {}) {
   const events = createEventBus();
@@ -82,10 +81,9 @@ async function load(opts: { answer?: string; hasUI?: boolean; tools?: { name: st
   /**
    * Adds a `gate:check` listener that pushes one thunk.
    *
-   * Args:
-   *     name: The name that the thunk appends to `runs` when it runs.
-   *     result: Returns the thunk's result.
-   *     runs: The names of the thunks that ran, in run order.
+   * @param name The name that the thunk appends to `runs` when it runs.
+   * @param result Returns the thunk's result.
+   * @param runs The names of the thunks that ran, in run order.
    */
   function gate(name: string, result: () => ToolCallEventResult | undefined, runs: string[]) {
     events.on(GATE_CHANNEL, (data) => {

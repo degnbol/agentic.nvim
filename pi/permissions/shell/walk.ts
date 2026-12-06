@@ -111,11 +111,9 @@ export type WalkOptions = {
 /**
  * The key of a simple command for the session's remembered allows.
  *
- * Args:
- *     leaf: The simple command.
+ * @param leaf The simple command.
  *
- * Returns:
- *     A string equal for two commands only when their names and words are equal.
+ * @returns A string equal for two commands only when their names and words are equal.
  */
 export function leafKey(leaf: Leaf): string {
   return JSON.stringify([leaf.name, ...leaf.words.flatMap((w) => [w.text, w.knowledge])]);
@@ -163,13 +161,11 @@ type Results = {
  * no rule approves. The walk visits every part: it records a refusal and goes
  * on, so every leaf that runs is classified, also behind a refusal.
  *
- * Args:
- *     src: The command line.
- *     options: The parser, the classifier and the environment of the walk.
+ * @param src The command line.
+ * @param options The parser, the classifier and the environment of the walk.
  *
- * Returns:
- *     The analysis. A source that is empty or does not parse gives one
- *     refusal.
+ * @returns The analysis. A source that is empty or does not parse gives one
+ *          refusal.
  */
 export function analyse(src: string, options: WalkOptions): Analysis {
   // An empty command is a call that went wrong: no rule judged it.
@@ -491,9 +487,8 @@ class Walker {
    * Walks an `if` statement. The bindings of a condition reach its branch and
    * every later clause.
    *
-   * Returns:
-   *     The cwds after any branch, and after the last condition fails when
-   *     there is no `else`.
+   * @returns The cwds after any branch, and after the last condition fails when
+   *          there is no `else`.
    */
   private ifStatement(node: Node, frame: Frame, scope: Scope, cwds: Cwds): Cwds {
     const split = (n: Node) => {
@@ -572,9 +567,8 @@ class Walker {
    * Walks a `for` body. A loop over at most `forBudget` literal values is
    * unrolled: the body is walked once for each value.
    *
-   * Returns:
-   *     The cwds after the last iteration when the loop is unrolled, else
-   *     after one iteration.
+   * @returns The cwds after the last iteration when the loop is unrolled, else
+   *          after one iteration.
    */
   private forStatement(node: Node, frame: Frame, scope: Scope, cwds: Cwds): Cwds {
     const variable = node.childForFieldName("variable");
@@ -785,10 +779,9 @@ class Walker {
    * `/dev/fd`. Byte-adjacent nodes (`--include=*.{ts,tsx}`) are one dynamic
    * word. A refused argument gives a dynamic word of its text.
    *
-   * Returns:
-   *     The words, and the node of each word (the first node of a joined
-   *     word). Undefined when a child is not an argument or a prefix
-   *     assignment.
+   * @returns The words, and the node of each word (the first node of a joined
+   *          word). Undefined when a child is not an argument or a prefix
+   *          assignment.
    */
   private words(node: Node, frame: Frame, scope: Scope, cwds: Cwds): { words: Word[]; nodes: Node[] } | undefined {
     let broken = false;
@@ -949,8 +942,7 @@ class Walker {
    * `runs` check. A command that is not read-only marks the command's files as
    * changed (`taint`), approved or not.
    *
-   * Returns:
-   *     Whether the command is approved.
+   * @returns Whether the command is approved.
    */
   private judge(
     name: string,
@@ -1038,12 +1030,11 @@ class Walker {
    * read as written, they would clear its deny and ask gates, or match an
    * allow gate.
    *
-   * Args:
-   *     name: The command name.
-   *     words: The command's words.
-   *     gated: A deny or ask rule matched. Then the question is whether static
-   *         words would clear it, else whether they would match a read-only
-   *         or safe-write allow.
+   * @param name The command name.
+   * @param words The command's words.
+   * @param gated A deny or ask rule matched. Then the question is whether static
+   *              words would clear it, else whether they would match a read-only
+   *              or safe-write allow.
    */
   private dynamicReason(name: string, words: readonly Word[], gated: boolean): boolean {
     if (words.every(isStatic)) return false;
@@ -1057,10 +1048,9 @@ class Walker {
    * in the source; any other quoting changes the body's text from the source,
    * so its parts map to the whole command.
    *
-   * Returns:
-   *     The source, its place, and the scope it runs in. Undefined when the
-   *     command runs no such code, the code word is not static, or xargs
-   *     replaces a string in the command.
+   * @returns The source, its place, and the scope it runs in. Undefined when the
+   *          command runs no such code, the code word is not static, or xargs
+   *          replaces a string in the command.
    */
   private innerSource(
     name: string,
@@ -1249,16 +1239,14 @@ const STATEMENT_CONTAINERS = new Set([
  * Adds to `out` the names that a statement may bind in its sequence. Bindings
  * in a child shell do not count.
  *
- * Args:
- *     node: The statement.
- *     out: The names found so far.
- *     isFunction: Whether a command name calls a function.
+ * @param node The statement.
+ * @param out The names found so far.
+ * @param isFunction Whether a command name calls a function.
  *
- * Returns:
- *     False when the names cannot be listed: a builtin that binds names, an
- *     assignment to a name that is not plain, a declaration, a command name
- *     that is not literal, a call to a function, an anonymous function, `=~`,
- *     or a node type the scan does not model.
+ * @returns False when the names cannot be listed: a builtin that binds names, an
+ *          assignment to a name that is not plain, a declaration, a command name
+ *          that is not literal, a call to a function, an anonymous function, `=~`,
+ *          or a node type the scan does not model.
  */
 function bindings(node: Node, out: Set<string>, isFunction: (name: string) => boolean): boolean {
   const t = node.type;

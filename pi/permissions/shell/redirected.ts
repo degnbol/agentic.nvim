@@ -21,13 +21,11 @@ const LOOSER_THAN_PIPE = new Set(["list", "negated_command"]);
  * The elements of a chain of statements joined by one operator. The grammar
  * nests a chain as `list`s in a `list`, or `pipeline`s in a `pipeline`.
  *
- * Args:
- *     node: A `list` or `pipeline`.
- *     op: The operator that every link must be.
+ * @param node A `list` or `pipeline`.
+ * @param op The operator that every link must be.
  *
- * Returns:
- *     The elements, or undefined when a link is another operator, a pipeline
- *     element is a `list`, or the chain holds a comment.
+ * @returns The elements, or undefined when a link is another operator, a pipeline
+ *          element is a `list`, or the chain holds a comment.
  */
 function chainElements(node: Node, op: string): Node[] | undefined {
   const elements: Node[] = [];
@@ -60,13 +58,11 @@ export function destinations(redirect: Node): Node[] {
  * the right. zsh groups that line from the left, as if the heredoc were not
  * there.
  *
- * Args:
- *     node: A `redirected_statement`.
+ * @param node A `redirected_statement`.
  *
- * Returns:
- *     The parts, or undefined when the tree may group the line differently
- *     from zsh: mixed operators, `|&`, a pipeline after a `list` or `!` body, a
- *     chain past the heredoc's line, or an unknown child.
+ * @returns The parts, or undefined when the tree may group the line differently
+ *          from zsh: mixed operators, `|&`, a pipeline after a `list` or `!` body, a
+ *          chain past the heredoc's line, or an unknown child.
  */
 export function redirectedParts(node: Node): RedirectedParts | undefined {
   const parts: RedirectedParts = { body: node.childForFieldName("body") ?? undefined, redirects: [], words: [], rest: [], restOp: undefined };
@@ -119,13 +115,11 @@ export function redirectedParts(node: Node): RedirectedParts | undefined {
  * The body text of a `heredoc_redirect` up to its delimiter, and whether the
  * body has an expansion.
  *
- * Args:
- *     hr: A `heredoc_redirect`.
- *     src: The source that the tree was parsed from.
+ * @param hr A `heredoc_redirect`.
+ * @param src The source that the tree was parsed from.
  *
- * Returns:
- *     The body as written, and whether it has an expansion. Empty text and
- *     false when the heredoc has no body or delimiter.
+ * @returns The body as written, and whether it has an expansion. Empty text and
+ *          false when the heredoc has no body or delimiter.
  */
 export function heredocText(hr: Node, src: string): { text: string; dynamic: boolean } {
   const body = hr.children.find((c) => c.type === "heredoc_body");

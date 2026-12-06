@@ -11,10 +11,9 @@ export function git(dir: string, ...args: string[]): string {
 /**
  * Creates a git repository on branch `main` with one commit of `files`.
  *
- * Args:
- *     dir: The root of the new work tree. Created if missing.
- *     files: Relative path to content.
- *     origin: The URL of the `origin` remote, if any.
+ * @param dir The root of the new work tree. Created if missing.
+ * @param files Relative path to content.
+ * @param origin The URL of the `origin` remote, if any.
  */
 export function makeRepo(dir: string, files: Record<string, string> = {}, origin?: string): void {
   mkdirSync(dir, { recursive: true });

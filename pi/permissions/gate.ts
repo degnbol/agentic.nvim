@@ -26,15 +26,13 @@ export type GateCheck = {
 /**
  * Asks the gates that listen to `gate:check` about a tool call.
  *
- * Args:
- *     events: The event bus of the extensions.
- *     event: The tool call.
- *     ctx: The handler context.
+ * @param events The event bus of the extensions.
+ * @param event The tool call.
+ * @param ctx The handler context.
  *
- * Returns:
- *     The first block, in push order, or undefined when no gate blocks. A
- *     rejected thunk is a block with the error message as reason, as pi
- *     treats a `tool_call` handler that throws.
+ * @returns The first block, in push order, or undefined when no gate blocks. A
+ *          rejected thunk is a block with the error message as reason, as pi
+ *          treats a `tool_call` handler that throws.
  */
 export async function gateBlock(
   events: ExtensionAPI["events"],
@@ -68,10 +66,9 @@ export const GATED = Symbol("gated");
  * the same result. Without a `gate:check` emitter, as when the permission
  * extension is not loaded, the `tool_call` handler gates alone.
  *
- * Args:
- *     pi: The extension API.
- *     gate: Returns a block for a call it stops. A throw blocks the call, as
- *         it does in a `tool_call` handler.
+ * @param pi The extension API.
+ * @param gate Returns a block for a call it stops. A throw blocks the call, as
+ *             it does in a `tool_call` handler.
  */
 export function registerGate(
   pi: ExtensionAPI,

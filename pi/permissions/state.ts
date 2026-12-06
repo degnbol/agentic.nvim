@@ -22,9 +22,8 @@ export class SessionState implements DecideState {
    * missing allow rule. It also caches the whole command when it has no
    * refusals, or when a refusal has no such simple command.
    *
-   * Args:
-   *     decision: The decision the user answered.
-   *     allow: True for `allow_always`, false for `reject_always`.
+   * @param decision The decision the user answered.
+   * @param allow True for `allow_always`, false for `reject_always`.
    */
   remember(decision: Decision, allow: boolean): void {
     const analysis = decision.analysis;
@@ -47,9 +46,8 @@ export class SessionState implements DecideState {
   /**
    * Holds the records of an edit until it ends.
    *
-   * Args:
-   *     toolCallId: The edit's tool call.
-   *     records: The lines it will write.
+   * @param toolCallId The edit's tool call.
+   * @param records The lines it will write.
    */
   recordPendingEdit(toolCallId: string, records: EditRecord[]): void {
     this.pendingEdits.set(toolCallId, records);
@@ -59,9 +57,8 @@ export class SessionState implements DecideState {
    * Ends an edit: its records count for the session when it applied, and are
    * dropped when it did not.
    *
-   * Args:
-   *     toolCallId: The edit's tool call.
-   *     applied: The edit reached the file.
+   * @param toolCallId The edit's tool call.
+   * @param applied The edit reached the file.
    */
   endEdit(toolCallId: string, applied: boolean): void {
     const records = this.pendingEdits.get(toolCallId);

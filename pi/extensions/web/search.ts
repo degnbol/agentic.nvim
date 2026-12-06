@@ -31,14 +31,11 @@ export type Query = (params: { prompt: string; options: Record<string, unknown> 
  * Loads the Agent SDK's `query` from the pi-claude-bridge install in pi's
  * agent directory.
  *
- * Args:
- *     agentDir: pi's agent directory, which holds global npm packages in `npm/`.
+ * @param agentDir pi's agent directory, which holds global npm packages in `npm/`.
  *
- * Returns:
- *     `query`, or undefined when the SDK is not installed.
+ * @returns `query`, or undefined when the SDK is not installed.
  *
- * Raises:
- *     Error: The SDK is installed and does not load.
+ * @throws {Error} The SDK is installed and does not load.
  */
 export async function loadQuery(agentDir: string): Promise<Query | undefined> {
   const sdk = join(agentDir, "npm/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs");
@@ -51,11 +48,9 @@ export async function loadQuery(agentDir: string): Promise<Query | undefined> {
  * then the summary of the search model. Drops Claude Code's reminder to
  * cite the links.
  *
- * Args:
- *     result: The text of the WebSearch tool result.
+ * @param result The text of the WebSearch tool result.
  *
- * Returns:
- *     The formatted result, or `result` unchanged when it has no `Links:` line.
+ * @returns The formatted result, or `result` unchanged when it has no `Links:` line.
  */
 export function formatSearchResult(result: string): string {
   const match = result.match(/^Links: (\[.*\])$/m);
@@ -71,19 +66,16 @@ export function formatSearchResult(result: string): string {
 /**
  * Runs one web search with Claude Code's WebSearch tool.
  *
- * Args:
- *     query: The `query` function that `loadQuery` returns.
- *     search: `search.query`, the search query; `allowed_domains` and
- *         `blocked_domains`, the WebSearch domain filters, unset for none.
- *     cwd: The working directory of the Claude Code process.
- *     signal: Aborts the search.
+ * @param query The `query` function that `loadQuery` returns.
+ * @param search `search.query`, the search query; `allowed_domains` and
+ *               `blocked_domains`, the WebSearch domain filters, unset for none.
+ * @param cwd The working directory of the Claude Code process.
+ * @param signal Aborts the search.
  *
- * Returns:
- *     The result links (title, then URL), then the summary of the search model.
+ * @returns The result links (title, then URL), then the summary of the search model.
  *
- * Raises:
- *     Error: WebSearch returned an error, the search model made no WebSearch
- *     call, or Claude Code failed or ended without a result.
+ * @throws {Error} WebSearch returned an error, the search model made no WebSearch
+ *                 call, or Claude Code failed or ended without a result.
  */
 export async function webSearch(
   query: Query,

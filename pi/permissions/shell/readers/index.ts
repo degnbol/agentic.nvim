@@ -228,13 +228,11 @@ function anchorDir(item: RunsItem, words: readonly Word[], cwd: string): string 
  * matches, as the files are on disk. An item whose anchor is not known
  * matches.
  *
- * Args:
- *     items: The `runs` items of the command's entry.
- *     words: The words after the command name.
- *     cwd: The absolute directory the command runs in.
+ * @param items The `runs` items of the command's entry.
+ * @param words The words after the command name.
+ * @param cwd The absolute directory the command runs in.
  *
- * Returns:
- *     True when a config file may make the command run code.
+ * @returns True when a config file may make the command run code.
  */
 export function runsCode(items: readonly RunsItem[], words: readonly Word[], cwd: string): boolean {
   return items.some((item) => {
