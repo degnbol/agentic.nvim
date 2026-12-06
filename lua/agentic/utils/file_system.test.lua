@@ -1,5 +1,6 @@
 local assert = require("tests.helpers.assert")
 local spy = require("tests.helpers.spy")
+local MiniTest = require("mini.test")
 
 describe("FileSystem", function()
     --- @type agentic.utils.FileSystem
@@ -129,20 +130,106 @@ describe("FileSystem", function()
     end)
 
     describe("to_smart_path", function()
-        it("returns relative path for files in cwd", function()
-            local cwd = vim.fn.getcwd()
-            local result = FileSystem.to_smart_path(cwd .. "/lua/init.lua")
-            assert.equal("lua/init.lua", result)
+        --- A directory that is not the process cwd, so no case passes by
+        --- resolving against the process cwd.
+        --- @type string
+        local cwd
+
+        before_each(function()
+            cwd = FileSystem.canonical_path(vim.fn.tempname())
+            vim.fn.mkdir(cwd, "p")
         end)
 
-        it("uses ~ for home directory paths outside cwd", function()
-            local home = vim.env.HOME
-            local result =
-                FileSystem.to_smart_path(home .. "/some/other/file.lua")
-            -- Should start with ~ when outside cwd
-            local starts_with_tilde = result:sub(1, 1) == "~"
-            local is_relative = result:sub(1, 1) ~= "/"
-            assert.is_true(starts_with_tilde or is_relative)
+        after_each(function()
+            vim.fn.delete(cwd, "rf")
+        end)
+
+        it("shows a path under cwd relative to it", function()
+            assert.equal(
+                "lua/init.lua",
+                FileSystem.to_smart_path(cwd .. "/lua/init.lua", cwd)
+            )
+        end)
+
+        it("shows cwd itself as . and no path as no path", function()
+            assert.equal(".", FileSystem.to_smart_path(cwd, cwd))
+            assert.equal("", FileSystem.to_smart_path("", cwd))
+        end)
+
+        it("resolves a relative path against cwd", function()
+            assert.equal("a/b.lua", FileSystem.to_smart_path("a/b.lua", cwd))
+        end)
+
+        it("uses ~ for a path under home outside cwd", function()
+            assert.equal(
+                "~/agentic-nowhere/file.lua",
+                FileSystem.to_smart_path(
+                    vim.env.HOME .. "/agentic-nowhere/file.lua",
+                    cwd
+                )
+            )
+        end)
+
+        it("keeps a path outside cwd and home absolute", function()
+            assert.equal(
+                "/agentic-nowhere/file.lua",
+                FileSystem.to_smart_path("/agentic-nowhere/file.lua", cwd)
+            )
+        end)
+
+        it("matches cwd through a symlinked spelling", function()
+            local link = vim.fn.tempname()
+            assert.is_true(vim.uv.fs_symlink(cwd, link))
+            MiniTest.finally(function()
+                vim.uv.fs_unlink(link)
+            end)
+            assert.equal(
+                "x.lua",
+                FileSystem.to_smart_path(link .. "/x.lua", cwd)
+            )
+            assert.equal(
+                "x.lua",
+                FileSystem.to_smart_path(cwd .. "/x.lua", link)
+            )
+        end)
+
+        it("keeps the spelling of a symlinked path outside cwd", function()
+            local target = FileSystem.canonical_path(vim.fn.tempname())
+            vim.fn.mkdir(target, "p")
+            local link = "/tmp/agentic-smart-path-" .. vim.fn.getpid()
+            assert.is_true(vim.uv.fs_symlink(target, link))
+            MiniTest.finally(function()
+                vim.uv.fs_unlink(link)
+                vim.fn.delete(target, "rf")
+            end)
+            assert.equal(
+                link .. "/x.lua",
+                FileSystem.to_smart_path(link .. "/x.lua", cwd)
+            )
+        end)
+
+        it("keeps a path under cwd through a symlink out of it", function()
+            local target = FileSystem.canonical_path(vim.fn.tempname())
+            vim.fn.mkdir(target, "p")
+            assert.is_true(vim.uv.fs_symlink(target, cwd .. "/vendor"))
+            MiniTest.finally(function()
+                vim.fn.delete(target, "rf")
+            end)
+            assert.equal(
+                "vendor/x.lua",
+                FileSystem.to_smart_path(cwd .. "/vendor/x.lua", cwd)
+            )
+        end)
+
+        it("keeps the name of a symlinked file", function()
+            vim.fn.writefile({}, cwd .. "/target.lua")
+            assert.is_true(
+                vim.uv.fs_symlink(cwd .. "/target.lua", cwd .. "/link.lua")
+            )
+            assert.equal(
+                "link.lua",
+                FileSystem.to_smart_path(cwd .. "/link.lua", cwd)
+            )
         end)
     end)
 

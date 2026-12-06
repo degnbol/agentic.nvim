@@ -1,6 +1,7 @@
 ---@diagnostic disable: assign-type-mismatch, need-check-nil, undefined-field, duplicate-set-field
 local assert = require("tests.helpers.assert")
 local spy = require("tests.helpers.spy")
+local MiniTest = require("mini.test")
 
 describe("agentic.SessionRegistry", function()
     --- @type agentic.SessionRegistry
@@ -331,6 +332,24 @@ describe("agentic.SessionRegistry", function()
             assert.is_nil(SessionRegistry.owner_of_buf(bufnr))
 
             vim.api.nvim_buf_delete(bufnr, { force = true })
+        end)
+    end)
+
+    describe("cwd_of_buf", function()
+        it("gives the owner's cwd, else the editor cwd", function()
+            local session = install()
+            function session:cwd()
+                return "/session/cwd"
+            end
+            local bufnr = vim.api.nvim_create_buf(false, true)
+            MiniTest.finally(function()
+                vim.api.nvim_buf_delete(bufnr, { force = true })
+            end)
+
+            assert.equal(vim.fn.getcwd(), SessionRegistry.cwd_of_buf(bufnr))
+
+            vim.b[bufnr].agentic_session_id = session.id
+            assert.equal("/session/cwd", SessionRegistry.cwd_of_buf(bufnr))
         end)
     end)
 

@@ -1,5 +1,6 @@
 local assert = require("tests.helpers.assert")
 local spy = require("tests.helpers.spy")
+local MiniTest = require("mini.test")
 
 describe("agentic.ui.CodeSelection", function()
     local CodeSelection = require("agentic.ui.code_selection")
@@ -11,6 +12,10 @@ describe("agentic.ui.CodeSelection", function()
     --- @type TestSpy
     local on_change_spy
 
+    --- The editor cwd, which a panel buffer without an owner shows paths
+    --- relative to.
+    local cwd = vim.fn.getcwd()
+
     --- @param lines string[]
     --- @return agentic.Selection
     local function selection_of(lines)
@@ -18,7 +23,7 @@ describe("agentic.ui.CodeSelection", function()
             lines = lines,
             start_line = 10,
             end_line = 9 + #lines,
-            file_path = "test.lua",
+            file_path = cwd .. "/test.lua",
             file_type = "lua",
         }
     end
@@ -66,7 +71,8 @@ describe("agentic.ui.CodeSelection", function()
                     "```",
                 },
                 CodeSelection.fence_rows(
-                    selection_of({ "local x = 1", "return x" })
+                    selection_of({ "local x = 1", "return x" }),
+                    cwd
                 )
             )
         end)
@@ -74,20 +80,76 @@ describe("agentic.ui.CodeSelection", function()
         it("keeps blank lines", function()
             assert.same(
                 { "```lua test.lua#L10-L12", "a", "", "b", "```" },
-                CodeSelection.fence_rows(selection_of({ "a", "", "b" }))
+                CodeSelection.fence_rows(selection_of({ "a", "", "b" }), cwd)
             )
         end)
 
         it("fences past a ``` line in the snippet", function()
-            assert.same({
-                "````lua test.lua#L10-L12",
-                "```",
-                "x",
-                "```",
-                "````",
-            }, CodeSelection.fence_rows(
-                selection_of({ "```", "x", "```" })
-            ))
+            assert.same(
+                {
+                    "````lua test.lua#L10-L12",
+                    "```",
+                    "x",
+                    "```",
+                    "````",
+                },
+                CodeSelection.fence_rows(
+                    selection_of({ "```", "x", "```" }),
+                    cwd
+                )
+            )
+        end)
+
+        it("shows the path relative to the given cwd", function()
+            local selection = selection_of({ "x" })
+            selection.file_path = "/project/lua/a.lua"
+            assert.equal(
+                "```lua lua/a.lua#L10-L10",
+                CodeSelection.fence_rows(selection, "/project")[1]
+            )
+        end)
+    end)
+
+    describe("get_selected_text", function()
+        it("keeps the absolute buffer name across a :cd", function()
+            local Attachments = require("agentic.attachments")
+            local BufHelpers = require("agentic.utils.buf_helpers")
+            local dir = vim.fn.tempname()
+            vim.fn.mkdir(dir, "p")
+            local file = dir .. "/sel.lua"
+            local source = vim.api.nvim_create_buf(false, true)
+            vim.api.nvim_buf_set_name(source, file)
+            vim.api.nvim_buf_set_lines(source, 0, -1, false, { "a", "b" })
+            local previous_buf = vim.api.nvim_get_current_buf()
+            local previous_cwd = vim.fn.getcwd()
+            vim.api.nvim_set_current_buf(source)
+            vim.cmd.cd(dir)
+            local mode_stub = spy.stub(vim.fn, "mode")
+            mode_stub:returns("V")
+            local getpos_stub = spy.stub(vim.fn, "getpos")
+            getpos_stub:invokes(function(mark)
+                return { 0, mark == "v" and 1 or 2, 1, 0 }
+            end)
+            local esc_stub = spy.stub(BufHelpers, "feed_ESC_key")
+            MiniTest.finally(function()
+                mode_stub:revert()
+                getpos_stub:revert()
+                esc_stub:revert()
+                vim.cmd.cd(previous_cwd)
+                vim.api.nvim_set_current_buf(previous_buf)
+                vim.api.nvim_buf_delete(source, { force = true })
+                vim.fn.delete(dir, "rf")
+            end)
+
+            local selection = CodeSelection.get_selected_text() --[=[@as agentic.Selection]=]
+            vim.cmd.cd(previous_cwd)
+
+            file = vim.api.nvim_buf_get_name(source)
+            assert.equal(file, selection.file_path)
+            assert.truthy(
+                Attachments.selection(selection)
+                    :find("<path>" .. file .. "</path>", 1, true)
+            )
         end)
     end)
 

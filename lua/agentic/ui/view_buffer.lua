@@ -2,6 +2,7 @@ local BufHelpers = require("agentic.utils.buf_helpers")
 local ChatBuffer = require("agentic.ui.chat_buffer")
 local Config = require("agentic.config")
 local Renderer = require("agentic.ui.tool_call_renderer")
+local SessionRegistry = require("agentic.session_registry")
 local ToolCallLayout = require("agentic.ui.tool_call_layout")
 
 local BLOCK_NAMESPACES = Renderer.BLOCK_NAMESPACES
@@ -153,7 +154,8 @@ function ViewBuffer:_draw(id)
     local layout = ToolCallLayout.build(
         block,
         Config.windows.wrap_width,
-        ChatBuffer.cell_measure(self.bufnr)
+        ChatBuffer.cell_measure(self.bufnr),
+        SessionRegistry.cwd_of_buf(self.bufnr)
     )
     local lines = vim.list_extend(vim.list_slice(layout.lines), { "" })
     BufHelpers.with_modifiable(self.bufnr, function(bufnr)

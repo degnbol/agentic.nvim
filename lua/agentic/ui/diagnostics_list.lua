@@ -95,8 +95,9 @@ end
 --- the buffer's window, or of the editor when the buffer is not shown.
 --- @protected
 --- @param diagnostic agentic.ui.DiagnosticsList.Diagnostic
+--- @param cwd string
 --- @return string[] rows
-function DiagnosticsList:__rows(diagnostic)
+function DiagnosticsList:__rows(diagnostic, cwd)
     local icons = get_diagnostic_icons()
     local bufnr = self.__get_bufnr()
     local winid = bufnr and vim.fn.bufwinid(bufnr) or -1
@@ -109,7 +110,7 @@ function DiagnosticsList:__rows(diagnostic)
     if smart_path == "" then
         smart_path = string.format("[unnamed:%d]", diagnostic.bufnr)
     else
-        smart_path = FileSystem.to_smart_path(smart_path)
+        smart_path = FileSystem.to_smart_path(smart_path, cwd)
     end
     local location = string.format(
         "%s:%d:%d",

@@ -349,10 +349,11 @@ All options with defaults are in `lua/agentic/config_default.lua`.
         right of its parent's chat in the current tabpage, else right of
         the current window. See |agentic-child-agents|.
 
-                                                 *agentic-config-file_picker*
-`file_picker` table
+                                          *agentic-config-mention_completion*
+`mention_completion` table
     `enabled`       boolean (default: true)
-    `max_files`     integer (default: 20000)
+        Complete `@` file mentions in the input, relative to the session's
+        working directory.
 
                                                  *agentic-config-image_paste*
 `image_paste` table
@@ -606,6 +607,13 @@ conversation as text with the first prompt.
 Each chat gets a link row to the other, holding the other chat's buffer
 name (|agentic-buffer-names|): the original above the changed prompt, the
 fork at its top.
+
+                                                               *agentic-paths*
+A path in the chat, the panels and the views shows relative to the
+session's working directory when under it, else with `~` when under home,
+else absolute. Each session buffer has a buffer-local 'path' with that
+directory first, then the global value, so |gf|, |gF| and |CTRL-W_f| open a
+shown path from any window, whatever the window's working directory.
 
 On `/skill` in the chat, the input and the todos, |gf|, |CTRL-W_f| and
 |CTRL-W_gf| open that skill's SKILL.md. On a diff row where they find no

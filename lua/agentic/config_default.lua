@@ -339,12 +339,10 @@ local ConfigDefault = {
         reject_always = "󰜺",
     },
 
-    --- @class agentic.UserConfig.FilePicker
+    --- @class agentic.UserConfig.MentionCompletion
     --- @field enabled boolean Enable @-mention file completion
-    --- @field max_files integer Max files for @-completion; shallow files preferred (0 = unlimited)
-    file_picker = {
+    mention_completion = {
         enabled = true,
-        max_files = 20000,
     },
 
     --- @class agentic.UserConfig.ImagePaste

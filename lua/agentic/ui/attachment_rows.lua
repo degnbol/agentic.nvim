@@ -8,33 +8,35 @@ local Treesitter = require("agentic.utils.treesitter")
 local M = {}
 
 --- @param item agentic.Attachment.Selection
+--- @param cwd string
 --- @return string
-local function selection_row(item)
+local function selection_row(item, cwd)
     --- @type agentic.Selection
     local selection = {
         lines = item.lines,
         start_line = item.line_start,
         end_line = item.line_end,
-        file_path = FileSystem.to_smart_path(item.path),
+        file_path = item.path,
         file_type = Treesitter.language_for_path(item.path, item.lines),
     }
-    return table.concat(CodeSelection.fence_rows(selection), "\n")
+    return table.concat(CodeSelection.fence_rows(selection, cwd), "\n")
 end
 
 --- @param item agentic.Attachment.File
+--- @param cwd string
 --- @return string
-local function file_row(item)
-    return ("  - @%s"):format(FileSystem.to_smart_path(item.path))
+local function file_row(item, cwd)
+    return ("  - @%s"):format(FileSystem.to_smart_path(item.path, cwd))
 end
 
 --- @param item agentic.Attachment.Diagnostic
 --- @param width integer
+--- @param cwd string
 --- @return string
-local function diagnostic_row(item, width)
+local function diagnostic_row(item, width, cwd)
     local row = ("  - [%s] %s:%d:%d - %s"):format(
         item.severity,
-        vim.startswith(item.path, "/") and FileSystem.to_smart_path(item.path)
-            or item.path,
+        FileSystem.to_smart_path(item.path, cwd),
         item.line,
         item.column,
         (item.message:gsub("\n", " "))
@@ -55,8 +57,9 @@ local SECTIONS = {
 --- A row may hold newlines.
 --- @param items agentic.Attachment[]
 --- @param width integer Display width the diagnostic rows are cut to, or below 4 (such as 0) to leave them whole
+--- @param cwd string Directory that shown paths are relative to
 --- @return string[] rows
-function M.rows(items, width)
+function M.rows(items, width, cwd)
     local rows = {}
     for _, section in ipairs(SECTIONS) do
         --- @type string|nil
@@ -68,11 +71,11 @@ function M.rows(items, width)
                     heading = nil
                 end
                 if item.kind == "selection" then
-                    table.insert(rows, selection_row(item))
+                    table.insert(rows, selection_row(item, cwd))
                 elseif item.kind == "file" then
-                    table.insert(rows, file_row(item))
+                    table.insert(rows, file_row(item, cwd))
                 else
-                    table.insert(rows, diagnostic_row(item, width))
+                    table.insert(rows, diagnostic_row(item, width, cwd))
                 end
             end
         end

@@ -180,6 +180,37 @@ end
         assert.equal("plan", child.lua_get("_G.mode"))
     end)
 
+    it("takes the source's cwd for 'path' and shown paths", function()
+        child.lua([[
+local dir = vim.fn.tempname()
+vim.fn.mkdir(dir, "p")
+_G.dir = vim.uv.fs_realpath(dir)
+vim.fn.writefile({}, _G.dir .. "/a.lua")
+_G.files = function(session)
+    return vim.api.nvim_buf_get_lines(session.widget:panel_buf("files"), 0, -1, false)
+end
+_G.s.file_list:add(_G.dir .. "/a.lua")
+_G.rows_before = _G.files(_G.s)
+_G.s:_set_cwd(_G.dir)
+_G.fork_at("second answer")
+_G.f.file_list:add(_G.dir .. "/a.lua")
+]])
+        child.flush()
+
+        local dir = child.lua_get("_G.dir")
+        assert.are_not.equal(child.lua_get("vim.fn.getcwd()"), dir)
+        assert.are_not.same({ "-   a.lua" }, child.lua_get("_G.rows_before"))
+        assert.same({ "-   a.lua" }, child.lua_get("_G.files(_G.s)"))
+        assert.equal(dir, child.lua_get("_G.f:cwd()"))
+        assert.truthy(
+            vim.startswith(
+                child.lua_get("vim.bo[_G.f.widget.buf_nrs.agent].path"),
+                dir .. ","
+            )
+        )
+        assert.same({ "-   a.lua" }, child.lua_get("_G.files(_G.f)"))
+    end)
+
     it("starts a plain new session above the first prompt", function()
         child.lua([[_G.fork_at("## top")]])
         child.flush()

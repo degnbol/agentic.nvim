@@ -415,6 +415,18 @@ function BufHelpers.sync_modified(bufnr)
     vim.bo[bufnr].modified = not BufHelpers.is_buffer_blank(bufnr)
 end
 
+--- Set the buffer-local 'path' to `dir` followed by the current global
+--- 'path', so `gf`, `:find` and `findfile()` in the buffer search `dir`
+--- first. Escapes comma and space in `dir` as `:h 'path'` requires. Later changes to the global
+--- 'path' do not reach the buffer.
+--- @param bufnr integer
+--- @param dir string absolute
+function BufHelpers.set_search_dir(bufnr, dir)
+    local escaped = dir:gsub("[, ]", "\\%0")
+    local global = vim.go.path
+    vim.bo[bufnr].path = global == "" and escaped or escaped .. "," .. global
+end
+
 --- Count the blank (whitespace-only) rows that end a buffer.
 --- @param bufnr integer
 --- @param max integer Stop counting at this many

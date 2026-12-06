@@ -8,7 +8,7 @@ local ContextList = require("agentic.ui.context_list")
 --- @field lines string[] The selected code lines
 --- @field start_line integer Starting line number (1-indexed)
 --- @field end_line integer Ending line number (1-indexed, inclusive)
---- @field file_path string Relative file path
+--- @field file_path string Name of the selected buffer: an absolute path for a file, `""` for a buffer without a name
 --- @field file_type string File type/extension
 
 --- @class agentic.ui.CodeSelection : agentic.ui.ContextList
@@ -27,15 +27,16 @@ end
 --- `selection` as a markdown code block: its file type and location as the
 --- info string, behind a fence no line of the snippet closes.
 --- @param selection agentic.Selection
+--- @param cwd string Directory that the path in the info string is relative to
 --- @return string[] rows
-function CodeSelection.fence_rows(selection)
+function CodeSelection.fence_rows(selection, cwd)
     local fence = TextWrap.safe_fence(selection.lines)
     local rows = {
         string.format(
             "%s%s %s#L%d-L%d",
             fence,
             selection.file_type,
-            selection.file_path,
+            FileSystem.to_smart_path(selection.file_path, cwd),
             selection.start_line,
             selection.end_line
         ),
@@ -47,9 +48,10 @@ end
 
 --- @protected
 --- @param selection agentic.Selection
+--- @param cwd string
 --- @return string[] rows
-function CodeSelection:__rows(selection)
-    return CodeSelection.fence_rows(selection)
+function CodeSelection:__rows(selection, cwd)
+    return CodeSelection.fence_rows(selection, cwd)
 end
 
 --- @return agentic.Selection|nil
@@ -84,7 +86,7 @@ function CodeSelection.get_selected_text()
             lines = lines,
             start_line = start_line,
             end_line = end_line,
-            file_path = FileSystem.to_smart_path(buf_name),
+            file_path = buf_name,
             file_type = Treesitter.language_for_path(buf_name, lines),
         }
 

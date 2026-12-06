@@ -15,6 +15,7 @@ local Logger = require("agentic.utils.logger")
 local MarkdownGuard = require("agentic.utils.markdown_guard")
 local PiAgents = require("agentic.pi.pi_agents")
 local PromptBlocks = require("agentic.utils.prompt_blocks")
+local SessionRegistry = require("agentic.session_registry")
 local Renderer = require("agentic.ui.tool_call_renderer")
 local TextWrap = require("agentic.utils.text_wrap")
 local Theme = require("agentic.theme")
@@ -1759,7 +1760,10 @@ function MessageWriter:write_loaded_file(file)
     -- The span's backtick run is safe for any path, and `gf` stops at the
     -- concealed backticks.
     local path = MarkdownGuard.whole_within(
-        FileSystem.to_smart_path(file.path),
+        FileSystem.to_smart_path(
+            file.path,
+            SessionRegistry.cwd_of_buf(self.bufnr)
+        ),
         math.huge
     )
     -- Undimmed, like a Read call's heading.
@@ -3360,7 +3364,8 @@ function MessageWriter:write_tool_call_block(tool_call_block)
         local layout = ToolCallLayout.build(
             tool_call_block,
             Config.windows.wrap_width,
-            ChatBuffer.cell_measure(self.bufnr)
+            ChatBuffer.cell_measure(self.bufnr),
+            SessionRegistry.cwd_of_buf(self.bufnr)
         )
         if layout.diff_blocks then
             tool_call_block.cached_diff_blocks = layout.diff_blocks
@@ -3626,7 +3631,8 @@ function MessageWriter:_rerender_tool_call_block(tracker, diff_frozen)
         local layout = ToolCallLayout.build(
             tracker,
             Config.windows.wrap_width,
-            ChatBuffer.cell_measure(self.bufnr)
+            ChatBuffer.cell_measure(self.bufnr),
+            SessionRegistry.cwd_of_buf(self.bufnr)
         )
         if layout.diff_blocks then
             tracker.cached_diff_blocks = layout.diff_blocks

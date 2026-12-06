@@ -1,5 +1,7 @@
 local BufHelpers = require("agentic.utils.buf_helpers")
 local Config = require("agentic.config")
+local FileSystem = require("agentic.utils.file_system")
+local SessionRegistry = require("agentic.session_registry")
 local States = require("agentic.states")
 local Logger = require("agentic.utils.logger")
 
@@ -208,19 +210,21 @@ local function file_sort_key(name, is_dir)
 end
 
 --- Build file completion items by listing one directory level at a time.
---- Typing `@` lists cwd; picking a directory inserts `@dir/` which re-triggers
---- via the `/` trigger character, listing the next level.
+--- Typing `@` lists the session cwd of `bufnr`, which the agent resolves `@`
+--- paths against. Picking a directory inserts `@dir/`, which re-triggers via
+--- the `/` trigger character and lists the next level. A `~/` or absolute
+--- prefix lists that directory. The inserted text keeps the typed prefix.
 ---
 --- This deliberately reimplements directory listing (~30 lines) rather than
 --- delegating to blink.cmp's path source, so the plugin stays framework-agnostic
 --- (works with blink.cmp, nvim-cmp, or built-in completion via standard LSP).
---- @param _bufnr integer
+--- @param bufnr integer
 --- @param line_text string
 --- @param cursor_col integer 0-indexed column
 --- @param cursor_line integer 0-indexed line
 --- @return table[]
-local function get_file_completions(_bufnr, line_text, cursor_col, cursor_line)
-    if not Config.file_picker.enabled then
+local function get_file_completions(bufnr, line_text, cursor_col, cursor_line)
+    if not Config.mention_completion.enabled then
         return {}
     end
 
@@ -241,7 +245,8 @@ local function get_file_completions(_bufnr, line_text, cursor_col, cursor_line)
     -- Extract path typed after @, split into directory prefix and partial name
     local typed = before_cursor:sub(at_col + 2) -- skip past @
     local dir_prefix = typed:match("^(.*/)") or ""
-    local scan_dir = dir_prefix == "" and "." or dir_prefix
+    local scan_dir =
+        FileSystem.resolve(dir_prefix, SessionRegistry.cwd_of_buf(bufnr))
 
     local handle = vim.uv.fs_scandir(scan_dir)
     if not handle then

@@ -6,10 +6,12 @@ local ContextList = require("agentic.ui.context_list")
 local FileList = setmetatable({}, { __index = ContextList })
 FileList.__index = FileList
 
---- Add a file to the list if not already present
+--- Add a file to the list if not already present. A relative `file_path`
+--- is taken relative to the cwd of the current window.
 --- @param file_path string
 --- @return boolean success
 function FileList:add(file_path)
+    file_path = FileSystem.to_absolute_path(file_path)
     for _, path in ipairs(self.__items) do
         if path == file_path then
             return true
@@ -29,9 +31,10 @@ end
 
 --- @protected
 --- @param path string
+--- @param cwd string
 --- @return string[] rows
-function FileList:__rows(path)
-    return { "-   " .. FileSystem.to_smart_path(path) }
+function FileList:__rows(path, cwd)
+    return { "-   " .. FileSystem.to_smart_path(path, cwd) }
 end
 
 return FileList

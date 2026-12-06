@@ -10,6 +10,39 @@ describe("BufHelpers", function()
         BufHelpers = require("agentic.utils.buf_helpers")
     end)
 
+    describe("set_search_dir", function()
+        it("makes findfile search dir first, then the global path", function()
+            local root = vim.fn.tempname()
+            local dir = root .. "/with space,comma"
+            local global_dir = root .. "/global"
+            vim.fn.mkdir(dir, "p")
+            vim.fn.mkdir(global_dir, "p")
+            vim.fn.writefile({}, dir .. "/both.lua")
+            vim.fn.writefile({}, global_dir .. "/both.lua")
+            vim.fn.writefile({}, global_dir .. "/global_only.lua")
+            local global_path = vim.go.path
+            vim.go.path = global_dir
+            local bufnr = vim.api.nvim_create_buf(false, true)
+            local previous = vim.api.nvim_get_current_buf()
+            MiniTest.finally(function()
+                vim.api.nvim_set_current_buf(previous)
+                vim.api.nvim_buf_delete(bufnr, { force = true })
+                vim.go.path = global_path
+                vim.fn.delete(root, "rf")
+            end)
+
+            BufHelpers.set_search_dir(bufnr, dir)
+            vim.api.nvim_set_current_buf(bufnr)
+
+            assert.equal(dir .. "/both.lua", vim.fn.findfile("both.lua"))
+            assert.equal(
+                global_dir .. "/global_only.lua",
+                vim.fn.findfile("global_only.lua")
+            )
+            assert.equal(global_dir, vim.go.path)
+        end)
+    end)
+
     describe("with_modifiable", function()
         it("should allow writing to non-modifiable buffer", function()
             local bufnr = vim.api.nvim_create_buf(false, true)

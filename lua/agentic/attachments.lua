@@ -71,9 +71,7 @@ end
 function M.selection(selection)
     local rows = {
         "<selected_code>",
-        ("<path>%s</path>"):format(
-            FileSystem.to_absolute_path(selection.file_path)
-        ),
+        ("<path>%s</path>"):format(selection.file_path),
         ("<line_start>%d</line_start>"):format(selection.start_line),
         ("<line_end>%d</line_end>"):format(selection.end_line),
         "<snippet>",
@@ -109,7 +107,7 @@ local SEVERITY_LABELS = {
 --- @return string
 function M.diagnostic(diagnostic)
     local path = (diagnostic.file_path or "") == "" and UNNAMED_BUFFER
-        or FileSystem.to_absolute_path(diagnostic.file_path)
+        or diagnostic.file_path
     local rows = {
         "<diagnostic>",
         ("<severity>%s</severity>"):format(

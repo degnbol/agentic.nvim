@@ -4,6 +4,9 @@ local Logger = require("agentic.utils.logger")
 
 local strwidth = vim.api.nvim_strwidth
 
+--- The session cwd the layouts are built for.
+local CWD = vim.fn.getcwd()
+
 --- Check whether a parser for `lang` is installed.
 --- @param lang string
 --- @return boolean
@@ -81,7 +84,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 }
 
                 local highlight_ranges =
-                    Layout.build(block, 0, strwidth).highlights
+                    Layout.build(block, 0, strwidth, CWD).highlights
 
                 local found
                 for _, hr in ipairs(highlight_ranges) do
@@ -122,7 +125,8 @@ describe("agentic.ui.ToolCallLayout", function()
                 },
             }
 
-            local highlight_ranges = Layout.build(block, 0, strwidth).highlights
+            local highlight_ranges =
+                Layout.build(block, 0, strwidth, CWD).highlights
 
             for _, hr in ipairs(highlight_ranges) do
                 assert.is_nil(hr.block_col_hl)
@@ -153,7 +157,8 @@ describe("agentic.ui.ToolCallLayout", function()
                 diff = { old = {}, new = { "y = 1" } },
             }
 
-            local highlight_ranges = Layout.build(block, 0, strwidth).highlights
+            local highlight_ranges =
+                Layout.build(block, 0, strwidth, CWD).highlights
 
             for _, hr in ipairs(highlight_ranges) do
                 assert.is_nil(hr.block_col_hl)
@@ -182,7 +187,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 diff = diff,
             }
 
-            return Layout.build(block, 80, strwidth).lines[1]
+            return Layout.build(block, 80, strwidth, CWD).lines[1]
         end
 
         it("heads an edit with the first changed line", function()
@@ -286,7 +291,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 argument = argument,
             }
 
-            return Layout.build(block, wrap_width or 80, strwidth).lines[1]
+            return Layout.build(block, wrap_width or 80, strwidth, CWD).lines[1]
         end
 
         --- `heading` for an execute block, whose heading name is the model's
@@ -304,7 +309,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 description = description,
             }
 
-            return Layout.build(block, wrap_width or 80, strwidth).lines[1]
+            return Layout.build(block, wrap_width or 80, strwidth, CWD).lines[1]
         end
 
         describe("subagent block", function()
@@ -321,7 +326,7 @@ describe("agentic.ui.ToolCallLayout", function()
                     subagent = subagent,
                     body = body,
                 }
-                return Layout.build(block, 80, strwidth).lines
+                return Layout.build(block, 80, strwidth, CWD).lines
             end
 
             it("heads with the heading, then the transcript name", function()
@@ -361,7 +366,7 @@ describe("agentic.ui.ToolCallLayout", function()
                     },
                     body = { "Find the files.", "", "List them." },
                 }
-                local layout = Layout.build(block, 80, strwidth)
+                local layout = Layout.build(block, 80, strwidth, CWD)
 
                 assert.equal("```markdown-fold", layout.lines[3])
                 assert.same({ { anchor = 3, state = "closed" } }, layout.folds)
@@ -393,7 +398,7 @@ describe("agentic.ui.ToolCallLayout", function()
                     },
                     failure_reason = { "stopped" },
                 }
-                local layout = Layout.build(block, 80, strwidth)
+                local layout = Layout.build(block, 80, strwidth, CWD)
 
                 assert.same(
                     { type = "comment", line_index = 1 },
@@ -771,7 +776,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 argument = "rg -n foo lua/",
                 search_pattern = search_pattern,
             }
-            return Layout.build(block, wrap_width, strwidth).lines
+            return Layout.build(block, wrap_width, strwidth, CWD).lines
         end
 
         it("truncates a code kind's name inside its whole guard", function()
@@ -818,7 +823,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 failure_reason = failure_reason,
             }
 
-            return Layout.build(block, 80, strwidth)
+            return Layout.build(block, 80, strwidth, CWD)
         end
 
         it("puts the path under the header as Comment", function()
@@ -857,7 +862,7 @@ describe("agentic.ui.ToolCallLayout", function()
             provider_note = { from = "Claude Agent ACP", text = "No result." },
         }
 
-        local layout = Layout.build(block, 80, strwidth)
+        local layout = Layout.build(block, 80, strwidth, CWD)
 
         local note_row = #layout.lines - 1
         assert.equal("Claude Agent ACP: No result.", layout.lines[note_row])
@@ -886,7 +891,7 @@ describe("agentic.ui.ToolCallLayout", function()
                     wrong_if_interrupted = true,
                 },
             }
-            return Layout.build(block, 80, strwidth).lines
+            return Layout.build(block, 80, strwidth, CWD).lines
         end
 
         assert.is_false(
@@ -916,7 +921,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 body = { '{"task_id":"b9","command":"tail -f log"}' },
                 stopped_job_output_file = output_file,
                 failure_reason = failure_reason,
-            }, 80, strwidth).lines
+            }, 80, strwidth, CWD).lines
         end
 
         it(
@@ -949,7 +954,7 @@ describe("agentic.ui.ToolCallLayout", function()
         --- @return string[] lines
         local function render_counting_buffers(block)
             local before = #vim.api.nvim_list_bufs()
-            local lines = Layout.build(block, 80, strwidth).lines
+            local lines = Layout.build(block, 80, strwidth, CWD).lines
             return #vim.api.nvim_list_bufs() - before, lines
         end
 
@@ -1020,7 +1025,7 @@ describe("agentic.ui.ToolCallLayout", function()
                     failure_reason = { "Read hooks.md first." },
                 }
 
-                local lines = Layout.build(block, 0, strwidth).lines
+                local lines = Layout.build(block, 0, strwidth, CWD).lines
 
                 -- "Read N lines" must not appear when failed
                 for _, line in ipairs(lines) do
@@ -1054,7 +1059,7 @@ describe("agentic.ui.ToolCallLayout", function()
                     failure_reason = { "Permission denied." },
                 }
 
-                local layout = Layout.build(block, 0, strwidth)
+                local layout = Layout.build(block, 0, strwidth, CWD)
                 local lines = layout.lines
 
                 -- The diff is kept (not replaced by the reason)...
@@ -1112,7 +1117,7 @@ describe("agentic.ui.ToolCallLayout", function()
                     status = "completed",
                     diff = diff,
                 }
-                local fold = Layout.build(block, 0, strwidth).folds[1]
+                local fold = Layout.build(block, 0, strwidth, CWD).folds[1]
                 return fold and fold.state
             end
 
@@ -1151,7 +1156,7 @@ describe("agentic.ui.ToolCallLayout", function()
                     status = "completed",
                     diff = { old = {}, new = new },
                 }
-                assert.same({}, Layout.build(block, 0, strwidth).folds)
+                assert.same({}, Layout.build(block, 0, strwidth, CWD).folds)
             end
         end)
 
@@ -1169,7 +1174,7 @@ describe("agentic.ui.ToolCallLayout", function()
                     },
                 }
 
-                local layout = Layout.build(block, 0, strwidth)
+                local layout = Layout.build(block, 0, strwidth, CWD)
                 local lines, ranges = layout.lines, layout.highlights
 
                 for _, range in ipairs(ranges) do
@@ -1200,7 +1205,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 failure_reason = reason,
             }
 
-            local lines = Layout.build(block, 0, strwidth).lines
+            local lines = Layout.build(block, 0, strwidth, CWD).lines
 
             for _, line in ipairs(lines) do
                 assert.are_not.equal("{{{", line)
@@ -1222,7 +1227,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 failure_reason = reason,
             }
 
-            local lines = Layout.build(block, 0, strwidth).lines
+            local lines = Layout.build(block, 0, strwidth, CWD).lines
 
             for _, line in ipairs(lines) do
                 assert.are_not.equal("{{{", line)
@@ -1240,7 +1245,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 failure_reason = { "Permission denied." },
             }
 
-            local layout = Layout.build(block, 0, strwidth)
+            local layout = Layout.build(block, 0, strwidth, CWD)
 
             local reason_i = vim.fn.index(layout.lines, "Permission denied.")
             assert.same({ reason_i, reason_i }, layout.dim)
@@ -1259,7 +1264,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 failure_reason = { "reason 1", "reason 2" },
             }
 
-            local layout = Layout.build(block, 0, strwidth)
+            local layout = Layout.build(block, 0, strwidth, CWD)
 
             local reason_i = vim.fn.index(layout.lines, "reason 1")
             for _, line in ipairs(layout.lines) do
@@ -1281,7 +1286,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 failure_reason = { "rg: bad pattern", "at offset 3" },
             }
 
-            local layout = Layout.build(block, 0, strwidth)
+            local layout = Layout.build(block, 0, strwidth, CWD)
 
             local reason_i = vim.fn.index(layout.lines, "rg: bad pattern")
             assert.is_not_nil(layout.lines[reason_i]:match("^`+console%-fold$"))
@@ -1301,7 +1306,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 body = { "line a", "line b", "line c" },
             }
 
-            local lines = Layout.build(block, 0, strwidth).lines
+            local lines = Layout.build(block, 0, strwidth, CWD).lines
 
             local found = false
             for _, line in ipairs(lines) do
@@ -1350,7 +1355,7 @@ describe("agentic.ui.ToolCallLayout", function()
                             effects = {},
                         }
                     or nil,
-            }, 0, strwidth)
+            }, 0, strwidth, CWD)
         end
 
         --- Start states of a block's folds, outermost first.
@@ -1444,7 +1449,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 body = { "Command running in background with ID: x." },
                 output_file = "/tmp/tasks/x.output",
                 output_tail = output(3),
-            }, 0, strwidth)
+            }, 0, strwidth, CWD)
 
             assert.same({}, layout.folds)
             assert.same({
@@ -1474,7 +1479,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 status = "failed",
                 rejection = REJECTED,
                 failure_reason = { "The user doesn't want to proceed." },
-            }, 0)
+            }, 0, strwidth, CWD)
 
             assert.same({
                 "###",
@@ -1502,7 +1507,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 argument = "a\nb\nc",
                 status = "failed",
                 rejection = REJECTED,
-            }, 0)
+            }, 0, strwidth, CWD)
 
             assert.equal("```bash-foldnext", layout.lines[2])
             assert.same({ anchor = 2, state = "closed" }, layout.folds[1])
@@ -1515,7 +1520,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 argument = "rm x",
                 status = "pending",
                 rejection = REJECTED,
-            }, 0)
+            }, 0, strwidth, CWD)
 
             assert.same({
                 "###",
@@ -1540,7 +1545,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 rejection = "Rejected by a permission rule",
                 failure_reason = { "Permission to read denied." },
                 body = { "a", "b" },
-            }, 0)
+            }, 0, strwidth, CWD)
 
             assert.equal(-1, vim.fn.index(layout.lines, "Read 2 lines"))
             local line_i =
@@ -1557,7 +1562,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 argument = "rg foo",
                 status = "failed",
                 rejection = "Rejected by the permission mode",
-            }, 0)
+            }, 0, strwidth, CWD)
 
             assert.equal("```bash-foldnext", layout.lines[2])
             assert.equal("Rejected by the permission mode", layout.lines[6])
@@ -1573,7 +1578,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 diff = { old = { "old" }, new = { "new" } },
                 rejection = REJECTED,
                 failure_reason = { "Denied." },
-            }, 0)
+            }, 0, strwidth, CWD)
 
             local fence_i = vim.fn.index(layout.lines, "```text-foldnext")
             assert.is_true(fence_i > 0)
@@ -1593,7 +1598,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 argument = "https://example.com",
                 status = "pending",
                 rejection = "Cancelled at the prompt",
-            }, 0)
+            }, 0, strwidth, CWD)
 
             assert.same({
                 "### `https://example.com`",
@@ -1615,14 +1620,16 @@ describe("agentic.ui.ToolCallLayout", function()
                 failure_reason = { "Interrupted" },
             }
             assert.same(
-                Layout.build(failed, 0),
+                Layout.build(failed, 0, strwidth, CWD),
                 Layout.build(
                     vim.tbl_extend(
                         "force",
                         failed,
                         { ended_as = "interrupted" }
                     ),
-                    0
+                    0,
+                    strwidth,
+                    CWD
                 )
             )
         end)
@@ -1651,7 +1658,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 body = body,
             }
 
-            local lines = Layout.build(block, 0, strwidth).lines
+            local lines = Layout.build(block, 0, strwidth, CWD).lines
             assert_no_markers(lines)
         end)
 
@@ -1669,7 +1676,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 body = body,
             }
 
-            local lines = Layout.build(block, 0, strwidth).lines
+            local lines = Layout.build(block, 0, strwidth, CWD).lines
             assert_no_markers(lines)
         end)
 
@@ -1683,7 +1690,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 body = { "page content line 1", "page content line 2" },
             }
 
-            local lines = Layout.build(block, 0, strwidth).lines
+            local lines = Layout.build(block, 0, strwidth, CWD).lines
             assert_no_markers(lines)
         end)
 
@@ -1697,7 +1704,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 body = { "result snippet" },
             }
 
-            local lines = Layout.build(block, 0, strwidth).lines
+            local lines = Layout.build(block, 0, strwidth, CWD).lines
             assert_no_markers(lines)
         end)
 
@@ -1711,7 +1718,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 body = { "subagent output line" },
             }
 
-            local lines = Layout.build(block, 0, strwidth).lines
+            local lines = Layout.build(block, 0, strwidth, CWD).lines
             assert_no_markers(lines)
         end)
     end)
@@ -1725,7 +1732,10 @@ describe("agentic.ui.ToolCallLayout", function()
             argument = "https://example.com prompt",
             body = { "line 1", "", "line 2" },
         }
-        assert.equal("closed", Layout.build(block, 80, strwidth).folds[1].state)
+        assert.equal(
+            "closed",
+            Layout.build(block, 80, strwidth, CWD).folds[1].state
+        )
     end)
 
     describe("shell command fence label", function()
@@ -1760,7 +1770,7 @@ describe("agentic.ui.ToolCallLayout", function()
                     argument = HANG_CMD,
                     status = "completed",
                 }
-                local lines = Layout.build(block, 0, strwidth).lines
+                local lines = Layout.build(block, 0, strwidth, CWD).lines
                 assert.equal("text", first_fence_label(lines))
             end
         )
@@ -1775,7 +1785,7 @@ describe("agentic.ui.ToolCallLayout", function()
                     argument = "rg '" .. HANG_CMD .. "'",
                     status = "completed",
                 }
-                local lines = Layout.build(block, 0, strwidth).lines
+                local lines = Layout.build(block, 0, strwidth, CWD).lines
                 assert.equal("text", first_fence_label(lines))
             end
         )
@@ -1788,7 +1798,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 argument = "rg -n foo file",
                 status = "completed",
             }
-            local lines = Layout.build(block, 0, strwidth).lines
+            local lines = Layout.build(block, 0, strwidth, CWD).lines
             assert.are_not.equal("text", first_fence_label(lines))
         end)
     end)
@@ -1799,7 +1809,7 @@ describe("agentic.ui.ToolCallLayout", function()
         --- @param block agentic.ui.MessageWriter.ToolCallBlock
         --- @return { terms: string[], grep_parts: string[] }
         local function matched_texts(block)
-            local layout = Layout.build(block, 200, strwidth)
+            local layout = Layout.build(block, 200, strwidth, CWD)
             local lines = layout.lines
             local texts = { terms = {}, grep_parts = {} }
             for _, m in ipairs(layout.matches) do
@@ -1940,9 +1950,9 @@ describe("agentic.ui.ToolCallLayout", function()
                 body = { "a:1:x" },
             }
             local before = vim.deepcopy(block)
-            local first = Layout.build(block, 200, strwidth)
+            local first = Layout.build(block, 200, strwidth, CWD)
             assert.same(before, block)
-            assert.same(first, Layout.build(block, 200, strwidth))
+            assert.same(first, Layout.build(block, 200, strwidth, CWD))
         end)
 
         it("gives a search body with ANSI both spans and terms", function()
@@ -1952,7 +1962,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = "search",
                 argument = "rg 'foo'",
                 body = { "\27[35ma.lua\27[0m:3:foo" },
-            }, 200, strwidth)
+            }, 200, strwidth, CWD)
             local terms = vim.tbl_filter(function(m)
                 return m.hl_group == nil
             end, layout.matches)
@@ -2286,7 +2296,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 body = { "total 16" },
             }
 
-            local lines = Layout.build(block, 80, strwidth).lines
+            local lines = Layout.build(block, 80, strwidth, CWD).lines
 
             assert.equal("###", lines[1])
             assert.equal("```bash-foldnext", lines[2])
@@ -2307,7 +2317,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 body = { "total 16" },
             }
 
-            local lines = Layout.build(block, 80, strwidth).lines
+            local lines = Layout.build(block, 80, strwidth, CWD).lines
 
             assert.equal("```bash-foldnext", lines[2])
         end)
@@ -2325,7 +2335,7 @@ describe("agentic.ui.ToolCallLayout", function()
                     body = { "total 16" },
                 }
 
-                local lines = Layout.build(block, 80, strwidth).lines
+                local lines = Layout.build(block, 80, strwidth, CWD).lines
 
                 assert.equal("### List the temp directory", lines[1])
                 assert.equal("```bash-foldnext", lines[2])
@@ -2347,7 +2357,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 argument = "for i in 1 2 3; do\necho $i\ndone",
             }
 
-            local lines = Layout.build(block, 80, strwidth).lines
+            local lines = Layout.build(block, 80, strwidth, CWD).lines
 
             assert.equal("###", lines[1])
             assert.equal("```bash", lines[2])
@@ -2369,7 +2379,7 @@ describe("agentic.ui.ToolCallLayout", function()
                     body = { "line1" },
                 }
 
-                local lines = Layout.build(block, 80, strwidth).lines
+                local lines = Layout.build(block, 80, strwidth, CWD).lines
 
                 assert.equal("### `/tmp/file.txt`", lines[1])
                 assert.equal("Read 1 lines", lines[2])
@@ -2386,7 +2396,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 body = { "line1" },
             }
 
-            local lines = Layout.build(block, 80, strwidth).lines
+            local lines = Layout.build(block, 80, strwidth, CWD).lines
 
             assert.equal("### `/tmp/file.txt`", lines[1])
         end)
@@ -2403,7 +2413,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 read_range = { offset = 4 },
             }
 
-            local lines = Layout.build(block, 80, strwidth).lines
+            local lines = Layout.build(block, 80, strwidth, CWD).lines
 
             assert.equal("### `~/agentic-no-such-dir/file.txt:4`", lines[1])
         end)
@@ -2414,13 +2424,31 @@ describe("agentic.ui.ToolCallLayout", function()
                 tool_call_id = "edit-cwd",
                 status = "pending",
                 kind = "edit",
-                argument = vim.fn.getcwd() .. "/lua/file.lua",
+                argument = CWD .. "/lua/file.lua",
             }
 
-            local lines = Layout.build(block, 80, strwidth).lines
+            local lines = Layout.build(block, 80, strwidth, CWD).lines
 
             assert.equal("### `lua/file.lua`", lines[1])
         end)
+
+        it(
+            "heads a path relative to the given cwd, not the editor's",
+            function()
+                local cwd = "/agentic-session"
+                --- @type agentic.ui.MessageWriter.ToolCallBlock
+                local block = {
+                    tool_call_id = "edit-session-cwd",
+                    status = "pending",
+                    kind = "edit",
+                    argument = cwd .. "/lua/file.lua",
+                }
+
+                local lines = Layout.build(block, 80, strwidth, cwd).lines
+
+                assert.equal("### `lua/file.lua`", lines[1])
+            end
+        )
 
         it("shows line range in read info when read_range is set", function()
             --- @type agentic.ui.MessageWriter.ToolCallBlock
@@ -2433,7 +2461,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 read_range = { offset = 10, limit = 3 },
             }
 
-            local lines = Layout.build(block, 80, strwidth).lines
+            local lines = Layout.build(block, 80, strwidth, CWD).lines
 
             assert.equal("### `/tmp/file.txt:10`", lines[1])
             assert.equal("Read 3 lines (10 - 12)", lines[2])
@@ -2450,7 +2478,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 read_range = { offset = 10 },
             }
 
-            local lines = Layout.build(block, 80, strwidth).lines
+            local lines = Layout.build(block, 80, strwidth, CWD).lines
 
             assert.equal("### `/tmp/file.txt:10`", lines[1])
             assert.equal("Read 3 lines (10 - …)", lines[2])
@@ -2471,7 +2499,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 },
             }
 
-            local layout = Layout.build(block, 80, strwidth)
+            local layout = Layout.build(block, 80, strwidth, CWD)
             local lines, highlight_ranges = layout.lines, layout.highlights
 
             local found_inserted = false
@@ -2499,7 +2527,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 argument = "cd /some/very/long/project/path && npm install --save-dev typescript && npm run build && npm test",
             }
 
-            local lines = Layout.build(block, 80, strwidth).lines
+            local lines = Layout.build(block, 80, strwidth, CWD).lines
 
             assert.equal("###", lines[1])
             assert.equal("```bash", lines[2])
@@ -2519,7 +2547,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 argument = "ls -la && echo done",
             }
 
-            local lines = Layout.build(block, 80, strwidth).lines
+            local lines = Layout.build(block, 80, strwidth, CWD).lines
 
             assert.equal("ls -la && echo done", lines[3])
         end)
@@ -2533,7 +2561,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 argument = [[echo "this && that || other" && echo 'pipes | here ; too' && echo done with a very long command line]],
             }
 
-            local lines = Layout.build(block, 80, strwidth).lines
+            local lines = Layout.build(block, 80, strwidth, CWD).lines
 
             assert.equal("```bash", lines[2])
             assert.equal([[echo "this && that || other" &&]], lines[3])
@@ -2550,7 +2578,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 argument = "result=$(cmd1 && cmd2 || cmd3) && echo $result && final_command with some extra arguments to be long",
             }
 
-            local lines = Layout.build(block, 80, strwidth).lines
+            local lines = Layout.build(block, 80, strwidth, CWD).lines
 
             assert.equal("result=$(cmd1 && cmd2 || cmd3) &&", lines[3])
             assert.equal("echo $result &&", lines[4])
@@ -2566,7 +2594,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 status = "pending",
                 kind = "execute",
                 argument = "",
-            }, 80, strwidth).lines
+            }, 80, strwidth, CWD).lines
 
             assert.same({ "```bash", "", "```" }, vim.list_slice(lines, 2, 4))
         end)
@@ -2585,7 +2613,7 @@ describe("agentic.ui.ToolCallLayout", function()
                     "\27[31mfour\27[0m",
                 },
                 failure_reason = { "\27[31mExit code 1\27[0m" },
-            }, 80, strwidth)
+            }, 80, strwidth, CWD)
 
             assert.same({
                 "### List",
@@ -2624,7 +2652,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = kind,
                 argument = "x",
                 body = body,
-            }, wrap_width or 80, strwidth)
+            }, wrap_width or 80, strwidth, CWD)
         end
 
         it("folds a multi-row todowrite body closed", function()
@@ -2765,7 +2793,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 read_stub:invokes(function()
                     return { "a" }, nil
                 end)
-                local layout = Layout.build(block, 80, strwidth)
+                local layout = Layout.build(block, 80, strwidth, CWD)
                 local rows = covered_rows(layout)
 
                 for _, range in ipairs(layout.highlights) do
@@ -2799,7 +2827,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 old = { "```lua", "x = 1", "```" },
                 new = { "```python", "x = 1", "```" },
             },
-        }, 80, strwidth)
+        }, 80, strwidth, CWD)
 
         local TextWrap = require("agentic.utils.text_wrap")
         local opener = layout.lines[2]:match("^`+")

@@ -127,7 +127,7 @@ end
 --- @field _session_epoch integer Monotonic counter incremented on each new_session/load; guards stale create_session callbacks
 --- @field _loading boolean A load waits for the agent to open its session
 --- @field _pending_fork? agentic.SessionManager.ForkStart A fork the constructor's on-ready starts instead of a new session
---- @field _cwd string Working directory of the agent session. Also selects the project folder of its session file
+--- @field _cwd string Working directory of the agent session, canonical. Also selects the project folder of its session file. After construction, only `_set_cwd` writes it
 --- @field _usage? agentic.ui.InfoPanel.Usage
 --- @field _name? string The provider's name for the session as last reported
 --- @field _first_prompt? string Text of the first prompt the chat shows
@@ -471,9 +471,9 @@ function SessionManager:new(create_opts)
         _on_ready = create_opts.on_ready,
         _session_epoch = 0,
         _loading = false,
-        _cwd = create_opts.cwd or vim.fn.getcwd(),
+        _cwd = FileSystem.canonical_path(create_opts.cwd or vim.fn.getcwd()),
         destroyed = false,
-        --- @type string|nil Smart path of the most recently edited .md file (plan candidate)
+        --- @type string|nil Absolute path of the most recently edited .md file (plan candidate)
         _last_edited_md = nil,
         _foreground = "idle",
         _untaken = {},
@@ -513,6 +513,9 @@ function SessionManager:new(create_opts)
         function(input_text, opts)
             self:on_user_submit()
             return self:_handle_input_submit(input_text, opts)
+        end,
+        function()
+            return self._cwd
         end
     )
 
@@ -2981,7 +2984,8 @@ function SessionManager:_handle_input_submit_inner(input_text, delivery)
     -- what the message holds.
     local extra_lines = AttachmentRows.rows(
         Attachments.parse(table.concat(attachments, "\n\n")).items,
-        Config.windows.wrap_width
+        Config.windows.wrap_width,
+        self._cwd
     )
 
     self:_send_user_prompt(
@@ -3414,7 +3418,7 @@ function SessionManager:new_session(opts)
     self.tail_lines:show_step("starting session")
 
     if not (history or opts.keep_cwd or self.parent_id) then
-        self._cwd = vim.fn.getcwd()
+        self:_set_cwd(vim.fn.getcwd())
     end
     self:_leave_deleted_cwd()
     -- Answers the first create only, however it ends.
@@ -3537,7 +3541,26 @@ function SessionManager:_leave_deleted_cwd()
         ),
         vim.log.levels.WARN
     )
-    self._cwd = cwd
+    self:_set_cwd(cwd)
+end
+
+--- Set the session cwd to the canonical form of `cwd`. File search in the
+--- session's buffers and views then starts at it, and the panels are
+--- rendered again with paths relative to it. Text already in the chat does
+--- not change.
+--- @param cwd string absolute
+function SessionManager:_set_cwd(cwd)
+    self._cwd = FileSystem.canonical_path(cwd)
+    self.widget:apply_cwd()
+    for _, view in pairs(self._views) do
+        if vim.api.nvim_buf_is_valid(view.bufnr) then
+            BufHelpers.set_search_dir(view.bufnr, self._cwd)
+        end
+    end
+    self.file_list:render()
+    self.code_selection:render()
+    self.diagnostics_list:render()
+    self.file_activity:render()
 end
 
 --- @return string
@@ -3599,9 +3622,7 @@ function SessionManager:_do_load_acp_session(chat_id, cwd, model)
     self.tail_lines:show_step("loading session")
 
     self.session_id = session_id
-    self._cwd = cwd and FileSystem.canonical_path(cwd)
-        or saved_data and saved_data.cwd
-        or vim.fn.getcwd()
+    self:_set_cwd(cwd or saved_data and saved_data.cwd or vim.fn.getcwd())
     self:_leave_deleted_cwd()
     self:_session_changed(session_id)
 
@@ -3984,6 +4005,7 @@ function SessionManager:open_view(id)
         end
     )
     vim.b[view.bufnr].agentic_session_id = self.id
+    BufHelpers.set_search_dir(view.bufnr, self._cwd)
     self._views[id] = view
     -- A view buffer holds no file to reload it from, so unloading it, as
     -- `:bdelete` does, closes the view.
@@ -4216,7 +4238,7 @@ function SessionManager:fork_at_cursor(mods)
 
     local prefix = history:copy_prefix(count)
 
-    local new = SessionRegistry.create()
+    local new = SessionRegistry.create({ cwd = self._cwd })
     if not new then
         return
     end
@@ -4231,7 +4253,6 @@ function SessionManager:fork_at_cursor(mods)
             or self.config_options:current_model_id(),
         mode = self.config_options:current_mode_id(),
     }
-    new._cwd = self._cwd
     if prompt then
         new.widget:panel_buf("input")
         new.widget.input_dispatch:prepend_draft(prompt.text)

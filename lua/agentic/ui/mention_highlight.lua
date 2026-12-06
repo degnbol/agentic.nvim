@@ -40,10 +40,7 @@ function MentionHighlight.register()
                 and SessionRegistry.owner_of_buf(bufnr) ~= nil
         end,
         on_range = function(_, _, bufnr, begin_row, _, end_row, end_col)
-            local owner = SessionRegistry.owner_of_buf(bufnr)
-            if not owner then
-                return
-            end
+            local cwd = SessionRegistry.cwd_of_buf(bufnr)
             local last_row = end_col > 0 and end_row or end_row - 1
             local lines = vim.api.nvim_buf_get_lines(
                 bufnr,
@@ -62,7 +59,7 @@ function MentionHighlight.register()
                         path_col,
                         Theme.HL_GROUPS.MENTION_PREFIX
                     )
-                    local abs_path = FileSystem.resolve(span.path, owner:cwd())
+                    local abs_path = FileSystem.resolve(span.path, cwd)
                     -- Uncached: each redraw stats only the drawn mentions.
                     if vim.uv.fs_stat(abs_path) then
                         highlight(

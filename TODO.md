@@ -100,7 +100,6 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 - P3 [REFACTOR-ansi-parse-copies.md](notes/REFACTOR-ansi-parse-copies.md): one extended-colour parse and one text emit in `Ansi` — spec
 - P3 [REFACTOR-chat-replay.md](notes/REFACTOR-chat-replay.md): one replay of the history into the main chat — spec
 - P3 [REFACTOR-fence-parse.md](notes/REFACTOR-fence-parse.md): one fence-line parse in `TextWrap` — spec
-- P3 [REFACTOR-file-scan-result.md](notes/REFACTOR-file-scan-result.md): one handler for a file scan's output in `FilePicker` — spec
 - P3 [REFACTOR-option-selector.md](notes/REFACTOR-option-selector.md): one option selector for modes, models and config options — spec
 - P3 [REFACTOR-preview-message-sections.md](notes/REFACTOR-preview-message-sections.md): one layout for prompt and reply in the session preview — spec
 - P3 [REFACTOR-read-range-on-load.md](notes/REFACTOR-read-range-on-load.md): split old read ranges once, where a session file is read — reviewed spec

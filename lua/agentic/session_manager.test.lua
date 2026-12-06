@@ -792,25 +792,27 @@ describe("agentic.SessionManager", function()
                     rename_buffers = noop,
                     set_running = noop,
                     set_idle = noop,
+                    apply_cwd = noop,
                     buf_nrs = { agent = 0, input = 0 },
                 },
                 permission_manager = { cancel_requests = noop },
                 todo_list = { clear = noop },
-                file_list = { clear = noop },
-                code_selection = { clear = noop },
-                diagnostics_list = { clear = noop },
+                file_list = { clear = noop, render = noop },
+                code_selection = { clear = noop, render = noop },
+                diagnostics_list = { clear = noop, render = noop },
                 config_options = {
                     clear = noop,
                     current_model_id = noop,
                     set_pending_initial_model = noop,
                 },
-                file_activity = { clear = noop, load = noop },
+                file_activity = { clear = noop, load = noop, render = noop },
                 clear_chat = SessionManager.clear_chat,
                 _output_tails = {},
                 _stop_output_tails = SessionManager._stop_output_tails,
                 _withdraw_auto_continue = noop,
                 _do_load_acp_session = SessionManager._do_load_acp_session,
                 _leave_deleted_cwd = SessionManager._leave_deleted_cwd,
+                _set_cwd = SessionManager._set_cwd,
                 _apply_session_options = SessionManager._apply_session_options,
                 _adopt_session = SessionManager._adopt_session,
                 _session_changed = SessionManager._session_changed,
@@ -3499,6 +3501,7 @@ describe("agentic.SessionManager", function()
                 end)
                 local sink = {}
                 local session = make_session(nil, sink)
+                session._cwd = "/project"
                 session.code_selection = list_of({
                     {
                         lines = { "x" },

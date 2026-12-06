@@ -132,13 +132,12 @@ MW = `ui/message_writer.lua`, TCR = `ui/tool_call_renderer.lua`.
 | 4.6 | `file_activity.lua:206, 434, 452-453` | fallbacks for an enum `op` | data | rare (hand-edited file) | — | 4 | 64cbb2e spec |
 | 4.7 | `diagnostics_list.lua:147-148, 164-166` | severity/message fallbacks | correctness | dead | none | 5 | up |
 | 4.8 | `file_list.lua:96,121`; `diagnostics_list.lua:193, 220-223` | content checks repeating bounds checks | correctness | dead | none | 6 | up |
-| 4.9 | `chat_widget.lua:494, 742, 419`; `window_decoration.lua:79`; `file_picker.lua:223`; `file_system.lua:264-266`; `todo_list.lua:57-58`; `theme.lua:234` | one-line redundant guards | mixed | dead | none | 8 | mixed |
+| 4.9 | `chat_widget.lua:494, 742, 419`; `window_decoration.lua:79`; `file_system.lua:264-266`; `todo_list.lua:57-58`; `theme.lua:234` | one-line redundant guards | mixed | dead | none | 8 | mixed |
 | 4.10 | `lsp_server.lua:314-317` | empty completion line | race | rare | — | 4 | cd31d17 spec |
 | 4.11 | `tool_call_diff.lua:175-178` | empty diff patch | correctness | ? | — | 4 | up |
 | 4.12 | `todo_list.lua:106-147` | auto-scroll to unfinished tasks | cosmetic | reach | no auto-scroll | 42 | a234265 up |
 | 4.13 | `todo_list.lua:74-100` | `[~]` conceal workaround | cosmetic | reach | `[~]` concealed | 27 | 1f482b0 obs |
 | 4.14 | `file_activity.lua:93-136, 210-214` | project/other/tmp location sort | cosmetic | reach | plain sort | ~40 | 64cbb2e spec |
-| 4.15 | `file_picker.lua:73-82, 139-182, 216-249` | breadth-first collection (only matters above `max_files`) | cosmetic | rare | deep files may win the cut | ~40 | 80ffb39 spec |
 | 4.16 | `diagnostics_list.lua:43-65, 78-80`; `file_list.lua:30-34` | dedupe of added diagnostics / paths | cosmetic | reach | duplicate rows | 30 | up |
 | 4.17 | `chat_widget.lua:1012-1025` | restore panel layout after a refused `:q` | cosmetic | reach | panels stay closed | 14 | 9ace8c5 obs |
 | 4.18 | `diagnostics_list.lua:142-144, 171` | truncate to window width (`nowrap` already, goes stale on resize) | cosmetic | reach | — | 4 | 6d8a30d |
@@ -149,7 +148,6 @@ MW = `ui/message_writer.lua`, TCR = `ui/tool_call_renderer.lua`.
 | 4.23 | `theme.lua:79-114` | highlight ownership record | cosmetic | reach | groups freeze after a colorscheme change | ~12 | f95944b obs |
 | 4.24 | `chat_widget.lua:1527-1529`; `file_activity.lua:255-257`; `code_selection.lua:103`; `diff_jump.lua:124-126`; `file_activity.lua:485-487`; `widget_layout.lua:168`; `subagent_transcript.lua:38-40` | small skips and one-off choices | cosmetic | reach | — | ~15 | mixed |
 | 4.25 | `lsp_server.lua:88, 239, 221, 118-131` | completion tunables (min lengths, dot-files last, excludes) | cosmetic | reach | — | 15 | mixed |
-| 4.26 | `file_picker.lua:122-189, 320-358` | glob fallback when rg, fd and git are all missing | correctness | rare | no `@` completion then | ~105 | 5d13cf1 up |
 | 4.27 | `subagent_transcript.lua:60-65`; `chat_widget.lua:1046-1053, 1260-1262` | stray-buffer deletion, reattach after `:e!`, leave visual mode | correctness | reach | — | 15 | mixed |
 | 4.28 | `chat_widget.lua:1377, 1442-1445`; `floating_message.lua:28` | silent `pcall(vim.treesitter.start)` | correctness | rare | — | 6 | mixed |
 

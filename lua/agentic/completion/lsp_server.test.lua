@@ -5,6 +5,7 @@ local Child = require("tests.helpers.child")
 local Deferred = require("tests.helpers.deferred")
 local MiniTest = require("mini.test")
 local LspServer = require("agentic.completion.lsp_server")
+local SessionRegistry = require("agentic.session_registry")
 
 --- Helper: call the textDocument/completion handler directly
 --- @param handlers table LSP handlers from _make_handlers()
@@ -440,6 +441,7 @@ describe("agentic.completion.LspServer", function()
         local fs_scandir_stub
         local fs_scandir_next_stub
         local fs_stat_stub
+        local cwd_of_buf_stub
 
         --- Stub fs_scandir/fs_scandir_next to return controlled entries.
         --- @param entries {[1]: string, [2]: string}[] name, type pairs
@@ -460,15 +462,18 @@ describe("agentic.completion.LspServer", function()
             fs_scandir_next_stub = spy.stub(vim.uv, "fs_scandir_next")
             fs_stat_stub = spy.stub(vim.uv, "fs_stat")
             fs_stat_stub:returns({ type = "file" })
+            cwd_of_buf_stub = spy.stub(SessionRegistry, "cwd_of_buf")
+            cwd_of_buf_stub:returns("/session/cwd")
         end)
 
         after_each(function()
             fs_scandir_stub:revert()
             fs_scandir_next_stub:revert()
             fs_stat_stub:revert()
+            cwd_of_buf_stub:revert()
         end)
 
-        it("lists cwd entries when typing @ at line start", function()
+        it("lists the session cwd when typing @ at line start", function()
             stub_dir_entries({
                 { "src", "directory" },
                 { "README.md", "file" },
@@ -478,8 +483,28 @@ describe("agentic.completion.LspServer", function()
             local result = complete(handlers, bufnr, 0, 1, "@")
 
             assert.equal(2, #result.items)
-            -- Scanned "." (cwd)
-            assert.equal(".", fs_scandir_stub.calls[1][1])
+            assert.equal(bufnr, cwd_of_buf_stub.calls[1][1])
+            assert.equal("/session/cwd", fs_scandir_stub.calls[1][1])
+        end)
+
+        it("lists home for a ~/ prefix and keeps the prefix", function()
+            stub_dir_entries({ { "notes.md", "file" } })
+
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "@~/" })
+            local result = complete(handlers, bufnr, 0, 3, "/")
+
+            assert.equal(vim.fs.normalize("~"), fs_scandir_stub.calls[1][1])
+            assert.equal("@~/notes.md", result.items[1].textEdit.newText)
+        end)
+
+        it("lists an absolute prefix as typed", function()
+            stub_dir_entries({ { "hosts", "file" } })
+
+            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, { "@/etc/" })
+            local result = complete(handlers, bufnr, 0, 6, "/")
+
+            assert.equal("/etc", fs_scandir_stub.calls[1][1])
+            assert.equal("@/etc/hosts", result.items[1].textEdit.newText)
         end)
 
         it("lists subdirectory entries when path has trailing /", function()
@@ -492,8 +517,7 @@ describe("agentic.completion.LspServer", function()
             local result = complete(handlers, bufnr, 0, 5, "/")
 
             assert.equal(2, #result.items)
-            -- Scanned "src/" directory
-            assert.equal("src/", fs_scandir_stub.calls[1][1])
+            assert.equal("/session/cwd/src", fs_scandir_stub.calls[1][1])
             -- filterText includes directory prefix
             assert.equal("src/main.lua", result.items[1].filterText)
         end)

@@ -65,6 +65,7 @@ local M = {}
 --- @field argument string `block.argument` without the kind prefix
 --- @field wrap_width integer 0 = soft wrap
 --- @field measure agentic.utils.MarkdownTable.Measure
+--- @field cwd string Directory that shown paths are relative to
 --- @field failure? string[] `failure_reason` of a failed call; nil when not failed or empty
 --- @field rejection_line? string `CanonicalToolCall.rejection_line` of the block; nil when the call was not rejected
 --- @field head_line? integer Line appended to a path head as `path:N`
@@ -341,9 +342,10 @@ end
 
 --- A file's path on a row of its own, so `gf` on it opens the file.
 --- @param path string Absolute path
+--- @param cwd string Directory that the path is shown relative to
 --- @return agentic.ui.ToolCallLayout.Section
-local function path_row(path)
-    return comment_rows({ FileSystem.to_smart_path(path) })
+local function path_row(path, cwd)
+    return comment_rows({ FileSystem.to_smart_path(path, cwd) })
 end
 
 --- Start state of a fold over output rows: nil for one row or none (no fold
@@ -435,12 +437,11 @@ local function default_head(call)
     }
 end
 
---- The head of a call whose argument is an absolute path: the path as
---- `FileSystem.to_smart_path` gives it, which `gf` resolves against the
---- window's cwd, and `call.head_line` appended as `path:N`.
+--- The head of a call whose argument is an absolute path: the path relative
+--- to `call.cwd`, with `call.head_line` appended as `path:N`.
 --- @type agentic.ui.ToolCallLayout.Builder
 local function path_head(call)
-    local name = FileSystem.to_smart_path(call.argument)
+    local name = FileSystem.to_smart_path(call.argument, call.cwd)
     if name ~= "" and call.head_line then
         name = name .. ":" .. call.head_line
     end
@@ -588,7 +589,7 @@ local HEADS = {
         local sections = default_head(call)
         local skill_path = call.block.skill_path
         if skill_path then
-            table.insert(sections, path_row(skill_path))
+            table.insert(sections, path_row(skill_path, call.cwd))
         end
         return sections
     end,
@@ -682,7 +683,7 @@ local BODIES = {
     execute = function(call)
         local output_file = call.block.output_file
         if output_file then
-            local sections = { path_row(output_file) }
+            local sections = { path_row(output_file, call.cwd) }
             local tail = call.block.output_tail
             if tail and #tail > 0 then
                 local section = output_section(tail, 0)
@@ -710,7 +711,7 @@ local BODIES = {
     -- left to read.
     taskstop = function(call)
         local path = call.block.stopped_job_output_file
-        return path and { path_row(path) } or {}
+        return path and { path_row(path, call.cwd) } or {}
     end,
 
     fetch = sidecar_body,
@@ -996,8 +997,9 @@ end
 --- @param block agentic.ui.MessageWriter.ToolCallBlock
 --- @param wrap_width integer Hard-wrap width; 0 = soft wrap
 --- @param measure agentic.utils.MarkdownTable.Measure
+--- @param cwd string Directory that shown paths are relative to
 --- @return agentic.ui.ToolCallLayout.Layout
-function M.build(block, wrap_width, measure)
+function M.build(block, wrap_width, measure, cwd)
     local failure = block.failure_reason
     --- @type agentic.ui.ToolCallLayout.Call
     local call = {
@@ -1006,6 +1008,7 @@ function M.build(block, wrap_width, measure)
         argument = strip_kind_prefix(block.kind, block.argument),
         wrap_width = wrap_width,
         measure = measure,
+        cwd = cwd,
         failure = block.status == "failed"
                 and failure
                 and #failure > 0

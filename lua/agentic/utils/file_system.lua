@@ -359,15 +359,29 @@ function FileSystem.resolve(path, cwd)
     return vim.fs.normalize(vim.fs.joinpath(cwd, normalized), opts)
 end
 
---- Convert a path to a "smart" path, which is:
---- - absolute if outside the current working directory
---- - relative to the current working directory
---- - or uses ~ for home directory
---- The current working directory itself, and `""`, give `""`.
+--- The short form of `path` for display: relative to `cwd` when under it
+--- (`.` for `cwd` itself), else relative to `~` when under home, else
+--- absolute. A relative `path` is taken relative to `cwd`. Symlinks in the
+--- directories of `path` and `cwd` are resolved before the comparison. The
+--- file name is kept, also when it is a symlink, and a path outside `cwd`
+--- keeps its spelling. `""` gives `""`.
 --- @param path string
+--- @param cwd string absolute
 --- @return string
-function FileSystem.to_smart_path(path)
-    return vim.fn.fnamemodify(path, ":p:~:.")
+function FileSystem.to_smart_path(path, cwd)
+    if path == "" then
+        return ""
+    end
+    local resolved = FileSystem.resolve(path, cwd)
+    local dir = vim.fs.dirname(resolved)
+    local canonical = dir == resolved and resolved
+        or vim.fs.joinpath(
+            FileSystem.canonical_path(dir),
+            vim.fs.basename(resolved)
+        )
+    return vim.fs.relpath(cwd, resolved)
+        or vim.fs.relpath(FileSystem.canonical_path(cwd), canonical)
+        or vim.fn.fnamemodify(resolved, ":~")
 end
 
 --- Whether `path` names an existing regular file. A directory of that name is

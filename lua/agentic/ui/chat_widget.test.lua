@@ -15,12 +15,22 @@ describe("agentic.ui.ChatWidget", function()
     ChatWidget = require("agentic.ui.chat_widget")
     local last_owner_id = 1000
 
+    --- The session cwd the widgets get.
+    local session_cwd = vim.fn.getcwd()
+
     --- A widget with a fresh owner id.
     --- @param on_submit function
     --- @return agentic.ui.ChatWidget
     local function new_widget(on_submit)
         last_owner_id = last_owner_id + 1
-        return ChatWidget:new(last_owner_id, "c" .. last_owner_id, on_submit)
+        return ChatWidget:new(
+            last_owner_id,
+            "c" .. last_owner_id,
+            on_submit,
+            function()
+                return session_cwd
+            end
+        )
     end
 
     --- Helper to populate a dynamic buffer with content
@@ -1112,6 +1122,70 @@ describe("agentic.ui.ChatWidget", function()
             widget:destroy()
             widget:set_idle(true)
             widget:set_running(true)
+        end)
+    end)
+
+    describe("session cwd", function()
+        --- A temp dir holding `lua/x.lua`.
+        --- @return string dir
+        local function dir_with_file()
+            local dir = vim.fn.tempname()
+            vim.fn.mkdir(dir .. "/lua", "p")
+            dir = vim.uv.fs_realpath(dir) --[=[@as string]=]
+            vim.fn.writefile({ dir }, dir .. "/lua/x.lua")
+            return dir
+        end
+
+        it("gf opens a relative path under the session cwd", function()
+            local session_dir = dir_with_file()
+            local window_dir = dir_with_file()
+            local previous_cwd = session_cwd
+            session_cwd = session_dir
+            local widget = new_widget(function() end)
+            local win = vim.api.nvim_get_current_win()
+            MiniTest.finally(function()
+                session_cwd = previous_cwd
+                local opened = vim.fn.bufnr(session_dir .. "/lua/x.lua")
+                if opened ~= -1 then
+                    vim.api.nvim_buf_delete(opened, { force = true })
+                end
+                widget:destroy()
+                vim.cmd.lcd(vim.fn.getcwd(-1, -1))
+                vim.fn.delete(session_dir, "rf")
+                vim.fn.delete(window_dir, "rf")
+            end)
+            fill_buffer(widget, "agent", { "lua/x.lua" })
+            show(widget)
+            vim.cmd.lcd(window_dir)
+            vim.api.nvim_win_set_cursor(win, { 1, 0 })
+
+            vim.cmd("normal! gf")
+
+            assert.equal(
+                session_dir .. "/lua/x.lua",
+                vim.api.nvim_buf_get_name(0)
+            )
+        end)
+
+        it("apply_cwd points every buffer at the new cwd", function()
+            local new_dir = dir_with_file()
+            local widget = new_widget(function() end)
+            local previous_cwd = session_cwd
+            MiniTest.finally(function()
+                session_cwd = previous_cwd
+                widget:destroy()
+                vim.fn.delete(new_dir, "rf")
+            end)
+
+            session_cwd = new_dir
+            widget:apply_cwd()
+
+            for _, bufnr in pairs(widget.buf_nrs) do
+                assert.equal(
+                    new_dir,
+                    vim.split(vim.bo[bufnr].path, ",", { plain = true })[1]
+                )
+            end
         end)
     end)
 

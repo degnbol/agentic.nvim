@@ -3,7 +3,6 @@ local spy = require("tests.helpers.spy")
 
 describe("agentic.ui.FileList", function()
     local FileList = require("agentic.ui.file_list")
-    local FileSystem = require("agentic.utils.file_system")
 
     --- @type integer
     local bufnr
@@ -35,6 +34,12 @@ describe("agentic.ui.FileList", function()
     end)
 
     describe("add", function()
+        it("stores a relative path as absolute", function()
+            file_list:add("lua/a.lua")
+
+            assert.same({ vim.fn.getcwd() .. "/lua/a.lua" }, file_list:take())
+        end)
+
         it("adds valid file", function()
             local test_file = "/path/to/test.lua"
 
@@ -97,8 +102,8 @@ describe("agentic.ui.FileList", function()
         file_list:add(file2)
 
         assert.same({
-            "-   " .. FileSystem.to_smart_path(file1),
-            "-   " .. FileSystem.to_smart_path(file2),
+            "-   /path/to/alpha.lua",
+            "-   /path/to/beta.lua",
         }, vim.api.nvim_buf_get_lines(bufnr, 0, -1, false))
     end)
 end)

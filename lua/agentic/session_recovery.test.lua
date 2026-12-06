@@ -170,7 +170,8 @@ describe("agentic.session_recovery", function()
             local widget = ChatWidget:new(
                 last_owner_id,
                 "c" .. last_owner_id,
-                function() end
+                function() end,
+                vim.fn.getcwd
             )
             MiniTest.finally(function()
                 widget:destroy()

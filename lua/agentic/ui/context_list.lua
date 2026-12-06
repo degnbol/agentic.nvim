@@ -1,4 +1,5 @@
 local BufHelpers = require("agentic.utils.buf_helpers")
+local SessionRegistry = require("agentic.session_registry")
 
 --- A list of items shown in a buffer, one or more rows per item. Only
 --- `render` writes the buffer. Subclasses implement `__rows` and their own
@@ -44,8 +45,9 @@ end
 --- The buffer rows of `item`.
 --- @protected
 --- @param _item table
+--- @param _cwd string Directory that shown paths are relative to
 --- @return string[] rows
-function ContextList:__rows(_item)
+function ContextList:__rows(_item, _cwd)
     error("ContextList subclass must implement __rows")
 end
 
@@ -79,10 +81,11 @@ function ContextList:render()
     if not target then
         return
     end
+    local cwd = SessionRegistry.cwd_of_buf(target)
     local lines = {}
     local spans = {}
     for _, item in ipairs(self.__items) do
-        local rows = self:__rows(item)
+        local rows = self:__rows(item, cwd)
         table.insert(
             spans,
             { first = #lines + 1, last = #lines + #rows, item = item }

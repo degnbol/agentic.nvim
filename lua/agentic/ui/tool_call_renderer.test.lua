@@ -63,7 +63,7 @@ describe("ToolCallRenderer", function()
     --- @return integer bufnr
     --- @return agentic.ui.ToolCallLayout.Layout layout
     local function paint(block)
-        local layout = Layout.build(block, 80, strwidth)
+        local layout = Layout.build(block, 80, strwidth, vim.fn.getcwd())
         local bufnr = vim.api.nvim_create_buf(false, true)
         vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, layout.lines)
         Renderer.apply_block_highlights(bufnr, 0, layout)

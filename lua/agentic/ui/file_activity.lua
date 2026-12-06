@@ -4,6 +4,7 @@ local DiffJump = require("agentic.ui.diff_jump")
 local FileSystem = require("agentic.utils.file_system")
 local GitFiles = require("agentic.utils.git_files")
 local Logger = require("agentic.utils.logger")
+local SessionRegistry = require("agentic.session_registry")
 local Theme = require("agentic.theme")
 
 --- Extmarks are buffer-scoped, so a module-level namespace is fine even though
@@ -208,7 +209,7 @@ function FileActivity:_all_rows(include_reverted)
         end
     end
 
-    local project_root = vim.uv.cwd()
+    local project_root = self:_cwd()
     local scratch = scratch_roots()
 
     --- @type agentic.ui.FileActivity.Row[]
@@ -346,7 +347,7 @@ function FileActivity:reconcile(callback)
         finish(reverted)
     end
 
-    local git_root = vim.fs.root(vim.uv.cwd() or 0, ".git")
+    local git_root = vim.fs.root(self:_cwd(), ".git")
     if not git_root then
         finish_with(nil, {})
         return
@@ -447,6 +448,12 @@ function FileActivity:load(data)
     self:render()
 end
 
+--- The cwd of the session that owns the panel buffer.
+--- @return string
+function FileActivity:_cwd()
+    return SessionRegistry.cwd_of_buf(self._get_bufnr())
+end
+
 --- Drop the whole tally.
 function FileActivity:clear()
     self._ops = {}
@@ -465,6 +472,7 @@ function FileActivity:render()
         return
     end
     local rows = self:rows()
+    local cwd = SessionRegistry.cwd_of_buf(target)
 
     --- @type string[]
     local lines = {}
@@ -474,7 +482,7 @@ function FileActivity:render()
             string.format(
                 "%s %s",
                 OP_MARKER[row.op] or "~",
-                FileSystem.to_smart_path(row.path)
+                FileSystem.to_smart_path(row.path, cwd)
             )
         )
     end

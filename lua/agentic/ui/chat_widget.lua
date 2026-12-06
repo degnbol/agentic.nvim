@@ -32,6 +32,7 @@ local WidgetLayout = require("agentic.ui.widget_layout")
 --- @class agentic.ui.ChatWidget
 --- @field _owner_id integer `SessionManager.id` of the owning session
 --- @field _name_key string The `key` of the session's buffer names
+--- @field _get_cwd fun(): string The session cwd
 --- @field buf_nrs agentic.ui.ChatWidget.BufNrs
 --- @field win_nrs agentic.ui.ChatWidget.WinNrs Panel windows
 --- @field input_dispatch agentic.ui.InputDispatch Submit, partial send and the queue of the input buffer
@@ -46,7 +47,8 @@ ChatWidget.__index = ChatWidget
 --- @param owner_id integer `SessionManager.id` of the session owning the widget
 --- @param name_key string See `agentic.BufferNames.Parts`
 --- @param on_submit_input fun(prompt: string, opts: agentic.SessionManager.SubmitOpts): boolean
-function ChatWidget:new(owner_id, name_key, on_submit_input)
+--- @param get_cwd fun(): string The session cwd, which file search in the widget's buffers starts at
+function ChatWidget:new(owner_id, name_key, on_submit_input, get_cwd)
     self = setmetatable({}, self)
 
     self.win_nrs = {}
@@ -54,6 +56,7 @@ function ChatWidget:new(owner_id, name_key, on_submit_input)
     self._on_submit_input = on_submit_input
     self._owner_id = owner_id
     self._name_key = name_key
+    self._get_cwd = get_cwd
 
     self:_initialize()
 
@@ -843,6 +846,18 @@ function ChatWidget:_apply_buf_opts(bufnr, panel)
     end
     for key, value in pairs(panel_buf_opts(panel)) do
         vim.api.nvim_set_option_value(key, value, { buf = bufnr })
+    end
+    BufHelpers.set_search_dir(bufnr, self._get_cwd())
+end
+
+--- Make file search in every buffer of the widget start at the current
+--- value of `get_cwd`. Call after the session cwd changes.
+function ChatWidget:apply_cwd()
+    local cwd = self._get_cwd()
+    for _, bufnr in pairs(self.buf_nrs) do
+        if vim.api.nvim_buf_is_valid(bufnr) then
+            BufHelpers.set_search_dir(bufnr, cwd)
+        end
     end
 end
 

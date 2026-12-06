@@ -22,6 +22,17 @@ function SessionRegistry.owner_of_buf(bufnr)
     return id and SessionRegistry.by_id[id]
 end
 
+--- The cwd of the live session that owns `bufnr`, else the cwd of the
+--- current window.
+--- @param bufnr integer|nil
+--- @return string
+function SessionRegistry.cwd_of_buf(bufnr)
+    local owner = bufnr
+        and vim.api.nvim_buf_is_valid(bufnr)
+        and SessionRegistry.owner_of_buf(bufnr)
+    return owner and owner:cwd() or vim.fn.getcwd()
+end
+
 --- The owner of the current buffer, else the last active session.
 --- @return agentic.SessionManager|nil
 function SessionRegistry.current()

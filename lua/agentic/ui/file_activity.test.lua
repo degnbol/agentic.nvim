@@ -15,6 +15,7 @@ describe("agentic.ui.FileActivity", function()
     --- the recorded paths are the ones the tests write.
     --- @type TestStub
     local realpath_stub
+    --- The session cwd.
     --- @type TestStub
     local cwd_stub
 
@@ -51,7 +52,7 @@ describe("agentic.ui.FileActivity", function()
             return path
         end)
 
-        cwd_stub = spy.stub(vim.uv, "cwd")
+        cwd_stub = spy.stub(require("agentic.session_registry"), "cwd_of_buf")
         cwd_stub:returns("/repo")
     end)
 
@@ -317,7 +318,7 @@ describe("agentic.ui.FileActivity", function()
                 -- The row must be byte-identical either way, or the path column
                 -- would jump as rows are viewed.
                 assert.equal(marked, unmarked)
-                assert.equal("~ /repo/marked.lua", marked)
+                assert.equal("~ marked.lua", marked)
             end
         )
 
