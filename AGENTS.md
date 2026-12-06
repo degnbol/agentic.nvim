@@ -12,6 +12,8 @@ Backwards compatibility is not a priority before a proper release.
 
 Don't invent UI elements, reminders, notifications, texts, that a human didn't specify when another visual element already implies what the new design would indicate.
 
+Don't come up with creative workarounds (e.g. hijacking events): don't fight vim, lean into it.
+
 ## You are running through this plugin
 
 When working in this repo, you are hosted by agentic.nvim itself, on pi.
