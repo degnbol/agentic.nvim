@@ -71,6 +71,13 @@ describe("loadTable with two roots", () => {
     assert.deepEqual(table.filter((t) => t.exclude).map((t) => t.pattern), ["!*.skip.gg", `!${root}/gam/no/**`]));
 });
 
+describe("loadTable with editing sidecars", () => {
+  const sidecars = join(root, "sidecars");
+  mkdirSync(sidecars);
+  for (const name of ["EDITING.md", "x.editing.md"]) writeFileSync(join(sidecars, name), "---\ntriggers:\n  words: [sidecarword]\n---\nLocal.\n");
+  test("an editing sidecar is not a doc file", () => assert.deepEqual(loadTable([sidecars], LIMIT), []));
+});
+
 describe("paths exclusions", () => {
   const table = loadTable([skills], LIMIT);
   const p = (path: string) => files(matchPath(table, path, "/"));

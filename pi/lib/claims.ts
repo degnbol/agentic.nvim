@@ -2,6 +2,7 @@
 // is a custom entry, so it lives as long as the entry is in the context: a
 // branch change or a compaction that drops the entry drops the claim.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { canonical, toolPath } from "./paths.ts";
 
 interface Claim {
   key: string;
@@ -38,6 +39,31 @@ export function claimOf(ctx: ExtensionContext, type: string, key: string): strin
     if (data?.key === key) return data.toolCallId;
   }
   return undefined;
+}
+
+/**
+ * Returns the files that successful read calls in the active context read.
+ *
+ * @param ctx The handler context. Its `cwd` resolves relative paths.
+ *
+ * @returns The canonical paths.
+ */
+export function readPaths(ctx: ExtensionContext): Set<string> {
+  const read = new Set<string>();
+  const callPaths = new Map<string, string>();
+  for (const entry of ctx.sessionManager.buildContextEntries()) {
+    if (entry.type !== "message") continue;
+    if (entry.message.role === "assistant") {
+      for (const block of entry.message.content) {
+        if (block.type === "toolCall" && block.name === "read" && typeof block.arguments.path === "string")
+          callPaths.set(block.id, block.arguments.path);
+      }
+    } else if (entry.message.role === "toolResult" && !entry.message.isError) {
+      const path = callPaths.get(entry.message.toolCallId);
+      if (path !== undefined) read.add(canonical(toolPath(path, ctx.cwd)));
+    }
+  }
+  return read;
 }
 
 /**

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { realpathSync } from "node:fs";
 import { test } from "node:test";
-import { claim, claimOf, sameMessage } from "./claims.ts";
+import { claim, claimOf, readPaths, sameMessage } from "./claims.ts";
 import { stubPi } from "../test/stub-pi.ts";
 
 test("claim", () => {
@@ -17,6 +18,14 @@ test("a branch change or compaction that drops the entry", () => {
   claim(pi, "t", "k", "call-1");
   entries.length = 0;
   assert.equal(claimOf(ctx, "t", "k"), undefined);
+});
+
+test("readPaths: the canonical paths of successful read calls", () => {
+  const { ctx, readCall, assistantMessage } = stubPi("/tmp");
+  readCall("r1", "a.md");
+  readCall("r2", "/tmp/b.md", true);
+  assistantMessage("e1");
+  assert.deepEqual([...readPaths(ctx)], [`${realpathSync("/tmp")}/a.md`]);
 });
 
 test("same and earlier message", () => {

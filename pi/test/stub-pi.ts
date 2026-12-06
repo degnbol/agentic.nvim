@@ -23,7 +23,8 @@ type Handler = (event: unknown, ctx: ExtensionContext) => unknown;
  *          name; `aborts`, which returns the number of `ctx.abort` calls; `emit`,
  *          which runs the handlers of an event and returns the last defined result;
  *          `assistantMessage`, which appends an assistant message with tool calls
- *          of the given ids.
+ *          of the given ids; `readCall`, which appends a read call of a path
+ *          and its result.
  */
 export function stubPi(cwd: string, settings: object = {}, skills: string[] = []) {
   const handlers = new Map<string, Handler[]>();
@@ -72,7 +73,11 @@ export function stubPi(cwd: string, settings: object = {}, skills: string[] = []
     const content = ids.map((id) => ({ type: "toolCall", id, name: "edit", arguments: {} }));
     entries.push({ type: "message", message: { role: "assistant", content } });
   }
-  return { pi, ctx, handlers, entries, sent, notes, tools, commands, aborts: () => n_aborts, emit, assistantMessage };
+  function readCall(id: string, path: string, isError = false) {
+    entries.push({ type: "message", message: { role: "assistant", content: [{ type: "toolCall", id, name: "read", arguments: { path } }] } });
+    entries.push({ type: "message", message: { role: "toolResult", toolCallId: id, toolName: "read", isError } });
+  }
+  return { pi, ctx, handlers, entries, sent, notes, tools, commands, aborts: () => n_aborts, emit, assistantMessage, readCall };
 }
 
 /** Runs `command` with `args` without a shell, as `pi.exec` does. */

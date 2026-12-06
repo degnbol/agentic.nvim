@@ -110,10 +110,13 @@ function fileTriggers(file: string, fileLimit: number): Trigger[] {
 }
 
 /**
- * Lists the directories and `.md` files under `dir`, skipping hidden names and
- * files named `SKILL.md` (pi's skill loader reads their frontmatter).
+ * Lists the directories and `.md` files under `dir`, skipping hidden names,
+ * files named `SKILL.md` (pi's skill loader reads their frontmatter) and
+ * editing sidecars (`EDITING.md`, `*.editing.md`).
  */
 function walk(dir: string): { dirs: string[]; files: string[] } {
+  const isDocName = (name: string) =>
+    name.endsWith(".md") && name !== "SKILL.md" && name !== "EDITING.md" && !name.endsWith(".editing.md");
   const dirs = [dir];
   const files: string[] = [];
   for (let i = 0; i < dirs.length; i++) {
@@ -121,7 +124,7 @@ function walk(dir: string): { dirs: string[]; files: string[] } {
       if (entry.name.startsWith(".")) continue;
       const path = join(dirs[i], entry.name);
       if (entry.isDirectory()) dirs.push(path);
-      else if (entry.isFile() && entry.name.endsWith(".md") && entry.name !== "SKILL.md") files.push(path);
+      else if (entry.isFile() && isDocName(entry.name)) files.push(path);
     }
   }
   return { dirs, files: files.sort() };
@@ -148,10 +151,10 @@ function rootTable(root: string, fileLimit: number): Trigger[] {
 
 /**
  * Returns the triggers of every markdown file under the directories `roots`,
- * in the order of `roots`. Files named `SKILL.md`, hidden names and missing
- * roots are skipped. Throws, naming the file, on a frontmatter not of the
- * form, or a body longer than `fileLimit` characters in a file with
- * `inject: true`.
+ * in the order of `roots`. Files named `SKILL.md`, editing sidecars, hidden
+ * names and missing roots are skipped. Throws, naming the file, on a
+ * frontmatter not of the form, or a body longer than `fileLimit` characters
+ * in a file with `inject: true`.
  */
 export function loadTable(roots: string[], fileLimit: number): Trigger[] {
   return roots.flatMap((root) => rootTable(root, fileLimit));
