@@ -20,7 +20,7 @@ process per session, configured by `Config.pi`; `AgentInstance` holds the
 client. Only `on_prompt_taken` reports that a prompt was taken in, and only
 `on_turn_state` that a turn ended.
 
-`AgentClient` methods that only return a default (`drain_side_records`, `budget_windows`, …) have no pi implementation yet:
+`AgentClient` methods that only return a default (`budget_windows`, …) have no pi implementation yet:
 the code they feed waits for a pi source.
 
 ## Event pipeline (top to bottom)

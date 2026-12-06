@@ -37,7 +37,6 @@ M.PROTOCOL_KINDS = {
     other = true,
     create = true,
     write = true,
-    switch_mode = true,
 }
 
 return M

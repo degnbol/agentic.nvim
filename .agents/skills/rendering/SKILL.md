@@ -32,17 +32,13 @@ Buffer-wide rules:
 - Horizontal scroll moves every row by displayed columns, not raw ones, via
   the `agentic.ui.edge_conceal` decoration provider (rationale in its module
   docstring).
-- The chat is in time order: content shows where it happened relative to
-  everything else. Content the client learns of after later output is written,
-  such as records read from the CLI transcript, goes beneath the item it
-  belongs to and below anything already placed there
-  (`MessageWriter:_resolve_anchor`, `_insert_after`). In the source chat
-  of a fork, the link goes above the prompt the fork changes, where the
-  fork starts (`SessionManager:add_fork_link`). Only content whose item is
-  not in the buffer goes at the end.
+- The chat is in time order: content goes at the end of the buffer. The one
+  exception is the fork link in the source chat of a fork. It goes above the
+  prompt the fork changes, where the fork starts
+  (`SessionManager:add_fork_link`).
 - Every turn row is either a user action (such as a prompt or the `##`
   rows below) or model input or output (a system message, a response, a tool
-  call), never both. A user action that changes model input (a model or mode
+  call), never both. A user action that changes model input (a model
   switch, `/grant`) takes effect at the next request, so the change shows
   there, on the model side: after a model switch, the turn that ends next
   names the model and the system prompts its requests start with in its
@@ -61,7 +57,7 @@ is, never how deep in the turn the row was written:
 | `###` | Tool call heads, and the empty `###` that closes one | `write_tool_call_block`, `write_message_chunk` |
 
 Level 2 is the turn's own participants — what the user asked, what the user did
-mid-turn (`/grant`, `/rename`, a mode or model switch), what the provider reported back.
+mid-turn (`/grant`, `/rename`, a model switch), what the provider reported back.
 Level 3 is one step inside such a turn: its tool calls. A row that is not a tool
 call never takes `###`, even when it lands in the middle of one turn's tool
 calls; the cost is a breadcrumb (see `write_notice`), not a level.
@@ -164,9 +160,9 @@ A fold marker on the fence language is the only fold trigger — and, because
 levels come from the root tree alone, the chat buffer's only fold source at
 all. Two variants:
 
-- `<lang>-fold` (sidecar bodies past their threshold, thought runs via
-  `_append_collapsed_region`, hook output and discovered skills via
-  `_place_collapsed_region`, edit diffs) folds its content.
+- `<lang>-fold` (sidecar bodies past their threshold, thought runs
+  (`flush_thought_run`) and `write_folded_row` rows, both via
+  `_append_collapsed_region`, edit diffs) folds its content.
 - `<lang>-foldnext` (execute and search commands, failed edits, a rejected
   call's command or diff) folds through the `console`/`console-fold` fence
   after it; the output's own fold nests inside.
@@ -184,7 +180,7 @@ fold behaviour:
    `Layout.folds[i].anchor` is the first row inside that fold, and
    `Layout.titled` holds the opening fence row of each `titled` section.
 4. `lua/agentic/ui/message_writer.lua` — `_render_block_folds` places a tool
-   call's folds. `_queue_fold`'s docstring explains why the fold op is
+   call's folds. `_queue_fold_close`'s docstring explains why the fold op is
    deferred, why it goes through `BufHelpers.set_fold`, and how anchor
    extmarks survive edits and chat-window hides.
 

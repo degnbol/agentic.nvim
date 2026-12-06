@@ -161,25 +161,6 @@ end
         assert.equal(3, child.lua_get("#_G.f._history_to_send.messages"))
     end)
 
-    it("keeps the source's mode", function()
-        child.lua([[
-_G.s.config_options.mode = {
-    id = "mode",
-    category = "mode",
-    currentValue = "plan",
-    options = { { value = "plan", name = "Plan" } },
-}
-_G.fork_at("second answer")
-_G.f.config_options.set_initial_mode = function(_, mode)
-    _G.mode = mode
-end
-]])
-        child.flush()
-        child.lua([[_G.answer_fork()]])
-
-        assert.equal("plan", child.lua_get("_G.mode"))
-    end)
-
     it("takes the source's cwd for 'path' and shown paths", function()
         child.lua([[
 local dir = vim.fn.tempname()

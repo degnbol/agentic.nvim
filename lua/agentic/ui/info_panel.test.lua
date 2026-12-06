@@ -94,14 +94,13 @@ describe("agentic.ui.InfoPanel", function()
             assert.same(
                 {
                     "- Provider: Claude",
-                    "- Model: Opus · Effort: High · Plan",
+                    "- Model: Opus · Effort: High",
                 },
                 vim.list_slice(
                     texts({
                         provider = "Claude",
                         model = "Opus",
                         thought_level = "Effort: High",
-                        mode = "Plan",
                     }),
                     1,
                     2

@@ -76,7 +76,7 @@ describe("agentic.pi.PiPermission", function()
             assert.same({ cancelled = true }, PiPermission.to_response(nil))
             assert.same(
                 { cancelled = true },
-                PiPermission.to_response("plan_implement")
+                PiPermission.to_response("unknown_kind")
             )
         end)
     end)

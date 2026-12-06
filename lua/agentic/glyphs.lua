@@ -59,9 +59,6 @@ Glyphs.KIND = {
     subagent = Glyphs.AGENT,
     skill = "󰗚",
     todowrite = "󰝖",
-    -- Both plan-mode tools arrive as this one kind; the head text ("Plan" /
-    -- "Normal") is what tells them apart.
-    switch_mode = "󰍍",
     -- The toolbox is what a tool search searches; the magnifier is spent on
     -- `search`, and the head carries the query either way.
     toolsearch = "󰦬",
@@ -98,15 +95,8 @@ Glyphs.THINKING_SIGN = Glyphs.THINKING .. " "
 --- what the reader wants to know is that the model stopped to think.
 Glyphs.KIND.think = Glyphs.THINKING
 
---- Identity of a hook's activity (`MessageWriter:write_hook_block`,
---- `MessageWriter:write_hook_row`). The one glyph that names the mechanism
---- rather than the content: a hook can deliver anything, so the reader's
---- question is which script spoke.
+--- Identity of hooks (`COMMAND.hooks`).
 Glyphs.HOOK = "󰛢"
-
---- Identity of a hook run that failed: it timed out or exited non-zero with
---- an error (`MessageWriter:write_hook_block`).
-Glyphs.HOOK_FAILED = "󰛣" -- nf-md-hook_off, U+F06E3
 
 --- Identity of a system message: the system prompt, a change to it, or a
 --- change of the model's tools (`MessageWriter:write_system_message`).

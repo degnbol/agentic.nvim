@@ -264,7 +264,7 @@ vim.cmd("stopinsert")
                 child.cmd("vsplit")
                 open_session()
                 child.lua([[
-_G.s.chat_history:add_message({ type = "side_records", records = {} })
+_G.s.chat_history:add_message({ type = "system_message", text = "", update = false, tools_added = {}, tools_removed = {} })
 _G.s:_history_changed(_G.s.chat_history)
 ]])
 

@@ -297,7 +297,7 @@ writer:_own_edit(function(bufnr)
     vim.list_extend(block, { "```", "end" })
     vim.api.nvim_buf_set_lines(bufnr, -1, -1, false, block)
 end)
-writer:_queue_fold(first_body, false)
+writer:_queue_fold_close(first_body)
 ]])
             settle()
 

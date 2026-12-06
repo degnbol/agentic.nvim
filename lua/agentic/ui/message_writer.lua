@@ -7,7 +7,6 @@ local Config = require("agentic.config")
 local ErrorReport = require("agentic.error_report")
 local ExtmarkBlock = require("agentic.utils.extmark_block")
 local FenceRows = require("agentic.ui.fence_rows")
-local FileSystem = require("agentic.utils.file_system")
 local Folds = require("agentic.ui.folds")
 local Glyphs = require("agentic.glyphs")
 local Intervals = require("agentic.utils.intervals")
@@ -138,7 +137,6 @@ end
 --- @field read_range? { offset: integer, limit?: integer } Line range for partial reads
 --- @field failure_reason? string[] Error message shown in place of kind-specific body when status == "failed" (e.g. hook-denial reason, tool error). Extracted from rawOutput, so no ``` fences.
 --- @field description? string Model-provided one-line summary of the call (e.g. a Bash command's `description`), rendered as a title line under the header. Distinct from body (the output) and argument (the command).
---- @field exits_plan? boolean The call asks the user to approve a plan and leave plan mode
 --- @field file_created? boolean Whether the call created the file rather than changing existing content. Reported after the tool runs, so absent until then — a mutation with no value here has not been told either way, which is not the same as false.
 --- @field hunk_ranges? agentic.ui.MessageWriter.HunkRange[] Post-edit line range of each changed hunk, as reported by the provider. Not rendered; recorded so the range survives in the session file, which re-deriving from disk cannot (the file is post-edit by then).
 --- @field skill_path? string Absolute path to the SKILL.md a Skill call loaded, verified to exist when it was resolved. Absent when no root held the skill.
@@ -162,7 +160,6 @@ end
 --- @field extmark_id? integer Range extmark spanning the block
 --- @field decoration_extmark_ids? integer[] IDs of decoration extmarks from ExtmarkBlock
 --- @field cached_diff_blocks? agentic.ui.ToolCallDiff.DiffBlock[] Captured at render time so navigation (diff_jump) survives a later file refresh that breaks OLD-based matching
---- @field placed? agentic.ui.MessageWriter.Placed What was placed beneath the block after it was written
 --- @field folds? agentic.ui.MessageWriter.BlockFold[] The block's folds, outermost first.
 --- @field output_tail? string[] Last rows of `output_file`, as last read
 --- @field output_live? boolean `output_tail` is still being followed
@@ -224,10 +221,8 @@ end
 --- @field _pending_section_break? boolean Set by `_mark_section_break` when a tool call interrupts a prose run mid-turn; makes the next prose chunk or collapsed region appended at the end emit the empty `###` boundary that closes the interrupting section. Cleared by that write and at the turn boundary.
 --- @field _notices table<string, { mark: integer, height: integer }> Notice id -> the heading's mark in NS_USER_ACTIONS, and the number of rows of heading and body
 --- @field _prompt_payloads table<integer, any> Prompt heading mark in NS_USER_ACTIONS -> the payload `write_user_prompt` was given
---- @field _prompt_anchor? agentic.ui.MessageWriter.Placed What was placed beneath the last prompt
---- @field _last_compaction_id? string Tool call id of the last compaction's block
---- @field _end_rows? agentic.ui.MessageWriter.Placed The row group last appended at the end of the buffer, which the next appended row joins while nothing has been written after it
---- @field _error_responses? agentic.ui.MessageWriter.Placed The response rows under the last error, which a new response joins while they end the buffer. Cleared at a turn end or a refresh; any other write leaves it set but stops the next response joining.
+--- @field _end_rows? agentic.ui.MessageWriter.RowGroup The row group last appended at the end of the buffer, which the next appended row joins while nothing has been written after it
+--- @field _error_responses? agentic.ui.MessageWriter.RowGroup The error and the response rows under it, which a new response joins while they end the buffer. Cleared at a turn end or a refresh; any other write leaves it set but stops the next response joining.
 local MessageWriter = {}
 MessageWriter.__index = MessageWriter
 
@@ -240,8 +235,7 @@ MessageWriter.__index = MessageWriter
 MessageWriter.NS_USER_ACTIONS =
     vim.api.nvim_create_namespace("agentic_user_actions")
 
---- Marks recording where content placed beneath an anchor ends
---- (`agentic.ui.MessageWriter.Placed`).
+--- Marks on the last row of a row group (`agentic.ui.MessageWriter.RowGroup`).
 local NS_ANCHORS = vim.api.nvim_create_namespace("agentic_anchors")
 
 --- Forget everything written to the buffer, for a buffer whose text is gone
@@ -251,14 +245,11 @@ local NS_ANCHORS = vim.api.nvim_create_namespace("agentic_anchors")
 ---
 --- Emptying or reloading a buffer collapses extmarks onto row 0 rather than
 --- deleting them, so a tracker or mark surviving its text resolves to the top
---- of what replaces it — `[[`/`]]` jump to a phantom prompt, rail signs pile
---- on row 0, and anything anchored to a stale tracker is inserted there. Every
---- namespace is cleared, the fold anchors' included: none of them outlives
---- the text it marks.
+--- of what replaces it — `[[`/`]]` jump to a phantom prompt and rail signs
+--- pile on row 0. Every namespace is cleared, the fold anchors' included:
+--- none of them outlives the text it marks.
 function MessageWriter:reset()
     self.tool_call_blocks = {}
-    self._prompt_anchor = nil
-    self._last_compaction_id = nil
     self._end_rows = nil
     self._pending_fold_ops = {}
     self._fold_states = {}
@@ -1278,14 +1269,11 @@ end
 --- How a collapsed region is named and folded.
 --- @class agentic.ui.MessageWriter.CollapsedRegionOpts
 --- @field titled? boolean The body's first row names it, and the foldtext leads with that row
---- @field open? boolean Leave the fold open
---- @field closed? boolean Close the fold even over a one-row body, which is otherwise left open
---- @field undimmed? boolean Leave the body at normal brightness
 --- @field table_row_ends? integer[] 1-based indices into the body of lines to highlight as table row ends
 
 --- Stamp a collapsed region already in the buffer: `sign` on its first body
---- row, the rail beneath, the whole body dimmed unless `opts.undimmed`, and
---- the fold closed when the body has one, unless `opts.open`.
+--- row, the rail beneath, the whole body dimmed, and its fold closed when
+--- the body has two or more drawn rows.
 --- @param bufnr integer
 --- @param body_start integer 0-indexed first body row of the region
 --- @param body_end integer 0-indexed last body row of the region, inclusive
@@ -1299,9 +1287,7 @@ function MessageWriter:_decorate_collapsed_region(
     opts
 )
     render_collapsed_region(bufnr, self._fence_rows, body_start, body_end, sign)
-    if not opts.undimmed then
-        Renderer.set_dim_range(bufnr, body_start, body_end)
-    end
+    Renderer.set_dim_range(bufnr, body_start, body_end)
     mark_table_row_ends(bufnr, body_start, opts.table_row_ends or {})
     -- `Folds.levels` forms no fold over fewer than two drawn rows.
     local body =
@@ -1317,10 +1303,7 @@ function MessageWriter:_decorate_collapsed_region(
                 {}
             )
         end
-        -- An open region is opened explicitly, not just left alone: a fold
-        -- created after a closed one inherits its closed state
-        -- (`_pending_fold_ops`).
-        self:_queue_fold(body_start, opts.open == true)
+        self:_queue_fold_close(body_start)
     end
 end
 
@@ -1379,152 +1362,48 @@ function MessageWriter:_shift_prose_rows_below(row, delta)
     self._prose_anchor_line = shifted(self._prose_anchor_line)
 end
 
---- What has been placed beneath an anchor (a tool call, a compaction, the
---- last prompt, the last error, or the row group the buffer ends with) since
---- it was written.
---- @class agentic.ui.MessageWriter.Placed
---- @field mark_id? integer NS_ANCHORS mark on the last row placed beneath the anchor, its trailing blank excluded. For the last prompt or the last error, on its last row until something is placed; absent under a tool call until then.
---- @field last_kind? agentic.ui.MessageWriter.PlacedKind What was placed last; nil while nothing is
---- @field first_row_joins? boolean A first row placed here joins the anchor's last row, with no blank between
+--- Rows at the end of the buffer that later rows join while nothing else
+--- has been written after them.
+--- @class agentic.ui.MessageWriter.RowGroup
+--- @field mark_id? integer NS_ANCHORS mark on the group's last row
 
---- @alias agentic.ui.MessageWriter.PlacedKind
---- | "row" one row of a group, written as one or more lines that join the rows before it
---- | "region" a block of lines, set off by blanks
-
---- @param bufnr integer
---- @param mark_id integer
---- @return integer|nil row 0-indexed, nil when the mark is gone
-local function anchor_mark_row(bufnr, mark_id)
-    return vim.api.nvim_buf_get_extmark_by_id(bufnr, NS_ANCHORS, mark_id, {})[1]
-end
-
---- The last row placed under an anchor, when the buffer ends right after it
---- with one `""`.
---- @param bufnr integer
---- @param placed agentic.ui.MessageWriter.Placed|nil
---- @return integer|nil last_row 0-indexed; nil when `placed` has no mark, the mark is gone, or anything else follows it
-local function ends_buffer(bufnr, placed)
-    local last_row = placed
-        and placed.mark_id
-        and anchor_mark_row(bufnr, placed.mark_id)
+--- Add `lines` to `group` while the group ends the buffer: below its last
+--- row, with no blank between, and above the buffer's trailing blank.
+---
+--- Writes no `###` section break, so a pending one stays pending. Ends no
+--- prose run, releases no prose pin and schedules no follow. Run it inside
+--- `_own_edit`.
+--- @param group agentic.ui.MessageWriter.RowGroup|nil
+--- @param lines string[]
+--- @return integer|nil first_row 0-indexed row of `lines[1]`; nil when `group` is nil, its mark is gone, or anything but one `""` follows its last row
+function MessageWriter:_extend_end_group(group, lines)
+    local bufnr = self.bufnr
+    local last_row = group
+        and group.mark_id
+        and vim.api.nvim_buf_get_extmark_by_id(
+            bufnr,
+            NS_ANCHORS,
+            group.mark_id,
+            {}
+        )[1]
     if
-        not last_row
+        not (group and last_row)
         or last_row + 2 ~= vim.api.nvim_buf_line_count(bufnr)
         or vim.api.nvim_buf_get_lines(bufnr, -2, -1, false)[1] ~= ""
     then
         return nil
     end
-    return last_row
-end
 
---- What is placed beneath `anchor`, and the row content placed there next
---- goes after. Before anything is placed under a tool call that row is the
---- block's status footer: its blank and the rows after it are not the block's
---- (`write_tool_call_block`).
---- @param anchor agentic.Anchor
---- @return agentic.ui.MessageWriter.Placed|nil placed nil when the anchor is not in the buffer
---- @return integer|nil last_row 0-indexed
-function MessageWriter:_resolve_anchor(anchor)
-    local placed, last_row
-    local id = anchor.tool_call_id
-        or (anchor.after_compaction and self._last_compaction_id)
-        or nil
-    local tracker = id and self.tool_call_blocks[id]
-    if tracker then
-        placed = tracker.placed or { first_row_joins = true }
-        if placed.mark_id then
-            last_row = anchor_mark_row(self.bufnr, placed.mark_id)
-        elseif tracker.extmark_id then
-            local pos = vim.api.nvim_buf_get_extmark_by_id(
-                self.bufnr,
-                Renderer.NS_TOOL_BLOCKS,
-                tracker.extmark_id,
-                { details = true }
-            )
-            local start_row = pos[1]
-            local end_row = pos[3] and pos[3].end_row
-            -- The same sanity gate `update_tool_call_block` gives the range,
-            -- for the same reason: a collapsed range addresses rows that are
-            -- no longer the block's.
-            if start_row and end_row and start_row < end_row then
-                last_row = end_row
-            end
-        end
-        tracker.placed = placed
-    elseif not id and anchor.after_prompt then
-        placed = self._prompt_anchor
-        local mark_id = placed and placed.mark_id
-        last_row = mark_id and anchor_mark_row(self.bufnr, mark_id)
-    end
-
-    if
-        not placed
-        or not last_row
-        or last_row >= vim.api.nvim_buf_line_count(self.bufnr)
-    then
-        return nil, nil
-    end
-    return placed, last_row
-end
-
---- Insert lines below `last_row`, the last row of what is placed there, and
---- record them as placed last.
----
---- A joining row (a row after a row, or a first row where
---- `placed.first_row_joins` is set) goes directly after `last_row`; anything
---- else goes after a blank of its own. Either way the content goes above the
---- trailing blank, so that row and its marks stay after it. A missing
---- trailing blank is put back.
----
---- No `###` section break: what is placed at an anchor belongs to it, so the
---- breadcrumb keeps naming the tool call or compaction above. The section
---- still closes before the prose that follows: prose already in the buffer
---- wrote its `###` at the insert row, so the lines go in above it, and prose
---- not yet written finds `_pending_section_break` still set.
----
---- Two steps of the append path are deliberately skipped, `_end_prose_run`
---- and `_release_prose_pin`: the run below a mid-buffer insert is still live,
---- and inserted content follows nothing, so releasing the pin would discard a
---- viewport promise about unrelated content.
----
---- Raw: the caller runs it inside `_own_edit` and schedules the follow.
---- @param placed agentic.ui.MessageWriter.Placed
---- @param last_row integer 0-indexed
---- @param lines string[]
---- @param kind agentic.ui.MessageWriter.PlacedKind
---- @return integer first_row 0-indexed row of `lines[1]`
-function MessageWriter:_insert_after(placed, last_row, lines, kind)
-    local bufnr = self.bufnr
-    local separated = vim.api.nvim_buf_get_lines(
-        bufnr,
-        last_row + 1,
-        last_row + 2,
-        false
-    )[1] == ""
-
-    local joins = kind == "row"
-        and (
-            placed.last_kind == "row"
-            or (placed.last_kind == nil and placed.first_row_joins)
-        )
-    local insert_row = last_row + 1
-    local prefix = joins and {} or { "" }
-    local suffix = separated and {} or { "" }
-
-    local inserted = vim.list_extend(vim.list_extend({}, prefix), lines)
-    vim.list_extend(inserted, suffix)
-    vim.api.nvim_buf_set_lines(bufnr, insert_row, insert_row, false, inserted)
-    self:_shift_prose_rows_below(insert_row, #inserted)
-
-    local first_row = insert_row + #prefix
-    placed.mark_id = vim.api.nvim_buf_set_extmark(
+    local first_row = last_row + 1
+    vim.api.nvim_buf_set_lines(bufnr, first_row, first_row, false, lines)
+    self:_shift_prose_rows_below(first_row, #lines)
+    group.mark_id = vim.api.nvim_buf_set_extmark(
         bufnr,
         NS_ANCHORS,
         first_row + #lines - 1,
         0,
-        { id = placed.mark_id }
+        { id = group.mark_id }
     )
-    placed.last_kind = kind
     return first_row
 end
 
@@ -1553,102 +1432,6 @@ function MessageWriter:flush_thought_run()
     })
 end
 
---- @class agentic.ui.MessageWriter.HookBlock : agentic.Anchor
---- @field body string[] The hook's output, unwrapped
---- @field title? string First row of the region, above the body and never wrapped
---- @field failed? boolean The hook timed out or exited non-zero with an error
---- @field for_user? boolean Text addressed to the user: left open and not dimmed
-
---- Write a collapsed region under `anchor` when that is still in the buffer,
---- so it reads under the call or prompt it belongs to rather than under
---- whatever has been written since. Nothing signals when a provider's
---- records arrive, so a record can arrive after later output. Appended at the
---- end otherwise: a record from a turn-boundary event has no anchor, and one
---- whose block was never rendered has nothing to sit under.
----
---- An empty body writes nothing, even with a title. A one-row body is left
---- open, titled or not, unless `opts.closed`.
---- @param anchor agentic.Anchor
---- @param title string|nil First row of the region, above the body
---- @param body string[] Already wrapped
---- @param sign string `sign_text` identifying the region
---- @param opts agentic.ui.MessageWriter.CollapsedRegionOpts `titled` is set from `title`; `table_row_ends` index into `body`
-function MessageWriter:_place_collapsed_region(anchor, title, body, sign, opts)
-    if #body == 0 then
-        return
-    end
-    opts = vim.tbl_extend("force", opts, {
-        titled = title ~= nil,
-        open = opts.open or (#body == 1 and not opts.closed),
-    })
-    if title then
-        body = vim.list_extend({ title }, body)
-        opts.table_row_ends = vim.tbl_map(function(i)
-            return i + 1
-        end, opts.table_row_ends or {})
-    end
-
-    local placed, last_row = self:_resolve_anchor(anchor)
-    if placed and last_row then
-        local lines, body_offset = collapsed_region_lines(body)
-        self:_schedule_follow()
-        self:_own_edit(function(bufnr)
-            local first_row =
-                self:_insert_after(placed, last_row, lines, "region")
-            self:_decorate_collapsed_region(
-                bufnr,
-                first_row + body_offset,
-                first_row + body_offset + #body - 1,
-                sign,
-                opts
-            )
-        end)
-        return
-    end
-
-    -- Appending under a buffered thought run would put the region above the
-    -- thinking it followed; an anchored one has no such ordering to keep.
-    self:flush_thought_run()
-    self:_append_collapsed_region(body, sign, opts)
-end
-
---- Render hook activity as a collapsed region carrying the hook glyph and led
---- by `block.title`, which its closed fold's foldtext leads with too. Placed
---- under the block's anchor while that is in the buffer, appended at the end
---- otherwise. An empty body writes nothing. A failed hook's region carries
---- `Glyphs.HOOK_FAILED` and is left open, so its reason reads without `zo`.
----
---- A region of its own rather than part of the tool call that triggered it: an
---- injection is a separate input the model received. It carries no heading for
---- the reason `queries/agentic/context.scm` documents — a titled heading over a
---- fenced body pins the treesitter-context breadcrumb.
---- @param block agentic.ui.MessageWriter.HookBlock
-function MessageWriter:write_hook_block(block)
-    local wrapped, table_row_ends = self:_wrap_prose(block.body)
-    local sign = (block.failed and Glyphs.HOOK_FAILED or Glyphs.HOOK) .. " "
-    self:_place_collapsed_region(block, block.title, wrapped, sign, {
-        open = block.failed or block.for_user,
-        undimmed = block.for_user,
-        table_row_ends = table_row_ends,
-    })
-end
-
---- Render skills the provider made available to the model as a collapsed
---- region carrying the skill glyph and led by `skills.title`. Placed under
---- its anchor while that is in the buffer, appended at the end otherwise. Left
---- open for a single skill. The rows are not wrapped, so each skill name stays
---- whole.
---- @param skills agentic.DiscoveredSkills
-function MessageWriter:write_discovered_skills(skills)
-    self:_place_collapsed_region(
-        skills,
-        skills.title,
-        skills.body,
-        Glyphs.KIND.skill .. " ",
-        {}
-    )
-end
-
 --- Append a dimmed row `title` signed with `glyph` that folds `body` beneath
 --- it, closed even over one body row, so it takes one row of the chat. An
 --- empty body leaves the title alone, unfolded. The body is wrapped as prose,
@@ -1663,8 +1446,17 @@ function MessageWriter:write_folded_row(title, body, glyph)
         head, body = nil, { title }
     end
     local wrapped, table_row_ends = self:_wrap_prose(body)
-    self:_place_collapsed_region({}, head, wrapped, glyph .. " ", {
-        closed = true,
+    if head then
+        wrapped = vim.list_extend({ head }, wrapped)
+        table_row_ends = vim.tbl_map(function(i)
+            return i + 1
+        end, table_row_ends)
+    end
+    -- Appending under a buffered thought run would put the row above the
+    -- thinking it followed.
+    self:flush_thought_run()
+    self:_append_collapsed_region(wrapped, glyph .. " ", {
+        titled = head ~= nil,
         table_row_ends = table_row_ends,
     })
 end
@@ -1712,97 +1504,32 @@ function MessageWriter:write_system_message(message)
         table.insert(changes, "removed: " .. code_spans(message.tools_removed))
     end
     if #changes > 0 then
-        self:_place_dim_row(
-            {},
+        self:_append_dim_row(
             "Tools " .. table.concat(changes, "; "),
             Glyphs.SYSTEM_PROMPT
         )
     end
 end
 
---- Write `text` as a dimmed row signed with `glyph`, right after `anchor`,
---- or at the end when that is not in the buffer (`_place_row`).
---- @param anchor agentic.Anchor
+--- Append `text` as a dimmed row signed with `glyph`, indented two spaces.
 --- @param text string
 --- @param glyph string
-function MessageWriter:_place_dim_row(anchor, text, glyph)
-    self:_place_row(anchor, text, function(bufnr, at)
-        vim.api.nvim_buf_set_extmark(bufnr, Renderer.NS_DECORATIONS, at, 0, {
-            sign_text = glyph .. " ",
-            sign_hl_group = Theme.HL_GROUPS.GLYPH_AGENT,
-        })
-        Renderer.set_dim_range(bufnr, at, at)
-    end)
-end
-
---- @class agentic.ui.MessageWriter.HookRow : agentic.Anchor
---- @field text string The row, never wrapped
---- @field failed? boolean Signed with Glyphs.HOOK_FAILED
-
---- Write one dimmed row under the hook glyph, or the failed hook glyph when
---- `hook.failed`, right after what caused it, or
---- at the end when that is not in the buffer (`_place_row`).
---- @param hook agentic.ui.MessageWriter.HookRow
-function MessageWriter:write_hook_row(hook)
-    self:_place_dim_row(
-        hook,
-        hook.text,
-        hook.failed and Glyphs.HOOK_FAILED or Glyphs.HOOK
-    )
-end
-
---- Write one file the provider loaded into context as a row right after what
---- caused it, or at the end when that is not in the buffer (`_place_row`).
---- The row is the path as one code span, signed with the read glyph: a load
---- is a file read.
---- @param file agentic.LoadedFile
-function MessageWriter:write_loaded_file(file)
-    -- The span's backtick run is safe for any path, and `gf` stops at the
-    -- concealed backticks.
-    local path = MarkdownGuard.whole_within(
-        FileSystem.to_smart_path(
-            file.path,
-            SessionRegistry.cwd_of_buf(self.bufnr)
-        ),
-        math.huge
-    )
-    -- Undimmed, like a Read call's heading.
-    self:_place_row(file, path, function(bufnr, at)
-        vim.api.nvim_buf_set_extmark(bufnr, Renderer.NS_DECORATIONS, at, 0, {
-            sign_text = Glyphs.KIND.read .. " ",
-            sign_hl_group = Theme.HL_GROUPS.GLYPH_AGENT,
-        })
-    end)
-end
-
---- Write `text` as one row indented two spaces, right after `anchor`, or at
---- the end when the anchor is not in the buffer. Rows under one anchor are
---- contiguous.
---- @param anchor agentic.Anchor
---- @param text string
---- @param decorate fun(bufnr: integer, row: integer) Called with the written row, 0-indexed
-function MessageWriter:_place_row(anchor, text, decorate)
+function MessageWriter:_append_dim_row(text, glyph)
     -- Indented less than a code block's four spaces so markdown keeps it a
     -- paragraph.
     local row = "  " .. text
 
     self:_schedule_follow()
-    local placed, last_row = self:_resolve_anchor(anchor)
-    if placed and last_row then
-        self:_own_edit(function(bufnr)
-            decorate(
-                bufnr,
-                self:_insert_after(placed, last_row, { row }, "row")
-            )
-        end)
-        return
-    end
-
     self:flush_thought_run()
     self:_release_prose_pin()
     self:_own_edit(function(bufnr)
         self:_end_prose_run(bufnr)
-        decorate(bufnr, self:_append_row(row))
+        local at = self:_append_row(row)
+        vim.api.nvim_buf_set_extmark(bufnr, Renderer.NS_DECORATIONS, at, 0, {
+            sign_text = glyph .. " ",
+            sign_hl_group = Theme.HL_GROUPS.GLYPH_AGENT,
+        })
+        Renderer.set_dim_range(bufnr, at, at)
     end)
 end
 
@@ -1815,9 +1542,9 @@ end
 function MessageWriter:_append_row(row)
     local bufnr = self.bufnr
     local group = self._end_rows
-    local group_end = ends_buffer(bufnr, group)
-    if group and group_end then
-        return self:_insert_after(group, group_end, { row }, "row")
+    local joined_row = self:_extend_end_group(group, { row })
+    if joined_row then
+        return joined_row
     end
 
     self:_append_lines({ row, "" })
@@ -1830,7 +1557,6 @@ function MessageWriter:_append_row(row)
             0,
             { id = group and group.mark_id }
         ),
-        last_kind = "row",
     }
     return row_index
 end
@@ -1918,25 +1644,6 @@ function MessageWriter:write_user_prompt(text, extra_lines, author, payload)
             heading_row + #flat - 1
         )
         mark_table_row_ends(bufnr, heading_row, table_row_ends)
-
-        -- What the provider does with the prompt before replying is written
-        -- under it, however late its record arrives (`_resolve_anchor`).
-        if self._prompt_anchor then
-            vim.api.nvim_buf_del_extmark(
-                bufnr,
-                NS_ANCHORS,
-                self._prompt_anchor.mark_id
-            )
-        end
-        self._prompt_anchor = {
-            mark_id = vim.api.nvim_buf_set_extmark(
-                bufnr,
-                NS_ANCHORS,
-                heading_row + #flat - 1,
-                0,
-                {}
-            ),
-        }
     end)
 end
 
@@ -2027,7 +1734,7 @@ function MessageWriter:_decorate_notice(heading_row, notice, layout)
     end
     -- `Folds.levels` forms no fold over fewer than two drawn rows.
     if fold_offset and layout.fold_rows > 1 then
-        self:_queue_fold(heading_row + fold_offset, false)
+        self:_queue_fold_close(heading_row + fold_offset)
     end
 
     render_region_rail(
@@ -2422,7 +2129,6 @@ function MessageWriter:write_error_message(err)
                 0,
                 {}
             ),
-            first_row_joins = true,
         }
     end)
 
@@ -2449,10 +2155,8 @@ function MessageWriter:write_error_action(text)
         -- run's later reflow would span its rows.
         self:_end_prose_run(bufnr)
 
-        local group = self._error_responses
-        local last_row = ends_buffer(bufnr, group)
-        if group and last_row then
-            local first_row = self:_insert_after(group, last_row, lines, "row")
+        local first_row = self:_extend_end_group(self._error_responses, lines)
+        if first_row then
             Renderer.set_dim_range(bufnr, first_row, first_row + #lines - 1)
             return
         end
@@ -3036,7 +2740,7 @@ function MessageWriter:_schedule_follow()
     end)
 end
 
---- Queue an open/close of the fold that starts at `anchor_row`.
+--- Queue a close of the fold that starts at `anchor_row`.
 --- `anchor_row` is the first body line of a foldable fence, the first row of
 --- its fold at any depth (the fold starts at `code_fence_content`, so the
 --- concealed opening fence lies outside it). Only that fold changes, and
@@ -3048,9 +2752,8 @@ end
 --- so it can wait for a chat window: with none visible the anchor stays pending
 --- until BufWinEnter.
 --- @param anchor_row integer 0-indexed buffer row of the block's first body line
---- @param open boolean Desired state — true opens the fold, false closes it
-function MessageWriter:_queue_fold(anchor_row, open)
-    self:_queue_fold_op(self:_place_fold_anchor(anchor_row), open)
+function MessageWriter:_queue_fold_close(anchor_row)
+    self:_queue_fold_op(self:_place_fold_anchor(anchor_row), false)
 end
 
 --- Place a fold anchor: an extmark in NS_FOLD_ANCHORS that tracks `row`
@@ -3220,7 +2923,7 @@ function MessageWriter:replay_folds(winid)
     end
 end
 
---- Apply every pending fold op (see _queue_fold). Resolves each anchor
+--- Apply every pending fold op (see _queue_fold_close). Resolves each anchor
 --- extmark's current row so edits since the render are accounted for. No-op
 --- when nothing is pending. When no chat window exists yet, or the user is in
 --- insert mode, the anchors stay pending until a chat window opens or insert
@@ -3375,9 +3078,6 @@ function MessageWriter:write_tool_call_block(tool_call_block)
         local start_row = vim.api.nvim_buf_line_count(bufnr) - #layout.lines
 
         self.tool_call_blocks[tool_call_block.tool_call_id] = tool_call_block
-        if tool_call_block.is_compaction then
-            self._last_compaction_id = tool_call_block.tool_call_id
-        end
         self:_paint_tool_call_block(tool_call_block, start_row, layout)
 
         self:_append_lines({ "" })
@@ -3576,13 +3276,6 @@ function MessageWriter:_rerender_tool_call_block(tracker, diff_frozen)
             }
         )
         -- Remove from tracking — the block is corrupt and cannot be updated
-        if tracker.placed and tracker.placed.mark_id then
-            vim.api.nvim_buf_del_extmark(
-                self.bufnr,
-                NS_ANCHORS,
-                tracker.placed.mark_id
-            )
-        end
         self.tool_call_blocks[tracker.tool_call_id] = nil
         if self.run_clocks then
             self.run_clocks:drop(tracker.tool_call_id)

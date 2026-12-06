@@ -16,7 +16,6 @@ local DAY = 24 * 3600
 --- @class agentic.ui.InfoPanel.Snapshot
 --- @field provider string
 --- @field model? string
---- @field mode? string
 --- @field thought_level? string
 --- @field name? string The provider's name for the session
 --- @field auth? agentic.AuthStatus
@@ -150,7 +149,7 @@ end
 function InfoPanel.lines(snap, now)
     local texts = {
         "- Provider: " .. snap.provider,
-        "- Model: " .. join(snap.model, snap.thought_level, snap.mode),
+        "- Model: " .. join(snap.model, snap.thought_level),
     }
     if snap.name then
         table.insert(texts, "- Name: " .. snap.name)

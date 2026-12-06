@@ -255,66 +255,6 @@ function AgentClient:set_session_name(_session_id, _name, _callback)
     not_implemented("set_session_name")
 end
 
---- @alias agentic.HookRecordGroup
---- | "context" context a hook delivered to the model
---- | "passed" ran to completion with nothing to report; the body is empty
---- | "stray" stdout the model did not see
---- | "message" text the hook addressed to the user, which the model did not receive
---- | "failure" timed out, exited non-zero with an error, or its output was rejected
---- | "verbatim" the provider's own record of it did not parse; the body is that record
-
---- Where a record the provider wrote outside the event feed belongs: right
---- after what it happened with. None set: nowhere in particular.
---- @class agentic.Anchor
---- @field tool_call_id? string After this tool call; may name a call the client never saw
---- @field after_prompt? boolean After the last prompt
---- @field after_compaction? boolean After the last compaction
-
---- Hook activity a provider recorded outside the event feed.
---- @class agentic.HookRecord : agentic.Anchor
---- @field group agentic.HookRecordGroup
---- @field body string[]
---- @field hook_name? string The hook's configured name, e.g. `PreToolUse:Bash`
---- @field command? string The hook's invocation, when the record is of one run
---- @field duration_ms? number How long that run took
---- @field outcome? agentic.HookOutcome What the hook did, when it did more than report
-
---- @alias agentic.HookOutcome
---- | "blocked" the hook returned a blocking error; the model received its reason
---- | "stopped" the hook ended the turn
---- | "allowed" the hook approved the tool call
---- | "denied" the hook refused the tool call
---- | "asked" the hook sent the tool call to a permission prompt
---- | "deferred" the hook deferred the tool call to the host
-
---- A file the provider added to the model's context without a tool call.
---- @class agentic.LoadedFile : agentic.Anchor
---- @field path string Absolute
-
---- Skills the provider made available to the model during the session.
---- @class agentic.DiscoveredSkills : agentic.Anchor
---- @field title string The row announcing the skills
---- @field body string[] One row per skill
-
---- `tool_call` carries fields of a tool call that the event feed left out.
----
---- Stored in the chat history as drained, so renaming a field needs a
---- migration in `ChatHistory.from_data`.
---- @alias agentic.SideRecord
---- | { kind: "hook", hook: agentic.HookRecord }
---- | { kind: "loaded_file", loaded_file: agentic.LoadedFile }
---- | { kind: "discovered_skills", discovered_skills: agentic.DiscoveredSkills }
---- | { kind: "tool_call", tool_call: agentic.ui.MessageWriter.ToolCallBase }
-
---- Records the provider wrote outside the event feed for the session since
---- the last call. Adapters for providers that keep such records override
---- this.
---- @param _session_id string
---- @return agentic.SideRecord[]
-function AgentClient:drain_side_records(_session_id)
-    return {}
-end
-
 --- The name of a preset system prompt that the provider of `model_id` puts
 --- before the agent's own, which the client cannot read. Clients whose
 --- providers add one override this.
@@ -343,13 +283,6 @@ end
 --- @return boolean
 function AgentClient:auto_continue_on_usage_limit()
     return false
-end
-
---- The plan file a permission request asks approval for.
---- @param _request agentic.RequestPermission
---- @return string|nil path Absolute path; nil when the request names none
-function AgentClient:plan_file(_request)
-    return nil
 end
 
 return AgentClient

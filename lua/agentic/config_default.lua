@@ -188,12 +188,6 @@ local ConfigDefault = {
                     mode = { "n", "i" },
                 },
             },
-            change_mode = {
-                {
-                    "<localLeader>m",
-                    mode = { "n", "v" },
-                },
-            },
             toggle_activity = "<localLeader>f",
             toggle_info = "<localLeader>I",
             toggle_agents = "<localLeader>A",
@@ -289,7 +283,6 @@ local ConfigDefault = {
             reject_once = "<localLeader>n",
             reject_always = "<localLeader>N",
             __reject_all__ = "<localLeader>x",
-            plan_implement = "<localLeader>i",
         },
 
         --- Each key opens the prompting child agent's chat, only while its
@@ -331,7 +324,6 @@ local ConfigDefault = {
 
     --- @class agentic.UserConfig.PermissionIcons
     permission_icons = {
-        plan_implement = "",
         allow_once = "",
         allow_always = "",
         reject_once = "",

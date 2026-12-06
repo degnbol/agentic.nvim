@@ -13,28 +13,6 @@ describe("agentic.AgentConfigOptions", function()
     local multi_keymap_stub
 
     --- @type agentic.ConfigOption
-    local mode_option = {
-        id = "mode-1",
-        category = "mode",
-        currentValue = "normal",
-        description = "Agent mode",
-        name = "Mode",
-        options = {
-            {
-                value = "normal",
-                name = "Normal",
-                description = "Standard mode",
-            },
-            {
-                value = "plan",
-                name = "Plan",
-                description = "Planning mode",
-            },
-            { value = "code", name = "Code", description = "Coding mode" },
-        },
-    }
-
-    --- @type agentic.ConfigOption
     local model_option = {
         id = "model-1",
         category = "model",
@@ -71,11 +49,7 @@ describe("agentic.AgentConfigOptions", function()
 
         AgentConfigOptions = require("agentic.agent_config_options")
         test_bufnr = vim.api.nvim_create_buf(false, true)
-        config_options = AgentConfigOptions:new(
-            function() end,
-            function() end,
-            function() end
-        )
+        config_options = AgentConfigOptions:new(function() end, function() end)
     end)
 
     after_each(function()
@@ -85,11 +59,11 @@ describe("agentic.AgentConfigOptions", function()
 
     describe("bind_keymaps", function()
         it(
-            "binds the mode, model and thought level selectors on the buffer",
+            "binds the model and thought level selectors on the buffer",
             function()
                 config_options:bind_keymaps(test_bufnr)
 
-                assert.stub(multi_keymap_stub).was.called(3)
+                assert.stub(multi_keymap_stub).was.called(2)
                 for _, call in ipairs(multi_keymap_stub.calls) do
                     assert.equal(test_bufnr, call[2])
                     assert.equal("function", type(call[3]))
@@ -101,12 +75,10 @@ describe("agentic.AgentConfigOptions", function()
     describe("set_options", function()
         it("assigns all known categories from a single call", function()
             config_options:set_options({
-                mode_option,
                 model_option,
                 thought_option,
             })
 
-            assert.equal("mode-1", config_options.mode.id)
             assert.equal("model-1", config_options.model.id)
             assert.equal("thought-1", config_options.thought_level.id)
         end)
@@ -114,50 +86,20 @@ describe("agentic.AgentConfigOptions", function()
         it("does nothing when configOptions is nil", function()
             config_options:set_options(nil)
 
-            assert.is_nil(config_options.mode)
             assert.is_nil(config_options.model)
             assert.is_nil(config_options.thought_level)
         end)
 
         it("ignores unknown categories", function()
             --- @type agentic.ConfigOption
-            local unknown = vim.tbl_extend("force", mode_option, {
+            local unknown = vim.tbl_extend("force", model_option, {
                 category = "unknown_cat",
             }) --[[@as agentic.ConfigOption]]
 
             config_options:set_options({ unknown })
 
-            assert.is_nil(config_options.mode)
+            assert.is_nil(config_options.model)
         end)
-    end)
-
-    describe("get_mode", function()
-        it("returns matching option by value", function()
-            config_options:set_options({ mode_option })
-
-            local result = config_options:get_mode("plan")
-
-            assert.is_not_nil(result)
-            if result then
-                assert.equal("Plan", result.name)
-            end
-        end)
-
-        it(
-            "returns nil when mode is unset, empty, or value not found",
-            function()
-                assert.is_nil(config_options:get_mode("normal"))
-
-                local empty_mode = vim.tbl_extend("force", mode_option, {
-                    options = {},
-                }) --[[@as agentic.ConfigOption]]
-                config_options:set_options({ empty_mode })
-                assert.is_nil(config_options:get_mode("normal"))
-
-                config_options:set_options({ mode_option })
-                assert.is_nil(config_options:get_mode("nonexistent"))
-            end
-        )
     end)
 
     describe("get_model", function()
@@ -180,20 +122,6 @@ describe("agentic.AgentConfigOptions", function()
         end)
     end)
 
-    describe("get_mode_name", function()
-        it("returns name from config option mode", function()
-            config_options:set_options({ mode_option })
-
-            assert.equal("Plan", config_options:get_mode_name("plan"))
-        end)
-
-        it("returns nil when mode not found in either source", function()
-            config_options:set_options({ mode_option })
-
-            assert.is_nil(config_options:get_mode_name("nonexistent"))
-        end)
-    end)
-
     describe("current_model_id", function()
         it("returns the config value, else nil", function()
             assert.is_nil(config_options:current_model_id())
@@ -211,15 +139,6 @@ describe("agentic.AgentConfigOptions", function()
 
             assert.is_true(config_options:has_model("claude-sonnet"))
             assert.is_false(config_options:has_model("nonexistent"))
-        end)
-    end)
-
-    describe("current_mode_id", function()
-        it("returns the config value, else nil", function()
-            assert.is_nil(config_options:current_mode_id())
-
-            config_options:set_options({ mode_option })
-            assert.equal("normal", config_options:current_mode_id())
         end)
     end)
 
@@ -256,7 +175,6 @@ describe("agentic.AgentConfigOptions", function()
         --- @return agentic.AgentConfigOptions
         local function offering(models)
             local options = AgentConfigOptions:new(
-                function() end,
                 function() end,
                 function() end
             )
@@ -392,16 +310,19 @@ describe("agentic.AgentConfigOptions", function()
             assert.spy(handler).was.called_with("low", { as_notice = true })
         end)
 
-        it("does not call back on the current value", function()
+        it("does not call back on the current value or a cancel", function()
             config_options:set_options({ effort_option })
             local handler = spy.new(function() end)
-            select_stub:invokes(function(items, _opts, on_choice)
-                on_choice(items[2])
-            end)
+            -- `false` stands for a cancel, which picks nil.
+            for _, pick in ipairs({ 2, false }) do
+                select_stub:invokes(function(items, _opts, on_choice)
+                    on_choice(pick and items[pick] or nil)
+                end)
 
-            config_options:show_thought_level_selector(
-                handler --[[@as fun(value: string, opts: agentic.AgentConfigOptions.ChangeOpts|nil): any]]
-            )
+                config_options:show_thought_level_selector(
+                    handler --[[@as fun(value: string, opts: agentic.AgentConfigOptions.ChangeOpts|nil): any]]
+                )
+            end
 
             assert.spy(handler).was.called(0)
         end)
@@ -420,185 +341,6 @@ describe("agentic.AgentConfigOptions", function()
             assert.stub(select_stub).was.called(0)
             assert.stub(notify_stub).was.called(1)
             assert.equal(vim.log.levels.WARN, notify_stub.calls[1][2])
-        end)
-    end)
-
-    describe("set_initial_mode", function()
-        --- @type TestStub
-        local notify_stub
-
-        before_each(function()
-            config_options:set_options({ mode_option })
-            local Logger = require("agentic.utils.logger")
-            notify_stub = spy.stub(Logger, "notify")
-        end)
-
-        after_each(function()
-            notify_stub:revert()
-        end)
-
-        it(
-            "calls handler when target differs from current config mode",
-            function()
-                local handler = spy.new(function() end)
-
-                config_options:set_initial_mode(
-                    "plan",
-                    handler --[[@as fun(mode: string): any]]
-                )
-
-                assert.spy(handler).was.called(1)
-                assert.same({ "plan", n = 1 }, handler.calls[1])
-            end
-        )
-
-        it("skips handler when target matches currentValue", function()
-            local handler = spy.new(function() end)
-
-            config_options:set_initial_mode(
-                "normal",
-                handler --[[@as fun(mode: string): any]]
-            )
-
-            assert.spy(handler).was.called(0)
-            assert.stub(notify_stub).was.called(0)
-        end)
-
-        it("warns when target is not in any mode source", function()
-            local handler = spy.new(function() end)
-
-            config_options:set_initial_mode(
-                "nonexistent",
-                handler --[[@as fun(mode: string): any]]
-            )
-
-            assert.spy(handler).was.called(0)
-            assert.stub(notify_stub).was.called(1)
-            assert.is_true(
-                string.find(notify_stub.calls[1][1], "nonexistent") ~= nil
-            )
-        end)
-
-        it("does nothing when target is nil or empty", function()
-            local handler = spy.new(function() end)
-
-            config_options:set_initial_mode(
-                nil,
-                handler --[[@as fun(mode: string): any]]
-            )
-            config_options:set_initial_mode(
-                "",
-                handler --[[@as fun(mode: string): any]]
-            )
-
-            assert.spy(handler).was.called(0)
-            assert.stub(notify_stub).was.called(0)
-        end)
-
-        it("does not crash when no mode option exists", function()
-            local fresh = AgentConfigOptions:new(
-                function() end,
-                function() end,
-                function() end
-            )
-            local handler = spy.new(function() end)
-
-            assert.has_no_errors(function()
-                fresh:set_initial_mode(
-                    "nonexistent",
-                    handler --[[@as fun(mode: string): any]]
-                )
-            end)
-
-            assert.spy(handler).was.called(0)
-            assert.stub(notify_stub).was.called(1)
-            assert.is_true(
-                string.find(notify_stub.calls[1][1], "unknown") ~= nil
-            )
-        end)
-    end)
-
-    describe("show_mode_selector", function()
-        --- @type TestStub
-        local select_stub
-
-        before_each(function()
-            config_options:set_options({ mode_option })
-            select_stub = spy.stub(vim.ui, "select")
-        end)
-
-        after_each(function()
-            select_stub:revert()
-        end)
-
-        it(
-            "returns true and opens vim.ui.select when config modes exist",
-            function()
-                local shown = config_options:show_mode_selector(function() end)
-
-                assert.is_true(shown)
-                assert.stub(select_stub).was.called(1)
-            end
-        )
-
-        it(
-            "calls handler with the value, flagged as a notice, on selection",
-            function()
-                local handler = spy.new(function() end)
-                select_stub:invokes(function(items, _opts, on_choice)
-                    on_choice(items[2])
-                end)
-
-                config_options:show_mode_selector(
-                    handler --[[@as agentic.AgentConfigOptions.OnChange]]
-                )
-
-                assert
-                    .spy(handler).was
-                    .called_with("plan", { as_notice = true })
-            end
-        )
-
-        it("does not call handler on current value or cancel", function()
-            local handler = spy.new(function() end)
-
-            select_stub:invokes(function(items, _opts, on_choice)
-                on_choice(items[1])
-            end)
-            config_options:show_mode_selector(
-                handler --[[@as agentic.AgentConfigOptions.OnChange]]
-            )
-
-            select_stub:invokes(function(_items, _opts, on_choice)
-                on_choice(nil)
-            end)
-            config_options:show_mode_selector(
-                handler --[[@as agentic.AgentConfigOptions.OnChange]]
-            )
-
-            assert.spy(handler).was.called(0)
-        end)
-
-        it("returns false and notifies when no modes exist at all", function()
-            local Logger = require("agentic.utils.logger")
-            local notify_stub = spy.stub(Logger, "notify")
-
-            local fresh = AgentConfigOptions:new(
-                function() end,
-                function() end,
-                function() end
-            )
-            local handler = function() end
-
-            assert.is_false(fresh:show_mode_selector(handler))
-            assert.stub(select_stub).was.called(0)
-            assert.stub(notify_stub).was.called(1)
-            assert.truthy(
-                string.find(notify_stub.calls[1][1], "mode switching")
-            )
-            assert.equal(vim.log.levels.WARN, notify_stub.calls[1][2])
-
-            notify_stub:revert()
         end)
     end)
 
@@ -665,7 +407,6 @@ describe("agentic.AgentConfigOptions", function()
 
                 local fresh = AgentConfigOptions:new(
                     function() end,
-                    function() end,
                     function() end
                 )
 
@@ -705,11 +446,7 @@ describe("agentic.AgentConfigOptions", function()
         end)
 
         it("shows model selector when set_options delivers models", function()
-            local fresh = AgentConfigOptions:new(
-                function() end,
-                function() end,
-                function() end
-            )
+            local fresh = AgentConfigOptions:new(function() end, function() end)
 
             -- Trigger pending before models arrive
             fresh:show_model_selector(function() end)
@@ -741,14 +478,12 @@ describe("agentic.AgentConfigOptions", function()
     describe("clear", function()
         it("resets all fields", function()
             config_options:set_options({
-                mode_option,
                 model_option,
                 thought_option,
             })
 
             config_options:clear()
 
-            assert.is_nil(config_options.mode)
             assert.is_nil(config_options.model)
             assert.is_nil(config_options.thought_level)
         end)

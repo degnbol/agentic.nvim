@@ -419,7 +419,6 @@ describe("agentic.ui.ToolCallLayout", function()
                 "### Compact conversation",
                 execute_heading("Compact conversation")
             )
-            assert.equal("### Plan mode", heading("switch_mode", "Plan mode"))
             assert.equal(
                 "### Compact conversation",
                 heading("other", "Compact conversation")
@@ -2663,13 +2662,6 @@ describe("agentic.ui.ToolCallLayout", function()
             assert.equal("closed", layout.folds[1].state)
         end)
 
-        it("folds a multi-row switch_mode body closed, dimmed", function()
-            local layout = layout_of("switch_mode", { "line 1", "line 2" })
-            assert.equal("closed", layout.folds[1].state)
-            assert.equal("```markdown-fold", layout.lines[2])
-            assert.same({ 2, 3 }, layout.dim)
-        end)
-
         for _, kind in ipairs({ "SendMessage", "SubagentHandback" }) do
             it(
                 "folds a multi-row " .. kind .. " body closed, dimmed",
@@ -2682,12 +2674,12 @@ describe("agentic.ui.ToolCallLayout", function()
             )
         end
 
-        it("leaves a one-row switch_mode body unfolded", function()
-            assert.same({}, layout_of("switch_mode", { "line 1" }).folds)
+        it("leaves a one-row SendMessage body unfolded", function()
+            assert.same({}, layout_of("SendMessage", { "line 1" }).folds)
         end)
 
         it("leaves a body of only fence rows unfolded", function()
-            assert.same({}, layout_of("switch_mode", { "```lua", "```" }).folds)
+            assert.same({}, layout_of("SendMessage", { "```lua", "```" }).folds)
         end)
 
         it("folds a flat JSON table past other_max_lines", function()

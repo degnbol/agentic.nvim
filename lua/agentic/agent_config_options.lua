@@ -2,40 +2,31 @@ local BufHelpers = require("agentic.utils.buf_helpers")
 local Config = require("agentic.config")
 local Logger = require("agentic.utils.logger")
 
---- How a mode, model or thought level change should be reported to the user.
+--- How a model or thought level change should be reported to the user.
 --- @class agentic.AgentConfigOptions.ChangeOpts
 --- @field as_notice? boolean The user picked this value, so announce it as a command notice
 
 --- @alias agentic.AgentConfigOptions.OnChange fun(value: string, opts: agentic.AgentConfigOptions.ChangeOpts|nil)
 
 --- @class agentic.AgentConfigOptions
---- @field mode? agentic.ConfigOption
 --- @field model? agentic.ConfigOption
 --- @field thought_level? agentic.ConfigOption
 --- @field _pending_model_select boolean
 --- @field _pending_initial_model? string model id to apply once options arrive
---- @field _set_mode_callback agentic.AgentConfigOptions.OnChange
 --- @field _set_model_callback agentic.AgentConfigOptions.OnChange
 --- @field _set_thought_level_callback agentic.AgentConfigOptions.OnChange
 local AgentConfigOptions = {}
 AgentConfigOptions.__index = AgentConfigOptions
 
---- @param set_mode_callback agentic.AgentConfigOptions.OnChange
 --- @param set_model_callback agentic.AgentConfigOptions.OnChange
 --- @param set_thought_level_callback agentic.AgentConfigOptions.OnChange
 --- @return agentic.AgentConfigOptions
-function AgentConfigOptions:new(
-    set_mode_callback,
-    set_model_callback,
-    set_thought_level_callback
-)
+function AgentConfigOptions:new(set_model_callback, set_thought_level_callback)
     self = setmetatable({
-        mode = nil,
         model = nil,
         thought_level = nil,
         _pending_model_select = false,
         _pending_initial_model = nil,
-        _set_mode_callback = set_mode_callback,
         _set_model_callback = set_model_callback,
         _set_thought_level_callback = set_thought_level_callback,
     }, self)
@@ -43,18 +34,9 @@ function AgentConfigOptions:new(
     return self
 end
 
---- Bind the mode, model and thought level selector maps on a buffer.
+--- Bind the model and thought level selector maps on a buffer.
 --- @param bufnr integer
 function AgentConfigOptions:bind_keymaps(bufnr)
-    BufHelpers.multi_keymap_set(
-        Config.keymaps.widget.change_mode,
-        bufnr,
-        function()
-            self:show_mode_selector(self._set_mode_callback)
-        end,
-        { desc = "Agentic: Select Agent Mode" }
-    )
-
     BufHelpers.multi_keymap_set(
         Config.keymaps.widget.switch_model,
         bufnr,
@@ -75,7 +57,6 @@ function AgentConfigOptions:bind_keymaps(bufnr)
 end
 
 function AgentConfigOptions:clear()
-    self.mode = nil
     self.model = nil
     self.thought_level = nil
     self._pending_model_select = false
@@ -94,9 +75,7 @@ function AgentConfigOptions:set_options(configOptions)
     end
 
     for _i, option in ipairs(configOptions) do
-        if option.category == "mode" then
-            self.mode = option
-        elseif option.category == "model" then
+        if option.category == "model" then
             self.model = option
         elseif option.category == "thought_level" then
             self.thought_level = option
@@ -126,12 +105,6 @@ end
 --- @return string|nil level
 function AgentConfigOptions:current_thought_level()
     return self.thought_level and self.thought_level.currentValue
-end
-
---- The mode the session runs: the `mode` config option's value.
---- @return string|nil mode_id
-function AgentConfigOptions:current_mode_id()
-    return self.mode and self.mode.currentValue
 end
 
 --- Whether the provider offers a model.
@@ -171,34 +144,6 @@ function AgentConfigOptions:_flush_pending_initial_model()
     self._set_model_callback(model_id)
 end
 
---- @param target_mode string|nil
---- @param handle_mode_change fun(mode: string): any
-function AgentConfigOptions:set_initial_mode(target_mode, handle_mode_change)
-    if not target_mode or target_mode == "" then
-        Logger.debug("not setting initial mode", target_mode)
-        return
-    end
-
-    local current = self:current_mode_id()
-
-    if self:get_mode(target_mode) ~= nil then
-        if target_mode ~= current then
-            handle_mode_change(target_mode)
-        end
-    else
-        Logger.notify(
-            string.format(
-                "Configured default_mode ‘%s’ not available. "
-                    .. "Using provider’s default ‘%s’",
-                target_mode,
-                current or "unknown"
-            ),
-            vim.log.levels.WARN,
-            { title = "Agentic" }
-        )
-    end
-end
-
 --- @param target agentic.ConfigOption|nil
 --- @param value string
 --- @return agentic.ConfigOption.Option|nil
@@ -214,19 +159,6 @@ local function getter(target, value)
     end
 
     return nil
-end
-
---- @param mode_value string
---- @return agentic.ConfigOption.Option|nil
-function AgentConfigOptions:get_mode(mode_value)
-    return getter(self.mode, mode_value)
-end
-
---- @param mode_value string
---- @return string|nil mode_name
-function AgentConfigOptions:get_mode_name(mode_value)
-    local mode = self:get_mode(mode_value)
-    return mode and mode.name
 end
 
 --- @param model_value string
@@ -290,31 +222,6 @@ function AgentConfigOptions:current_thought_level_label()
     end
     local option = getter(level, level.currentValue)
     return option and (level.name .. ": " .. option.name)
-end
-
---- Pick a mode interactively. Like `show_model_selector`, every selection is
---- a user switch and is flagged as such; `set_initial_mode` calls the same
---- callback without the flag.
---- @param handle_mode_change agentic.AgentConfigOptions.OnChange
---- @return boolean shown
-function AgentConfigOptions:show_mode_selector(handle_mode_change)
-    local shown = self:_show_selector(
-        self.mode,
-        "Select agent mode config:",
-        function(mode)
-            handle_mode_change(mode, { as_notice = true })
-        end
-    )
-
-    if not shown then
-        Logger.notify(
-            "This provider does not support mode switching",
-            vim.log.levels.WARN,
-            { title = "Agentic" }
-        )
-    end
-
-    return shown
 end
 
 --- Pick a model interactively. Every selection made here is a user switch, so
@@ -403,9 +310,9 @@ function AgentConfigOptions:_show_selector(target, prompt, handle_change)
             end
             return prefix .. item.name
         end,
-    }, function(selected_mode)
-        if selected_mode and selected_mode.value ~= target.currentValue then
-            handle_change(selected_mode.value)
+    }, function(selected)
+        if selected and selected.value ~= target.currentValue then
+            handle_change(selected.value)
         end
     end)
 

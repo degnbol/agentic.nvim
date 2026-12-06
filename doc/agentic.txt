@@ -267,8 +267,8 @@ All options with defaults are in `lua/agentic/config_default.lua`.
 
                                             *agentic-config-permission_icons*
 `permission_icons` table
-    Icon per permission option kind: `plan_implement`, `allow_once`,
-    `allow_always`, `reject_once`, `__reject_all__`, `reject_always`.
+    Icon per permission option kind: `allow_once`, `allow_always`,
+    `reject_once`, `__reject_all__`, `reject_always`.
 
 ------------------------------------------------------------------------------
 4.6 SESSIONS                                         *agentic-config-sessions*
@@ -549,7 +549,6 @@ configurable via `keymaps` in |agentic-config-keymaps|.
 Applied to all buffers in the widget (chat, prompt, panels).
 
     Key              Field                 Mode    Description ~
-    `<localLeader>m`   `change_mode`           n/v     Switch agent mode
     `<C-c>`            `stop_generation`       n/i     Stop generation
     `<localLeader>R`   `resume_session`        n       Pick a saved session
     `<localLeader>M`   `switch_model`          n       Switch model
@@ -642,7 +641,6 @@ prompt is active. What each option does is in |agentic-permissions-prompt|.
     `<localLeader>n`   `reject_once`      Reject once
     `<localLeader>N`   `reject_always`    Reject always
     `<localLeader>x`   `__reject_all__`   Reject all
-    `<localLeader>i`   `plan_implement`   Clear context & implement plan
 
 An option whose kind has no key, or whose kind's key an earlier option
 took, gets `<localLeader>` and its position, for example `<localLeader>3`.
@@ -792,12 +790,9 @@ only the requests of their own chat.
 
 The permission extension offers "Allow once", "Allow always", "Reject once"
 and "Reject always"; the plugin inserts "Reject all" before "Reject always".
-When the agent leaves plan mode, the plugin adds "Clear context & implement
-plan" first. Keys: |agentic-keymaps-permission|.
+Keys: |agentic-keymaps-permission|.
 
     Option          Effect ~
-    Clear context & Accept the plan, then start a new session and send it
-    implement plan  the plan file.
     Allow once      Approve this call.
     Allow always    Approve, and approve the same operation for the rest of
                     the session without prompting.

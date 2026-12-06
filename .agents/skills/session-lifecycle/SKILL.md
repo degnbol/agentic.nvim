@@ -79,7 +79,7 @@ boundary but not the idle signals (`_set_generating(false)`,
 `_notify_attention`) or the drain; `_dispatch_turn`'s error path sends the
 signals when a failed untaken prompt was the last thing in flight. Whatever asks whether the writer's turn
 will still be finalized (`mid_turn` of `write_notice` and chat rows, history
-saves, side-record drains) reads `_turn_open`: foreground work. Not `is_generating`, the header's running state, which
+saves) reads `_turn_open`: foreground work. Not `is_generating`, the header's running state, which
 `stop_generation` clears before the turn's `idle`. `_reset_turn_state`
 (`_refresh`, `_advance_session_epoch`) sets idle and returns untaken prompts
 to the input.

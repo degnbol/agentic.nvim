@@ -1172,433 +1172,6 @@ describe("agentic.ui.MessageWriter", function()
         end)
     end)
 
-    describe("hook blocks", function()
-        local G_HOOK = Glyphs.HOOK .. " "
-
-        local function buffer_lines()
-            return vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-        end
-
-        local TITLE = "`guard.sh` · 30 ms"
-
-        --- 0-indexed rows marked in `ns`.
-        --- @param ns integer
-        --- @return integer[]
-        local function marked_rows(ns)
-            return vim.tbl_map(function(mark)
-                return mark[2]
-            end, vim.api.nvim_buf_get_extmarks(bufnr, ns, 0, -1, {}))
-        end
-
-        it("leads the region with its title, in a bare fence", function()
-            writer:write_hook_block({
-                body = { "injected", "context" },
-                title = TITLE,
-            })
-
-            assert.same({
-                "```markdown-fold",
-                TITLE,
-                "injected",
-                "context",
-                "```",
-                "",
-            }, buffer_lines())
-            assert.same(
-                { { 1, G_HOOK }, { 2, "│ " }, { 3, "╰─" } },
-                rail()
-            )
-            assert_one_sign_per_row()
-        end)
-
-        it("wraps the body but not the title", function()
-            local title = "`/hooks/a-very-long-hook-name.sh` · 61 ms"
-            Config.windows.wrap_width = 20
-            writer:write_hook_block({
-                body = { "one two three four five six seven" },
-                title = title,
-            })
-
-            local lines = buffer_lines()
-            assert.equal(title, lines[2])
-            -- Fence, title, at least two body rows, fence, blank.
-            assert.is_true(#lines >= 6)
-            for i = 3, #lines - 2 do
-                assert.is_true(vim.fn.strdisplaywidth(lines[i]) <= 20)
-            end
-        end)
-
-        it("marks a folded titled region's fence for the foldtext", function()
-            writer:write_hook_block({
-                body = { "injected", "context" },
-                title = TITLE,
-            })
-
-            assert.same({ 0 }, marked_rows(Folds.NS_TITLED))
-        end)
-
-        it("leaves an untitled region's fence unmarked", function()
-            writer:write_hook_block({ body = { "injected", "context" } })
-
-            assert.equal("```markdown-fold", buffer_lines()[1])
-            assert.same({}, marked_rows(Folds.NS_TITLED))
-        end)
-
-        it("leaves a one-line body unfenced under the glyph", function()
-            writer:write_hook_block({ body = { "brief" } })
-
-            assert.equal("brief", buffer_lines()[1])
-            assert.same({ { 0, G_HOOK } }, rail())
-        end)
-
-        it("leaves a titled one-row body open", function()
-            writer:write_hook_block({ body = { "brief" }, title = TITLE })
-
-            assert.same(
-                { TITLE, "brief" },
-                vim.list_slice(buffer_lines(), 2, 3)
-            )
-            assert.equal(1, #writer._pending_fold_ops)
-            assert.is_true(writer._pending_fold_ops[1].open)
-        end)
-
-        it("marks a failed block with the failed glyph", function()
-            writer:write_hook_block({
-                body = { "exited 127", "command not found" },
-                title = TITLE,
-                failed = true,
-            })
-
-            assert.same({
-                { 1, Glyphs.HOOK_FAILED .. " " },
-                { 2, "│ " },
-                { 3, "╰─" },
-            }, rail())
-        end)
-
-        it("closes a block that did not fail", function()
-            writer:write_hook_block({
-                body = { "injected", "context" },
-                title = TITLE,
-            })
-
-            assert.equal(1, #writer._pending_fold_ops)
-            assert.is_false(writer._pending_fold_ops[1].open)
-        end)
-
-        it("leaves a block for the user open and undimmed", function()
-            writer:write_hook_block({
-                body = { "a message", "for you" },
-                title = TITLE,
-                for_user = true,
-            })
-
-            assert.equal(1, #writer._pending_fold_ops)
-            assert.is_true(writer._pending_fold_ops[1].open)
-            for _, mark in
-                ipairs(
-                    vim.api.nvim_buf_get_extmarks(
-                        bufnr,
-                        Renderer.NS_DECORATIONS,
-                        0,
-                        -1,
-                        { details = true }
-                    )
-                )
-            do
-                assert.is_true(mark[4].hl_group ~= Theme.HL_GROUPS.DIMMED_BLOCK)
-            end
-        end)
-
-        it("writes nothing for an empty body, even with a title", function()
-            writer:write_hook_block({ body = {}, title = TITLE })
-
-            assert.same({ "" }, buffer_lines())
-            assert.same({}, rail())
-        end)
-
-        it("flushes a buffered thought run ahead of itself", function()
-            writer:write_thought_chunk(make_thought_update("one\ntwo"))
-            writer:write_hook_block({
-                body = { "injected", "context" },
-                title = TITLE,
-            })
-
-            local lines = buffer_lines()
-            assert.equal("one", lines[2])
-            assert.equal(TITLE, lines[7])
-        end)
-
-        --- A completed tool call followed by a two-paragraph prose run, so an
-        --- anchored region has content both above and below it.
-        local function call_then_prose()
-            writer:write_tool_call_block(
-                make_tool_call_block("t1", "completed")
-            )
-            writer:write_message_chunk(
-                make_message_update("after the call\n\nand more of it\n")
-            )
-        end
-
-        it("places a record under the call it fired on", function()
-            call_then_prose()
-
-            writer:write_hook_block({
-                body = { "injected", "context" },
-                title = TITLE,
-                tool_call_id = "t1",
-            })
-
-            local title = row_of(TITLE)
-            assert.is_not_nil(title)
-            assert.is_true(title < row_of("after the call"))
-            -- The region belongs to the call: no `###` closes its section
-            -- above the region.
-            local lines = buffer_lines()
-            assert.equal("```markdown-fold", lines[title - 1])
-            assert.equal("", lines[title - 2])
-            assert.is_not_nil(lines[title - 3]:find("completed", 1, true))
-            assert_one_sign_per_row()
-        end)
-
-        it("opens the pending section break when it appends", function()
-            local block = make_tool_call_block("t1", "completed")
-            block.description = "list the directory"
-            writer:write_tool_call_block(block)
-
-            writer:write_hook_block({
-                body = { "injected", "context" },
-                title = TITLE,
-            })
-
-            local title = row_of(TITLE)
-            assert.equal("###", buffer_lines()[title - 3])
-        end)
-
-        it("appends when no block carries the id", function()
-            call_then_prose()
-
-            writer:write_hook_block({
-                body = { "injected", "context" },
-                title = TITLE,
-                tool_call_id = "t9",
-            })
-
-            assert.is_true(row_of(TITLE) > row_of("after the call"))
-        end)
-
-        it("appends when the anchor's range has collapsed", function()
-            call_then_prose()
-            local tracker = writer.tool_call_blocks["t1"]
-            vim.api.nvim_buf_set_extmark(
-                bufnr,
-                Renderer.NS_TOOL_BLOCKS,
-                0,
-                0,
-                { id = tracker.extmark_id, end_row = 0 }
-            )
-
-            writer:write_hook_block({
-                body = { "injected", "context" },
-                title = TITLE,
-                tool_call_id = "t1",
-            })
-
-            assert.is_true(row_of(TITLE) > row_of("after the call"))
-        end)
-
-        it("keeps two records on one call in transcript order", function()
-            call_then_prose()
-
-            writer:write_hook_block({
-                body = { "first", "record" },
-                title = "`a.sh`",
-                tool_call_id = "t1",
-            })
-            writer:write_hook_block({
-                body = { "second", "record" },
-                title = "`b.sh`",
-                tool_call_id = "t1",
-            })
-
-            local first = row_of("`a.sh`")
-            local second = row_of("`b.sh`")
-            assert.is_true(first < second)
-            assert.is_true(second < row_of("after the call"))
-        end)
-
-        it("leaves the section break to the prose after it", function()
-            -- The description keeps the tool head off `###`, so a bare one is
-            -- unambiguously a section boundary.
-            local block = make_tool_call_block("t1", "completed")
-            block.description = "list the directory"
-            writer:write_tool_call_block(block)
-
-            writer:write_hook_block({
-                body = { "injected", "context" },
-                title = TITLE,
-                tool_call_id = "t1",
-            })
-            writer:write_message_chunk(make_message_update("after the call\n"))
-
-            local boundaries = {}
-            for i, line in ipairs(buffer_lines()) do
-                if line == "###" then
-                    table.insert(boundaries, i)
-                end
-            end
-            assert.equal(1, #boundaries)
-            assert.is_true(row_of(TITLE) < boundaries[1])
-            assert.is_true(boundaries[1] < row_of("after the call"))
-        end)
-
-        it("leaves a newer block's pending break alone", function()
-            writer:write_tool_call_block(
-                make_tool_call_block("t1", "completed")
-            )
-            writer:write_message_chunk(make_message_update("between\n"))
-            writer:write_tool_call_block(
-                make_tool_call_block("t2", "completed")
-            )
-
-            -- Anchored to the older block, so the break t2 is owed still stands.
-            writer:write_hook_block({
-                body = { "injected", "context" },
-                title = TITLE,
-                tool_call_id = "t1",
-            })
-
-            assert.is_true(writer._pending_section_break)
-            assert.is_true(row_of(TITLE) < row_of("between"))
-        end)
-
-        it("appends when the anchor's extmark is gone", function()
-            call_then_prose()
-            vim.api.nvim_buf_del_extmark(
-                bufnr,
-                Renderer.NS_TOOL_BLOCKS,
-                writer.tool_call_blocks["t1"].extmark_id
-            )
-
-            writer:write_hook_block({
-                body = { "injected", "context" },
-                title = TITLE,
-                tool_call_id = "t1",
-            })
-
-            assert.is_true(row_of(TITLE) > row_of("after the call"))
-        end)
-
-        it("holds the prose pin on the content it was set on", function()
-            call_then_prose()
-            local pinned = buffer_lines()[writer._prose_anchor_line + 1]
-            assert.equal("after the call", pinned)
-
-            writer:write_hook_block({
-                body = { "injected", "context" },
-                title = TITLE,
-                tool_call_id = "t1",
-            })
-
-            assert.equal(pinned, buffer_lines()[writer._prose_anchor_line + 1])
-        end)
-
-        it(
-            "leaves the run below it bracketed from its own first row",
-            function()
-                call_then_prose()
-
-                writer:write_hook_block({
-                    body = { "injected", "context" },
-                    title = TITLE,
-                    tool_call_id = "t1",
-                })
-                writer:finalize_turn()
-
-                local opener
-                for _, mark in ipairs(rail()) do
-                    if mark[2] == "╭─" then
-                        opener = mark[1] + 1
-                    end
-                end
-                assert.equal(row_of("after the call"), opener)
-            end
-        )
-    end)
-
-    describe("discovered skills", function()
-        local TITLE = "New skills discovered in sub/.claude/skills:"
-
-        --- @param body string[]
-        --- @param tool_call_id string|nil
-        --- @return agentic.DiscoveredSkills
-        local function skills(body, tool_call_id)
-            return { title = TITLE, body = body, tool_call_id = tool_call_id }
-        end
-
-        local function call_then_prose()
-            writer:write_tool_call_block(
-                make_tool_call_block("t1", "completed")
-            )
-            writer:write_message_chunk(make_message_update("after the call\n"))
-        end
-
-        it("goes under its call, closed, under the skill sign", function()
-            call_then_prose()
-
-            writer:write_discovered_skills(skills({ "- foo", "- bar" }, "t1"))
-
-            local title = row_of(TITLE)
-            assert.is_not_nil(title)
-            ---@cast title -nil
-            assert.is_true(title < row_of("after the call"))
-            assert.same(
-                { "- foo", "- bar" },
-                vim.api.nvim_buf_get_lines(bufnr, title, title + 2, false)
-            )
-            local sign
-            for _, mark in ipairs(rail()) do
-                if mark[1] == title - 1 then
-                    sign = mark[2]
-                end
-            end
-            assert.equal(Glyphs.KIND.skill .. " ", sign)
-            local ops = writer._pending_fold_ops
-            assert.is_false(ops[#ops].open)
-            assert_one_sign_per_row()
-        end)
-
-        it("leaves a region with one name open", function()
-            writer:write_discovered_skills(skills({ "- foo" }))
-
-            local ops = writer._pending_fold_ops
-            assert.equal(1, #ops)
-            assert.is_true(ops[1].open)
-        end)
-
-        it("appends when its call is not in the buffer", function()
-            call_then_prose()
-
-            writer:write_discovered_skills(skills({ "- foo", "- bar" }, "t9"))
-
-            assert.is_true(row_of(TITLE) > row_of("after the call"))
-        end)
-
-        it("goes below a hook region already at its call", function()
-            call_then_prose()
-            writer:write_hook_block({
-                body = { "injected", "context" },
-                title = "`guard.sh`",
-                tool_call_id = "t1",
-            })
-
-            writer:write_discovered_skills(skills({ "- foo", "- bar" }, "t1"))
-
-            assert.is_true(row_of("`guard.sh`") < row_of(TITLE))
-            assert.is_true(row_of(TITLE) < row_of("after the call"))
-        end)
-    end)
-
     describe("write_folded_row", function()
         it("appends after a buffered thought run, closed", function()
             writer:write_thought_chunk(make_thought_update("pondering"))
@@ -1632,6 +1205,31 @@ describe("agentic.ui.MessageWriter", function()
 
             assert.is_not_nil(row_of("Found it."))
             assert.same({}, writer._pending_fold_ops)
+        end)
+
+        it("marks its fence as titled for the foldtext", function()
+            writer:write_folded_row("Found it.", { "a", "b" }, "R")
+
+            local marks =
+                vim.api.nvim_buf_get_extmarks(bufnr, Folds.NS_TITLED, 0, -1, {})
+            assert.equal(1, #marks)
+            -- The fence row is right above the title, 0-indexed.
+            assert.equal(row_of("Found it.") - 2, marks[1][2])
+        end)
+
+        it("opens a pending section break before its fence", function()
+            writer:write_tool_call_block(
+                make_tool_call_block("t1", "completed")
+            )
+
+            writer:write_folded_row("Found it.", { "a", "b" }, "R")
+
+            local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            local title = row_of("Found it.")
+            assert.same(
+                { "###", "" },
+                vim.list_slice(lines, title - 3, title - 2)
+            )
         end)
     end)
 
@@ -1692,458 +1290,72 @@ describe("agentic.ui.MessageWriter", function()
                 )
             end
         )
+
+        --- Write a system message that only adds `tool`.
+        --- @param tool string
+        local function tools_row(tool)
+            writer:write_system_message({
+                text = "",
+                update = true,
+                tools_added = { tool },
+                tools_removed = {},
+            })
+        end
+
+        it("starts a new row group once something follows the last", function()
+            tools_row("read")
+            writer:write_message_chunk(make_message_update("Mid."))
+            tools_row("bash")
+
+            local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            local second = row_of("  Tools added: `bash`")
+            assert.equal("", lines[second - 1])
+            assert.equal("Mid.", lines[second - 2])
+        end)
+
+        it("leaves a pending section break for the prose after it", function()
+            writer:write_tool_call_block(
+                make_tool_call_block("t1", "completed")
+            )
+            tools_row("read")
+            writer:write_message_chunk(make_message_update("Answer."))
+
+            local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            local row = row_of("  Tools added: `read`")
+            assert.same(
+                { "  Tools added: `read`", "", "###", "", "Answer." },
+                vim.list_slice(lines, row, #lines)
+            )
+        end)
+
+        it("joins tool change rows written one after another", function()
+            for _, tool in ipairs({ "read", "bash" }) do
+                writer:write_system_message({
+                    text = "",
+                    update = true,
+                    tools_added = { tool },
+                    tools_removed = {},
+                })
+            end
+
+            local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+            assert.same(
+                { "  Tools added: `read`", "  Tools added: `bash`", "" },
+                vim.list_slice(lines, #lines - 2)
+            )
+        end)
     end)
 
-    describe("loaded files and anchors", function()
-        local function buffer_lines()
-            return vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-        end
-
-        --- The row `write_loaded_file` writes for `path`.
-        --- @param path string
-        --- @return string
-        local function file_row(path)
-            return "  `" .. path .. "`"
-        end
-
-        --- A completed tool call `t1` followed by prose, so content placed
-        --- under the call has content below it.
-        local function call_then_prose()
-            local block = make_tool_call_block("t1", "completed")
-            block.description = "list the directory"
-            writer:write_tool_call_block(block)
-            writer:write_message_chunk(make_message_update("after the call\n"))
-        end
-
-        --- The lines from the tool call's footer to the end of the buffer.
-        --- @return string[]
-        local function lines_after_footer()
-            local lines = buffer_lines()
-            for i, line in ipairs(lines) do
-                if line:find("completed", 1, true) then
-                    return vim.list_slice(lines, i + 1)
-                end
-            end
-            error("no footer")
-        end
-
-        it("writes a guarded path under the read glyph", function()
-            writer:write_loaded_file({ path = "/repo/a `b`.md" })
-
-            assert.same({ "  ``/repo/a `b`.md``", "" }, buffer_lines())
-            assert.same({ { 0, Glyphs.KIND.read .. " " } }, rail())
-        end)
-
-        it("keeps two rows under one call contiguous and in order", function()
-            call_then_prose()
-
-            writer:write_loaded_file({ path = "/r/a.md", tool_call_id = "t1" })
-            writer:write_loaded_file({ path = "/r/b.md", tool_call_id = "t1" })
-
-            assert.same({
-                file_row("/r/a.md"),
-                file_row("/r/b.md"),
-                "",
-                "###",
-                "",
-                "after the call",
-                "",
-            }, lines_after_footer())
-            assert_one_sign_per_row()
-        end)
-
-        it("keeps write order across rows and hook regions", function()
-            call_then_prose()
-
-            writer:write_loaded_file({ path = "/r/a.md", tool_call_id = "t1" })
-            writer:write_hook_block({
-                body = { "injected", "context" },
-                title = "`guard.sh`",
-                tool_call_id = "t1",
+    describe("reset", function()
+        it("forgets the row group the buffer ends with", function()
+            writer:write_system_message({
+                text = "",
+                update = true,
+                tools_added = { "read" },
+                tools_removed = {},
             })
-            writer:write_loaded_file({ path = "/r/b.md", tool_call_id = "t1" })
-
-            assert.same({
-                file_row("/r/a.md"),
-                "",
-                "```markdown-fold",
-                "`guard.sh`",
-                "injected",
-                "context",
-                "```",
-                "",
-                file_row("/r/b.md"),
-                "",
-                "###",
-                "",
-                "after the call",
-                "",
-            }, lines_after_footer())
-        end)
-
-        it("places a prompt's row after it, before the reply", function()
-            writer:write_user_prompt("go")
-            writer:write_message_chunk(make_message_update("the reply\n"))
-
-            writer:write_loaded_file({ path = "/r/a.md", after_prompt = true })
-
-            assert.same({
-                "## go",
-                "",
-                file_row("/r/a.md"),
-                "",
-                "the reply",
-                "",
-            }, buffer_lines())
-        end)
-
-        it(
-            "keeps a prompt's rows above a reply written between them",
-            function()
-                writer:write_user_prompt("go")
-                writer:write_loaded_file({
-                    path = "/r/a.md",
-                    after_prompt = true,
-                })
-                writer:write_message_chunk(make_message_update("the reply\n"))
-
-                writer:write_loaded_file({
-                    path = "/r/b.md",
-                    after_prompt = true,
-                })
-
-                assert.same({
-                    "## go",
-                    "",
-                    file_row("/r/a.md"),
-                    file_row("/r/b.md"),
-                    "",
-                    "the reply",
-                    "",
-                }, buffer_lines())
-            end
-        )
-
-        it("places a prompt's hook block after it, then its rows", function()
-            writer:write_user_prompt("go")
-            writer:write_message_chunk(make_message_update("the reply\n"))
-
-            writer:write_hook_block({
-                body = { "remember", "this" },
-                title = "UserPromptSubmit",
-                after_prompt = true,
-            })
-            writer:write_loaded_file({ path = "/r/a.md", after_prompt = true })
-
-            assert.same({
-                "## go",
-                "",
-                "```markdown-fold",
-                "UserPromptSubmit",
-                "remember",
-                "this",
-                "```",
-                "",
-                file_row("/r/a.md"),
-                "",
-                "the reply",
-                "",
-            }, buffer_lines())
-            assert_one_sign_per_row()
-        end)
-
-        it(
-            "keeps a prompt's reply whole when it streams across a row",
-            function()
-                writer:write_user_prompt("go")
-                writer:write_message_chunk(
-                    make_message_update("first para\n\nsec")
-                )
-
-                writer:write_loaded_file({
-                    path = "/r/a.md",
-                    after_prompt = true,
-                })
-                writer:write_message_chunk(make_message_update("ond para\n"))
-                writer:finalize_turn()
-
-                assert.same({
-                    "## go",
-                    "",
-                    file_row("/r/a.md"),
-                    "",
-                    "first para",
-                    "",
-                    "second para",
-                    "",
-                }, buffer_lines())
-                assert_one_sign_per_row()
-            end
-        )
-
-        it("keeps a call's prose whole when it streams across a row", function()
-            local block = make_tool_call_block("t1", "completed")
-            block.description = "list the directory"
-            writer:write_tool_call_block(block)
-            writer:write_message_chunk(make_message_update("first para\n\nsec"))
-
-            writer:write_loaded_file({ path = "/r/a.md", tool_call_id = "t1" })
-            writer:write_message_chunk(make_message_update("ond para\n"))
-            writer:finalize_turn()
-
-            assert.same({
-                file_row("/r/a.md"),
-                "",
-                "###",
-                "",
-                "first para",
-                "",
-                "second para",
-                "",
-            }, lines_after_footer())
-            assert_one_sign_per_row()
-        end)
-
-        it("opens no section under a prompt", function()
-            writer:write_user_prompt("go")
-
-            writer:write_loaded_file({
-                path = "/r/a.md",
-                after_prompt = true,
-                after_compaction = false,
-            })
-
-            assert.is_false(vim.tbl_contains(buffer_lines(), "###"))
-        end)
-
-        it("anchors to the last prompt only", function()
-            writer:write_user_prompt("first")
-            writer:write_user_prompt("second")
-
-            writer:write_loaded_file({ path = "/r/a.md", after_prompt = true })
-
-            local lines = buffer_lines()
-            assert.equal(file_row("/r/a.md"), lines[#lines - 1])
-        end)
-
-        it("places a compaction's files after its block", function()
-            local compaction = make_tool_call_block("c-1", "completed")
-            compaction.description = "compact"
-            compaction.is_compaction = true
-            writer:write_tool_call_block(compaction)
-            writer:write_message_chunk(make_message_update("resumed\n"))
-
-            writer:write_loaded_file({
-                path = "/r/a.lua",
-                after_compaction = true,
-            })
-
-            assert.same({
-                file_row("/r/a.lua"),
-                "",
-                "###",
-                "",
-                "resumed",
-                "",
-            }, lines_after_footer())
-        end)
-
-        it("appends a row whose anchor is not in the buffer", function()
-            call_then_prose()
-
-            writer:write_loaded_file({ path = "/r/a.md", tool_call_id = "t9" })
-            writer:write_loaded_file({ path = "/r/b.md" })
-
-            local lines = buffer_lines()
-            assert.same({
-                "after the call",
-                "",
-                file_row("/r/a.md"),
-                file_row("/r/b.md"),
-                "",
-            }, vim.list_slice(lines, #lines - 4))
-        end)
-
-        it("starts a new end group once something follows the last", function()
-            writer:write_loaded_file({ path = "/r/a.md" })
-            writer:write_message_chunk(make_message_update("between\n\n"))
-            writer:finalize_turn()
-
-            writer:write_loaded_file({ path = "/r/b.md" })
-
-            local lines = buffer_lines()
-            assert.equal(file_row("/r/b.md"), lines[#lines - 1])
-            assert.is_true(vim.tbl_contains(lines, "between"))
-        end)
-
-        it("leaves the call's section break to the prose after it", function()
-            local block = make_tool_call_block("t1", "completed")
-            block.description = "list the directory"
-            writer:write_tool_call_block(block)
-
-            writer:write_loaded_file({ path = "/r/a.md", tool_call_id = "t1" })
-            writer:write_message_chunk(make_message_update("after the call\n"))
-
-            assert.same({
-                file_row("/r/a.md"),
-                "",
-                "###",
-                "",
-                "after the call",
-                "",
-            }, lines_after_footer())
-        end)
-
-        it("leaves the section break pending for an unanchored row", function()
-            local block = make_tool_call_block("t1", "completed")
-            block.description = "list the directory"
-            writer:write_tool_call_block(block)
-
-            writer:write_loaded_file({ path = "/r/a.md" })
-            assert.same({ "", file_row("/r/a.md"), "" }, lines_after_footer())
-
-            writer:write_message_chunk(make_message_update("after the call\n"))
-            assert.same({
-                "",
-                file_row("/r/a.md"),
-                "",
-                "###",
-                "",
-                "after the call",
-                "",
-            }, lines_after_footer())
-        end)
-
-        it("opens the section break for a region after end rows", function()
-            local block = make_tool_call_block("t1", "completed")
-            block.description = "list the directory"
-            writer:write_tool_call_block(block)
-
-            writer:write_loaded_file({ path = "/r/a.md" })
-            writer:write_hook_block({
-                body = { "injected", "context" },
-                title = "`guard.sh`",
-            })
-
-            assert.same({
-                "",
-                file_row("/r/a.md"),
-                "",
-                "###",
-                "",
-                "```markdown-fold",
-                "`guard.sh`",
-                "injected",
-                "context",
-                "```",
-                "",
-            }, lines_after_footer())
-        end)
-
-        describe("write_hook_row", function()
-            local TEXT = "`/hooks/guard.sh` · 30 ms"
-
-            --- Rows dimmed as `AgenticDimmedBlock`, 0-indexed.
-            --- @return integer[]
-            local function dimmed_rows()
-                local rows = {}
-                for _, mark in
-                    ipairs(
-                        vim.api.nvim_buf_get_extmarks(
-                            bufnr,
-                            Renderer.NS_DECORATIONS,
-                            0,
-                            -1,
-                            { details = true }
-                        )
-                    )
-                do
-                    if mark[4].hl_group == "AgenticDimmedBlock" then
-                        for row = mark[2], mark[4].end_row - 1 do
-                            table.insert(rows, row)
-                        end
-                    end
-                end
-                return rows
-            end
-
-            it("writes a dimmed row under the hook glyph", function()
-                writer:write_hook_row({ text = TEXT })
-
-                assert.same({ "  " .. TEXT, "" }, buffer_lines())
-                assert.same({ { 0, Glyphs.HOOK .. " " } }, rail())
-                assert.same({ 0 }, dimmed_rows())
-            end)
-
-            it("signs a failed row with the failed hook glyph", function()
-                writer:write_hook_row({ text = TEXT, failed = true })
-
-                assert.same({ { 0, Glyphs.HOOK_FAILED .. " " } }, rail())
-                assert.same({ 0 }, dimmed_rows())
-            end)
-
-            it("keeps a row wider than the wrap width whole", function()
-                Config.windows.wrap_width = 20
-                writer:write_hook_row({ text = TEXT })
-
-                assert.equal("  " .. TEXT, buffer_lines()[1])
-            end)
-
-            it("keeps two rows under one call contiguous", function()
-                call_then_prose()
-
-                writer:write_hook_row({ text = "`a.sh`", tool_call_id = "t1" })
-                writer:write_hook_row({ text = "`b.sh`", tool_call_id = "t1" })
-
-                assert.same({
-                    "  `a.sh`",
-                    "  `b.sh`",
-                    "",
-                    "###",
-                    "",
-                    "after the call",
-                    "",
-                }, lines_after_footer())
-                local first = vim.fn.index(buffer_lines(), "  `a.sh`")
-                assert.same({ first, first + 1 }, dimmed_rows())
-                assert_one_sign_per_row()
-            end)
-
-            it("keeps two unanchored rows after a call contiguous", function()
-                local block = make_tool_call_block("t1", "completed")
-                block.description = "list the directory"
-                writer:write_tool_call_block(block)
-
-                writer:write_hook_row({ text = "`a.sh`" })
-                writer:write_hook_row({ text = "`b.sh`" })
-
-                assert.same(
-                    { "", "  `a.sh`", "  `b.sh`", "" },
-                    lines_after_footer()
-                )
-            end)
-
-            it("joins a loaded-file row group at the end", function()
-                writer:write_loaded_file({ path = "/r/a.md" })
-                writer:write_hook_row({ text = TEXT })
-                writer:write_loaded_file({ path = "/r/b.md" })
-
-                assert.same({
-                    file_row("/r/a.md"),
-                    "  " .. TEXT,
-                    file_row("/r/b.md"),
-                    "",
-                }, buffer_lines())
-                assert.same({ 1 }, dimmed_rows())
-                assert_one_sign_per_row()
-            end)
-        end)
-
-        it("forgets the anchors on reset", function()
-            writer:write_user_prompt("go")
             writer:reset()
 
-            assert.is_nil(writer._prompt_anchor)
             assert.is_nil(writer._end_rows)
         end)
     end)
@@ -4459,85 +3671,6 @@ describe("agentic.ui.MessageWriter", function()
             assert.is_nil(row_of("a"))
         end)
 
-        it("keeps a row joined under the block across a re-render", function()
-            local ns_anchors = vim.api.nvim_create_namespace("agentic_anchors")
-            local text = "`/hooks/guard.sh` · 30 ms"
-            writer:write_hook_row({ text = text, tool_call_id = "bg" })
-
-            --- Every mark on the hook row, by namespace, as
-            --- `{ namespace = { "sign:<text>" | "hl:<group>" | "mark" } }`.
-            --- @return table<integer, string[]> marks
-            --- @return integer row 0-indexed
-            local function marks_on_row()
-                local row = (row_of("  " .. text) or 0) - 1
-                assert.truthy(row >= 0)
-                local out = {}
-                for _, ns in ipairs({
-                    Renderer.NS_DECORATIONS,
-                    Renderer.NS_STATUS,
-                    Renderer.NS_DIFF_HIGHLIGHTS,
-                    ns_anchors,
-                }) do
-                    local found = {}
-                    for _, mark in
-                        ipairs(
-                            vim.api.nvim_buf_get_extmarks(
-                                bufnr,
-                                ns,
-                                { row, 0 },
-                                { row, -1 },
-                                { details = true }
-                            )
-                        )
-                    do
-                        local details = mark[4] or {}
-                        local sign, hl = details.sign_text, details.hl_group
-                        table.insert(
-                            found,
-                            sign and "sign:" .. sign
-                                or hl and "hl:" .. hl
-                                or "mark"
-                        )
-                    end
-                    table.sort(found)
-                    out[ns] = found
-                end
-                return out, row
-            end
-
-            local before, row_before = marks_on_row()
-
-            writer:set_output_tail("bg", { "a", "b", "c" }, true)
-
-            local after, row_after = marks_on_row()
-            assert.same({
-                [Renderer.NS_DECORATIONS] = {
-                    "hl:AgenticDimmedBlock",
-                    "sign:" .. Glyphs.HOOK .. " ",
-                },
-                [Renderer.NS_STATUS] = {},
-                [Renderer.NS_DIFF_HIGHLIGHTS] = {},
-                [ns_anchors] = { "mark" },
-            }, before)
-            assert.same(before, after)
-            assert.truthy(row_after > row_before)
-            assert.truthy(
-                vim.api
-                    .nvim_buf_get_lines(bufnr, row_after - 1, row_after, false)[1]
-                    :find("background", 1, true)
-            )
-            assert.equal(
-                row_after,
-                vim.api.nvim_buf_get_extmark_by_id(
-                    bufnr,
-                    ns_anchors,
-                    writer.tool_call_blocks["bg"].placed.mark_id,
-                    {}
-                )[1]
-            )
-            assert_one_sign_per_row()
-        end)
-
         it(
             "reads stopped once another call stopped it, also while live",
             function()
@@ -5536,20 +4669,6 @@ describe("agentic.ui.MessageWriter", function()
             assert.same({ 1 }, error_body_rows())
         end)
 
-        it("joins after a row is placed above the error", function()
-            writer:write_user_prompt("ask")
-            writer:write_error_message(ERROR)
-            writer:write_loaded_file({ path = "/r/a.md", after_prompt = true })
-            writer:write_error_action(ACTION)
-
-            local lines = buffer_lines()
-            assert.same(
-                { "## Error", "out of credit", ACTION, "" },
-                vim.list_slice(lines, #lines - 3)
-            )
-            assert.same({ { #lines - 2, #lines - 1 } }, dim_ranges())
-        end)
-
         it("flushes buffered thinking above a standalone action", function()
             writer:write_thought_chunk(make_thought_update("a\nb"))
             writer:write_error_action(ACTION)
@@ -5741,8 +4860,8 @@ describe("agentic.ui.MessageWriter", function()
                 thinking = function()
                     writer:write_thought_chunk(make_thought_update("a\nb"))
                 end,
-                hook = function()
-                    writer:write_hook_block({ body = { "a", "b" } })
+                folded_row = function()
+                    writer:write_folded_row("t", { "a", "b" }, "x")
                 end,
                 notice = function()
                     writer:write_notice({
@@ -5813,8 +4932,13 @@ describe("agentic.ui.MessageWriter", function()
                 thinking = function()
                     writer:write_thought_chunk(make_thought_update("a\nb"))
                 end,
-                hook_row = function()
-                    writer:write_hook_row({ text = "ran" })
+                tools_row = function()
+                    writer:write_system_message({
+                        text = "",
+                        update = true,
+                        tools_added = { "read" },
+                        tools_removed = {},
+                    })
                 end,
                 nothing = function() end,
             }
@@ -5828,40 +4952,6 @@ describe("agentic.ui.MessageWriter", function()
 
                 assert_one_blank_above(row_of("## next") --[[@as integer]])
             end
-        end)
-
-        it("keeps the usage note on the last row", function()
-            local NS_TURN_USAGE =
-                vim.api.nvim_create_namespace("agentic_turn_usage")
-            writer:write_user_prompt("ask")
-            writer:write_tool_call_block(
-                make_tool_call_block("t1", "completed")
-            )
-            prose("Done.")
-            writer:finalize_turn()
-            writer:set_turn_usage({ inputTokens = 1, outputTokens = 1 })
-
-            local function assert_note_last()
-                local lines = buffer_lines()
-                local marks = vim.api.nvim_buf_get_extmarks(
-                    bufnr,
-                    NS_TURN_USAGE,
-                    0,
-                    -1,
-                    {}
-                )
-                assert.equal(1, #marks)
-                assert.equal(#lines - 1, marks[1][2])
-                assert.same({ "Done.", "" }, vim.list_slice(lines, #lines - 1))
-            end
-
-            assert_note_last()
-            writer:write_hook_block({ tool_call_id = "t1", body = { "a", "b" } })
-            assert_note_last()
-            writer:write_hook_row({ tool_call_id = "t1", text = "ran" })
-            assert_note_last()
-            writer:write_loaded_file({ path = "/r/a.md", after_prompt = true })
-            assert_note_last()
         end)
 
         it("ends the prose run at an error action", function()
@@ -6758,62 +5848,6 @@ describe("agentic.ui.MessageWriter", function()
                         exec_fence + 1,
                         vim.fn.foldclosed(exec_fence + 1)
                     )
-                end
-            )
-        end
-
-        --- 1-indexed first body row of the hook block titled `title`.
-        --- @param title string
-        --- @return integer
-        local function hook_body_row(title)
-            local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-            for i, line in ipairs(lines) do
-                if line == title then
-                    return i
-                end
-            end
-            error("no hook block titled " .. title)
-        end
-
-        for _, anchored in ipairs({ false, true }) do
-            it(
-                "opens a failed hook block after a closed one"
-                    .. (anchored and ", under its call" or ""),
-                function()
-                    local id = anchored and "anchor" or nil
-                    if anchored then
-                        writer:write_tool_call_block({
-                            tool_call_id = "anchor",
-                            status = "completed",
-                            kind = "execute",
-                            argument = "ls",
-                            shell_facts = {
-                                read_only = true,
-                                leaves = {},
-                                effects = {},
-                            },
-                            body = { "out" },
-                        })
-                    end
-                    writer:write_hook_block({
-                        body = { "one", "two", "three" },
-                        title = "ok.sh",
-                        tool_call_id = id,
-                    })
-                    -- Closed before the failed block's fold exists, which is
-                    -- what lets the new fold inherit the closed state.
-                    deferred.drain()
-                    writer:write_hook_block({
-                        body = { "exited 127", "not found", "at line 3" },
-                        title = "bad.sh",
-                        tool_call_id = id,
-                        failed = true,
-                    })
-                    deferred.drain()
-
-                    local ok_row = hook_body_row("ok.sh")
-                    assert.equal(ok_row, vim.fn.foldclosed(ok_row))
-                    assert.equal(-1, vim.fn.foldclosed(hook_body_row("bad.sh")))
                 end
             )
         end
@@ -7756,21 +6790,6 @@ describe("agentic.ui.MessageWriter", function()
             assert.same({ before[1], { 4, 5 } }, dim_ranges())
         end)
 
-        it("keeps the prompt anchor on the prompt", function()
-            local payload = {}
-            writer:write_user_prompt("one", nil, nil, payload)
-            writer:write_fork_link(
-                link("sid-x"),
-                writer:prompt_mark_of(payload)
-            )
-            writer:write_loaded_file({ path = "/tmp/f", after_prompt = true })
-
-            local lines = buffer_lines()
-            assert.equal("## one", lines[4])
-            assert.equal("", lines[5])
-            assert.truthy(lines[6]:find("/tmp/f", 1, true))
-        end)
-
         it("leaves a prose run below unbroken and the turn open", function()
             local payload = {}
             writer:write_user_prompt("one", nil, nil, payload)
@@ -7918,15 +6937,12 @@ describe("agentic.ui.MessageWriter wrapped table rows", function()
         assert.same({ 5, 6, 7 }, underlined_rows())
     end)
 
-    it("underlines a table in a hook block's body", function()
-        writer:write_hook_block({
-            body = vim.deepcopy(TABLE),
-            title = "`guard.sh`",
-        })
+    it("underlines a table in a folded row's body", function()
+        writer:write_folded_row("`guard.sh`", vim.deepcopy(TABLE), "x")
         -- One row below a thought run's: the title leads the body.
         assert.same({ 6, 7, 8 }, underlined_rows())
         assert.equal(
-            Glyphs.HOOK .. " ",
+            "x ",
             vim.api.nvim_buf_get_extmarks(
                 bufnr,
                 require("agentic.ui.tool_call_renderer").NS_DECORATIONS,
@@ -7950,35 +6966,6 @@ describe("agentic.ui.MessageWriter wrapped table rows", function()
             mid_turn = true,
         })
         assert.same({ 6, 7, 8 }, underlined_rows())
-    end)
-
-    it("underlines a table in a hook block placed under its call", function()
-        local schedule_stub = spy.stub(vim, "schedule")
-        MiniTest.finally(function()
-            schedule_stub:revert()
-        end)
-        writer:write_tool_call_block({
-            tool_call_id = "t1",
-            status = "completed",
-            kind = "execute",
-            argument = "ls",
-            shell_facts = { read_only = true, leaves = {}, effects = {} },
-            body = { "output" },
-        })
-        writer:write_message_chunk(update("after the call"))
-        writer:write_hook_block({
-            body = vim.deepcopy(TABLE),
-            title = "`guard.sh`",
-            tool_call_id = "t1",
-        })
-
-        local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-        local i_five = vim.iter(ipairs(lines)):find(function(_, line)
-            return line == "|      | five six    |"
-        end)
-        assert.is_true(i_five < #lines - 1)
-        assert.equal("after the call", lines[#lines])
-        assert.same({ i_five - 1, i_five, i_five + 1 }, underlined_rows())
     end)
 
     it("underlines a table in a fetch body", function()

@@ -22,7 +22,6 @@ local FileSystem = require("agentic.utils.file_system")
 local FileTail = require("agentic.utils.file_tail")
 local Glyphs = require("agentic.glyphs")
 local InfoPanel = require("agentic.ui.info_panel")
-local Json = require("agentic.utils.json")
 local Logger = require("agentic.utils.logger")
 local MessageWriter = require("agentic.ui.message_writer")
 local PermissionOptions = require("agentic.permission_options")
@@ -33,7 +32,6 @@ local Recovery = require("agentic.session_recovery")
 local RunClocks = require("agentic.ui.run_clocks")
 local SessionRegistry = require("agentic.session_registry")
 local SessionResume = require("agentic.session_resume")
-local SideRecords = require("agentic.ui.side_records")
 local SlashCommands = require("agentic.slash_commands")
 local States = require("agentic.states")
 local WidgetLayout = require("agentic.ui.widget_layout")
@@ -82,7 +80,6 @@ end
 --- @field history agentic.ui.ChatHistory The conversation the fork starts with
 --- @field before? agentic.ui.ChatHistory.UserMessage The source's prompt the fork leaves out, above which the source gets its link
 --- @field model? string
---- @field mode? string
 
 --- How to create a session.
 --- @class agentic.SessionManager.Opts
@@ -112,7 +109,7 @@ end
 --- @field tail_lines agentic.ui.TailLines `main_view.tail_lines`
 --- @field _run_clocks? agentic.ui.RunClocks How long each live tool call runs. Nil when `tool_call_display.elapsed_threshold_ms` is false
 --- @field _output_tails table<string, agentic.utils.FileTail> toolCallId -> tail of the output file of a command still running
---- @field _held_tool_call_updates table<string, agentic.ui.MessageWriter.ToolCallBase> toolCallId -> fields a side record gave a call the chat does not show yet. Dropped at the turn's end
+--- @field _held_tool_call_updates table<string, agentic.ui.MessageWriter.ToolCallBase> toolCallId -> fields given to a call the chat does not show yet. Dropped at the turn's end
 --- @field file_list agentic.ui.FileList
 --- @field file_activity agentic.ui.FileActivity
 --- @field code_selection agentic.ui.CodeSelection
@@ -121,7 +118,6 @@ end
 --- @field todo_list agentic.ui.TodoList
 --- @field agents_panel agentic.ui.AgentsPanel
 --- @field chat_history agentic.ui.ChatHistory
---- @field _thought_response_id? string `messageId` of the main agent's last thought chunk
 --- @field _compacting? boolean True while the foreground work is a manual compaction
 --- @field _history_to_send? agentic.ui.ChatHistory History whose messages to prepend on next prompt submit, as a text transcript (the history prefix)
 --- @field _session_epoch integer Monotonic counter incremented on each new_session/load; guards stale create_session callbacks
@@ -473,8 +469,6 @@ function SessionManager:new(create_opts)
         _loading = false,
         _cwd = FileSystem.canonical_path(create_opts.cwd or vim.fn.getcwd()),
         destroyed = false,
-        --- @type string|nil Absolute path of the most recently edited .md file (plan candidate)
-        _last_edited_md = nil,
         _foreground = "idle",
         _untaken = {},
         _commands_pending = 0,
@@ -562,9 +556,7 @@ function SessionManager:new(create_opts)
     self.permission_manager =
         PermissionManager:new(self.message_writer, self._permission_owner)
 
-    self.config_options = AgentConfigOptions:new(function(mode_id, opts)
-        self:_handle_mode_change(mode_id, opts)
-    end, function(model_id, opts)
+    self.config_options = AgentConfigOptions:new(function(model_id, opts)
         self:_handle_model_change(model_id, opts)
     end, function(value, opts)
         self:_handle_thought_level_change(value, opts)
@@ -1079,20 +1071,6 @@ function SessionManager:_on_agent_chunk(chunk, role)
         end
         chunk = filtered
     end
-    -- Records already recorded go above a new response, so a reply to
-    -- Stop hook feedback reads under that feedback. Work no prompt
-    -- started, such as a turn an agent note started, can open with
-    -- thinking, which marks no response start; such work has no prompt
-    -- taken in.
-    local starts_thinking = false
-    if not is_message then
-        local message_id = Json.present(chunk.messageId)
-        starts_thinking = message_id ~= self._thought_response_id
-        self._thought_response_id = message_id
-    end
-    if starts_response or (starts_thinking and #self._taken == 0) then
-        self:_drain_side_records()
-    end
     if is_message then
         view.writer:write_message_chunk(
             chunk,
@@ -1481,13 +1459,6 @@ end
 --- @param tool_call agentic.ui.MessageWriter.ToolCallBlock
 function SessionManager:_on_tool_call(tool_call)
     local id = tool_call.tool_call_id
-    if not self:_turn_open() then
-        -- Records already recorded go above a turn no prompt started, which
-        -- can open with a tool call. Drain before taking the held fields:
-        -- the drain can add to them.
-        self:_drain_side_records()
-    end
-
     local held = self._held_tool_call_updates[id]
     if held then
         self._held_tool_call_updates[id] = nil
@@ -1501,11 +1472,6 @@ function SessionManager:_on_tool_call(tool_call)
     self:_history_changed(self.chat_history)
 
     self:_record_file_op(tool_call.tool_call_id)
-
-    -- A call can be first reported already ended; see `_on_tool_call_update`.
-    if has_ended(tool_call.status) then
-        self:_drain_side_records()
-    end
 end
 
 --- Show what decided the permission of one of this session's tool calls,
@@ -1521,7 +1487,7 @@ function SessionManager:_on_permission_decided(decision)
         causes = decision.causes,
         shell_facts = decision.shell,
     }
-    self:_apply_side_tool_call(
+    self:_apply_tool_call_fields(
         fields --[[@as agentic.ui.MessageWriter.ToolCallBase]]
     )
 end
@@ -1645,12 +1611,10 @@ end
 function SessionManager:_info_snapshot()
     local options = self.config_options
     local model_id = options:current_model_id()
-    local mode_id = options:current_mode_id()
     --- @type agentic.ui.InfoPanel.Snapshot
     local snap = {
         provider = self.agent.provider_config.name,
         model = model_id and (options:model_display(model_id)),
-        mode = mode_id and options:get_mode_name(mode_id),
         thought_level = options:current_thought_level_label(),
         name = self._name,
         auth = self.agent.auth_status,
@@ -1744,61 +1708,15 @@ function SessionManager:toggle_agents()
     end)
 end
 
-local PLAN_IMPLEMENT_ID = "__plan_implement__"
-
 --- Queue a permission request with the permission manager. When the request
 --- waits for the user (not auto-approved), signal attention and fire the
 --- `on_permission_request` hook.
---- For a tool call marked `exits_plan`, injects a "Clear context & implement plan"
---- option that accepts the plan, cancels the session, and starts a fresh
---- session with the plan file as the initial prompt.
 --- @param request agentic.RequestPermission
 --- @param callback fun(option_id: string|nil)
 function SessionManager:_on_request_permission(request, callback)
     local tool_call_id = request.toolCall.toolCallId
-    local tracker = self.message_writer.tool_call_blocks[tool_call_id]
-    if tracker and tracker.exits_plan then
-        -- Sorts first (priority 0 in PermissionManager).
-        table.insert(request.options, {
-            kind = "plan_implement",
-            name = "Clear context & implement plan",
-            optionId = PLAN_IMPLEMENT_ID,
-        })
-    end
 
     local function wrapped_callback(option_id)
-        -- Handle the custom plan-implement option: accept the plan with
-        -- the provider, then cancel and start a fresh implementation session.
-        if option_id == PLAN_IMPLEMENT_ID then
-            local accept_id
-            for _, opt in ipairs(request.options) do
-                if ToolKind.normalise(opt.kind) == "allow_once" then
-                    accept_id = opt.optionId
-                    break
-                end
-            end
-            callback(accept_id)
-
-            -- Before `new_session`, whose cancel clears `_last_edited_md`
-            local plan_path = self.agent:plan_file(request)
-                or self._last_edited_md
-
-            -- Defer to avoid re-entrancy with PermissionManager cleanup
-            vim.schedule(function()
-                self:new_session({
-                    keep_cwd = true,
-                    on_created = function()
-                        if plan_path then
-                            self:_handle_input_submit(
-                                "Initiate work on plan: " .. plan_path
-                            )
-                        end
-                    end,
-                })
-            end)
-            return
-        end
-
         -- The tool runs from the answer on.
         local kind = PermissionOptions.option_kind(request.options, option_id)
         if
@@ -1847,38 +1765,10 @@ function SessionManager:_on_request_permission(request, callback)
     end
 end
 
---- Handle the side records recorded since the last drain, in order: add tool
---- call fields to their calls, and write the other records to the chat
---- buffer, kept in the history as one message.
-function SessionManager:_drain_side_records()
-    if self.destroyed or not self.session_id then
-        return
-    end
-    --- @type agentic.SideRecord[]
-    local placed = {}
-    for _, side in ipairs(self.agent:drain_side_records(self.session_id)) do
-        if side.kind == "tool_call" then
-            self:_apply_side_tool_call(side.tool_call)
-        else
-            table.insert(placed, side)
-        end
-    end
-    if #placed == 0 then
-        return
-    end
-    SideRecords.write(self.message_writer, placed)
-    self.chat_history:add_message({
-        type = "side_records",
-        records = placed,
-    })
-    self:_history_changed(self.chat_history)
-end
-
---- Add fields a side record or a permission decision gave a tool call to its
---- block and its history record, or hold them until the call is reported: a
---- provider can record a call before reporting it.
+--- Add `update` to the block and history record of its tool call. Before
+--- the call is reported, hold `update` for the call's first report instead.
 --- @param update agentic.ui.MessageWriter.ToolCallBase
-function SessionManager:_apply_side_tool_call(update)
+function SessionManager:_apply_tool_call_fields(update)
     local id = update.tool_call_id
     local writer = self.message_writer
     if not writer.tool_call_blocks[id] then
@@ -1908,21 +1798,13 @@ function SessionManager:_end_open_tool_calls(word)
     )
 end
 
---- Close out a turn dispatched to the agent: end it in the chat buffer, stamp
---- its usage footer, then write the side records it produced. The single
---- chokepoint for those three — client-side notices end their own turn through
---- `MessageWriter:write_notice`, having dispatched nothing.
+--- Close out a turn dispatched to the agent: end it in the chat buffer and
+--- stamp its usage footer.
 --- @param usage { inputTokens?: number, outputTokens?: number }|nil
 function SessionManager:_finalize_turn(usage)
     self.message_writer:finalize_turn()
     self.message_writer:set_turn_usage(usage, self._model_note)
     self._model_note = nil
-    -- Last of the three: a region appended before the footer would move the row
-    -- the footer is stamped on, and this drain still appends the remaining
-    -- records that have no anchor in the buffer. Where an appended region falls
-    -- relative to the prose run does not matter; `_append_collapsed_region`
-    -- brackets the run it ends.
-    self:_drain_side_records()
     -- A call not reported by the turn's end never will be.
     self._held_tool_call_updates = {}
 end
@@ -1965,25 +1847,6 @@ function SessionManager:_on_tool_call_update(tool_call_update)
                 end)
             end
         end
-
-        -- Track the most recently edited/written .md file as plan candidate.
-        -- The last .md mutation before a Plan→Normal switch is the plan file.
-        -- Use tracker.argument (accumulated from all updates) — the completed
-        -- update itself rarely carries the argument field.
-        if
-            mutates_file
-            and tracker.argument
-            and tracker.argument:match("%.md$")
-        then
-            self._last_edited_md = tracker.argument
-        end
-    end
-
-    -- Look for records as soon as the call they fired on ends, rather than
-    -- waiting for the turn-end drain — where they land is settled by the
-    -- anchor each record carries, not by when the drain runs.
-    if has_ended(tool_call_update.status) then
-        self:_drain_side_records()
     end
 
     self:_sync_output_tail(id)
@@ -2069,20 +1932,6 @@ function SessionManager:_stop_output_tails(final)
     end
 end
 
---- Send the newly selected mode to the agent and handle the response
---- @param mode_id string
---- @param opts agentic.AgentConfigOptions.ChangeOpts|nil `as_notice` is
----   set by the mode picker. Without it the change is silent, since the
----   configured `default_mode` at session start arrives through this same
----   callback and is not a user switch.
-function SessionManager:_handle_mode_change(mode_id, opts)
-    self:_set_session_option("mode", mode_id, function()
-        if opts and opts.as_notice then
-            self:_notice_mode_switched(mode_id)
-        end
-    end)
-end
-
 --- Send the newly selected model to the agent
 --- @param model_id string
 --- @param opts agentic.AgentConfigOptions.ChangeOpts|nil `as_notice` renders the announce as
@@ -2111,10 +1960,10 @@ function SessionManager:_handle_thought_level_change(value, opts)
     end)
 end
 
---- Set the session's mode, model or thought level on the provider. On
+--- Set the session's model or thought level on the provider. On
 --- success, apply the config options the provider returns, then call
 --- `on_set`. On failure, notify. A no-op without a session.
---- @param category "mode"|"model"|"thought_level"
+--- @param category "model"|"thought_level"
 --- @param value_id string
 --- @param on_set fun()
 function SessionManager:_set_session_option(category, value_id, on_set)
@@ -2254,27 +2103,6 @@ function SessionManager:_notice_model_switched(model_id)
     self.message_writer:write_notice({
         glyph = Glyphs.COMMAND.model,
         title = options:model_title(name, model_id),
-        body = body,
-        mid_turn = self:_turn_open(),
-    })
-end
-
---- Announce a mode the user just switched to, as a command notice. Signed
---- with the `switch_mode` tool glyph: the agent leaving plan mode is the same
---- act, and the sign colour already tells whose row it is.
---- @param mode_id string
-function SessionManager:_notice_mode_switched(mode_id)
-    local mode = self.config_options:get_mode(mode_id)
-
-    --- @type string[]|nil
-    local body
-    if mode and mode.description and mode.description ~= "" then
-        body = { mode.description }
-    end
-
-    self.message_writer:write_notice({
-        glyph = Glyphs.KIND.switch_mode,
-        title = mode and mode.name or mode_id,
         body = body,
         mid_turn = self:_turn_open(),
     })
@@ -3060,14 +2888,9 @@ function SessionManager:_send_user_prompt(
     })
 end
 
---- History rows a turn holds that are not the agent's reply: hook records,
---- loaded files and skills.
-local NOT_REPLIES = { side_records = true }
-
 --- Whether the agent's reply to `prompt` is only agent messages whose joined
---- text, trimmed, is part of `text`. Rows in `NOT_REPLIES` are skipped; any
---- other row (a thought, a tool call, a later prompt) fails. False when
---- `prompt` is not in `messages`.
+--- text, trimmed, is part of `text`. Any other row (a thought, a tool call,
+--- a later prompt) fails. False when `prompt` is not in `messages`.
 --- @param messages agentic.ui.ChatHistory.Message[]
 --- @param prompt agentic.ui.ChatHistory.Message
 --- @param text string
@@ -3080,11 +2903,10 @@ local function replied_only_with(messages, prompt, text)
             local reply = vim.trim(table.concat(replies))
             return text:find(reply, 1, true) ~= nil
         end
-        if msg.type == "agent" then
-            table.insert(replies, 1, msg.text)
-        elseif not NOT_REPLIES[msg.type] then
+        if msg.type ~= "agent" then
             return false
         end
+        table.insert(replies, 1, msg.text)
     end
     return false
 end
@@ -3264,9 +3086,6 @@ function SessionManager:_end_turn(state, compaction)
             if reset_epoch then
                 limit:hold(reset_epoch)
             end
-            -- The turn's own records (its UserPromptSubmit hook) belong
-            -- under its prompt, so the cut below takes them with it.
-            self:_drain_side_records()
             -- The limit turned the prompt away when the turn has no reply,
             -- or only the limit's notice as an agent message, as
             -- claude-agent-acp sent it. Truncated before the renewal, so
@@ -3338,8 +3157,8 @@ function SessionManager:_end_turn(state, compaction)
 end
 
 --- Make the just-created agent session `session_id` this session's: take its
---- id, clear the name, give the history its id, announce the change, and apply and show the mode and model options of
---- `response`.
+--- id, clear the name, give the history its id, announce the change, and
+--- apply and show the model and thought level options of `response`.
 --- @param session_id string
 --- @param response table The `create_session` result
 function SessionManager:_adopt_session(session_id, response)
@@ -3361,15 +3180,6 @@ function SessionManager:_session_changed(session_id)
     })
 end
 
---- Switch the session to `mode_id` once, when the provider offers it and it
---- is not the current mode.
---- @param mode_id string|nil
-function SessionManager:_set_initial_mode(mode_id)
-    self.config_options:set_initial_mode(mode_id, function(mode)
-        self:_handle_mode_change(mode)
-    end)
-end
-
 --- Create a new agent session. Without `history`, first cancel the current
 --- session and keep its selected model. With `history`, carry that
 --- conversation into the new session: it becomes the session's history under
@@ -3377,7 +3187,7 @@ end
 --- The agent's session is empty, so that is the only way they reach the
 --- agent. A child agent keeps its cwd, and its model and thinking level go
 --- on the pi command line. The first create answers `Opts.on_ready`.
---- @param opts {history?: agentic.ui.ChatHistory, keep_cwd?: boolean, quiet_welcome?: boolean, on_created?: fun(), mode?: string, name?: string}|nil `keep_cwd` keeps the session's working directory instead of taking the editor cwd. `history` implies it. `mode` is the mode to switch the new session to. `name` names the new session
+--- @param opts {history?: agentic.ui.ChatHistory, keep_cwd?: boolean, quiet_welcome?: boolean, on_created?: fun(), name?: string}|nil `keep_cwd` keeps the session's working directory instead of taking the editor cwd. `history` implies it. `name` names the new session
 function SessionManager:new_session(opts)
     opts = opts or {}
     local history = opts.history
@@ -3472,8 +3282,6 @@ function SessionManager:new_session(opts)
             self.config_options:set_pending_initial_model(preserved_model)
         end
 
-        self:_set_initial_mode(opts.mode)
-
         -- Defer to avoid fast event context issues
         -- For a re-create from history: write welcome first, then replay via on_created
         -- quiet_welcome is used by a session renewal so the chat does not
@@ -3502,7 +3310,7 @@ function SessionManager:new_session(opts)
             if on_created then
                 on_created()
             end
-            -- After the model, the mode and a replayed history are in place.
+            -- After the model and a replayed history are in place.
             if not self.destroyed and epoch == self._session_epoch then
                 self:_on_session_ready()
             end
@@ -3771,7 +3579,6 @@ function SessionManager:_reset_conversation()
     self.session_id = nil
     permissions(self):cancel_requests(self._permission_owner)
     self:_set_available_commands({})
-    self._last_edited_md = nil
     self._held_tool_call_updates = {}
 
     if used then
@@ -3843,7 +3650,7 @@ function SessionManager:add_buffer_diagnostics_to_context(bufnr)
     return self.diagnostics_list:add_many(diagnostics)
 end
 
---- Store the mode and model options of a new-session or load result.
+--- Store the config options of a new-session or load result.
 --- @param response table The RPC result
 function SessionManager:_apply_session_options(response)
     if response.configOptions then
@@ -4128,7 +3935,7 @@ end
 --- is created, replay the messages into the chat and put the session back on
 --- its model. The history is sent with the first prompt.
 --- @param history agentic.ui.ChatHistory
---- @param opts {model?: string, mode?: string, name?: string, quiet_welcome?: boolean, on_created?: fun()}|nil `model` overrides the model saved in `history`. `mode`, `name`, `quiet_welcome` and `on_created` go to `new_session`, with `on_created` run after the replay
+--- @param opts {model?: string, name?: string, quiet_welcome?: boolean, on_created?: fun()}|nil `model` overrides the model saved in `history`. `name`, `quiet_welcome` and `on_created` go to `new_session`, with `on_created` run after the replay
 function SessionManager:replace_with_history(history, opts)
     opts = opts or {}
     local model = opts.model or history.model
@@ -4137,7 +3944,6 @@ function SessionManager:replace_with_history(history, opts)
     self:_install_history(history)
     self:new_session({
         history = history,
-        mode = opts.mode,
         name = opts.name,
         quiet_welcome = opts.quiet_welcome,
         on_created = function()
@@ -4251,7 +4057,6 @@ function SessionManager:fork_at_cursor(mods)
         before = prompt or history:next_prompt(count),
         model = prompt and prompt.model
             or self.config_options:current_model_id(),
-        mode = self.config_options:current_mode_id(),
     }
     if prompt then
         new.widget:panel_buf("input")
@@ -4271,7 +4076,7 @@ function SessionManager:_do_start_fork(fork)
         if fork.model then
             self.config_options:set_pending_initial_model(fork.model)
         end
-        self:new_session({ keep_cwd = true, mode = fork.mode, name = name })
+        self:new_session({ keep_cwd = true, name = name })
         return
     end
 
@@ -4287,7 +4092,6 @@ function SessionManager:_do_start_fork(fork)
 
     self:replace_with_history(history, {
         model = fork.model,
-        mode = fork.mode,
         name = name,
         quiet_welcome = true,
         on_created = function()

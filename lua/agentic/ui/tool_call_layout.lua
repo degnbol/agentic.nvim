@@ -116,10 +116,10 @@ end
 --- file-mutating half has to match `SessionManager`'s own list of them, or the
 --- same path renders guarded under `read` and bare under `delete`.
 ---
---- Prose kinds — an `execute` description, a `switch_mode` label, a `SubAgent`
---- line, a `Skill` name, a `SlashCommand` line (bare, like the user's own
---- `/command` prompt), and the generic title bucket — guard only the words
---- that hold a markdown-special character. That bucket cannot be typed either
+--- Prose kinds — an `execute` description, a `SubAgent` line, a `Skill`
+--- name, a `SlashCommand` line (bare, like the user's own `/command`
+--- prompt), and the generic title bucket — guard only the words that hold a
+--- markdown-special character. That bucket cannot be typed either
 --- way: an adapter's fallback yields `rawInput.command` or `update.title`
 --- under one kind (see `ClaudeAgentACPAdapter:__build_tool_call_update`), so a
 --- bare command still reaches a prose-typed head.
@@ -614,8 +614,8 @@ local function generic_body(call)
     return { section }
 end
 
---- Fetch, WebSearch, SubAgent and mode-switch bodies are informational text
---- the agent wrote to itself, and message bodies are traffic between agents:
+--- Fetch, WebSearch and SubAgent bodies are informational text the agent
+--- wrote to itself, and message bodies are traffic between agents:
 --- folded when multi-line, dimmed as sidecar content.
 --- @type agentic.ui.ToolCallLayout.Builder
 local function sidecar_body(call)
@@ -719,7 +719,6 @@ local BODIES = {
     subagent = sidecar_body,
     sendmessage = sidecar_body,
     subagenthandback = sidecar_body,
-    switch_mode = sidecar_body,
 
     -- The todo window shows the rendered todos, so the raw request folds away.
     todowrite = function(call)

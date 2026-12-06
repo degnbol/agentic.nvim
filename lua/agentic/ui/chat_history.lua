@@ -2,7 +2,6 @@ local CanonicalToolCall = require("agentic.canonical_tool_call")
 local Config = require("agentic.config")
 local Logger = require("agentic.utils.logger")
 local FileSystem = require("agentic.utils.file_system")
-local SideRecords = require("agentic.ui.side_records")
 local TextWrap = require("agentic.utils.text_wrap")
 
 --- @class agentic.ui.ChatHistory.UserMessage
@@ -50,11 +49,6 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- @field state string How the run ended: `completed`, `interrupted`, `failed`, `ended`, `unknown` or a stop reason. Saved by earlier versions as `cancelled` for `interrupted`
 --- @field error? string The provider's error text
 
---- Records a provider wrote outside the event feed.
---- @class agentic.ui.ChatHistory.SideRecordsMessage
---- @field type "side_records"
---- @field records agentic.SideRecord[]
-
 --- A link to the other chat of a fork. The plugin's own: no provider
 --- transcript holds it.
 --- @class agentic.ui.ChatHistory.ForkLink
@@ -84,7 +78,6 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- | agentic.ui.ChatHistory.ToolCall
 --- | agentic.ui.ChatHistory.SessionMessage
 --- | agentic.ui.ChatHistory.SubagentEnd
---- | agentic.ui.ChatHistory.SideRecordsMessage
 --- | agentic.ui.ChatHistory.ForkLink
 --- | agentic.ui.ChatHistory.AgentNoteMessage
 --- | agentic.ui.ChatHistory.SystemMessage
@@ -525,7 +518,6 @@ local TOOL_CALL_FIELDS = {
     "read_range",
     "failure_reason",
     "description",
-    "exits_plan",
     "file_created",
     "hunk_ranges",
     "skill_path",
@@ -716,33 +708,9 @@ function ChatHistory:save(cwd)
     return nil
 end
 
---- Remove from each `side_records` message of `messages` the records of a
---- kind `SideRecords` does not write, such as one a newer build stored.
---- @param messages agentic.ui.ChatHistory.Message[] updated in place
---- @return string[] kinds the removed kinds, sorted
-local function remove_unknown_side_records(messages)
-    --- @type table<string, true>
-    local unknown = {}
-    for _, msg in ipairs(messages) do
-        if msg.type == "side_records" then
-            msg.records = vim.tbl_filter(function(side)
-                if SideRecords.KINDS[side.kind] then
-                    return true
-                end
-                unknown[tostring(side.kind)] = true
-                return false
-            end, msg.records)
-        end
-    end
-    local kinds = vim.tbl_keys(unknown)
-    table.sort(kinds)
-    return kinds
-end
-
---- A history holding the contents of a session file. Side records of a kind
---- this build does not write are dropped with a notification. The
---- `subagents` and `subagent_messages` of files written while subagents
---- were child sessions are ignored.
+--- A history holding the contents of a session file. The `subagents` and
+--- `subagent_messages` of files written while subagents were child sessions
+--- are ignored.
 --- @param data agentic.ui.ChatHistory.StorageData
 --- @param chat_id string The file's name, which the file does not hold
 --- @return agentic.ui.ChatHistory history
@@ -758,13 +726,6 @@ function ChatHistory.from_data(data, chat_id)
         return msg.type ~= "subagent_event"
     end
     instance.messages = vim.tbl_filter(current, data.messages)
-    local unknown_kinds = remove_unknown_side_records(instance.messages)
-    if #unknown_kinds > 0 then
-        Logger.notify(
-            "Agentic: skipped side records of unknown kind: "
-                .. table.concat(unknown_kinds, ", ")
-        )
-    end
     instance.provider = data.provider
     instance.provider_version = data.provider_version
     instance.model = data.model

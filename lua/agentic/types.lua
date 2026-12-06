@@ -44,7 +44,6 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- | "other"
 --- | "create"
 --- | "write"
---- | "switch_mode"
 --- | string
 
 --- @alias agentic.ToolCallStatus
@@ -98,7 +97,6 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @field value string
 
 --- @alias agentic.ConfigOption.Category
---- | "mode"
 --- | "model"
 --- | "thought_level"
 

@@ -215,15 +215,15 @@ describe("agentic.SessionManager", function()
             --- @type agentic.ConfigOption[]
             local options = {
                 {
-                    id = "mode-1",
-                    category = "mode",
-                    currentValue = "plan",
-                    description = "Mode",
-                    name = "Mode",
+                    id = "model-1",
+                    category = "model",
+                    currentValue = "m",
+                    description = "Model",
+                    name = "Model",
                     options = {
                         {
-                            value = "plan",
-                            name = "Plan",
+                            value = "m",
+                            name = "M",
                             description = "",
                         },
                     },
@@ -232,8 +232,7 @@ describe("agentic.SessionManager", function()
 
             session:_handle_new_config_options(options)
 
-            assert.is_not_nil(session.config_options.mode)
-            assert.equal("plan", session.config_options.mode.currentValue)
+            assert.equal("m", session.config_options:current_model_id())
             assert.spy(render_header_spy).was.called(0)
         end)
     end)
@@ -255,11 +254,6 @@ describe("agentic.SessionManager", function()
         it("_update_chat_header shows only tokens", function()
             local render_header = spy.new(function() end)
             local session = {
-                config_options = {
-                    current_mode_id = function()
-                        return "plan"
-                    end,
-                },
                 file_activity = {
                     count = function()
                         return 3
@@ -816,7 +810,6 @@ describe("agentic.SessionManager", function()
                 _apply_session_options = SessionManager._apply_session_options,
                 _adopt_session = SessionManager._adopt_session,
                 _session_changed = SessionManager._session_changed,
-                _set_initial_mode = SessionManager._set_initial_mode,
                 _reapply_model = SessionManager._reapply_model,
                 announce_model_loaded = SessionManager.announce_model_loaded,
                 _advance_session_epoch = SessionManager._advance_session_epoch,
@@ -1096,7 +1089,6 @@ describe("agentic.SessionManager", function()
                         create_cb = cb
                     end
                     session.new_session = SessionManager.new_session
-                    session.config_options.set_initial_mode = function() end
                     local fallback = spy.new(function() end)
                     session._new_session_after_failed_load = fallback
 
@@ -1259,7 +1251,6 @@ describe("agentic.SessionManager", function()
                 captured_create_cb = cb
             end
             session.new_session = SessionManager.new_session
-            session.config_options.set_initial_mode = function() end
             session.agent.provider_config = {}
             local created = false
 
@@ -1322,7 +1313,6 @@ describe("agentic.SessionManager", function()
                     session.agent.create_session = function(_, _, _, cb)
                         create_cb = cb
                     end
-                    session.config_options.set_initial_mode = function() end
                     local history = ChatHistory:new()
                     history.timestamp = 1
                     history:add_message({ type = "user", text = "hi" })
@@ -1495,7 +1485,6 @@ describe("agentic.SessionManager", function()
                 session.message_writer.finalize_turn = function() end
                 session.message_writer.set_turn_usage = usage_spy
                 session._finalize_turn = SessionManager._finalize_turn
-                session._drain_side_records = function() end
 
                 session:_notice_model_switched("b")
                 session:_finalize_turn(nil)
@@ -1560,7 +1549,6 @@ describe("agentic.SessionManager", function()
             --- @type agentic.SessionManager
             local session
             local config_options = AgentConfigOptions:new(
-                noop,
                 function(model_id, opts)
                     session:_handle_model_change(model_id, opts)
                 end,
@@ -1984,133 +1972,6 @@ describe("agentic.SessionManager", function()
         end)
     end)
 
-    describe("_handle_mode_change", function()
-        --- @type TestStub
-        local notify_stub
-
-        before_each(function()
-            notify_stub = spy.stub(Logger, "notify")
-        end)
-
-        after_each(function()
-            notify_stub:revert()
-        end)
-
-        --- The mode option with `current` as its value.
-        --- @param current string
-        --- @return agentic.ConfigOption
-        local function mode_option(current)
-            --- @type agentic.ConfigOption
-            local option = {
-                id = "mode",
-                name = "Mode",
-                category = "mode",
-                type = "select",
-                currentValue = current,
-                options = {
-                    { value = "plan", name = "Plan", description = "Planning" },
-                    {
-                        value = "auto",
-                        name = "Auto",
-                        description = "No prompts",
-                    },
-                },
-            }
-            return option
-        end
-
-        --- @param err table|nil Error the provider answers the option change with
-        local function make_session(err)
-            local noop = function() end
-            local config_options = AgentConfigOptions:new(noop, noop, noop)
-            config_options:set_options({ mode_option("plan") })
-            local notice_spy = spy.new(function() end)
-            local session = {
-                session_id = "s",
-                agent = {
-                    set_config_option = function(_, _sid, _id, value, callback)
-                        if err then
-                            callback(nil, err)
-                        else
-                            callback({ configOptions = { mode_option(value) } })
-                        end
-                    end,
-                },
-                config_options = config_options,
-                message_writer = { write_notice = notice_spy },
-                _update_chat_header = function() end,
-                _handle_mode_change = SessionManager._handle_mode_change,
-                _set_session_option = SessionManager._set_session_option,
-                _handle_new_config_options = SessionManager._handle_new_config_options,
-                render_info = function() end,
-                _notice_mode_switched = SessionManager._notice_mode_switched,
-                _foreground = "idle",
-                _untaken = {},
-                _taken = {},
-                _turn_open = SessionManager._turn_open,
-            } --[[@as agentic.SessionManager]]
-            return session, notice_spy
-        end
-
-        it("renders a picked mode as a notice", function()
-            local session, notice_spy = make_session(nil)
-
-            session:_handle_mode_change("auto", { as_notice = true })
-
-            assert.spy(notice_spy).was.called(1)
-            local notice = notice_spy.calls[1][2]
-            assert.equal(Glyphs.KIND.switch_mode, notice.glyph)
-            assert.equal("Auto", notice.title)
-            assert.same({ "No prompts" }, notice.body)
-            assert.spy(notify_stub).was.called(0)
-        end)
-
-        it("stays silent for a change the user did not pick", function()
-            local session, notice_spy = make_session(nil)
-
-            session:_handle_mode_change("auto")
-
-            assert.equal("auto", session.config_options:current_mode_id())
-            assert.spy(notice_spy).was.called(0)
-            assert.spy(notify_stub).was.called(0)
-        end)
-
-        it("renders the info panel once the mode is set", function()
-            local session = make_session(nil)
-            local mode_at_render
-            session.render_info = function(this)
-                mode_at_render = this.config_options:current_mode_id()
-            end
-
-            session:_handle_mode_change("auto")
-
-            assert.equal("auto", mode_at_render)
-        end)
-
-        it("drops the response of a session destroyed meanwhile", function()
-            local session, notice_spy = make_session(nil)
-            local render_spy = spy.new(function() end)
-            session.render_info = render_spy --[[@as function]]
-            session.destroyed = true
-
-            session:_handle_mode_change("auto", { as_notice = true })
-
-            assert.equal("plan", session.config_options:current_mode_id())
-            assert.spy(notice_spy).was.called(0)
-            assert.spy(render_spy).was.called(0)
-        end)
-
-        it("reports a failed change as an error, not a notice", function()
-            local session, notice_spy = make_session({ message = "nope" })
-
-            session:_handle_mode_change("auto", { as_notice = true })
-
-            assert.spy(notice_spy).was.called(0)
-            assert.spy(notify_stub).was.called(1)
-            assert.equal(vim.log.levels.ERROR, notify_stub.calls[1][2])
-        end)
-    end)
-
     describe("_set_session_option", function()
         local function make_session()
             local set_spy = spy.new(function() end)
@@ -2118,7 +1979,7 @@ describe("agentic.SessionManager", function()
                 session_id = "s",
                 agent = { set_config_option = set_spy },
                 config_options = {
-                    mode = { id = "mode-id" },
+                    model = { id = "model-id" },
                     thought_level = { id = "effort" },
                 },
                 _set_session_option = SessionManager._set_session_option,
@@ -2130,10 +1991,10 @@ describe("agentic.SessionManager", function()
             local session, set_spy = make_session()
 
             session:_set_session_option("thought_level", "high", function() end)
-            session:_set_session_option("mode", "plan", function() end)
+            session:_set_session_option("model", "m", function() end)
 
             assert.equal("effort", set_spy.calls[1][3])
-            assert.equal("mode-id", set_spy.calls[2][3])
+            assert.equal("model-id", set_spy.calls[2][3])
         end)
 
         it("reports an option the provider no longer offers", function()
@@ -2152,9 +2013,9 @@ describe("agentic.SessionManager", function()
     end)
 
     describe("_handle_thought_level_change", function()
-        local function make_session()
+        --- @param err table|nil Error the provider answers the option change with
+        local function make_session(err)
             local config_options = AgentConfigOptions:new(
-                function() end,
                 function() end,
                 function() end
             )
@@ -2180,7 +2041,11 @@ describe("agentic.SessionManager", function()
                 session_id = "s",
                 agent = {
                     set_config_option = function(_, _sid, _id, value, cb)
-                        cb({ configOptions = options_at(value) }, nil)
+                        if err then
+                            cb(nil, err)
+                        else
+                            cb({ configOptions = options_at(value) }, nil)
+                        end
                     end,
                 },
                 config_options = config_options,
@@ -2217,6 +2082,45 @@ describe("agentic.SessionManager", function()
             session:_handle_thought_level_change("high")
 
             assert.spy(notice_spy).was.called(0)
+        end)
+
+        it("renders the info panel once the level is set", function()
+            local session = make_session()
+            local level_at_render
+            session.render_info = function(this)
+                level_at_render = this.config_options:current_thought_level()
+            end
+
+            session:_handle_thought_level_change("high")
+
+            assert.equal("high", level_at_render)
+        end)
+
+        it("drops the response of a session destroyed meanwhile", function()
+            local session, notice_spy = make_session()
+            local render_spy = spy.new(function() end)
+            session.render_info = render_spy --[[@as function]]
+            session.destroyed = true
+
+            session:_handle_thought_level_change("high", { as_notice = true })
+
+            assert.equal("low", session.config_options:current_thought_level())
+            assert.spy(notice_spy).was.called(0)
+            assert.spy(render_spy).was.called(0)
+        end)
+
+        it("reports a failed change as an error, not a notice", function()
+            local session, notice_spy = make_session({ message = "nope" })
+            local notify_stub = spy.stub(Logger, "notify")
+            MiniTest.finally(function()
+                notify_stub:revert()
+            end)
+
+            session:_handle_thought_level_change("high", { as_notice = true })
+
+            assert.spy(notice_spy).was.called(0)
+            assert.spy(notify_stub).was.called(1)
+            assert.equal(vim.log.levels.ERROR, notify_stub.calls[1][2])
         end)
     end)
 
@@ -2298,9 +2202,6 @@ describe("agentic.SessionManager", function()
                     current_model_id = function()
                         return nil
                     end,
-                    current_mode_id = function()
-                        return nil
-                    end,
                     current_thought_level_label = function()
                         return nil
                     end,
@@ -2352,9 +2253,7 @@ describe("agentic.SessionManager", function()
 
         --- @param tool_call_blocks table<string, table>
         --- @return agentic.SessionManager
-        --- @return { n: integer } drains counted
         local function make_session(tool_call_blocks)
-            local drains = { n = 0 }
             --- @type agentic.SessionManager
             local session = {
                 message_writer = {
@@ -2376,14 +2275,11 @@ describe("agentic.SessionManager", function()
                 tail_lines = { reposition = function() end },
                 chat_history = { update_tool_call = function() end },
                 _history_changed = function() end,
-                _drain_side_records = function()
-                    drains.n = drains.n + 1
-                end,
                 _sync_output_tail = SessionManager._sync_output_tail,
                 _sync_job_stop = SessionManager._sync_job_stop,
             } --[[@as agentic.SessionManager]]
             with_main_view(session)
-            return session, drains
+            return session
         end
 
         before_each(function()
@@ -2459,274 +2355,6 @@ describe("agentic.SessionManager", function()
 
             assert.spy(checktime_stub).was.called(0)
             debug_stub:revert()
-        end)
-
-        it("drains hook records on a terminal update", function()
-            for _, status in ipairs({ "completed", "failed" }) do
-                local session, drains =
-                    make_session({ ["tc-1"] = { kind = "read" } })
-
-                SessionManager._on_tool_call_update(
-                    session,
-                    { tool_call_id = "tc-1", status = status }
-                )
-
-                assert.equal(1, drains.n)
-            end
-        end)
-
-        it("does not drain before the call is terminal", function()
-            local session, drains =
-                make_session({ ["tc-1"] = { kind = "read" } })
-
-            SessionManager._on_tool_call_update(
-                session,
-                { tool_call_id = "tc-1", status = "in_progress" }
-            )
-
-            assert.equal(0, drains.n)
-        end)
-    end)
-
-    describe("plan exit", function()
-        -- The option is offered off the tracker, never off the permission
-        -- request.
-        local PLAN_EXIT_BLOCK =
-            { kind = "switch_mode", argument = "Normal", exits_plan = true }
-
-        --- @param block table|nil Tracker for the requesting tool call
-        --- @param new_session fun()|nil Stub for `session.new_session`
-        --- @param plan_file string|nil The plan file the request names
-        --- @return agentic.RequestPermission request as add_request saw it
-        --- @return fun(option_id: string) choose What a pick in the prompt calls
-        --- @return agentic.SessionManager session
-        local function request_for(block, new_session, plan_file)
-            --- @type agentic.RequestPermission
-            local seen
-            --- @type fun(option_id: string)
-            local choose
-            --- @type agentic.SessionManager
-            local session = {
-                message_writer = { tool_call_blocks = { ["tc-plan"] = block } },
-                agent = {
-                    plan_file = function(_self, request)
-                        return request.toolCall.rawInput.planFilePath
-                    end,
-                },
-                _last_edited_md = "/project/plan.md",
-                _handle_input_submit = spy.new(function() end),
-                new_session = new_session,
-                permission_manager = {
-                    add_request = function(_self, request, callback)
-                        seen = request
-                        choose = callback
-                        return false
-                    end,
-                },
-            } --[[@as agentic.SessionManager]]
-            with_main_view(session)
-
-            SessionManager._on_request_permission(session, {
-                sessionId = "s-1",
-                toolCall = {
-                    toolCallId = "tc-plan",
-                    kind = "switch_mode",
-                    rawInput = { planFilePath = plan_file },
-                },
-                options = {
-                    {
-                        optionId = "allow-once",
-                        name = "Yes",
-                        kind = "allow_once",
-                    },
-                },
-            }, function() end)
-
-            return seen, choose, session
-        end
-
-        --- Pick the plan-implement option and run the fresh session's
-        --- `on_created`.
-        --- @param plan_file string|nil
-        --- @return string|nil prompt What the fresh session was sent
-        local function implement(plan_file)
-            local new_session = spy.new(function() end)
-            local request, choose, session =
-                request_for(PLAN_EXIT_BLOCK, new_session, plan_file)
-            local deferred = Deferred.capture()
-            choose(request.options[2].optionId)
-            deferred.drain()
-            deferred.revert()
-
-            new_session.calls[1][2].on_created()
-            local submit = session._handle_input_submit --[[@as TestSpy]]
-            return submit.calls[1] and submit.calls[1][2]
-        end
-
-        it("offers to clear context and implement the plan", function()
-            local options = request_for(PLAN_EXIT_BLOCK).options
-
-            assert.equal(2, #options)
-            assert.equal("plan_implement", options[2].kind)
-        end)
-
-        it("implements the plan in the session's cwd", function()
-            local new_session = spy.new(function() end)
-            local request, choose = request_for(PLAN_EXIT_BLOCK, new_session)
-            local deferred = Deferred.capture()
-
-            choose(request.options[2].optionId)
-            deferred.drain()
-            deferred.revert()
-
-            assert.is_true(new_session.calls[1][2].keep_cwd)
-        end)
-
-        it("uses the plan file the agent reports", function()
-            assert.equal(
-                "Initiate work on plan: /plans/agent.md",
-                implement("/plans/agent.md")
-            )
-        end)
-
-        it("falls back to the last edited markdown file", function()
-            assert.equal(
-                "Initiate work on plan: /project/plan.md",
-                implement(nil)
-            )
-        end)
-
-        it("leaves other tool calls' options alone", function()
-            local options = request_for({ kind = "edit" }).options
-
-            assert.equal(1, #options)
-        end)
-
-        it("leaves a switch_mode call without exits_plan alone", function()
-            local options = request_for({
-                kind = "switch_mode",
-                argument = "Normal",
-            }).options
-
-            assert.equal(1, #options)
-        end)
-    end)
-
-    describe("_drain_side_records", function()
-        --- @param records table[] hook records, or side records as they are
-        --- @return agentic.SessionManager
-        --- @return agentic.ui.MessageWriter.HookBlock[] written one per write_hook_block call
-        --- @return agentic.LoadedFile[] loaded one per write_loaded_file call
-        --- @return agentic.ui.MessageWriter.HookRow[] rows one per write_hook_row call
-        --- @return string[] calls the writer methods called, in order
-        --- @return agentic.DiscoveredSkills[] skills one per write_discovered_skills call
-        local function make_session(records)
-            local sides = vim.tbl_map(function(record)
-                return record.kind and record
-                    or { kind = "hook", hook = record }
-            end, records)
-            local written, loaded, rows, calls, skills = {}, {}, {}, {}, {}
-            --- @param list table[]
-            --- @param method string
-            --- @return fun(self: table, arg: table)
-            local function record_into(list, method)
-                return function(_self, arg)
-                    table.insert(list, arg)
-                    table.insert(calls, method)
-                end
-            end
-            --- @type agentic.SessionManager
-            local session = {
-                destroyed = false,
-                session_id = "s-1",
-                _drain_side_records = SessionManager._drain_side_records,
-                _apply_side_tool_call = function()
-                    table.insert(calls, "_apply_side_tool_call")
-                end,
-                _history_changed = function()
-                    table.insert(calls, "_history_changed")
-                end,
-                chat_history = ChatHistory:new(),
-                agent = {
-                    drain_side_records = function()
-                        return sides
-                    end,
-                },
-                message_writer = {
-                    tool_call_blocks = {},
-                    write_hook_block = record_into(written, "write_hook_block"),
-                    write_hook_row = record_into(rows, "write_hook_row"),
-                    write_loaded_file = record_into(
-                        loaded,
-                        "write_loaded_file"
-                    ),
-                    write_discovered_skills = record_into(
-                        skills,
-                        "write_discovered_skills"
-                    ),
-                },
-            } --[[@as agentic.SessionManager]]
-            with_main_view(session)
-            return session, written, loaded, rows, calls, skills
-        end
-
-        it("keeps its written records as one history message", function()
-            local hook = { group = "context", body = { "ctx" } }
-            local file = { path = "/r/a.md" }
-            local session, _, _, _, calls = make_session({
-                hook,
-                { kind = "tool_call", tool_call = { tool_call_id = "t1" } },
-                { kind = "loaded_file", loaded_file = file },
-            })
-
-            session:_drain_side_records()
-
-            assert.same({
-                {
-                    type = "side_records",
-                    records = {
-                        { kind = "hook", hook = hook },
-                        { kind = "loaded_file", loaded_file = file },
-                    },
-                },
-            }, session.chat_history.messages)
-            assert.same({
-                "_apply_side_tool_call",
-                "write_hook_block",
-                "write_loaded_file",
-                "_history_changed",
-            }, calls)
-        end)
-
-        it("keeps nothing without a written record", function()
-            local session, _, _, _, calls = make_session({
-                { kind = "tool_call", tool_call = { tool_call_id = "t1" } },
-            })
-
-            session:_drain_side_records()
-
-            assert.same({}, session.chat_history.messages)
-            assert.same({ "_apply_side_tool_call" }, calls)
-        end)
-
-        it("writes nothing once the session is destroyed", function()
-            local session, written =
-                make_session({ { group = "context", body = { "ctx" } } })
-            session.destroyed = true
-
-            session:_drain_side_records()
-
-            assert.same({}, written)
-        end)
-
-        it("writes nothing without a session", function()
-            local session, written =
-                make_session({ { group = "context", body = { "ctx" } } })
-            session.session_id = nil
-
-            session:_drain_side_records()
-
-            assert.same({}, written)
         end)
     end)
 
@@ -3070,9 +2698,6 @@ describe("agentic.SessionManager", function()
                 agent = {
                     provider_config = { name = "Test" },
                     send_prompt = noop,
-                    drain_side_records = function()
-                        return {}
-                    end,
                     usage_limit = UsageLimit:new(function() end),
                 },
                 message_writer = {
@@ -3090,7 +2715,6 @@ describe("agentic.SessionManager", function()
                 _finalize_turn = SessionManager._finalize_turn,
                 _show_name = noop,
                 _show_title = noop,
-                _drain_side_records = SessionManager._drain_side_records,
                 _held_tool_call_updates = {},
                 tail_lines = {
                     show_step = noop,
@@ -3367,9 +2991,6 @@ describe("agentic.SessionManager", function()
                         table.insert(sink.prompts, prompt)
                         table.insert(sink.answers, cb)
                     end,
-                    drain_side_records = function()
-                        return {}
-                    end,
                 },
                 message_writer = {
                     write_message = noop,
@@ -3396,7 +3017,6 @@ describe("agentic.SessionManager", function()
                 _finalize_turn = SessionManager._finalize_turn,
                 _show_name = noop,
                 _show_title = noop,
-                _drain_side_records = SessionManager._drain_side_records,
                 _held_tool_call_updates = {},
                 tail_lines = {
                     show_step = noop,
@@ -3963,24 +3583,15 @@ describe("agentic.SessionManager", function()
                 end
             )
 
-            for name, replies in pairs({
-                ["a hook record before the notice"] = {
-                    { type = "side_records", records = {} },
-                    agent_msg(NOTICE),
-                },
-                ["no agent row"] = {},
-            }) do
-                it("turns away a prompt followed by " .. name, function()
-                    local session, history, submit =
-                        limited_session(replies, RESET)
+            it("turns away a prompt followed by no agent row", function()
+                local session, history, submit = limited_session({}, RESET)
 
-                    submit()
+                submit()
 
-                    assert.equal(1, requeue_stub.call_count)
-                    assert.same({}, history.messages)
-                    session.agent.usage_limit:stop()
-                end)
-            end
+                assert.equal(1, requeue_stub.call_count)
+                assert.same({}, history.messages)
+                session.agent.usage_limit:stop()
+            end)
 
             for name, replies in pairs({
                 ["real text before the notice"] = {
@@ -4039,24 +3650,6 @@ describe("agentic.SessionManager", function()
                 submit()
 
                 assert.equal(1, requeue_stub.call_count)
-                session.agent.usage_limit:stop()
-            end)
-
-            it("drains the turn's side records before the cut", function()
-                local session, history, submit =
-                    limited_session({ agent_msg(NOTICE) }, RESET)
-                local pending = { type = "side_records", records = {} }
-                session._drain_side_records = function(this)
-                    if pending then
-                        this.chat_history:add_message(pending)
-                        pending = nil
-                    end
-                end
-
-                submit()
-
-                assert.equal(1, requeue_stub.call_count)
-                assert.same({}, history.messages)
                 session.agent.usage_limit:stop()
             end)
 
@@ -5334,7 +4927,6 @@ describe("agentic.SessionManager", function()
                 chat_history = ChatHistory:new(),
                 tail_lines = { reposition = noop },
                 _held_tool_call_updates = {},
-                _drain_side_records = noop,
                 _sync_output_tail = SessionManager._sync_output_tail,
                 _history_changed = spy.new(noop),
                 _record_file_op = noop,
@@ -5348,7 +4940,8 @@ describe("agentic.SessionManager", function()
                 _sync_job_stop = SessionManager._sync_job_stop,
                 _background_job_record = SessionManager._background_job_record,
             } --[[@as agentic.SessionManager]]
-            session._apply_side_tool_call = SessionManager._apply_side_tool_call
+            session._apply_tool_call_fields =
+                SessionManager._apply_tool_call_fields
             with_main_view(session)
         end)
 
@@ -5554,32 +5147,7 @@ describe("agentic.SessionManager", function()
             end)
         end)
 
-        describe("tool call side records", function()
-            --- Make `update` the side record the next drain returns, once.
-            --- @param update agentic.ui.MessageWriter.ToolCallBase
-            local function record_tool_call(update)
-                local sides = { { kind = "tool_call", tool_call = update } }
-                session.session_id = "s-1"
-                session.destroyed = false
-                session._drain_side_records = SessionManager._drain_side_records
-                session._apply_side_tool_call =
-                    SessionManager._apply_side_tool_call
-                session.agent = {
-                    drain_side_records = function()
-                        local drained = sides
-                        sides = {}
-                        return drained
-                    end,
-                } --[[@as agentic.AgentClient]]
-            end
-
-            --- Drain `update` as a side record.
-            --- @param update agentic.ui.MessageWriter.ToolCallBase
-            local function drain_tool_call(update)
-                record_tool_call(update)
-                session:_drain_side_records()
-            end
-
+        describe("_apply_tool_call_fields", function()
             --- @type agentic.ui.MessageWriter.ToolCallBase
             local UPDATE = {
                 tool_call_id = "tc-msg",
@@ -5598,7 +5166,7 @@ describe("agentic.SessionManager", function()
 
             it("adds to a call already in the chat", function()
                 send_message()
-                drain_tool_call(UPDATE)
+                session:_apply_tool_call_fields(UPDATE)
 
                 local tracker =
                     session.message_writer.tool_call_blocks["tc-msg"]
@@ -5611,7 +5179,7 @@ describe("agentic.SessionManager", function()
             end)
 
             it("holds an update until its call is in the chat", function()
-                drain_tool_call(UPDATE)
+                session:_apply_tool_call_fields(UPDATE)
                 assert.is_nil(session.message_writer.tool_call_blocks["tc-msg"])
 
                 send_message()
@@ -5626,21 +5194,8 @@ describe("agentic.SessionManager", function()
                 assert.same({}, session._held_tool_call_updates)
             end)
 
-            it(
-                "reads side records when a call is first reported ended",
-                function()
-                    record_tool_call(UPDATE)
-
-                    send_message()
-
-                    local tracker =
-                        session.message_writer.tool_call_blocks["tc-msg"]
-                    assert.equal("peer: Tell peer", tracker.argument)
-                end
-            )
-
             it("drops held updates at the turn's end", function()
-                drain_tool_call(UPDATE)
+                session:_apply_tool_call_fields(UPDATE)
                 session._finalize_turn = SessionManager._finalize_turn
                 session:_finalize_turn(nil)
 
@@ -5894,8 +5449,8 @@ describe("agentic.SessionManager", function()
             assert.is_nil(record.decoration_extmark_ids)
         end)
 
-        it("keeps switch_mode and todowrite bodies in history", function()
-            for i, kind in ipairs({ "switch_mode", "TodoWrite" }) do
+        it("keeps fetch and todowrite bodies in history", function()
+            for i, kind in ipairs({ "fetch", "TodoWrite" }) do
                 session:_on_tool_call({
                     tool_call_id = "tc-" .. kind,
                     kind = kind,
@@ -7012,21 +6567,9 @@ describe("agentic.SessionManager", function()
         local session
         --- @type TestSpy
         local main_write
-        --- @type TestSpy
-        local drain
-        --- `"drain"` per hook record drain and the text of each main-writer
-        --- write, in call order.
-        --- @type string[]
-        local main_calls
 
         before_each(function()
-            main_calls = {}
-            main_write = spy.new(function(_, update)
-                table.insert(main_calls, update.content.text)
-            end)
-            drain = spy.new(function()
-                table.insert(main_calls, "drain")
-            end)
+            main_write = spy.new(function() end)
             local noop = function() end
             session = setmetatable({
                 main_view = setmetatable({
@@ -7041,7 +6584,6 @@ describe("agentic.SessionManager", function()
                 _foreground = "running",
                 _untaken = {},
                 _taken = { { user_msg = {} } },
-                _drain_side_records = drain,
             }, { __index = SessionManager }) --[[@as agentic.SessionManager]]
             with_main_view(session)
         end)
@@ -7093,13 +6635,6 @@ describe("agentic.SessionManager", function()
             session:_on_agent_chunk(update, "agent")
 
             assert.equal("\nb", update.content.text)
-        end)
-
-        it("drains hook records before a new response's text", function()
-            session:_on_agent_chunk(chunk("X", "first"), "agent")
-            session:_on_agent_chunk(chunk("Y", "reply"), "agent")
-
-            assert.same({ "first", "drain", "reply" }, main_calls)
         end)
 
         it("writes a thought chunk unfiltered", function()

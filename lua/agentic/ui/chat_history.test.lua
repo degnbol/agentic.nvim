@@ -699,18 +699,11 @@ describe("ChatHistory", function()
             )
         end)
 
-        it("sends nothing for side records", function()
+        it("sends nothing for a row of a type it does not know", function()
             local prompt = {}
+            local row = { type = "retired_kind", records = { "x" } }
             history_of({
-                {
-                    type = "side_records",
-                    records = {
-                        {
-                            kind = "hook",
-                            hook = { group = "context", body = { "ctx" } },
-                        },
-                    },
-                },
+                row --[[@as agentic.ui.ChatHistory.Message]],
             }):prepend_history_messages(prompt)
             assert.same({}, prompt)
         end)
@@ -932,71 +925,25 @@ describe("ChatHistory", function()
             assert.equal("acp-2", history.session_id)
         end)
 
-        describe("side records", function()
-            local notify_stub
-
-            before_each(function()
-                local Logger = require("agentic.utils.logger")
-                notify_stub = spy.stub(Logger, "notify")
-            end)
-
-            after_each(function()
+        it("keeps a row of a type it does not know, silently", function()
+            local Logger = require("agentic.utils.logger")
+            local notify_stub = spy.stub(Logger, "notify")
+            MiniTest.finally(function()
                 notify_stub:revert()
             end)
+            local row = { type = "retired_kind", records = { "x" } }
 
-            --- A history read from a file holding `messages`.
-            --- @param messages table[]
-            --- @return agentic.ui.ChatHistory
-            local function from_messages(messages)
-                return ChatHistory.from_data({
-                    session_id = "s",
-                    title = "",
-                    timestamp = 0,
-                    messages = messages,
-                }, "s")
-            end
+            local history = ChatHistory.from_data({
+                session_id = "s",
+                title = "",
+                timestamp = 0,
+                messages = {
+                    row --[[@as agentic.ui.ChatHistory.Message]],
+                },
+            }, "s")
 
-            it("drops unknown kinds with one notification", function()
-                local hook = {
-                    kind = "hook",
-                    hook = { group = "context", body = { "ctx" } },
-                }
-                local history = from_messages({
-                    {
-                        type = "side_records",
-                        records = { { kind = "future" }, hook },
-                    },
-                    {
-                        type = "side_records",
-                        records = { { kind = "future" }, { kind = "later" } },
-                    },
-                })
-
-                assert.same({
-                    { type = "side_records", records = { hook } },
-                    { type = "side_records", records = {} },
-                }, history.messages)
-                assert.equal(1, notify_stub.call_count)
-                assert.truthy(
-                    notify_stub.calls[1][1]:find("future, later", 1, true)
-                )
-            end)
-
-            it("notifies nothing when every kind is known", function()
-                from_messages({
-                    {
-                        type = "side_records",
-                        records = {
-                            {
-                                kind = "loaded_file",
-                                loaded_file = { path = "/a" },
-                            },
-                        },
-                    },
-                })
-
-                assert.equal(0, notify_stub.call_count)
-            end)
+            assert.same({ row }, history.messages)
+            assert.equal(0, notify_stub.call_count)
         end)
     end)
 
@@ -1038,9 +985,15 @@ describe("ChatHistory", function()
     end)
 
     describe("has_prompt", function()
-        it("is false for a history of side records only", function()
+        it("is false for a history without a user row", function()
             local history = ChatHistory:new()
-            history:add_message({ type = "side_records", records = {} })
+            history:add_message({
+                type = "system_message",
+                text = "",
+                update = false,
+                tools_added = {},
+                tools_removed = {},
+            })
 
             assert.is_false(history:has_prompt())
         end)
@@ -1304,7 +1257,6 @@ describe("ChatHistory", function()
             read_range = { offset = 3, limit = 4 },
             failure_reason = { "denied" },
             description = "find foo",
-            exits_plan = true,
             file_created = false,
             hunk_ranges = { { start_line = 1, end_line = 2 } },
             skill_path = "/s/SKILL.md",
@@ -1471,35 +1423,6 @@ describe("ChatHistory", function()
             assert.equal(1, #loaded.messages)
             assert.equal("Test message", loaded.messages[1].text)
             assert.is_false(loaded.dirty)
-        end)
-
-        it("round-trips side records", function()
-            local original = ChatHistory:new()
-            original.chat_id = "side-records-roundtrip"
-            original:add_message({
-                type = "side_records",
-                records = {
-                    {
-                        kind = "hook",
-                        hook = {
-                            group = "passed",
-                            body = {},
-                            command = "/h/a.sh",
-                            tool_call_id = "toolu_1",
-                        },
-                    },
-                    {
-                        kind = "loaded_file",
-                        loaded_file = { path = "/r/a.md", after_prompt = true },
-                    },
-                },
-            })
-            assert.is_nil(original:save(TEST_CWD))
-
-            local loaded = read(original.chat_id)
-
-            --- @cast loaded agentic.ui.ChatHistory
-            assert.same(original.messages, loaded.messages)
         end)
 
         it("round-trips a tool call's compaction flag", function()
