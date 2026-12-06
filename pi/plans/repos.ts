@@ -63,8 +63,8 @@ export async function readRegistry(): Promise<Registry> {
  *
  * @returns The repo name.
  *
- * @throws When `dir` is outside a work tree, or the name is registered with
- *         another root that exists.
+ * @throws {Error} When `dir` is outside a work tree, or the name is registered
+ *                 with another root that exists.
  */
 export async function registerRepo(dir: string): Promise<string> {
   const roots = await gitRoots(dir);

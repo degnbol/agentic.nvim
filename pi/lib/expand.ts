@@ -78,8 +78,8 @@ function sectionLines(text: string, slug: string): { first: number; last: number
 
 /**
  * Returns the absolute path that a path token names. `./` and `../` paths are
- * relative to `fileDir`, other relative paths to the git root of `fileDir`
- * (outside a work tree, to `fileDir`); `~/` is the home directory.
+ * relative to `fileDir`. Other relative paths are relative to the git root of
+ * `fileDir`, or to `fileDir` outside a work tree. `~/` is the home directory.
  *
  * @param token An inclusion token.
  * @param fileDir The directory of the file that holds the token.
@@ -95,15 +95,15 @@ export function tokenTarget(token: Token, fileDir: string): string | undefined {
 
 /**
  * Returns the part of a file that a path token includes: the whole file,
- * lines `a` to `b` for `#L<a>-<b>` (`#L<a>` is one line; clipped to the
- * file's end), or the section for `#<slug>`.
+ * lines `a` to `b` for `#L<a>-<b>`, line `a` for `#L<a>`, or the section for
+ * `#<slug>`. A range that ends past the end of the file stops at the end.
  *
  * @param token A path token.
- * @param fileDir The directory of the file that holds the token ({@link tokenTarget}).
+ * @param fileDir The directory of the file that holds the token.
  *
- * @returns The inclusion, or undefined for a missing file or section, a directory,
- *          a file that is not UTF-8 text, a reversed range or a range that starts
- *          past the end.
+ * @returns The inclusion, or undefined for a missing file or section, a
+ *          directory, a file that is not UTF-8 text, a reversed range or a
+ *          range that starts past the end.
  */
 export function resolveInclusion(token: Token, fileDir: string): Inclusion | undefined {
   const target = tokenTarget(token, fileDir);
@@ -152,7 +152,7 @@ export async function inScope(tokenFile: string, targetRealPath: string, trusted
  * @param limit The size limit, in characters.
  *
  * @returns `inclusion`, the shown part, with `last` its last whole shown line
- *          (`first - 1` when the first line is cut); `note`, set when cut, which
+ *          (`first - 1` when the first line is cut). `note`, only when cut,
  *          tells what was cut and how to read the rest.
  */
 export function truncate(inclusion: Inclusion, limit: number): { inclusion: Inclusion; note?: string } {
@@ -286,16 +286,19 @@ async function expandFile(
 
 /**
  * Expands the inclusion tokens on `lines` of the markdown file `file`,
- * recursively for included markdown. A cycle, a repeat, a target outside the
- * include scope ({@link inScope}) and a token past the total limit get a
- * one-line note and no content.
+ * recursively for included markdown. Command tokens run only in files under
+ * `opts.trustedDirs`. A cycle, a repeat, a target outside the include scope
+ * and a token past the total limit get a one-line note and no content. The
+ * include scope is the git root of the file that holds the token and
+ * `opts.trustedDirs`, without `.git` directories and git-ignored files.
  *
  * @param file The markdown file.
  * @param lines The 1-based first and last file lines whose tokens expand.
  * @param opts The trusted directories and the size limits.
  *
- * @returns One block per inclusion, separated by blank lines, each headed by its
- *          chain (`a.md > @b.md > @c.lua#L3-9`); empty when nothing is included.
+ * @returns One block per inclusion, separated by blank lines, each headed by
+ *          its chain (`a.md > @b.md > @c.lua#L3-9`). Empty when nothing is
+ *          included.
  */
 export async function expand(file: string, lines: { first: number; last: number }, opts: ExpandOptions): Promise<string> {
   const realFile = realpathSync(file);
@@ -306,7 +309,8 @@ export async function expand(file: string, lines: { first: number; last: number 
 
 /**
  * Returns the path tokens of the markdown text `after` that `before` does not
- * have, compared by `raw`, with counts.
+ * have. Tokens compare by `raw`, with repeats counted: when `after` has a
+ * token `n` times and `before` has it `m` times, the last `n - m` are added.
  *
  * @param before The whole text of a markdown file before a change.
  * @param after The whole text after the change.

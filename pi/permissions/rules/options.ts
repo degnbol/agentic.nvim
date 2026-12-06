@@ -22,7 +22,7 @@ const isOneDashLong = (word: string, kinds: Kinds) => !word.startsWith("--") && 
  * @returns `never` for `--x=v`. A bare `--x`, or a hinted `-name`, follows its
  *          kind, else `maybe`. A cluster `-abc` follows its first letter that is
  *          not a hinted boolean: a taker gives `always` as the last letter, else
- *          `never` (the rest is its value); an unhinted letter gives `maybe`.
+ *          `never` (the rest is its value). An unhinted letter gives `maybe`.
  *          A cluster of hinted booleans only gives `never`.
  */
 export function takesNext(word: string, kinds: Kinds): TakesNext {
@@ -143,7 +143,7 @@ function segmentCandidates(segment: string, takers: ReadonlySet<string>): [strin
  * @param takers Letters that take a value in every scope: in a cluster, the
  *               rest of the segment is that letter's value.
  *
- * @returns The candidates; none for a word that is not a dash word.
+ * @returns The candidates, none for a word that is not a dash word.
  */
 export function optionCandidates(word: string, takers: ReadonlySet<string>): string[] {
   if (!word.startsWith("-")) return [];

@@ -49,7 +49,8 @@ export function editParts(text: string, edits: readonly Replacement[]): EditPart
  * once, or two replacements overlap, there are no records.
  *
  * @param path The resolved path of the file.
- * @param text The file's text before the edit, as `editableText` gives it.
+ * @param text The file's text before the edit, with no byte order mark and LF
+ *             line endings.
  * @param edits The replacements.
  *
  * @returns One record per replacement with non-empty new text, in file order.

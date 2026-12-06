@@ -65,8 +65,9 @@ function changeTarget(kind: ChangeKind, path: string, real: string): string | un
  *
  * @param target The resolved path the change acts on.
  * @param tmp The path is below a temp root in literal and resolved form.
- * @param records The session's applied edits of `target`, for an edit.
- * @param edits The replacements of an edit, which need the file's text.
+ * @param records The session's applied edits of `target`.
+ * @param edits The replacements of an edit, or undefined for another kind of
+ *              change. When given, the file's text is read.
  *
  * @returns The state, with the edit's parts.
  *
@@ -114,8 +115,8 @@ async function fileState(
  * @param changes The changes, in the order they are made.
  * @param env The grants and the session's facts.
  *
- * @returns The `grant` cause of the first change that does not clear, or the
- *          snapshots that `changedSnapshot` verifies when all clear.
+ * @returns The `grant` cause of the first change that does not clear, or, when
+ *          all clear, a snapshot of the paths and file version of each change.
  */
 export async function checkChanges(changes: readonly Change[], env: GrantEnv): Promise<{ refusal: Cause } | { snapshots: Snapshot[] }> {
   const scopes = [...env.scopes];
@@ -163,7 +164,7 @@ export async function checkChanges(changes: readonly Change[], env: GrantEnv): P
  * The first snapshot whose path now resolves elsewhere, or whose file
  * changed on disk.
  *
- * @param snapshots The snapshots of `checkChanges`.
+ * @param snapshots The snapshots taken when the changes were checked.
  *
  * @returns The `grant` cause of the first change, or undefined when none changed.
  */
@@ -179,8 +180,8 @@ export function changedSnapshot(snapshots: readonly Snapshot[]): Cause | undefin
 }
 
 /**
- * The refusal of the first change that the grants do not clear
- * (`checkChanges`), or that changed during the check (`changedSnapshot`).
+ * The refusal of the first change that the grants do not clear, or whose file
+ * changed during the check.
  *
  * @param changes The changes, in the order they are made.
  * @param env The grants and the session's facts.

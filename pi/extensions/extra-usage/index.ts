@@ -19,7 +19,7 @@ const planProviders = new Set(["anthropic", "claude-bridge"]);
 /**
  * Reads the block that stops requests to a provider now.
  *
- * @param provider The provider of the session's model.
+ * @param provider The provider name, such as `anthropic`.
  *
  * @returns The current block, or undefined when the provider is not on an Anthropic
  *          plan, there is no block, it has ended, or the user allowed Extra Usage
@@ -34,7 +34,7 @@ function activeBlock(provider: string | undefined): Block | undefined {
 /**
  * Returns the notice for a block.
  *
- * @param block The active block.
+ * @param block The block.
  *
  * @returns The notice text, with the end in local time.
  */

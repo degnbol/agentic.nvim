@@ -50,10 +50,12 @@ interface Finding {
 /**
  * Whether a rule with `metadata` applies to a file.
  *
- * @param metadata The rule's metadata. A `when.shebang` that is not a valid
- *                 regex throws.
+ * @param metadata The rule's metadata.
  * @param file The canonical path of the file.
  * @param text The file's content.
+ *
+ * @throws {SyntaxError} `when.shebang` is not a valid regex and the file
+ *                       starts with `#!`.
  */
 function applies(metadata: Metadata | null, file: string, text: string): boolean {
   const { when, skipPaths = [] } = metadata ?? {};
@@ -105,6 +107,8 @@ export default function guards(pi: ExtensionAPI) {
   /**
    * Runs the rules of the ast-grep config `config` on `file`. A failure
    * that is not an abort warns.
+   *
+   * @param ctx Gives the abort signal and shows the warning.
    *
    * @returns The matches, or undefined when the scan fails.
    */

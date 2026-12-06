@@ -8,10 +8,10 @@ const idOf = (v: unknown): unknown => (isObject(v) ? v.id : undefined);
 /**
  * Makes `doc` hold `value` by editing its nodes in place, so the comments and
  * key order of unchanged parts survive: changed scalars get the new value,
- * map keys and sequence items are added and removed. Sequence items that are
- * objects are matched by their `id`, scalar items by value; other items by
- * position. New map keys go after the existing ones; sequence items take the
- * order of `value`.
+ * map keys and sequence items are added and removed. A sequence item matches
+ * an existing item by its `id` when it has one, a scalar item by value, and
+ * other items by position. New map keys go after the existing ones. Sequence
+ * items take the order of `value`.
  *
  * @param doc The document to edit.
  * @param value A JSON value.

@@ -38,8 +38,8 @@ export type FileCopy = { path: string; text: string };
  * Returns the first of `paths` whose text, without a byte order mark, is
  * `text`.
  *
- * @param text A text in the prompt.
- * @param paths The files pi reads it from, in the order pi looks for them.
+ * @param text The text to find.
+ * @param paths The files to compare, in order.
  *
  * @returns The path, or undefined when no file has the text.
  */
@@ -54,7 +54,7 @@ function fileWithText(text: string, paths: string[]): string | undefined {
  * A prompt from a `--system-prompt` or `--append-system-prompt` file, or
  * joined from several appended prompts, is not found.
  *
- * @param options The system prompt options of a run, before the host prompt is added.
+ * @param options The system prompt options of a run, without the host prompt.
  * @param cwd The session's working directory.
  * @param agentDir pi's agent directory.
  *

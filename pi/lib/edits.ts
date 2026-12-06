@@ -2,11 +2,11 @@
  * Applies exact text replacements, each matched against the original text.
  *
  * @param text The original text.
- * @param edits Replacements; each `oldText` must occur exactly once in `text`,
- *              and no two may overlap.
+ * @param edits The replacements. Each `oldText` must occur exactly once in
+ *              `text`, and no two may overlap.
  *
- * @returns The text with every replacement applied, or undefined when an `oldText`
- *          is empty, missing, not unique, or overlaps another.
+ * @returns The text with every replacement applied, or undefined when an
+ *          `oldText` is empty, missing, not unique, or overlaps another.
  */
 export function applyEdits(text: string, edits: { oldText: string; newText: string }[]): string | undefined {
   const spans = edits.map(({ oldText, newText }) => {

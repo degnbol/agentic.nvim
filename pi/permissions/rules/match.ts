@@ -500,8 +500,8 @@ export type WordValue = { value: string; word: number };
  * rest of the word (also without a leading `=`), or the next word as the last
  * letter.
  *
- * @returns The values in the order of the option words, or undefined when a next word that would be
- *          a value is not static.
+ * @returns The values in the order of the option words, or undefined when a
+ *          next word that would be a value is not static.
  */
 function possibleValues(options: readonly string[], exist: Exist): WordValue[] | undefined {
   const { words } = exist;

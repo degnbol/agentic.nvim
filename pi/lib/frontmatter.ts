@@ -5,9 +5,9 @@
  *
  * @param text The whole text of a markdown file.
  *
- * @returns `frontmatter`, without the `---` lines, or undefined when the first line
- *          is not `---`; `body`, the text after the closing `---` line, or all of
- *          `text` without a frontmatter.
+ * @returns `frontmatter`, without the `---` lines, or undefined when the first
+ *          line is not `---`. `body`, the text after the closing `---` line,
+ *          or all of `text` without a frontmatter.
  *
  * @throws {Error} The first line is `---` and no closing `---` line follows.
  */

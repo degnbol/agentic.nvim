@@ -66,9 +66,13 @@ export function formatSearchResult(result: string): string {
 /**
  * Runs one web search with Claude Code's WebSearch tool.
  *
- * @param query The `query` function that `loadQuery` returns.
- * @param search `search.query`, the search query; `allowed_domains` and
- *               `blocked_domains`, the WebSearch domain filters, unset for none.
+ * @param query The Agent SDK's `query` function.
+ * @param search The WebSearch input.
+ * @param search.query The search query.
+ * @param search.allowed_domains Only results from these domains. Unset for
+ *                               no filter.
+ * @param search.blocked_domains No results from these domains. Unset for no
+ *                               filter.
  * @param cwd The working directory of the Claude Code process.
  * @param signal Aborts the search.
  *

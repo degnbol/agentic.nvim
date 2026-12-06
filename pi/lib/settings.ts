@@ -11,8 +11,8 @@ export const DEFAULT_LIMITS = { fileLimit: 5000, totalLimit: 8000 };
  *
  * @param value The settings value. Undefined is an empty list.
  *
- * @returns The canonical paths, `~/` expanded, or undefined when `value` is not a
- *          list of absolute or `~/` paths.
+ * @returns The canonical paths, `~/` expanded, or undefined when `value` is not
+ *          a list of absolute or `~/` paths.
  */
 export function settingPaths(value: unknown): string[] | undefined {
   if (value === undefined) return [];
@@ -26,10 +26,10 @@ export function settingPaths(value: unknown): string[] | undefined {
  *
  * @param settings pi's merged settings.
  *
- * @returns The options, and `problem` when a value is not of its form. Such a
- *          value is replaced by its default: no trusted directories, or both
- *          default limits. When `injection` is not an object, all options are
- *          defaults.
+ * @returns The options, and `problem` when a value is invalid. An invalid
+ *          `trustedDirs` becomes no trusted directories. An invalid limit, or
+ *          a `fileLimit` more than `totalLimit`, sets both default limits.
+ *          When `injection` is not an object, all options are defaults.
  */
 export function expandOptions(settings: object): ExpandOptions & { problem?: string } {
   const injection = (settings as { injection?: unknown }).injection ?? {};

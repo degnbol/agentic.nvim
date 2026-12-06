@@ -43,7 +43,7 @@ export function loadZsh(wasmDir: string): Promise<Parser> {
  * @param src The source.
  * @param timeoutMs The time the parse may take.
  *
- * @returns The tree, which the caller deletes, or the cause of the refusal.
+ * @returns The tree, which the caller must delete, or the cause of the refusal.
  */
 export function parse(parser: Parser, src: string, timeoutMs = PARSE_TIMEOUT_MS): ParseResult {
   const start = Date.now();

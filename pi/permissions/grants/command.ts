@@ -25,8 +25,8 @@ export type Toggle = {
  * @param tmpRoots The temp roots, which are never wide.
  *
  * @returns The notices: the scope added or already granted, or why the input
- *          does not resolve; a warning for a root that does not exist and for a
- *          wide scope.
+ *          does not resolve. Also a warning for a root that does not exist and
+ *          for a wide scope.
  */
 export function addGrant(scopes: Map<string, Scope>, input: string, cwd: string, tmpRoots: readonly string[]): Notice[] {
   const resolved = resolveScopeInput(input, cwd);
@@ -66,8 +66,8 @@ export function addGrantsQuietly(scopes: Map<string, Scope>, inputs: readonly st
  * @param scopes The session's scopes, by key.
  * @param cwd The absolute directory that `.` and `root` resolve against.
  *
- * @returns The items. The label of an active scope starts with `✓ `; `.` and
- *          `root` show the directory they resolve to.
+ * @returns The items. The label of an active scope starts with `✓ `. The
+ *          labels of `.` and `root` show the directory they resolve to.
  */
 export function grantToggles(scopes: ReadonlyMap<string, Scope>, cwd: string): Toggle[] {
   const toggles: Toggle[] = [];

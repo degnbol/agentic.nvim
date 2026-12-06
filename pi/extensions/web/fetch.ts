@@ -91,9 +91,10 @@ const message = (error: unknown) => (error as Error).message;
  * Reads a URL through the access ladder and converts the response by its type.
  *
  * @param url The URL.
- * @param options How to read (see `ReadOptions`).
- * @param title The title that the page should show, as plain text (see
- *              `blockReason`). Undefined when unknown.
+ * @param options How to read.
+ * @param title The expected title of the page, as plain text. An HTML page
+ *              whose text holds too few of its words counts as blocked.
+ *              Undefined when unknown.
  *
  * @returns The converted document, with the final URL and the ladder step that
  *          got it.
@@ -183,7 +184,7 @@ const withNotes = (doc: Doc, notes: string[]): Doc => ({ ...doc, notes: [...note
 const withPaper = (doc: Doc, ids: PaperIds): Doc => ({ ...doc, paper: { ...doc.paper, ...Object.fromEntries(Object.entries(ids).filter(([, id]) => id)) } });
 
 /**
- * Reads the Zotero library item of a paper (see `findItem`).
+ * Reads the Zotero library item of a paper.
  *
  * @param keys The DOI and the URL of the paper; an item matches either.
  * @param options How to read; only `zoteroDir`, `convertMs` and `signal` are
@@ -258,9 +259,8 @@ async function readDoi(doi: string, options: ReadOptions): Promise<Doc> {
 
 /**
  * Reads a web page: the Zotero library item of its URL or the DOI in its
- * URL, else the page from the web (see `readOnlinePage`). A supplement URL
- * (see `isSupplementUrl`) matches by its URL only: the DOI in it is of the
- * paper.
+ * URL, else the page from the web. A supplement URL (see `isSupplementUrl`)
+ * matches by its URL only: the DOI in it is of the paper.
  */
 async function readPage(url: string, options: ReadOptions): Promise<Doc> {
   const library = await readFromLibrary(isSupplementUrl(url) ? { url } : { url, doi: urlDoi(url) }, options);
@@ -271,17 +271,18 @@ async function readPage(url: string, options: ReadOptions): Promise<Doc> {
  * Reads a web page from the web. A page of a paper (it has a DOI) is read
  * from the Zotero library when its DOI is not the DOI in its URL and
  * matches an item there. Else a page of a paper that is none of the paper's
- * open-access copies (see `pageCopy`) is taken as paywalled: an open-access
- * copy is read instead when there is one. A page whose read fails (blocked
- * or an HTTP error status) is read through its DOI when its URL holds one.
- * A supplement URL (see `isSupplementUrl`) gives the supplement, never the paper: it is
- * read as it is, or when its read fails (blocked or an HTTP error status)
- * and its URL holds a DOI or is a PMC `/bin/` URL, from another source of
- * the same file (see `readFailedSupplement`).
+ * open-access copies is taken as paywalled: an open-access copy is read
+ * instead when there is one. A page whose read fails (blocked or an HTTP
+ * error status) is read through its DOI when its URL holds one. A
+ * supplement URL (see `isSupplementUrl`) gives the supplement, never the
+ * paper: it is read as it is, or when its read fails (blocked or an HTTP
+ * error status) and its URL holds a DOI or is a PMC `/bin/` URL, from
+ * another source of the same file.
  *
  * @throws {BlockedError} Every ladder step was blocked, and the read through
- *                        the DOI was blocked too or there is no DOI; for a blocked supplement
- *                        URL, no other source has the file.
+ *                        the DOI was blocked too or there is no DOI. For a
+ *                        blocked supplement URL, no other source has the
+ *                        file.
  * @throws {Error} Else, when the page and the read through the DOI fail.
  */
 async function readOnlinePage(url: string, options: ReadOptions): Promise<Doc> {
@@ -324,9 +325,9 @@ async function readOnlinePage(url: string, options: ReadOptions): Promise<Doc> {
 
 /**
  * Reads a supplementary file whose read failed from another of the paper's
- * supplements (see `listSupplements`), including the attachments of its
- * Zotero item: the first one that can be read of those with the same file
- * name (ignoring case), another target and no `mayBeBlocked`.
+ * supplements, including the attachments of its Zotero item: the first one
+ * that can be read of those with the same file name (ignoring case),
+ * another target and no `mayBeBlocked`.
  *
  * @param url The supplement URL.
  * @param paper The DOI or PMCID of its paper, or both. The Zotero library is
@@ -334,9 +335,9 @@ async function readOnlinePage(url: string, options: ReadOptions): Promise<Doc> {
  * @param error The error of the failed read.
  * @param options How to read.
  *
- * @throws {BlockedError | Error} No other source gives the file: the class of
- *                                `error`, with its message, the failed sources and the supplements
- *                                of the paper.
+ * @throws {BlockedError | Error} No other source gives the file: the class
+ *                                of `error`, with its message, the failed
+ *                                sources and the supplements of the paper.
  * @throws The abort reason of `signal`, when it aborts.
  */
 async function readFailedSupplement(url: string, paper: PaperIds, error: Error, options: ReadOptions): Promise<Doc> {
@@ -368,7 +369,7 @@ async function readFailedSupplement(url: string, paper: PaperIds, error: Error, 
  * @returns `paper`, the identifiers, undefined when the input names no paper or
  *          the ID converter fails; `notes`, the failed lookup.
  *
- * @throws {Error} The input is no URL, identifier or file (see `classify`).
+ * @throws {Error} The input is no URL, identifier or file.
  */
 async function inputPaper(input: string, { email, signal }: ReadOptions): Promise<{ paper?: PaperIds; notes: string[] }> {
   const target = classify(input);
@@ -393,9 +394,9 @@ async function inputPaper(input: string, { email, signal }: ReadOptions): Promis
 
 /**
  * Reads a URL, paper identifier or local file. For a paper, lists its
- * supplementary files in `supplements` (see `listSupplements`) and adds the
- * failed lookups to `notes`. When the input names a paper, the message of
- * either error lists its supplements and the failed lookups.
+ * supplementary files in `supplements` and adds the failed lookups to
+ * `notes`. When the input names a paper, the message of either error lists
+ * its supplements and the failed lookups.
  *
  * @param input A URL, DOI, PMID, PMCID, absolute or `~/` path, or `file://`
  *              URL.
@@ -496,11 +497,8 @@ export const slug = (text: string) =>
  *
  * @param input A URL, DOI, PMID, PMCID, absolute or `~/` path, or `file://`
  *              URL.
- * @param options `email`, the contact address for NCBI, Unpaywall and
- *                OpenAlex (undefined skips Unpaywall); `dir`, the output directory;
- *                `zoteroDir`, the Zotero data directory (undefined skips the
- *                library); `convertMs`, the time limit of a conversion to markdown
- *                in milliseconds; `signal`, aborts the fetch.
+ * @param options How to read, and the output directory.
+ * @param options.dir The output directory.
  *
  * @returns The input, the original file, the text file to read (undefined when
  *          there is no markdown) and how the document was read.

@@ -190,8 +190,8 @@ function printfOptions(words: readonly Word[]): { targets: string[]; iOperand: n
  * @param name The command name.
  * @param words The command's arguments.
  *
- * @returns The names; empty for any other command. Undefined when a word that may
- *          be a target, or may expand to an option, is not static.
+ * @returns The names, empty for any other command. Undefined when a word that
+ *          may be a target, or may expand to an option, is not static.
  */
 export function builtinBindTargets(name: string, words: readonly Word[]): string[] | undefined {
   if (name === "printf") {

@@ -16921,9 +16921,9 @@ var Walker = class _Walker {
    *
    * @param name The command name.
    * @param words The command's words.
-   * @param gated A deny or ask rule matched. Then the question is whether static
-   *              words would clear it, else whether they would match a read-only
-   *              or safe-write allow.
+   * @param gated Whether a deny or ask gate matched. When true, the result is
+   *              whether static words would clear the gate, else whether they
+   *              would match a read-only or safe-write allow gate.
    */
   dynamicReason(name2, words2, gated) {
     if (words2.every(isStatic3)) return false;

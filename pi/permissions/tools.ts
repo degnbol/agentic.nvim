@@ -45,9 +45,9 @@ const BUNDLED_TOOLS: Record<string, ToolKind> = {
  * @param cwd The absolute directory relative paths resolve against.
  * @param bundled The tool is registered by an extension under the plugin's `pi/`.
  *
- * @returns The target. Kind `other` for an unknown tool, or input
- *          that does not have the tool's fields. A tool of `BUNDLED_TOOLS`
- *          with `bundled` has no paths.
+ * @returns The target. Kind `other` for an unknown tool, or input that does
+ *          not have the tool's fields. A known tool of the plugin's own
+ *          extensions has no paths when `bundled` is true.
  */
 export function toolTarget(toolName: string, input: Record<string, unknown>, cwd: string, bundled = false): ToolTarget {
   if (bundled && Object.hasOwn(BUNDLED_TOOLS, toolName)) return { kind: BUNDLED_TOOLS[toolName]!, paths: [] };
@@ -62,9 +62,9 @@ export function toolTarget(toolName: string, input: Record<string, unknown>, cwd
 }
 
 /**
- * The part of a tool call's input that its decision approves: the command of
- * a bash call, whose other fields (`timeout`, `description`) the decision
- * does not read, else the whole input.
+ * The part of a tool call's input that its decision approves: the `command`
+ * of a bash call, without its `timeout` and `description`, else the whole
+ * input.
  *
  * @param toolName The tool's name.
  * @param input The call's input.

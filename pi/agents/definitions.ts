@@ -100,12 +100,13 @@ function parseDefinition(text: string, path: string): Definition {
 }
 
 /**
- * Reads the definitions of `dirs` and returns the first prompt of an agent
- * started from the one named `name` (`spawnPrompt`).
+ * Returns the first prompt of an agent started from the definition named
+ * `name` in `dirs`, as {@link spawnPrompt} builds it.
  *
- * @param dirs Absolute directories, lowest precedence first (`loadDefinitions`).
+ * @param dirs Absolute directories, lowest precedence first: a definition
+ *             replaces an earlier one of the same name.
  * @param name The definition's name.
- * @param skills The available skills (`spawnPrompt`).
+ * @param skills The available skills.
  * @param task The agent's task.
  *
  * @throws {Error} No definition is named `name`; the message also lists the files

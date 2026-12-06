@@ -69,8 +69,8 @@ function pathTokens(text: string, line: number, offset: number): (Token & { offs
 /**
  * Returns the inclusion tokens of a whole markdown file, in document order.
  * Path tokens follow the start of a line or whitespace, outside code, HTML
- * and the frontmatter; HTML comments are skipped and the text around them
- * kept. A command token is a code span right after an unescaped `!`.
+ * and the frontmatter. In HTML that starts with a comment, the comments are
+ * skipped and the text around them is searched. A command token is a code span right after an unescaped `!`.
  *
  * @param text The whole text of a markdown file.
  *

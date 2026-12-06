@@ -12,9 +12,9 @@ import { expandOptions } from "../../lib/settings.ts";
 import { canonical, toolPath } from "../../lib/paths.ts";
 
 /**
- * Returns the text before and after an edit tool call. pi's edit tool also
- * matches with normalised line ends and whitespace, which `applyEdits` does
- * not. When an edit does not match exactly, the texts are the joined
+ * Returns the text before and after an edit tool call, with CRLF line ends
+ * as LF. When an edit does not match exactly (pi's edit tool also matches
+ * with normalised line ends and whitespace), the texts are the joined
  * `oldText` and `newText` values, without the rest of the file.
  *
  * @param text The file text.

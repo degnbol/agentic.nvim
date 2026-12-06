@@ -16,17 +16,21 @@ const execFileAsync = promisify(execFile);
  * it is. A binary file has no converter. The time limit applies to PDF,
  * spreadsheet and zip conversions only.
  *
- * @param file The Content-Type header (empty when unknown), the contents, the
- *             file name, and the URL of the file, which is the base of relative
- *             links in HTML (a `file://` URL for a local file).
- * @param options `convertMs`, the time limit in milliseconds; `signal`,
- *                aborts the conversion.
+ * @param file The file.
+ * @param file.contentType The Content-Type header, empty when unknown.
+ * @param file.body The contents.
+ * @param file.name The file name.
+ * @param file.url The URL of the file, the base of relative links in HTML. A
+ *                 `file://` URL for a local file.
+ * @param options The conversion settings.
+ * @param options.convertMs The time limit, in milliseconds.
+ * @param options.signal Aborts the conversion.
  *
- * @returns The file kind; the title, empty when there is none; the markdown,
- *          undefined when there is no converter or the conversion failed or
- *          timed out; `timedOut`, whether the conversion stopped at the time
- *          limit; `notes`, empty when there is markdown, else one note that says
- *          why there is none.
+ * @returns `kind`, the file kind. `title`, empty when there is none.
+ *          `markdown`, undefined when there is no converter or the conversion
+ *          failed or timed out. `timedOut`, whether the conversion stopped at
+ *          the time limit. `notes`, empty when there is markdown, else one note
+ *          that says why there is none.
  *
  * @throws The abort reason of `signal`, when it aborts.
  */

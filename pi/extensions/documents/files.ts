@@ -62,7 +62,9 @@ function bomEncoding(body: Uint8Array): string | undefined {
  * that `TextDecoder` does not support is decoded as UTF-8. The byte order
  * mark is dropped.
  *
- * @param file The Content-Type header (empty when unknown) and the contents.
+ * @param file The file.
+ * @param file.contentType The Content-Type header, empty when unknown.
+ * @param file.body The contents.
  */
 export function decodeText(file: { contentType: string; body: Uint8Array }): string {
   const charsetOf = (text: string) => text.match(/charset=["']?([^;"'\s/>]+)/i)?.[1];
@@ -95,8 +97,10 @@ function isUtf8Text(body: Uint8Array): boolean {
  * mark or UTF-8 without NUL; else binary. So an `.xls` name that holds HTML
  * or text (a common export) gives html or text.
  *
- * @param file The Content-Type header (empty when unknown), the contents and
- *             the file name.
+ * @param file The file.
+ * @param file.contentType The Content-Type header, empty when unknown.
+ * @param file.body The contents.
+ * @param file.name The file name.
  */
 export async function fileKind(file: { contentType: string; body: Uint8Array; name?: string }): Promise<FileKind> {
   const { body } = file;
@@ -123,7 +127,9 @@ export async function fileKind(file: { contentType: string; body: Uint8Array; na
  * script's (`.php`).
  *
  * @param kind The file kind.
- * @param file The Content-Type header (empty when unknown) and the file name.
+ * @param file The file.
+ * @param file.contentType The Content-Type header, empty when unknown.
+ * @param file.name The file name.
  *
  * @returns The extension with its dot. Else by the Content-Type: `.xls` and
  *          `.ods` for those spreadsheets; for text and binary, `.xml` for XML,

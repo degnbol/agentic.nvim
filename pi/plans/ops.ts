@@ -103,7 +103,7 @@ function parsedPlans(plans: Map<string, Stored>): Map<string, Plan> {
  * which names the plan in the store of the cwd's repo if it holds one, else
  * the plan in the global store.
  *
- * @throws `Refusal` when no loaded store holds the plan.
+ * @throws {Refusal} When no loaded store holds the plan.
  */
 function resolvePlan(state: Loaded, id: string): Stored {
   // `resolveTarget` uses only the store of `from`, so a key with an empty id stands for the cwd's store.
@@ -125,13 +125,14 @@ function draft(edits: Edits, stored: Stored): Edit {
 }
 
 /**
- * Opens the plan that `id` names for a change to its content.
+ * Opens the plan that `id` names for a change to its content. The first call
+ * for a plan adds its edit to `edits`.
  *
- * @returns `stored`: the plan as loaded. `plan`: the copy that the write stores,
- *          to change in place. `changed`: the pointers of the items the write adds
- *          or replaces, to add to.
+ * @returns `stored`: the plan as loaded. `plan`: the plan of the edit, to change
+ *          in place. `changed`: the pointers of the items that the edit adds or
+ *          replaces, to add to.
  *
- * @throws `Refusal` for an unknown plan or a file that does not parse.
+ * @throws {Refusal} For an unknown plan or a file that does not parse.
  */
 function open(state: Loaded, edits: Edits, id: string): { stored: Stored; plan: Plan; changed: Set<string> } {
   const stored = parsed(resolvePlan(state, id));
@@ -192,7 +193,7 @@ function removeAt(at: ItemList & { index: number }): void {
  * @param item The item, with paths as written.
  * @param pointer The pointer of the item.
  *
- * @throws `Refusal` with one issue for each path that does not resolve.
+ * @throws {Refusal} With one issue for each path that does not resolve.
  */
 async function withStoredPaths(state: Loaded, stored: Stored, list: ListName, item: Item, pointer: string): Promise<Item> {
   const ctx: PathCtx = {
@@ -523,7 +524,7 @@ function rowOf(stored: Stored, graph: Graph): Row {
  * `resolvePath` resolves it, or a directory relative to the cwd or to the
  * root of its repo.
  *
- * @throws When the input names no path or more than one file.
+ * @throws {Error} When the input names no path or more than one file.
  */
 async function touchedPath(cwd: string, input: string): Promise<string> {
   const roots = await gitRoots(cwd);
@@ -576,7 +577,7 @@ export async function list(cwd: string, filter: Filter = {}, sort?: Sort): Promi
  * @param cwd The current directory.
  * @param id The plan: a bare id or `<repo>:<id>`.
  *
- * @throws For an unknown plan or one that fails the schema.
+ * @throws {Error} For an unknown plan or one that fails the schema.
  */
 export async function brief(cwd: string, id: string): Promise<string> {
   const state = await loadAll(cwd);
@@ -620,7 +621,8 @@ export async function brief(cwd: string, id: string): Promise<string> {
  *          `<pointer>: <message>` line for each load issue (see `Stored.issues`),
  *          in place of a stored field `issues`.
  *
- * @throws For an unknown plan, a file that does not parse, or an unknown section.
+ * @throws {Error} For an unknown plan, a file that does not parse, or an unknown
+ *                 section.
  */
 export async function read(cwd: string, id: string, sections?: string[]): Promise<string> {
   const stored = parsed(resolvePlan(await loadAll(cwd), id));

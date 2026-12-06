@@ -207,7 +207,7 @@ async function impersonate({ url }: Requested, signal?: AbortSignal): Promise<Fe
  * A URL that Chromium downloads instead of showing (such as a PDF) is
  * fetched again with the cookies of the browser context.
  *
- * @param request The URL, and the expected title (see `blockReason`).
+ * @param request The URL and the expected title.
  * @param signal Aborts the load.
  *
  * @returns The final URL, the status and headers of the last main-frame
@@ -267,15 +267,17 @@ const STEPS: [string, (request: Requested, signal?: AbortSignal) => Promise<Fetc
 ];
 
 /**
- * Fetches a URL through the access ladder: each step in turn until a
- * response is not blocked (see `blockReason`).
+ * Fetches a URL through the access ladder: a plain fetch, browser TLS
+ * impersonation, then a headless browser, until a response is not blocked
+ * (see `blockReason`).
  *
  * @param url The URL.
- * @param options `title`, the title the page should show (see
- *                `blockReason`); `signal`, aborts the fetch.
+ * @param options The expected title and the abort signal.
+ * @param options.title The expected title of the page, as plain text.
+ * @param options.signal Aborts the fetch.
  *
- * @returns The response and the step that got it, with its Content-Type and file
- *          name (see `responseFileName`). The status can be an error such as 404.
+ * @returns The response and the step that got it, with its Content-Type and
+ *          file name. The status can be an error such as 404.
  *
  * @throws {BlockedError} Every step was blocked or failed. The message lists why.
  * @throws The abort reason of `signal`, when it aborts.

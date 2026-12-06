@@ -76,7 +76,6 @@ async function planFiles(dir: string): Promise<string[]> {
  *
  * @param file The plan file.
  * @param store The store that holds the file.
- *
  */
 async function loadFile(file: string, store: Omit<Stored, "key" | "id" | "file" | "doc" | "plan" | "issues">): Promise<Stored> {
   const id = file.slice(file.lastIndexOf("/") + 1, -".yaml".length);

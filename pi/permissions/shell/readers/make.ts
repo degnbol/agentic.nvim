@@ -116,7 +116,8 @@ function expand(text: string, lookup: Lookup): string | undefined {
  * Variable lookup over `vars`, which expands recursive values in the same scope.
  *
  * @param vars The variables in scope.
- * @param automatic The values of `$@`, `$<` and `$^`; undefined outside a recipe.
+ * @param automatic The values of `$@`, `$<` and `$^`, or undefined outside a
+ *                  recipe.
  *
  * @returns The lookup. It gives undefined for an unassigned name or a recursive cycle.
  */
@@ -500,7 +501,7 @@ function defaultGoal(mk: Makefile): string | undefined {
  * backslash stays one command and keeps its backslash-newlines.
  *
  * @param text The makefile contents.
- * @param targets The operand targets; empty for the default goal.
+ * @param targets The operand targets, or empty for the default goal.
  * @param builtins make's built-in implicit rules.
  * @param exists Whether a file exists, relative to the makefile's directory.
  * @param makefile The makefile's name, relative to its directory.

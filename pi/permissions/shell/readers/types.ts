@@ -20,7 +20,7 @@ export type ReadFile = (path: string) => string | false | undefined;
  *
  * @param words The words after the command name. A static word that starts
  *              with a literal `~` is given as `./~…`, the path the command opens.
- * @param cwd The directory the command runs in; undefined when not known.
+ * @param cwd The directory the command runs in, or undefined when not known.
  * @param read The file reader.
  * @param memo A cache that the reader may use for the length of one analysis.
  *

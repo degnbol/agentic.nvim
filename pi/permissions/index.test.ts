@@ -34,7 +34,7 @@ type Notice = { text: string; level: string };
  * @param opts
  * @param opts.answer The prompt's answer, or undefined for a cancel.
  * @param opts.hasUI Whether the context has a UI.
- * @param opts.tools The registered tools, as name and source path, for `getAllTools`.
+ * @param opts.tools The registered tools, as name and source path, that `getAllTools` returns.
  *
  * @returns The bus, the handlers, the entries, the prompts, the notices and helpers.
  */

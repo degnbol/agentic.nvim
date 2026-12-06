@@ -139,8 +139,8 @@ const htmlText = (html: string) => (parseHTML(`<html><body>${html}</body></html>
  * @param landing The URL of the landing page.
  * @param pdf The URL of the PDF.
  * @param version The version as the index gives it; an unknown value is left out.
- * @param title The title of the paper; it can hold HTML tags such as `<i>` and
- *              `<sub>` (titles from Crossref).
+ * @param title The title of the paper. Inline HTML tags such as `<i>` and
+ *              `<sub>` are removed.
  */
 function copy(
   host: Copy["host"],
@@ -257,7 +257,8 @@ export function pageCopy(url: string, copies: Copy[]): Copy | undefined {
 }
 
 /**
- * Returns which copy of a paper was read, for the reader.
+ * Describes a copy of a paper that was read: its version, its host and the
+ * index that listed it.
  *
  * @param copy The copy.
  * @param url The URL that was read, after redirects.
@@ -274,8 +275,9 @@ export function copyLabel(copy: Copy, url: string, index: string): string {
  * Returns the JSON response of a URL: a GET, or a POST of `body` as JSON.
  *
  * @param url The URL.
- * @param options `signal`, aborts the request; `body`, the JSON value to
- *                POST.
+ * @param options The abort signal and the request body.
+ * @param options.signal Aborts the request.
+ * @param options.body The JSON value to POST. Undefined sends a GET.
  *
  * @returns The JSON, or undefined on HTTP 404.
  *

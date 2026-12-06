@@ -113,8 +113,9 @@ export async function fileIndex(root: string): Promise<FileIndex> {
  *              inputs resolve.
  * @param input The path as written.
  *
- * @returns The canonical absolute path. Otherwise the reason it does not resolve,
- *          with the matching files relative to the root when it is ambiguous.
+ * @returns The canonical absolute path. Otherwise the reason it does not
+ *          resolve, with the matching files relative to the root when it is
+ *          ambiguous.
  */
 export function resolvePath(index: FileIndex | undefined, input: string): Resolution {
   if (input.startsWith("/") || input.startsWith("~/")) {

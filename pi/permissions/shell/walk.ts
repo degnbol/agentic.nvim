@@ -1032,9 +1032,9 @@ class Walker {
    *
    * @param name The command name.
    * @param words The command's words.
-   * @param gated A deny or ask rule matched. Then the question is whether static
-   *              words would clear it, else whether they would match a read-only
-   *              or safe-write allow.
+   * @param gated Whether a deny or ask gate matched. When true, the result is
+   *              whether static words would clear the gate, else whether they
+   *              would match a read-only or safe-write allow gate.
    */
   private dynamicReason(name: string, words: readonly Word[], gated: boolean): boolean {
     if (words.every(isStatic)) return false;

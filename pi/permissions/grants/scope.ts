@@ -51,9 +51,10 @@ function realpath(path: string): string | undefined {
  *
  * @param path An absolute path. It need not exist.
  *
- * @returns The resolved path, or undefined when an existing part does not resolve
- *          (a broken symlink, a file as a parent, no access) or `path` has a `..` segment: the kernel applies
- *          `..` after it follows a symlink, so the text does not say where it lands.
+ * @returns The resolved path, or undefined when an existing part does not
+ *          resolve (a broken symlink, a file as a parent, no access) or `path`
+ *          has a `..` segment: the kernel applies `..` after it follows a
+ *          symlink, so the text does not say where it lands.
  */
 export function resolvePath(path: string): string | undefined {
   if (segments(path).includes("..")) return undefined;

@@ -114,8 +114,9 @@ async function bucketObjects(pmcid: string, signal?: AbortSignal): Promise<Map<s
  * @param pmcid The PMCID, `PMC` and digits.
  * @param jats The JATS XML of the article. Undefined fetches it from
  *             E-utilities.
- * @param options `email`, the contact address for NCBI; `signal`, aborts the
- *                requests.
+ * @param options The contact address and the abort signal.
+ * @param options.email The contact address for NCBI.
+ * @param options.signal Aborts the requests.
  *
  * @returns `supplements`, the files; `notes`, the failed bucket listing.
  *
@@ -203,11 +204,17 @@ const zoteroSupplement = (file: LibraryFile): Supplement => ({
  *
  * @param ids The identifiers of the paper. PMC needs the PMCID and figshare
  *            the DOI.
- * @param sources `attachments`, the stored attachments of the paper's Zotero
- *                item; `html` and `pageUrl`, a fetched web page of the paper;
- *                `jats`, the JATS XML of its PMC article.
- * @param options `email`, the contact address for NCBI; `signal`, aborts the
- *                lookups.
+ * @param sources The files of the paper that are already read. Without
+ *                `jats`, the JATS XML is fetched. Without `html` and
+ *                `pageUrl`, no page links are read.
+ * @param sources.attachments The stored attachments of the paper's Zotero
+ *                            item.
+ * @param sources.html A web page of the paper.
+ * @param sources.pageUrl The URL of `sources.html`.
+ * @param sources.jats The JATS XML of the paper's PMC article.
+ * @param options The contact address and the abort signal.
+ * @param options.email The contact address for NCBI.
+ * @param options.signal Aborts the lookups.
  *
  * @returns `supplements`, the files; `notes`, the failed lookups.
  *
