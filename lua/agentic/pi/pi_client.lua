@@ -89,6 +89,7 @@ end
 --- @field options agentic.pi.PiClient.Options
 --- @field file_copies agentic.pi.PiSystemPrompt.FileCopy[] The file copies in the system prompt, as `prompt.ts` last listed them
 --- @field leading_prompt_due? boolean The session's first system message is still to come: the session is new
+--- @field name? string The session's name
 --- @field permission_request? agentic.pi.PiPermission.Request The last request record, until its prompt comes
 
 --- The client of pi in RPC mode (`pi --mode rpc`). Every session runs its own
@@ -360,6 +361,7 @@ function PiClient:_open(cwd, extra_args, timeout_ms, callback)
             message_count = 0,
             options = setup.options,
             file_copies = {},
+            name = setup.state.sessionName,
         }
         callback(session_id, setup, nil)
     end)
@@ -409,6 +411,7 @@ function PiClient:create_session(cwd, handlers, callback, opts)
         { "--model", opts.model },
         { "--thinking", opts.thinking },
         { "--agent-parent", opts.parent_session_id },
+        { "--name", opts.name },
     }) do
         if pair[2] then
             vim.list_extend(extra_args, pair)
@@ -630,6 +633,39 @@ function PiClient:compact(session_id, instructions, callback)
     )
 end
 
+--- The session's name, as pi last reported it.
+--- @param session_id string
+--- @return string|nil name Nil when the session has no name or no pi process
+function PiClient:name(session_id)
+    local session = self._sessions[session_id]
+    return session and session.name
+end
+
+--- Name the session. pi reports the name in a `session_info_changed`
+--- event before it answers. Without a pi process for the session, `callback`
+--- gets a transport error.
+--- @param session_id string
+--- @param name string
+--- @param callback fun(err: agentic.AgentClient.Error|nil)
+function PiClient:set_session_name(session_id, name, callback)
+    local session = self._sessions[session_id]
+    if not session then
+        vim.schedule(function()
+            callback({
+                code = AgentClient.ERROR_CODES.TRANSPORT_ERROR,
+                message = "No pi process for this session",
+            })
+        end)
+        return
+    end
+    session.process:request(
+        { type = "set_session_name", name = name },
+        function(_, err)
+            callback(err)
+        end
+    )
+end
+
 --- Report turn signals to the subscriber, in order. A taken prompt also runs
 --- its callback, and an `idle` state also sends the session's usage.
 --- @param session_id string
@@ -745,6 +781,9 @@ function PiClient:_on_event(session_id, process, event, line)
         session.permission_request = event.entry.data
         return
     end
+    if event.type == "session_info_changed" then
+        session.name = event.name
+    end
 
     local subscriber = self.subscribers[session_id]
     if not subscriber then
@@ -808,6 +847,10 @@ function PiClient:_on_event(session_id, process, event, line)
                 from = details.from,
                 text = details.text,
             })
+        end
+    elseif event.type == "session_info_changed" then
+        if subscriber.on_session_name then
+            subscriber.on_session_name(event.name)
         end
     elseif event.type == "thinking_level_changed" then
         session.options.level = event.level

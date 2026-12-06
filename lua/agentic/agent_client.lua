@@ -62,6 +62,7 @@ end
 --- @field model? string The model, as the `model` config option's value
 --- @field thinking? string The thinking level, as the `thought_level` config option's value
 --- @field parent_session_id? string The session id of the parent agent
+--- @field name? string The session's name
 
 --- Start a session in `cwd` and subscribe `handlers` to it.
 --- @param _cwd string Working directory of the session
@@ -213,6 +214,7 @@ end
 --- @field on_agent_request? fun(op: agentic.pi.PiAgents.Op, respond: fun(reply: table|nil, err: string|nil)): nil The agent asks to spawn, message or stop an agent; `respond` answers it once, with `{ id? }` or the error
 --- @field on_system_message? fun(message: agentic.SystemMessage): nil The model got its system prompt, a change to it, or a change of tools
 --- @field on_view? fun(id: string, deltas: agentic.pi.PiViews.Delta[]|nil): nil An open view changed; nil `deltas` when it closed
+--- @field on_session_name? fun(name: string|nil): nil The session's name changed; nil when it was cleared
 
 --- A system message the model got: its system prompt, a change to it, or a
 --- change of its tools.
@@ -241,6 +243,14 @@ AgentClient.ERROR_CODES = {
 --- @return string|nil name Nil when the provider has none for the session
 function AgentClient:name(_session_id)
     return nil
+end
+
+--- Name the session. The name reaches the subscriber by `on_session_name`.
+--- @param _session_id string
+--- @param _name string
+--- @param _callback fun(err: agentic.AgentClient.Error|nil)
+function AgentClient:set_session_name(_session_id, _name, _callback)
+    not_implemented("set_session_name")
 end
 
 --- @alias agentic.HookRecordGroup

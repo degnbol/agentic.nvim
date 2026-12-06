@@ -118,6 +118,7 @@ function M.renew_session(sm, on_created)
     local old_id = sm.session_id
     local epoch = sm._session_epoch
     local model = sm.config_options:current_model_id()
+    local name = sm._name
     sm.session_id = nil
     sm:cancel_permission_requests()
     sm.todo_list:clear()
@@ -128,6 +129,7 @@ function M.renew_session(sm, on_created)
         end
         sm:new_session({
             history = sm.chat_history,
+            name = name,
             quiet_welcome = true,
             on_created = function()
                 sm:_reapply_model(model)

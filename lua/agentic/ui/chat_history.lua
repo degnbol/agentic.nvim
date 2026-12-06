@@ -101,7 +101,6 @@ local TextWrap = require("agentic.utils.text_wrap")
 
 --- The fields that a session file and its metadata share.
 --- @class agentic.ui.ChatHistory.SessionHeader : agentic.ui.ChatHistory.SessionContext
---- @field title string
 --- @field timestamp integer
 --- @field last_activity? integer Unix timestamp of most recent save
 --- @field provider_version? string provider binary version as reported in its ACP initialize response
@@ -118,6 +117,7 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- @class agentic.ui.ChatHistory.Overview : agentic.ui.ChatHistory.SessionHeader
 --- @field session_id? string The agent session id at the last save
 --- @field prompt_count integer Number of user prompts the chat shows
+--- @field first_prompt? string Text of the first user prompt the chat shows (`ChatHistory.first_prompt`)
 --- @field source agentic.ui.ChatHistory.Fingerprint The session file the overview was derived from
 
 --- @class agentic.ui.ChatHistory.SessionMeta : agentic.ui.ChatHistory.SessionRef, agentic.ui.ChatHistory.SessionHeader
@@ -125,6 +125,7 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- @field session_id string The file's agent session id, else its name
 --- @field file_path string Full path to the session file
 --- @field prompt_count? integer Number of user prompts the chat shows
+--- @field first_prompt? string Text of the first user prompt the chat shows
 
 --- @class agentic.ui.ChatHistory.StorageData : agentic.ui.ChatHistory.SessionHeader
 --- @field session_id string The agent session id at the last save
@@ -136,12 +137,11 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- @field session_id? string The current agent session id
 --- @field timestamp integer Unix timestamp when the chat was created
 --- @field messages agentic.ui.ChatHistory.Message[]
---- @field title string
 --- @field provider? agentic.UserConfig.ProviderName config key
 --- @field model? string model id
 --- @field provider_version? string provider binary version
 --- @field file_activity? agentic.ui.FileActivity.Data Tally of files the agent changed. Cannot be rebuilt from `messages`: the replay writes tool-call blocks straight to the chat buffer, bypassing the handlers that record ops.
---- @field dirty boolean Mutated since the last `save` or `load`, so the session file is behind. Set by every mutating method; assign `messages` or `title` only through them.
+--- @field dirty boolean Mutated since the last `save` or `load`, so the session file is behind. Set by every mutating method; assign `messages` only through them.
 local ChatHistory = {}
 ChatHistory.__index = ChatHistory
 
@@ -154,7 +154,6 @@ function ChatHistory:new(chat_id)
         session_id = nil,
         timestamp = os.time(),
         messages = {},
-        title = "",
         provider = nil,
         model = nil,
         provider_version = nil,
@@ -221,8 +220,8 @@ function ChatHistory.remove_file(file_path)
     return removed == true, err
 end
 
---- The overview of a session's stored data. Without a title it has `""`,
---- without a timestamp 0. Counts the user prompts the chat shows.
+--- The overview of a session's stored data. Without a timestamp it has 0.
+--- Counts the user prompts the chat shows and holds the first.
 --- @param data agentic.ui.ChatHistory.StorageData
 --- @param stat uv.fs_stat.result Stat of the session file that `data` was read from or written to
 --- @return agentic.ui.ChatHistory.Overview overview
@@ -238,7 +237,7 @@ function ChatHistory.overview(data, stat)
     --- @type agentic.ui.ChatHistory.Overview
     local overview = {
         session_id = data.session_id,
-        title = data.title or "",
+        first_prompt = ChatHistory.first_prompt(messages),
         timestamp = data.timestamp or 0,
         last_activity = data.last_activity,
         cwd = data.cwd,
@@ -399,7 +398,7 @@ end
 
 --- A new unsaved history holding copies of the first `count` messages,
 --- without their fork links, and the source's provider, model and provider
---- version. It has no title, session id or file tally.
+--- version. It has no session id or file tally.
 --- @param count integer
 --- @return agentic.ui.ChatHistory
 function ChatHistory:copy_prefix(count)
@@ -428,6 +427,20 @@ function ChatHistory:has_prompt()
     return false
 end
 
+--- The text of the first user prompt, not synthetic, in `messages` from
+--- `ChatHistory.render_start(messages)` on.
+--- @param messages agentic.ui.ChatHistory.Message[]
+--- @return string|nil text Nil when the chat shows no prompt
+function ChatHistory.first_prompt(messages)
+    for i = ChatHistory.render_start(messages), #messages do
+        local msg = messages[i]
+        if msg.type == "user" and not msg.synthetic then
+            return msg.text
+        end
+    end
+    return nil
+end
+
 --- The word for the kind of an agent note: `Report` or `Message`.
 --- @param note agentic.ui.ChatHistory.AgentNoteMessage
 --- @return string kind
@@ -451,12 +464,6 @@ function ChatHistory:last_agent_text()
         end
     end
     return nil
-end
-
---- @param title string
-function ChatHistory:set_title(title)
-    self.title = title
-    self.dirty = true
 end
 
 --- Append text to the last message when it has the same type, or add a new
@@ -689,7 +696,6 @@ function ChatHistory:save(cwd)
     --- @type agentic.ui.ChatHistory.StorageData
     local data = {
         session_id = self.session_id,
-        title = self.title,
         timestamp = self.timestamp,
         last_activity = os.time(),
         cwd = cwd,
@@ -773,7 +779,6 @@ function ChatHistory.from_data(data, chat_id)
                 .. table.concat(unknown_kinds, ", ")
         )
     end
-    instance.title = data.title or ""
     instance.provider = data.provider
     instance.provider_version = data.provider_version
     instance.model = data.model
@@ -815,6 +820,9 @@ local function ensure_overview(file_path)
         and source.mtime_sec == stat.mtime.sec
         and source.mtime_nsec == stat.mtime.nsec
         and source.size == stat.size
+        -- An overview without `first_prompt` but with prompts is from an
+        -- older format.
+        and (stored.first_prompt or stored.prompt_count == 0)
     then
         return stored, nil
     end
@@ -919,22 +927,14 @@ local function newest_per_id(sessions)
 end
 
 --- The sessions `query` matches: those whose chat id or agent session id
---- starts with it, else those whose title equals it (case-insensitive). In
---- the order of `sessions`.
+--- starts with it, in the order of `sessions`.
 --- @param sessions agentic.ui.ChatHistory.SessionMeta[]
 --- @param query string
 --- @return agentic.ui.ChatHistory.SessionMeta[]
 function ChatHistory.match_sessions(sessions, query)
-    local by_id = vim.tbl_filter(function(s)
+    return vim.tbl_filter(function(s)
         return vim.startswith(s.chat_id, query)
             or vim.startswith(s.session_id, query)
-    end, sessions)
-    if #by_id > 0 then
-        return by_id
-    end
-    local query_lower = query:lower()
-    return vim.tbl_filter(function(s)
-        return type(s.title) == "string" and s.title:lower() == query_lower
     end, sessions)
 end
 

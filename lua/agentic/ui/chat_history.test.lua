@@ -289,17 +289,17 @@ describe("ChatHistory", function()
 
         it("decodes the newer of two files", function()
             local older = history_with_id("sid-r")
-            older.title = "older"
+            older.model = "older"
             assert.is_nil(older:save("/project/a"))
             local newer = history_with_id("sid-r")
-            newer.title = "newer"
+            newer.model = "newer"
             assert.is_nil(newer:save("/project/b"))
             local path_a = ChatHistory.get_file_path("sid-r", "/project/a")
             vim.uv.fs_utime(path_a, 1000, 1000)
 
             local data = ChatHistory.read_saved("sid-r")
 
-            assert.equal("newer", data and data.title)
+            assert.equal("newer", data and data.model)
         end)
 
         it("gives nil and one warning for an undecodable file", function()
@@ -317,14 +317,14 @@ describe("ChatHistory", function()
 
     describe("match_sessions", function()
         --- @param id string The chat id
-        --- @param title string
+        --- @param first_prompt string
         --- @param session_id string|nil The ACP id. Default: `id`
         --- @return agentic.ui.ChatHistory.SessionMeta
-        local function meta(id, title, session_id)
+        local function meta(id, first_prompt, session_id)
             return {
                 chat_id = id,
                 session_id = session_id or id,
-                title = title,
+                first_prompt = first_prompt,
                 timestamp = 0,
                 file_path = id,
             }
@@ -358,18 +358,15 @@ describe("ChatHistory", function()
             )
         end)
 
-        it("matches several id prefixes in order, before titles", function()
+        it("matches several id prefixes in order", function()
             assert.same(
                 { "abc-1", "abc-3" },
                 ids(ChatHistory.match_sessions(sessions, "abc"))
             )
         end)
 
-        it("matches titles case-insensitively when no id matches", function()
-            assert.same(
-                { "abc-1", "xyz-4" },
-                ids(ChatHistory.match_sessions(sessions, "FIX bug"))
-            )
+        it("matches no first prompt", function()
+            assert.same({}, ChatHistory.match_sessions(sessions, "Fix bug"))
         end)
 
         it("matches nothing", function()
@@ -458,12 +455,11 @@ describe("ChatHistory", function()
         --- @return string file_path
         local function save_one()
             local history = history_with_id("sid-o")
-            history:set_title("Overview")
             history.provider = "pi"
             history.model = "m-1"
             history:add_message({
                 type = "user",
-                text = "hi",
+                text = "Overview",
                 timestamp = 1,
                 provider_name = "pi",
             })
@@ -478,7 +474,8 @@ describe("ChatHistory", function()
             local overview =
                 FileSystem.read_json(ChatHistory.overview_path(path))
 
-            assert.equal("Overview", overview.title)
+            assert.equal("Overview", overview.first_prompt)
+            assert.is_nil(overview.title)
             assert.equal(1, overview.prompt_count)
             assert.equal("m-1", overview.model)
             assert.same({
@@ -496,7 +493,7 @@ describe("ChatHistory", function()
             assert.same({ ChatHistory.overview_path(path) }, read_paths())
             vim.fn.delete(ChatHistory.overview_path(path))
             assert.same(list(), listed)
-            assert.equal("Overview", listed[1].title)
+            assert.equal("Overview", listed[1].first_prompt)
             assert.equal(1, listed[1].prompt_count)
             assert.equal(path, listed[1].file_path)
             assert.equal("sid-o", listed[1].chat_id)
@@ -506,12 +503,12 @@ describe("ChatHistory", function()
             local path = save_one()
             local data =
                 vim.json.decode(table.concat(vim.fn.readfile(path), "\n"))
-            data.title = "Changed elsewhere"
+            data.messages[1].text = "Changed elsewhere"
             vim.fn.writefile({ vim.json.encode(data) }, path)
 
-            assert.equal("Changed elsewhere", list()[1].title)
+            assert.equal("Changed elsewhere", list()[1].first_prompt)
             read_json_spy:reset()
-            assert.equal("Changed elsewhere", list()[1].title)
+            assert.equal("Changed elsewhere", list()[1].first_prompt)
             assert.same({ ChatHistory.overview_path(path) }, read_paths())
         end)
 
@@ -524,6 +521,17 @@ describe("ChatHistory", function()
             assert.same({ ChatHistory.overview_path(path), path }, read_paths())
         end)
 
+        it("rebuilds an overview written without the first prompt", function()
+            local path = save_one()
+            local overview_path = ChatHistory.overview_path(path)
+            local overview = FileSystem.read_json(overview_path)
+            overview.first_prompt = nil
+            overview.title = "Old title"
+            vim.fn.writefile({ vim.json.encode(overview) }, overview_path)
+
+            assert.equal("Overview", list()[1].first_prompt)
+        end)
+
         it("rebuilds an undecodable overview without a warning", function()
             local path = save_one()
             vim.fn.writefile(
@@ -531,7 +539,7 @@ describe("ChatHistory", function()
                 ChatHistory.overview_path(path)
             )
 
-            assert.equal("Overview", list()[1].title)
+            assert.equal("Overview", list()[1].first_prompt)
             assert.spy(notify_stub).was.called(0)
             read_json_spy:reset()
             list()
@@ -547,7 +555,7 @@ describe("ChatHistory", function()
 
                 local row = list()[1]
 
-                assert.equal("", row.title)
+                assert.is_nil(row.first_prompt)
                 assert.equal(0, row.timestamp)
                 assert.equal(0, row.prompt_count)
                 assert.equal("sid-legacy", row.session_id)
@@ -1458,7 +1466,6 @@ describe("ChatHistory", function()
                 timestamp = os.time(),
                 provider_name = "test-provider",
             })
-            original:set_title("Test message")
             assert.is_true(original.dirty)
 
             assert.is_nil(original:save(TEST_CWD))
@@ -1473,7 +1480,7 @@ describe("ChatHistory", function()
 
             local parsed = vim.json.decode(saved_content)
             assert.equal(original.session_id, parsed.session_id)
-            assert.equal("Test message", parsed.title)
+            assert.is_nil(parsed.title)
             assert.is_not_nil(parsed.timestamp)
             assert.equal("pi", parsed.provider)
             assert.equal("0.66.0", parsed.provider_version)
@@ -1742,6 +1749,31 @@ describe("ChatHistory", function()
             }
         end
 
+        describe("first_prompt", function()
+            it(
+                "skips synthetic prompts and what is before the last from link",
+                function()
+                    local messages = {
+                        user("copied"),
+                        link("from", "sid-src"),
+                        agent("a"),
+                        user("continue", true),
+                        user("own"),
+                        user("later"),
+                    }
+
+                    assert.equal("own", ChatHistory.first_prompt(messages))
+                end
+            )
+
+            it("is nil without a prompt the chat shows", function()
+                assert.is_nil(ChatHistory.first_prompt({
+                    user("copied"),
+                    link("from", "s"),
+                }))
+            end)
+        end)
+
         describe("copy_prefix", function()
             it("copies the first messages without links", function()
                 local source = history_of({
@@ -1750,7 +1782,6 @@ describe("ChatHistory", function()
                     agent("a1"),
                     user("q2"),
                 })
-                source.title = "Title"
                 source.provider = "pi"
                 source.model = "m"
                 source.provider_version = "1.0"
@@ -1763,7 +1794,6 @@ describe("ChatHistory", function()
                 assert.same({ user("q1"), agent("a1") }, copy.messages)
                 assert.is_false(rawequal(source.messages[1], copy.messages[1]))
                 assert.is_nil(copy.file_activity)
-                assert.equal("", copy.title)
                 assert.is_not_nil(copy.chat_id)
                 assert.are_not.equal("chat-src", copy.chat_id)
                 assert.is_nil(copy.session_id)

@@ -140,6 +140,9 @@ describe("agentic.pi.PiClient", function()
             on_view = function(id, deltas)
                 table.insert(log, { "view", id, deltas })
             end,
+            on_session_name = function(name)
+                table.insert(log, { "session_name", name })
+            end,
         }
         return handlers, log
     end
@@ -275,9 +278,54 @@ describe("agentic.pi.PiClient", function()
 
         client:create_session("/w", recording(), function() end, {
             thinking = "off",
+            name = "my work",
         })
         args = processes[2].opts.args
-        assert.same({ "--thinking", "off" }, vim.list_slice(args, #args - 1))
+        assert.same(
+            { "--thinking", "off", "--name", "my work" },
+            vim.list_slice(args, #args - 3)
+        )
+    end)
+
+    describe("session name", function()
+        it("is the setup state's name", function()
+            client:create_session("/w", recording(), function() end)
+            processes[1]:answer_setup(
+                "s1",
+                { state = { sessionName = "saved" } }
+            )
+
+            assert.equal("saved", client:name("s1"))
+        end)
+
+        it("follows session_info_changed and tells the subscriber", function()
+            local process, log = created()
+            assert.is_nil(client:name("s1"))
+
+            process:emit({ { type = "session_info_changed", name = "set" } })
+            assert.equal("set", client:name("s1"))
+            process:emit({ { type = "session_info_changed" } })
+            assert.is_nil(client:name("s1"))
+
+            assert.same(
+                { { "session_name", "set" }, { "session_name" } },
+                named(log, "session_name")
+            )
+        end)
+
+        it("is set with set_session_name, answered by pi", function()
+            local process = created()
+            local answered = false
+            client:set_session_name("s1", "new", function(err)
+                assert.is_nil(err)
+                answered = true
+            end)
+
+            local sent = process:take("set_session_name")
+            assert.equal("new", sent.command.name)
+            sent.callback({})
+            assert.is_true(answered)
+        end)
     end)
 
     describe("agent operations", function()

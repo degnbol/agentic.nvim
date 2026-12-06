@@ -79,10 +79,12 @@ describe("agentic.session_recovery", function()
 
             it("creates the new session after the old one closes", function()
                 local session = make_session(1, "old")
+                session._name = "named"
                 local history = session.chat_history
                 local created = spy.new(function() end)
 
                 Recovery.renew_session(session, created)
+                session._name = nil
 
                 assert.equal(client, session.agent)
                 assert.is_nil(session.session_id)
@@ -94,6 +96,7 @@ describe("agentic.session_recovery", function()
 
                 local opts = session.new_session.calls[1][2]
                 assert.equal(history, opts.history)
+                assert.equal("named", opts.name)
                 assert.is_true(opts.quiet_welcome)
                 assert.spy(created).was.called(1)
             end)

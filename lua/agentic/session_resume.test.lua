@@ -30,14 +30,14 @@ describe("SessionResume", function()
         {
             chat_id = "session-1",
             session_id = "session-1",
-            title = "First chat",
+            first_prompt = "First chat",
             timestamp = 1704067200,
             file_path = "/storage/p/session-1.json",
         },
         {
             chat_id = "session-2",
             session_id = "acp-2",
-            title = "Second chat",
+            first_prompt = "Second chat",
             timestamp = 1704153600,
             file_path = "/storage/p/session-2.json",
         },
@@ -111,7 +111,7 @@ describe("SessionResume", function()
     end)
 
     describe("build_items", function()
-        it("formats as date │ title", function()
+        it("formats as date │ first prompt", function()
             local items = SessionResume.build_items(test_sessions)
             assert.equal(2, #items)
             assert.truthy(items[1].display:match("│ First chat"))
@@ -133,7 +133,7 @@ describe("SessionResume", function()
                     {
                         chat_id = "s",
                         session_id = "s",
-                        title = "t",
+                        first_prompt = "t",
                         timestamp = 0,
                         file_path = "/s.json",
                         cwd = case[1],
@@ -146,10 +146,10 @@ describe("SessionResume", function()
             end
         end)
 
-        it("uses (no title) for missing titles", function()
+        it("uses (no prompt) without a first prompt", function()
             --- @diagnostic disable-next-line: missing-fields
             local items = SessionResume.build_items({ { session_id = "s1" } })
-            assert.truthy(items[1].display:match("%(no title%)"))
+            assert.truthy(items[1].display:match("%(no prompt%)"))
         end)
 
         it("passes prompt_count through to items", function()
@@ -157,7 +157,7 @@ describe("SessionResume", function()
                 {
                     chat_id = "s1",
                     session_id = "s1",
-                    title = "With count",
+                    first_prompt = "With count",
                     timestamp = 1704067200,
                     file_path = "/storage/p/s1.json",
                     prompt_count = 5,
@@ -165,7 +165,7 @@ describe("SessionResume", function()
                 {
                     chat_id = "s2",
                     session_id = "s2",
-                    title = "No count",
+                    first_prompt = "No count",
                     timestamp = 1704067200,
                     file_path = "/storage/p/s2.json",
                 },
@@ -174,12 +174,12 @@ describe("SessionResume", function()
             assert.is_nil(items[2].prompt_count)
         end)
 
-        it("strips newlines from multi-line titles", function()
+        it("shows the first line of a multi-line prompt", function()
             local items = SessionResume.build_items({
                 {
                     chat_id = "s1",
                     session_id = "s1",
-                    title = "First line\nSecond line\nThird",
+                    first_prompt = "First line\nSecond line\nThird",
                     timestamp = 1704067200,
                     file_path = "/storage/p/s1.json",
                 },

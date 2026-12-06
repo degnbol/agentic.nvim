@@ -33,7 +33,6 @@ Outputs one line per check (exit code + log path).
 ## Session cache location
 
 Persisted chat sessions: `~/.cache/nvim/agentic/sessions/<normalized-session-cwd>_<hash>/<chat-id>.json` (the session's own cwd, not the editor's).
-Grep by `"title":"<name>"` to find a session renamed via `/rename` across all projects.
 
 ## Chat-buffer rendering and folding
 

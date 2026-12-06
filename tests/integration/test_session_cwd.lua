@@ -96,7 +96,7 @@ _G.say(_G.b, "in B")
 local saved = _G.ChatHistory:new()
 saved.chat_id = "sid-x"
 saved.session_id = "sid-x"
-saved:set_title("From A")
+saved.timestamp = 4242
 assert(saved:save(_G.dir_of.A) == nil)
 vim.cmd.cd(_G.dirs.C)
 vim.cmd("Agentic")
@@ -107,7 +107,7 @@ _G.s = _G.bind(require("agentic.session_registry").current(), "root")
 _G.s:_do_load_acp_session("sid-x", %s)
 ]]):format(load_cwd))
 
-                assert.equal("From A", child.lua_get("_G.s.chat_history.title"))
+                assert.equal(4242, child.lua_get("_G.s.chat_history.timestamp"))
                 assert.equal(
                     child.lua_get("_G.dir_of.A"),
                     child.lua_get("_G.s._cwd")
@@ -135,7 +135,7 @@ _G.s:_do_load_acp_session("sid-x", %s)
 local path = _G.ChatHistory.get_file_path("sid-old", _G.dir_of.A)
 vim.fn.mkdir(vim.fs.dirname(path), "p")
 vim.fn.writefile({ vim.json.encode({
-    session_id = "sid-old", title = "Legacy", timestamp = 0, messages = {},
+    session_id = "sid-old", timestamp = 4243, messages = {},
 }) }, path)
 vim.cmd.cd(_G.dirs.C)
 vim.cmd("Agentic")
@@ -146,7 +146,7 @@ _G.s = _G.bind(require("agentic.session_registry").current(), "root")
 _G.s:_do_load_acp_session("sid-old", nil)
 ]])
 
-        assert.equal("Legacy", child.lua_get("_G.s.chat_history.title"))
+        assert.equal(4243, child.lua_get("_G.s.chat_history.timestamp"))
         assert.equal(child.lua_get("_G.dir_of.C"), child.lua_get("_G.s._cwd"))
     end)
 

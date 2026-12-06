@@ -39,10 +39,10 @@ function SessionResume.build_items(sessions, opts)
     for _, s in ipairs(sessions) do
         local ts = s.last_activity or s.timestamp or 0
         local date_str = os.date("%Y-%m-%d %H:%M", ts) --[[@as string]]
-        local title = (s.title or "(no title)"):match("^([^\n]+)")
-            or "(no title)"
+        local prompt = (s.first_prompt or ""):match("^([^\n]+)")
+            or "(no prompt)"
 
-        local display = string.format("%s │ %s", date_str, title)
+        local display = string.format("%s │ %s", date_str, prompt)
         if show_cwd and s.cwd then
             display = string.format("%s  [%s]", display, shorten_cwd(s.cwd))
         end
@@ -284,8 +284,7 @@ function SessionResume.open_name(args)
 end
 
 --- Saved sessions of all projects whose chat id or agent session id starts
---- with `query`, else whose title equals `query` (case-insensitive). One row
---- per chat id, newest activity first.
+--- with `query`. One row per chat id, newest activity first.
 --- @param query string
 --- @param callback fun(matches: agentic.ui.ChatHistory.SessionMeta[])
 function SessionResume.find(query, callback)
@@ -369,10 +368,10 @@ function SessionResume.show_picker(opts)
     end
 end
 
---- Resume the saved session of any project whose id starts with `query`, else
---- whose title equals `query` (case-insensitive). Several matches: pick among
---- them. No match: notify and pick among the sessions of this project. Nil or
---- "" `query`: pick among the sessions of this project.
+--- Resume the saved session of any project whose id starts with `query`.
+--- Several matches: pick among them. No match: notify and pick among the
+--- sessions of this project. Nil or "" `query`: pick among the sessions of
+--- this project.
 --- @param query string|nil
 --- @param opts { mods?: vim.api.keyset.cmd_mods, marked_id?: string }|nil
 function SessionResume.pick(query, opts)

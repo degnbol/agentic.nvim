@@ -184,16 +184,16 @@ function Agentic.load_acp_session(id, cwd, model, mods)
 end
 
 --- Saved sessions of all projects whose chat id or agent session id starts
---- with `query`, else whose title equals `query` (case-insensitive).
+--- with `query`.
 --- @param query string
 --- @param callback fun(matches: agentic.ui.ChatHistory.SessionMeta[])
 function Agentic.resolve_session(query, callback)
     SessionResume.find(query, callback)
 end
 
---- Resume the saved session that `query` matches by id prefix, else by exact
---- title. Several matches, no match, or a nil `query` show a picker, which
---- marks the session that owns the current buffer.
+--- Resume the saved session that `query` matches by id prefix. Several
+--- matches, no match, or a nil `query` show a picker, which marks the session
+--- that owns the current buffer.
 --- @param query string|nil
 --- @param mods vim.api.keyset.cmd_mods|nil
 function Agentic.resume_session(query, mods)

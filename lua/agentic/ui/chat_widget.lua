@@ -17,7 +17,7 @@ local WidgetLayout = require("agentic.ui.widget_layout")
 --- @field icon? string The panel's identity glyph
 --- @field title string Main header text
 --- @field context? string Dynamic info (managed internally)
---- @field session_name? string Custom session name (set by /rename or first message)
+--- @field session_name? string The chat's title, shown after `#` and the owner id
 --- @field running? boolean The agent works
 --- @field waiting? boolean The agent has no run, and its child agents work
 --- @field idle? boolean A turn ended unseen

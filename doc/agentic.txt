@@ -455,9 +455,8 @@ agentic.load_acp_session({id}, {cwd}, {model}, {mods})
                                                    *agentic.resolve_session()*
 agentic.resolve_session({query}, {callback})
     Find the saved sessions {query} matches: those whose chat id or ACP
-    session id starts with {query}, else those whose title equals it,
-    case-insensitive. {callback} gets the list of matching sessions, newest
-    first.
+    session id starts with {query}. {callback} gets the list of matching
+    sessions, newest first.
 
                                                     *agentic.resume_session()*
 agentic.resume_session({query}, {mods})
@@ -674,8 +673,8 @@ advertises them, and appear in slash-command completion.
 
     `/new [name]`      Start a fresh session, named if a name is given.
     `/clear [name]`    Alias of `/new`.
-    `/rename {name}`   Rename the session. The name is stored in session
-                       history and in the header state.
+    `/rename {name}`   Rename the session. The name becomes pi's session
+                       name and the chat's title.
     `/delete`          Delete the current session from disk and clear the
                        UI. Prompts first while
                        `sessions.confirm_delete` is on.
@@ -1019,7 +1018,9 @@ edge.
 ------------------------------------------------------------------------------
 9.3 ATTENTION                                              *agentic-attention*
 
-The chat header reads `#<id> <title>`, with 󰔟 while a turn runs.
+The chat header reads `#<id> <title>`, with 󰔟 while a turn runs. The title
+is pi's name for the session (`/rename`), else the first line of the chat's
+first prompt.
 
 When a turn ends, the terminal bell rings if the chat window is not the
 current window (`notifications.bell`), and the chat header shows 󰂞 after
@@ -1133,8 +1134,8 @@ thinking level, and returns its pi session id once the task is sent. The task
 is the agent's first prompt, marked with 󰚩. The chat streams, takes input,
 prompts for permissions, is saved and resumes like any chat; it does not show
 in a window unless `agents.show_on_spawn` (|agentic-config-agents|). An
-untitled agent chat is titled `agent <id>`, where `<id>` is the last 8
-characters of its pi session id.
+agent chat with no title (|agentic-attention|) is titled `agent <id>`, where
+`<id>` is the last 8 characters of its pi session id.
 
 When a run of the agent ends, not interrupted, its last reply, or the error
 text of a failed run, goes to the parent as a report. A run the user

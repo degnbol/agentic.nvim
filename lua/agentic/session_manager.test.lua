@@ -754,6 +754,7 @@ describe("agentic.SessionManager", function()
                     unsubscribe = function(this, session_id)
                         this.subscribers[session_id] = nil
                     end,
+                    name = noop,
                     provider_config = { name = "Test" },
                 },
                 message_writer = {
@@ -807,7 +808,8 @@ describe("agentic.SessionManager", function()
                 announce_model_loaded = SessionManager.announce_model_loaded,
                 _advance_session_epoch = SessionManager._advance_session_epoch,
                 _drain_queue = noop,
-                _refresh_name = noop,
+                _show_name = noop,
+                _show_title = noop,
                 _cancel_session = SessionManager._cancel_session,
                 _reset_conversation = SessionManager._reset_conversation,
                 _set_available_commands = SessionManager._set_available_commands,
@@ -889,20 +891,31 @@ describe("agentic.SessionManager", function()
                 assert.is_true(session._loading)
             end)
 
-            it("takes the title of the saved file", function()
+            it("takes the first prompt of the saved file", function()
                 local session = make_live_session()
                 local find_stub = stub_saved_files(
                     "test-session-id",
                     { "/saved/test-session-id.json" }
                 )
                 local read_stub = spy.stub(FileSystem, "read_json")
-                read_stub:returns({ title = "Saved title", messages = {} })
+                read_stub:returns({
+                    messages = { { type = "user", text = "Saved prompt" } },
+                })
+
+                local title_spy = spy.new(function() end)
+                session.widget.set_chat_title = title_spy
+                session._show_title = SessionManager._show_title
+                session._own_title = SessionManager._own_title
 
                 session:_do_load_acp_session("test-session-id", "/tmp")
                 find_stub:revert()
                 read_stub:revert()
 
-                assert.equal("Saved title", session.chat_history.title)
+                assert.equal("Saved prompt", session._first_prompt)
+                assert.equal(
+                    "Saved prompt",
+                    title_spy.calls[#title_spy.calls][2]
+                )
             end)
         end)
 
@@ -1710,93 +1723,131 @@ describe("agentic.SessionManager", function()
     end)
 
     describe("_rename_session", function()
-        --- @param fields table Turn state of the session
-        --- @return agentic.ui.MessageWriter.Notice
-        local function notice_for(fields)
-            local notice_spy = spy.new(function() end)
+        --- A session whose agent holds each set_session_name answer.
+        --- @param fields table|nil Turn state of the session
+        --- @return agentic.SessionManager session
+        --- @return TestSpy set_name The agent's set_session_name
+        --- @return TestSpy notice The writer's write_notice
+        local function make_session(fields)
+            local set_name = spy.new(function() end)
+            local notice = spy.new(function() end)
             local session = with_turn_state(vim.tbl_extend("force", {
+                session_id = "s",
                 is_generating = false,
-                chat_history = ChatHistory:new(),
-                widget = {
-                    set_chat_title = function() end,
-                    rename_buffers = function() end,
-                },
-                message_writer = { write_notice = notice_spy },
-                _persist_history = function() end,
+                _session_epoch = 1,
+                agent = { set_session_name = set_name },
+                message_writer = { write_notice = notice },
                 _rename_session = SessionManager._rename_session,
-            }, fields) --[[@as agentic.SessionManager]])
-
-            session:_rename_session("renamed")
-            return notice_spy.calls[1][2]
+                _write_rename_notice = SessionManager._write_rename_notice,
+            }, fields or {}) --[[@as agentic.SessionManager]])
+            return session, set_name, notice
         end
+
+        it(
+            "names the agent session and writes one notice at the answer",
+            function()
+                local session, set_name, notice = make_session()
+
+                session:_rename_session("  renamed ")
+
+                local call = set_name.calls[1]
+                assert.equal("s", call[2])
+                assert.equal("renamed", call[3])
+                assert.spy(notice).was.called(0)
+                call[4](nil)
+                assert.spy(notice).was.called(1)
+                assert.equal(Glyphs.COMMAND.rename, notice.calls[1][2].glyph)
+                assert.equal("renamed", notice.calls[1][2].title)
+            end
+        )
+
+        it("writes nothing for an answer to a replaced session", function()
+            local moved, moved_set, moved_notice = make_session()
+            local destroyed, destroyed_set, destroyed_notice = make_session()
+
+            moved:_rename_session("a")
+            destroyed:_rename_session("a")
+            moved._session_epoch = 2
+            destroyed.destroyed = true
+            moved_set.calls[1][4](nil)
+            destroyed_set.calls[1][4](nil)
+
+            assert.spy(moved_notice).was.called(0)
+            assert.spy(destroyed_notice).was.called(0)
+        end)
 
         -- `stop_generation` clears `is_generating` before the callback runs.
         it("leaves a stopped turn open until its callback", function()
-            assert.is_true(notice_for({ _foreground = "running" }).mid_turn)
-        end)
-
-        it("ends the turn between turns", function()
-            assert.is_false(notice_for({}).mid_turn)
+            local session, set_name, notice =
+                make_session({ _foreground = "running" })
+            session:_rename_session("a")
+            set_name.calls[1][4](nil)
+            assert.is_true(notice.calls[1][2].mid_turn)
         end)
     end)
 
-    describe("_refresh_name", function()
-        --- @param name string|nil The provider's name for the session
-        local function make_session(name)
+    describe("_show_name", function()
+        local function make_session()
             local session = {
-                session_id = "s",
-                is_generating = false,
-                agent = {
-                    name = function()
-                        return name
-                    end,
-                },
+                widget = { set_chat_title = spy.new(function() end) },
                 message_writer = { write_notice = spy.new(function() end) },
                 render_info = spy.new(function() end),
-                _refresh_name = SessionManager._refresh_name,
-                _foreground = "idle",
-                _untaken = {},
-                _taken = {},
-                _turn_open = SessionManager._turn_open,
+                _show_name = SessionManager._show_name,
+                _show_title = SessionManager._show_title,
+                _own_title = SessionManager._own_title,
             }
             return session
         end
 
-        it("writes a notice and renders the panel for a new name", function()
-            local session = make_session("agentic-nvim-06")
+        it(
+            "shows a name in the header and the panel, without a notice",
+            function()
+                local SessionRegistry = require("agentic.session_registry")
+                local changed = spy.new(function() end)
+                SessionRegistry.by_id[990] = { on_child_changed = changed }
+                MiniTest.finally(function()
+                    SessionRegistry.by_id[990] = nil
+                end)
+                local session = make_session()
+                session.parent_id = 990
+                session._first_prompt = "first\nprompt"
 
-            session:_refresh_name()
-            session:_refresh_name()
+                session:_show_name("agentic-nvim-06")
 
-            assert.spy(session.message_writer.write_notice).was.called(1)
-            local notice = session.message_writer.write_notice.calls[1][2]
-            assert.equal(Glyphs.COMMAND.agents, notice.glyph)
-            assert.equal("agentic-nvim-06", notice.title)
-            assert.spy(session.render_info).was.called(1)
-        end)
+                assert.spy(changed).was.called(1)
 
-        it("clears a name that went away without a notice", function()
-            local session = make_session(nil)
-            session._name = "agentic-nvim-06"
+                assert.equal("agentic-nvim-06", session._name)
+                assert.equal(
+                    "agentic-nvim-06",
+                    session.widget.set_chat_title.calls[1][2]
+                )
+                assert.spy(session.message_writer.write_notice).was.called(0)
+                assert.spy(session.render_info).was.called(1)
+            end
+        )
 
-            session:_refresh_name()
+        it(
+            "falls back to the first prompt's first line without a name",
+            function()
+                local session = make_session()
+                session._name = "old"
+                session._first_prompt = "first\nprompt"
+
+                session:_show_name(nil)
+
+                assert.is_nil(session._name)
+                assert.equal("first", session.widget.set_chat_title.calls[1][2])
+            end
+        )
+
+        it("does nothing once destroyed", function()
+            local session = make_session()
+            session.destroyed = true
+
+            session:_show_name("agentic-nvim-06")
 
             assert.is_nil(session._name)
-            assert.spy(session.message_writer.write_notice).was.called(0)
-            assert.spy(session.render_info).was.called(1)
-        end)
-
-        it("reads nothing without a session or once destroyed", function()
-            local unstarted = make_session("agentic-nvim-06")
-            unstarted.session_id = nil
-            local destroyed = make_session("agentic-nvim-06")
-            destroyed.destroyed = true
-
-            unstarted:_refresh_name()
-            destroyed:_refresh_name()
-
-            assert.is_nil(unstarted._name)
-            assert.is_nil(destroyed._name)
+            assert.spy(session.render_info).was.called(0)
         end)
     end)
 
@@ -3028,7 +3079,8 @@ describe("agentic.SessionManager", function()
                 },
                 _end_open_tool_calls = noop,
                 _finalize_turn = SessionManager._finalize_turn,
-                _refresh_name = noop,
+                _show_name = noop,
+                _show_title = noop,
                 _drain_side_records = SessionManager._drain_side_records,
                 _held_tool_call_updates = {},
                 tail_lines = {
@@ -3040,13 +3092,11 @@ describe("agentic.SessionManager", function()
                 chat_history = {
                     session_id = "s-1",
                     add_message = noop,
-                    set_title = ChatHistory.set_title,
                     has_prompt = ChatHistory.has_prompt,
                     save = function(this)
                         this.dirty = false
                     end,
                     messages = { { type = "user", text = "go" } },
-                    title = "",
                     dirty = false,
                 },
                 widget = {
@@ -3333,7 +3383,8 @@ describe("agentic.SessionManager", function()
                 },
                 _end_open_tool_calls = SessionManager._end_open_tool_calls,
                 _finalize_turn = SessionManager._finalize_turn,
-                _refresh_name = noop,
+                _show_name = noop,
+                _show_title = noop,
                 _drain_side_records = SessionManager._drain_side_records,
                 _held_tool_call_updates = {},
                 tail_lines = {
@@ -3351,7 +3402,6 @@ describe("agentic.SessionManager", function()
                         table.insert(sink.history_updates, { id, update })
                     end,
                     update_tool_calls = ChatHistory.update_tool_calls,
-                    set_title = ChatHistory.set_title,
                     has_prompt = ChatHistory.has_prompt,
                     save = function(this)
                         sink.saves = (sink.saves or 0) + 1
@@ -3359,7 +3409,6 @@ describe("agentic.SessionManager", function()
                         this.dirty = false
                     end,
                     messages = { { type = "user", text = "go" } },
-                    title = "",
                     dirty = false,
                 },
                 widget = {
@@ -4423,6 +4472,8 @@ describe("agentic.SessionManager", function()
         local delete_spy
         --- @type TestSpy
         local rename_spy
+        --- @type TestSpy
+        local rename_notice_spy
 
         before_each(function()
             local noop = function() end
@@ -4433,6 +4484,7 @@ describe("agentic.SessionManager", function()
             dispatch_spy = spy.new(noop)
             delete_spy = spy.new(noop)
             rename_spy = spy.new(noop)
+            rename_notice_spy = spy.new(noop)
             new_session_spy = spy.new(function(_self, opts)
                 if opts and opts.on_created then
                     opts.on_created()
@@ -4454,9 +4506,9 @@ describe("agentic.SessionManager", function()
                     write_user_prompt = noop,
                     write_error_action = noop,
                 },
+                _first_prompt = "existing",
                 chat_history = {
                     session_id = "s-1",
-                    title = "existing",
                     add_message = noop,
                 },
                 _history_changed = noop,
@@ -4484,6 +4536,9 @@ describe("agentic.SessionManager", function()
                 diagnostics_list = { is_empty = empty },
                 new_session = new_session_spy,
                 _rename_session = rename_spy,
+                _write_rename_notice = rename_notice_spy,
+                _show_title = SessionManager._show_title,
+                _own_title = SessionManager._own_title,
                 _delete_session = delete_spy,
                 _dispatch_turn = dispatch_spy,
                 _submit_defer_reason = SessionManager._submit_defer_reason,
@@ -4555,7 +4610,9 @@ describe("agentic.SessionManager", function()
             session:_handle_input_submit("/new")
             session:_handle_input_submit("/new ")
             assert.equal(2, new_session_spy.call_count)
-            assert.equal(0, rename_spy.call_count)
+            assert.is_nil(new_session_spy.calls[1][2].name)
+            assert.is_nil(new_session_spy.calls[2][2].name)
+            assert.equal(0, rename_notice_spy.call_count)
             assert.equal(0, dispatch_spy.call_count)
         end)
 
@@ -4564,9 +4621,28 @@ describe("agentic.SessionManager", function()
             session:_handle_input_submit("/clear  my work  ")
             assert.equal(2, new_session_spy.call_count)
             assert.equal(0, dispatch_spy.call_count)
-            assert.equal("fresh start", rename_spy.calls[1][2])
-            assert.equal("my work", rename_spy.calls[2][2])
+            assert.equal("fresh start", new_session_spy.calls[1][2].name)
+            assert.equal("my work", new_session_spy.calls[2][2].name)
+            assert.equal(0, rename_spy.call_count)
+            assert.equal("fresh start", rename_notice_spy.calls[1][2])
+            assert.equal("my work", rename_notice_spy.calls[2][2])
         end)
+
+        it(
+            "titles the chat after its first prompt, without naming the session",
+            function()
+                local title_spy = spy.new(function() end)
+                session.widget.set_chat_title = title_spy
+                session._first_prompt = nil
+
+                session:_handle_input_submit("first line\nsecond line")
+                session:_handle_input_submit("later")
+
+                assert.equal("first line\nsecond line", session._first_prompt)
+                assert.equal(1, title_spy.call_count)
+                assert.equal("first line", title_spy.calls[1][2])
+            end
+        )
 
         it(
             "sends /grant to the agent: the permission extension runs it",
@@ -6149,10 +6225,10 @@ describe("agentic.SessionManager", function()
                         table.insert(errors, text)
                     end,
                 },
+                _first_prompt = "existing",
                 chat_history = {
                     chat_id = "s-1",
                     session_id = "s-1",
-                    title = "existing",
                     add_message = noop,
                 },
                 _history_changed = noop,

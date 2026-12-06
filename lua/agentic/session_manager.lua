@@ -78,7 +78,7 @@ end
 --- @class agentic.SessionManager.ForkStart
 --- @field source_chat_id string Chat id of the source
 --- @field source_cwd string
---- @field source_title string
+--- @field source_name? string The source session's name, nil when it has none
 --- @field history agentic.ui.ChatHistory The conversation the fork starts with
 --- @field before? agentic.ui.ChatHistory.UserMessage The source's prompt the fork leaves out, above which the source gets its link
 --- @field model? string
@@ -130,7 +130,8 @@ end
 --- @field _pending_fork? agentic.SessionManager.ForkStart A fork the constructor's on-ready starts instead of a new session
 --- @field _cwd string Working directory of the agent session. Also selects the project folder of its session file
 --- @field _usage? agentic.ui.InfoPanel.Usage
---- @field _name? string The provider's name for the session as last shown
+--- @field _name? string The provider's name for the session as last reported
+--- @field _first_prompt? string Text of the first prompt the chat shows
 --- @field _available_commands? agentic.AvailableCommand[] The provider's last advertised slash commands; nil before the first advertisement
 --- @field _last_prompt? string
 --- @field destroyed boolean Flag set on destroy() to guard async callbacks
@@ -268,11 +269,18 @@ function SessionManager:_notify_attention(mark_idle)
     end
 end
 
---- The session title. A child agent's chat with no title is titled
---- `agent <short pi id>`, or `agent` before it has a pi session.
---- @return string|nil title Nil for a chat with no title and no parent
+--- The session's name, else the first line of the chat's first prompt.
+--- @return string|nil title Nil for an unnamed chat with no prompt
+function SessionManager:_own_title()
+    return self._name
+        or self._first_prompt and self._first_prompt:match("^[^\n]*")
+end
+
+--- The session title (`_own_title`). A child agent's chat with none is
+--- titled `agent <short pi id>`, or `agent` before it has a pi session.
+--- @return string|nil title Nil for an untitled chat with no parent
 function SessionManager:_chat_title()
-    local title = self.chat_history.title ~= "" and self.chat_history.title
+    local title = self:_own_title()
     if not title and self.parent_id then
         title = "agent"
             .. (
@@ -1239,25 +1247,47 @@ function SessionManager:_display_context_usage()
     })
 end
 
---- Rename the current session and update its header.
---- @param new_title string
-function SessionManager:_rename_session(new_title)
-    local trimmed = vim.trim(new_title)
+--- Write the notice that the session got the name `name`.
+--- @param name string
+function SessionManager:_write_rename_notice(name)
+    self.message_writer:write_notice({
+        glyph = Glyphs.COMMAND.rename,
+        title = name,
+        mid_turn = self:_turn_open(),
+    })
+end
+
+--- Ask the agent to give the current session the trimmed `new_name`, and
+--- write the rename notice when it has. A blank name does nothing. Without a
+--- session, write that there is no session to rename.
+--- @param new_name string
+function SessionManager:_rename_session(new_name)
+    local trimmed = vim.trim(new_name)
     if trimmed == "" then
         return
     end
+    if not self.session_id then
+        self.message_writer:write_message(
+            Payloads.text_chunk("No active session to rename.")
+        )
+        self:_finalize_turn()
+        return
+    end
 
-    self.chat_history:set_title(trimmed)
-    self.widget:set_chat_title(trimmed)
-    notify_parent(self)
-
-    self.message_writer:write_notice({
-        glyph = Glyphs.COMMAND.rename,
-        title = trimmed,
-        mid_turn = self:_turn_open(),
-    })
-
-    self:_persist_history(self.chat_history)
+    local epoch = self._session_epoch
+    self.agent:set_session_name(self.session_id, trimmed, function(err)
+        if self.destroyed or epoch ~= self._session_epoch then
+            return
+        end
+        if err then
+            Logger.notify(
+                "Failed to rename the session: " .. (err.message or ""),
+                vim.log.levels.WARN
+            )
+            return
+        end
+        self:_write_rename_notice(trimmed)
+    end)
 end
 
 --- Delete the current session from disk and clear the UI.
@@ -1427,6 +1457,10 @@ function SessionManager:_build_handlers()
             if not self.destroyed then
                 self:_on_view(id, deltas)
             end
+        end,
+
+        on_session_name = function(name)
+            self:_show_name(name)
         end,
     }
 end
@@ -1632,25 +1666,23 @@ function SessionManager:render_info()
     self.widget:resize_panel("info")
 end
 
---- Show the provider's current name for the session: a notice when it changes
---- to a name, and the info panel on any change.
-function SessionManager:_refresh_name()
-    if self.destroyed or not self.session_id then
-        return
-    end
-    local name = self.agent:name(self.session_id)
-    if name == self._name then
+--- Show the chat's own title (`_own_title`) in its header.
+function SessionManager:_show_title()
+    self.widget:set_chat_title(self:_own_title())
+end
+
+--- Take `name` as the session's name and show it: the header, the info
+--- panel and the parent's agents panel. Does nothing after the session is
+--- destroyed.
+--- @param name string|nil Nil for no name
+function SessionManager:_show_name(name)
+    if self.destroyed then
         return
     end
     self._name = name
-    if name then
-        self.message_writer:write_notice({
-            glyph = Glyphs.COMMAND.agents,
-            title = name,
-            mid_turn = self:_turn_open(),
-        })
-    end
+    self:_show_title()
     self:render_info()
+    notify_parent(self)
 end
 
 --- Show or hide the info panel.
@@ -2259,12 +2291,13 @@ function SessionManager:_command_new(arg)
     -- Resetting locally avoids a race: the agent might not send an
     -- identifiable response to act on. /clear through ACP doesn't
     -- actually reset provider context, so it is handled as /new.
+    -- An argument names the fresh session, as /rename names the current one.
+    -- pi exits on an empty `--name`.
+    local name = vim.trim(arg)
     local on_created
-    if arg ~= "" then
-        -- An argument names the fresh session, as /rename names the
-        -- current one.
+    if name ~= "" then
         on_created = function()
-            self:_rename_session(arg)
+            self:_write_rename_notice(name)
         end
     end
     cut_parent_link(self)
@@ -2273,7 +2306,10 @@ function SessionManager:_command_new(arg)
     for _, agent in ipairs(SessionRegistry.children(self)) do
         SessionRegistry.destroy(agent)
     end
-    self:new_session({ on_created = on_created })
+    self:new_session({
+        on_created = on_created,
+        name = name ~= "" and name or nil,
+    })
 end
 
 --- `/rename`: rename the session to `arg`, or show the usage when empty.
@@ -2923,9 +2959,11 @@ function SessionManager:_handle_input_submit_inner(input_text, delivery)
         if self._history_to_send then
             self._history_to_send:prepend_history_messages(prompt)
             self._history_to_send = nil
-        elseif self.chat_history.title == "" then
-            self.chat_history:set_title(input_text)
-            self.widget:set_chat_title(input_text)
+        end
+        if not self._first_prompt then
+            self._first_prompt = input_text
+            self:_show_title()
+            notify_parent(self)
         end
     end
 
@@ -3363,8 +3401,6 @@ function SessionManager:_end_turn(state)
     end
 
     self:_finalize_turn(state.usage)
-    -- The provider can rename the session while it runs.
-    self:_refresh_name()
 
     if not busy then
         self:_notify_attention(true)
@@ -3403,8 +3439,8 @@ end
 --- @param response table The `create_session` result
 function SessionManager:_adopt_session(session_id, response)
     self.session_id = session_id
-    -- The name was the old session's.
-    self._name = nil
+    -- Before `on_created`, which can read it.
+    self:_show_name(self.agent:name(session_id))
     self.chat_history.session_id = session_id
     self:_session_changed(session_id)
     self:_apply_session_options(response)
@@ -3436,7 +3472,7 @@ end
 --- The agent's session is empty, so that is the only way they reach the
 --- agent. A child agent keeps its cwd, and its model and thinking level go
 --- on the pi command line. The first create answers `Opts.on_ready`.
---- @param opts {history?: agentic.ui.ChatHistory, keep_cwd?: boolean, quiet_welcome?: boolean, on_created?: fun(), mode?: string}|nil `keep_cwd` keeps the session's working directory instead of taking the editor cwd. `history` implies it. `mode` is the mode to switch the new session to
+--- @param opts {history?: agentic.ui.ChatHistory, keep_cwd?: boolean, quiet_welcome?: boolean, on_created?: fun(), mode?: string, name?: string}|nil `keep_cwd` keeps the session's working directory instead of taking the editor cwd. `history` implies it. `mode` is the mode to switch the new session to. `name` names the new session
 function SessionManager:new_session(opts)
     opts = opts or {}
     local history = opts.history
@@ -3446,7 +3482,8 @@ function SessionManager:new_session(opts)
     -- Read before the cancel below clears the config options.
     local create_opts = self.parent_id
             and agent_create_opts(self._agent_opts, self.config_options)
-        or nil
+        or {}
+    create_opts.name = opts.name
     -- Preserve the user-selected model across /new and /clear. The provider's
     -- session/new response carries its default configOptions, which would
     -- otherwise revert the model to the provider default.
@@ -3562,8 +3599,6 @@ function SessionManager:new_session(opts)
             if on_created then
                 on_created()
             end
-            -- After on_created, so the notice follows any history it replays.
-            self:_refresh_name()
             -- After the model, the mode and a replayed history are in place.
             if not self.destroyed and epoch == self._session_epoch then
                 self:_on_session_ready()
@@ -3730,7 +3765,7 @@ function SessionManager:_do_load_acp_session(chat_id, cwd, model)
                 },
             })
             self:_reapply_model(model)
-            self:_refresh_name()
+            self:_show_name(self.agent:name(session_id))
             self:_on_session_ready()
 
             -- The only drain on this path: the loading flag keeps the
@@ -3829,6 +3864,7 @@ function SessionManager:_reset_conversation()
     self._history_to_send = nil
     self._usage = nil
     self._name = nil
+    self._first_prompt = nil
     self:_update_chat_header()
     self:render_info()
 end
@@ -4160,11 +4196,11 @@ function SessionManager:_report_to_parent(text)
 end
 
 --- Replace the conversation with `history` in a new agent session: clear the
---- chat, take the history's title and file tally, and once the session is
---- created, replay the messages into the chat and put the session back on its
---- model. The history is sent with the first prompt.
+--- chat, take the history's first prompt and file tally, and once the session
+--- is created, replay the messages into the chat and put the session back on
+--- its model. The history is sent with the first prompt.
 --- @param history agentic.ui.ChatHistory
---- @param opts {model?: string, mode?: string, quiet_welcome?: boolean, on_created?: fun()}|nil `model` overrides the model saved in `history`. `mode`, `quiet_welcome` and `on_created` go to `new_session`, with `on_created` run after the replay
+--- @param opts {model?: string, mode?: string, name?: string, quiet_welcome?: boolean, on_created?: fun()}|nil `model` overrides the model saved in `history`. `mode`, `name`, `quiet_welcome` and `on_created` go to `new_session`, with `on_created` run after the replay
 function SessionManager:replace_with_history(history, opts)
     opts = opts or {}
     local model = opts.model or history.model
@@ -4174,6 +4210,7 @@ function SessionManager:replace_with_history(history, opts)
     self:new_session({
         history = history,
         mode = opts.mode,
+        name = opts.name,
         quiet_welcome = opts.quiet_welcome,
         on_created = function()
             self:_render_history()
@@ -4186,7 +4223,7 @@ function SessionManager:replace_with_history(history, opts)
 end
 
 --- Make `history` the session's: the history, its modified flag, file tally
---- and title, and the buffers' names.
+--- and first prompt, and the buffers' names.
 --- @param history agentic.ui.ChatHistory
 function SessionManager:_install_history(history)
     self.chat_history = history
@@ -4201,9 +4238,8 @@ function SessionManager:_install_history(history)
     self.file_activity:clear()
     self.file_activity:load(history.file_activity)
 
-    if history.title ~= "" then
-        self.widget:set_chat_title(history.title)
-    end
+    self._first_prompt = ChatHistory.first_prompt(history.messages)
+    self:_show_title()
 end
 
 --- Render the messages of `self.chat_history` the chat shows.
@@ -4230,8 +4266,9 @@ end
 --- Restart the current session: cancel it and re-create it from chat history.
 --- Use when a session becomes stuck or unresponsive.
 function SessionManager:restart_session()
+    local name = self._name
     if not self.chat_history:has_prompt() then
-        self:new_session({ keep_cwd = true })
+        self:new_session({ keep_cwd = true, name = name })
         return
     end
 
@@ -4239,7 +4276,7 @@ function SessionManager:restart_session()
     -- The history's model is the one at its last save.
     local model = self.config_options:current_model_id()
     self:_cancel_session()
-    self:replace_with_history(saved_history, { model = model })
+    self:replace_with_history(saved_history, { model = model, name = name })
 end
 
 --- Fork the conversation into a new chat that changes the turn the cursor
@@ -4271,9 +4308,6 @@ function SessionManager:fork_at_cursor(mods)
     ) - 1
 
     local prefix = history:copy_prefix(count)
-    if history.title ~= "" then
-        prefix:set_title(history.title .. " (fork)")
-    end
 
     local new = SessionRegistry.create()
     if not new then
@@ -4283,7 +4317,7 @@ function SessionManager:fork_at_cursor(mods)
     new._pending_fork = {
         source_chat_id = history.chat_id,
         source_cwd = self._cwd,
-        source_title = history.title,
+        source_name = self._name,
         history = prefix,
         before = prompt or history:next_prompt(count),
         model = prompt and prompt.model
@@ -4304,11 +4338,12 @@ end
 --- @param fork agentic.SessionManager.ForkStart
 function SessionManager:_do_start_fork(fork)
     local history = fork.history
+    local name = fork.source_name and fork.source_name .. " (fork)"
     if not history:has_prompt() then
         if fork.model then
             self.config_options:set_pending_initial_model(fork.model)
         end
-        self:new_session({ keep_cwd = true, mode = fork.mode })
+        self:new_session({ keep_cwd = true, mode = fork.mode, name = name })
         return
     end
 
@@ -4318,14 +4353,14 @@ function SessionManager:_do_start_fork(fork)
         direction = "from",
         chat_id = fork.source_chat_id,
         cwd = fork.source_cwd,
-        title = fork.source_title ~= "" and fork.source_title
-            or fork.source_chat_id:sub(1, 8),
+        title = fork.source_name or fork.source_chat_id:sub(1, 8),
     }
     history:add_message(link)
 
     self:replace_with_history(history, {
         model = fork.model,
         mode = fork.mode,
+        name = name,
         quiet_welcome = true,
         on_created = function()
             self:_started_fork(fork)
@@ -4343,13 +4378,12 @@ function SessionManager:_started_fork(fork)
         return
     end
     local chat_id = self.chat_history.chat_id
-    local title = self.chat_history.title
     source:add_fork_link({
         type = "fork_link",
         direction = "to",
         chat_id = chat_id,
         cwd = self._cwd,
-        title = title ~= "" and title or chat_id,
+        title = self._name or chat_id,
     }, fork.before)
 end
 

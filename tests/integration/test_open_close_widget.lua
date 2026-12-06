@@ -147,12 +147,12 @@ end
         end
 
         --- @param id string
-        --- @param title string
-        local function meta(id, title)
+        --- @param first_prompt string
+        local function meta(id, first_prompt)
             return {
                 chat_id = id,
                 session_id = id,
-                title = title,
+                first_prompt = first_prompt,
                 timestamp = 0,
                 file_path = "/x/" .. id .. ".json",
             }
@@ -244,14 +244,14 @@ table.insert(_G.s.chat_history.messages, { type = "user", text = "hi" })
             end
         )
 
-        it("{query} with two title matches opens the picker on them", function()
+        it("{query} with two id matches opens the picker on them", function()
             stub_saved({
-                meta("sid-a", "foo"),
+                meta("sid-a1", "foo"),
                 meta("sid-b", "bar"),
-                meta("sid-c", "Foo"),
+                meta("sid-a2", "Foo"),
             })
 
-            child.cmd("AgenticResume foo")
+            child.cmd("AgenticResume sid-a")
             child.flush()
 
             assert.are_not.equal(0, qf_win())

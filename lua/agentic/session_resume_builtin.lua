@@ -44,7 +44,7 @@ local function set_qf_items(items, scope, marked_id)
     --- vim.fn.setqflist: no API equivalent; quickfixtextfunc must be a funcref
     local qf_opts = {
         title = string.format(
-            "Sessions (%s) │ date  #prompts  title │ <CR>:resume  dd:delete  u:undo  <Tab>:scope  q:close",
+            "Sessions (%s) │ date  #prompts  first prompt │ <CR>:resume  dd:delete  u:undo  <Tab>:scope  q:close",
             scope_label
         ),
         items = qf_items,
