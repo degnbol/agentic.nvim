@@ -748,7 +748,9 @@ notification. `[[` and `]]` stop on notices as well as prompts
     as |agentic.load_acp_session()| does. Several matches open the picker
     on those matches, across all projects. No match notifies and opens the
     picker for this project. The picker opens also when it has no
-    sessions, so its scope can be toggled. Takes |:command-modifiers|:
+    sessions, so its scope can be toggled. The picker does not list the
+    chats of child agents (|agentic-child-agents|); {query} matches them.
+    Takes |:command-modifiers|:
     `:tab Agentic resume` shows the resumed chat in a new tabpage.
     `sessions.cd_on_load` governs the working directory.
 

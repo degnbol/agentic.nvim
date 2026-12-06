@@ -619,6 +619,43 @@ describe("SessionResume", function()
 
             assert.equal(vim.fn.getcwd(), chat_history_list_stub.calls[1][1])
         end)
+
+        it("leaves out the chats of child agents", function()
+            local child = vim.tbl_extend(
+                "force",
+                test_sessions[1],
+                { chat_id = "child", agent_task = true }
+            )
+            setup_list_stub({ child, test_sessions[2] })
+            local listed
+
+            SessionResume.list("local", function(sessions)
+                listed = sessions
+            end)
+
+            assert.same({ test_sessions[2] }, listed)
+        end)
+    end)
+
+    describe("find", function()
+        it("matches the chat of a child agent", function()
+            local child =
+                { chat_id = "child", session_id = "c", agent_task = true }
+            local all_stub = spy.stub(ChatHistory, "list_all_sessions")
+            all_stub:invokes(function(callback)
+                callback({ child, test_sessions[1] })
+            end)
+            MiniTest.finally(function()
+                all_stub:revert()
+            end)
+            local matches
+
+            SessionResume.find("chi", function(found)
+                matches = found
+            end)
+
+            assert.same({ child }, matches)
+        end)
     end)
 
     describe("replay_messages", function()

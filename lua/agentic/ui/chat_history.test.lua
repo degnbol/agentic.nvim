@@ -452,14 +452,16 @@ describe("ChatHistory", function()
         end
 
         --- A saved history `sid-o` in `TEST_CWD` with one prompt.
+        --- @param author string|nil The prompt's author; nil is the user
         --- @return string file_path
-        local function save_one()
+        local function save_one(author)
             local history = history_with_id("sid-o")
             history.provider = "pi"
             history.model = "m-1"
             history:add_message({
                 type = "user",
                 text = "Overview",
+                author = author,
                 timestamp = 1,
                 provider_name = "pi",
             })
@@ -477,6 +479,7 @@ describe("ChatHistory", function()
             assert.equal("Overview", overview.first_prompt)
             assert.is_nil(overview.title)
             assert.equal(1, overview.prompt_count)
+            assert.is_false(overview.agent_task)
             assert.equal("m-1", overview.model)
             assert.same({
                 mtime_sec = stat.mtime.sec,
@@ -530,6 +533,21 @@ describe("ChatHistory", function()
             vim.fn.writefile({ vim.json.encode(overview) }, overview_path)
 
             assert.equal("Overview", list()[1].first_prompt)
+        end)
+
+        it("marks a chat whose first prompt is from an agent", function()
+            save_one("agent")
+            assert.is_true(list()[1].agent_task)
+        end)
+
+        it("rebuilds an overview written without agent_task", function()
+            local path = save_one("agent")
+            local overview_path = ChatHistory.overview_path(path)
+            local overview = FileSystem.read_json(overview_path)
+            overview.agent_task = nil
+            vim.fn.writefile({ vim.json.encode(overview) }, overview_path)
+
+            assert.is_true(list()[1].agent_task)
         end)
 
         it("rebuilds an undecodable overview without a warning", function()
@@ -1719,7 +1737,7 @@ describe("ChatHistory", function()
                         user("later"),
                     }
 
-                    assert.equal("own", ChatHistory.first_prompt(messages))
+                    assert.equal("own", ChatHistory.first_prompt(messages).text)
                 end
             )
 

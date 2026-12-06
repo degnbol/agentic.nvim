@@ -141,16 +141,22 @@ end
 
 --- @alias agentic.SessionResume.Scope "local"|"all"
 
---- Sessions of `scope`: "local" is the project folder of
---- `vim.fn.getcwd()`, "all" is every project folder. Calls `callback`
---- before it returns.
+--- Sessions of `scope` that the picker lists: "local" is the project
+--- folder of `vim.fn.getcwd()`, "all" is every project folder. The chats of
+--- child agents are left out. Calls `callback` before it returns.
 --- @param scope agentic.SessionResume.Scope
 --- @param callback fun(sessions: agentic.ui.ChatHistory.SessionMeta[])
 function SessionResume.list(scope, callback)
+    --- @param sessions agentic.ui.ChatHistory.SessionMeta[]
+    local function without_agents(sessions)
+        callback(vim.tbl_filter(function(s)
+            return not s.agent_task
+        end, sessions))
+    end
     if scope == "all" then
-        ChatHistory.list_all_sessions(callback)
+        ChatHistory.list_all_sessions(without_agents)
     else
-        ChatHistory.list_sessions(vim.fn.getcwd(), callback)
+        ChatHistory.list_sessions(vim.fn.getcwd(), without_agents)
     end
 end
 
@@ -284,11 +290,12 @@ function SessionResume.open_name(args)
 end
 
 --- Saved sessions of all projects whose chat id or agent session id starts
---- with `query`. One row per chat id, newest activity first.
+--- with `query`, also the chats of child agents. One row per chat id,
+--- newest activity first.
 --- @param query string
 --- @param callback fun(matches: agentic.ui.ChatHistory.SessionMeta[])
 function SessionResume.find(query, callback)
-    SessionResume.list("all", function(sessions)
+    ChatHistory.list_all_sessions(function(sessions)
         callback(ChatHistory.match_sessions(sessions, query))
     end)
 end

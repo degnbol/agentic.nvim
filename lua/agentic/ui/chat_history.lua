@@ -118,6 +118,7 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- @field session_id? string The agent session id at the last save
 --- @field prompt_count integer Number of user prompts the chat shows
 --- @field first_prompt? string Text of the first user prompt the chat shows (`ChatHistory.first_prompt`)
+--- @field agent_task boolean The first user prompt the chat shows is from an agent: the chat is a child agent's
 --- @field source agentic.ui.ChatHistory.Fingerprint The session file the overview was derived from
 
 --- @class agentic.ui.ChatHistory.SessionMeta : agentic.ui.ChatHistory.SessionRef, agentic.ui.ChatHistory.SessionHeader
@@ -126,6 +127,7 @@ local TextWrap = require("agentic.utils.text_wrap")
 --- @field file_path string Full path to the session file
 --- @field prompt_count? integer Number of user prompts the chat shows
 --- @field first_prompt? string Text of the first user prompt the chat shows
+--- @field agent_task? boolean The first user prompt the chat shows is from an agent: the chat is a child agent's
 
 --- @class agentic.ui.ChatHistory.StorageData : agentic.ui.ChatHistory.SessionHeader
 --- @field session_id string The agent session id at the last save
@@ -221,7 +223,8 @@ function ChatHistory.remove_file(file_path)
 end
 
 --- The overview of a session's stored data. Without a timestamp it has 0.
---- Counts the user prompts the chat shows and holds the first.
+--- Counts the user prompts the chat shows, and holds the first and whether
+--- an agent wrote it.
 --- @param data agentic.ui.ChatHistory.StorageData
 --- @param stat uv.fs_stat.result Stat of the session file that `data` was read from or written to
 --- @return agentic.ui.ChatHistory.Overview overview
@@ -234,10 +237,12 @@ function ChatHistory.overview(data, stat)
             prompt_count = prompt_count + 1
         end
     end
+    local first = ChatHistory.first_prompt(messages)
     --- @type agentic.ui.ChatHistory.Overview
     local overview = {
         session_id = data.session_id,
-        first_prompt = ChatHistory.first_prompt(messages),
+        first_prompt = first and first.text,
+        agent_task = first ~= nil and first.author == "agent",
         timestamp = data.timestamp or 0,
         last_activity = data.last_activity,
         cwd = data.cwd,
@@ -427,15 +432,15 @@ function ChatHistory:has_prompt()
     return false
 end
 
---- The text of the first user prompt, not synthetic, in `messages` from
+--- The first user prompt, not synthetic, in `messages` from
 --- `ChatHistory.render_start(messages)` on.
 --- @param messages agentic.ui.ChatHistory.Message[]
---- @return string|nil text Nil when the chat shows no prompt
+--- @return agentic.ui.ChatHistory.UserMessage|nil prompt Nil when the chat shows no prompt
 function ChatHistory.first_prompt(messages)
     for i = ChatHistory.render_start(messages), #messages do
         local msg = messages[i]
         if msg.type == "user" and not msg.synthetic then
-            return msg.text
+            return msg
         end
     end
     return nil
@@ -802,9 +807,10 @@ local function ensure_overview(file_path)
         and source.mtime_sec == stat.mtime.sec
         and source.mtime_nsec == stat.mtime.nsec
         and source.size == stat.size
-        -- An overview without `first_prompt` but with prompts is from an
-        -- older format.
+        -- An overview without `first_prompt` but with prompts, or without
+        -- `agent_task`, is from an older format.
         and (stored.first_prompt or stored.prompt_count == 0)
+        and stored.agent_task ~= nil
     then
         return stored, nil
     end

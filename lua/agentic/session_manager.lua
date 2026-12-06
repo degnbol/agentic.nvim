@@ -4246,7 +4246,8 @@ function SessionManager:_install_history(history)
     self.file_activity:clear()
     self.file_activity:load(history.file_activity)
 
-    self._first_prompt = ChatHistory.first_prompt(history.messages)
+    local first = ChatHistory.first_prompt(history.messages)
+    self._first_prompt = first and first.text
     self:_show_title()
 end
 
