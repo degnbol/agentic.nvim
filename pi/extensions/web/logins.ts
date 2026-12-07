@@ -52,6 +52,26 @@ export function loginSite(url: string, sites: string[]): string | undefined {
 }
 
 /**
+ * Returns the login of pi's `web` settings: the sites of `loginSites`, and a
+ * cookie source for each browser of `loginBrowsers` (default `["zen"]`).
+ *
+ * @param web The `web` object of pi's settings. Undefined when absent.
+ *
+ * @returns The login, undefined when no site is listed.
+ *
+ * @throws {Error} A setting has the wrong shape.
+ */
+export function loginFromSettings(web: { loginSites?: unknown; loginBrowsers?: unknown } | undefined): Login | undefined {
+  const sites = web?.loginSites ?? [];
+  const browsers = web?.loginBrowsers ?? ["zen"];
+  if (!Array.isArray(sites) || !sites.every((site) => typeof site === "string")) throw new Error("Settings: web.loginSites must be a list of hostnames.");
+  if (!Array.isArray(browsers) || !browsers.every((browser) => BROWSERS.includes(browser)))
+    throw new Error(`Settings: web.loginBrowsers must be a list of ${BROWSERS.join(", ")}.`);
+  if (!sites.length) return undefined;
+  return { sites, sources: (browsers as Browser[]).map((browser) => ({ name: browser, read: (signal?: AbortSignal) => browserCookies(browser, signal) })) };
+}
+
+/**
  * Returns the part of a storage state that belongs to a host: the cookies
  * whose domain is the host or a parent domain of it, and the localStorage of
  * origins with such a hostname.

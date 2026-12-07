@@ -15,7 +15,7 @@ import Type from "typebox";
 import { expandHome } from "../../lib/paths.ts";
 import { resultText, webFetch } from "./fetch.ts";
 import { loadQuery, type Query, webSearch } from "./search.ts";
-import { BROWSERS, type Browser, browserCookies, type Login } from "./logins.ts";
+import { type Login, loginFromSettings } from "./logins.ts";
 
 const DIR = "/tmp/pi-web";
 
@@ -57,21 +57,8 @@ function zoteroDir(pi: ExtensionAPI): string | undefined {
   return existsSync(join(dir, "zotero.sqlite")) ? dir : undefined;
 }
 
-/**
- * Returns the `web.loginSites` and `web.loginBrowsers` settings as a login:
- * the sites, and a cookie source for each browser. Undefined when no site is
- * listed. Throws when a setting has the wrong shape.
- */
-function login(pi: ExtensionAPI): Login | undefined {
-  const web = (pi.getSettings() as { web?: { loginSites?: unknown; loginBrowsers?: unknown } }).web;
-  const sites = web?.loginSites ?? [];
-  const browsers = web?.loginBrowsers ?? ["zen"];
-  if (!Array.isArray(sites) || !sites.every((site) => typeof site === "string")) throw new Error("Settings: web.loginSites must be a list of hostnames.");
-  if (!Array.isArray(browsers) || !browsers.every((browser) => BROWSERS.includes(browser)))
-    throw new Error(`Settings: web.loginBrowsers must be a list of ${BROWSERS.join(", ")}.`);
-  if (!sites.length) return undefined;
-  return { sites, sources: (browsers as Browser[]).map((browser) => ({ name: browser, read: (signal) => browserCookies(browser, signal) })) };
-}
+/** Returns the login of the `web.loginSites` and `web.loginBrowsers` settings (see `loginFromSettings`). */
+const login = (pi: ExtensionAPI): Login | undefined => loginFromSettings((pi.getSettings() as { web?: { loginSites?: unknown; loginBrowsers?: unknown } }).web);
 
 export default async function (pi: ExtensionAPI) {
   let query: Query | undefined;
