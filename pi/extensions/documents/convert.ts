@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import mammoth from "mammoth";
+import { errorLine } from "../../lib/error-line.ts";
 import { withTimeout } from "../../lib/signals.ts";
 import { decodeText, type FileKind, fileKind } from "./files.ts";
 import { htmlFragmentToMarkdown, mainContentToMarkdown, pdfToText } from "./markdown.ts";
@@ -47,8 +48,7 @@ export async function fileToMarkdown(
   } catch (error) {
     signal?.throwIfAborted();
     const install = kind === "spreadsheet" || kind === "zip" ? " The first run of tables.py installs its dependencies, so a retry can succeed." : "";
-    const detail = (error as { stderr?: string }).stderr?.trim().split("\n").at(-1) || (error as Error).message.split("\n")[0];
-    const note = limit.aborted ? `Conversion of the ${kind} file to markdown stopped after ${convertMs / 1000} s.${install}` : `Conversion of the ${kind} file to markdown failed: ${detail}`;
+    const note = limit.aborted ? `Conversion of the ${kind} file to markdown stopped after ${convertMs / 1000} s.${install}` : `Conversion of the ${kind} file to markdown failed: ${errorLine(error)}`;
     return { kind, title: "", timedOut: limit.aborted, notes: [note] };
   }
 }

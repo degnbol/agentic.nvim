@@ -3,13 +3,17 @@
 // Zotero data directory that web_fetch reads papers from first (default
 // ~/Documents/zotero); `web.convertTimeout`, the time limit in seconds of
 // web_fetch's pdftotext and tables.py conversions to markdown (default 60).
+// The `/web-session` command saves a site's cookies from a browser for
+// web_fetch's logged-in step.
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import Type from "typebox";
+import { errorLine } from "../../lib/error-line.ts";
 import { expandHome } from "../../lib/paths.ts";
 import { resultText, webFetch } from "./fetch.ts";
 import { loadQuery, type Query, webSearch } from "./search.ts";
+import { BROWSERS, type Browser, importSession } from "./sessions.ts";
 
 const DIR = "/tmp/pi-web";
 
@@ -87,7 +91,7 @@ export default async function (pi: ExtensionAPI) {
       "Returns both paths and sizes, the file type, the title, an outline with line numbers for long files, and the start. " +
       "Converts HTML, PDF, spreadsheets (one table per sheet), docx and zip entry lists; text is its own markdown; other binary files are saved only. " +
       "A local file (absolute or ~/ path, file:// URL) is converted in place, not copied. " +
-      "Blocked pages are retried with browser TLS impersonation, then a headless browser. " +
+      "Blocked pages are retried with browser TLS impersonation, then a headless browser, then the user's saved session of the site (only sites the user saved one for with /web-session). " +
       "A paper in the user's Zotero library (by DOI, PMID, PMCID or URL) is read from its file there, with the user's annotations at the end. " +
       "For another paper (DOI, PMID, PMCID or a paywalled publisher URL) it reads a legal open-access copy: PMC first (XML with PMID and DOI), else one found by Unpaywall or OpenAlex. " +
       "The result states which copy was read (published version, accepted manuscript or preprint). " +
@@ -99,6 +103,29 @@ export default async function (pi: ExtensionAPI) {
     async execute(_toolCallId, params, signal) {
       const options = { email: contactEmail(pi), dir: DIR, zoteroDir: zoteroDir(pi), convertMs: convertTimeoutMs(pi), signal };
       return text(resultText(await webFetch(params.url, options)));
+    },
+  });
+
+  pi.registerCommand("web-session", {
+    description: "Save a site's cookies from a browser for web_fetch's logged-in step: /web-session <host|URL> [chrome|zen[:profile]] (default chrome)",
+    handler: async (args, ctx) => {
+      const usage = () => ctx.ui.notify("Usage: /web-session <host|URL> [chrome|zen[:profile]]", "error");
+      const [site, spec = "chrome", ...rest] = args.trim().split(/\s+/).filter(Boolean);
+      const [name, profile] = spec.split(/:(.*)/);
+      if (!site || rest.length || !BROWSERS.includes(name as Browser)) return usage();
+      let host: string;
+      try {
+        host = new URL(site.includes("://") ? site : `https://${site}`).hostname;
+      } catch {
+        return usage();
+      }
+      try {
+        const { file, count } = await importSession(host, name as Browser, profile || undefined);
+        if (count) ctx.ui.notify(`${count} cookies of ${host} from ${name} saved to ${file}`, "info");
+        else ctx.ui.notify(`${name} has no cookies of ${host}; log in to it there first`, "error");
+      } catch (error) {
+        ctx.ui.notify(`web-session: ${errorLine(error)}`, "error");
+      }
     },
   });
 }

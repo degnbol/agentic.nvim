@@ -1,14 +1,17 @@
 // The access ladder: a plain fetch, then Chrome's TLS fingerprint (curl_cffi),
-// then headless Chromium (Playwright). The first response that is not blocked
+// then headless Chromium (Playwright), then headless Chromium with each saved
+// session of the site (sessions.ts). The first response that is not blocked
 // is the result.
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { parseHTML } from "linkedom";
-import { type Response as BrowserResponse, chromium } from "playwright-core";
+import { type BrowserContext, type Response as BrowserResponse, chromium } from "playwright-core";
+import { errorLine } from "../../lib/error-line.ts";
 import { withTimeout } from "../../lib/signals.ts";
 import { decodeText } from "../documents/files.ts";
 import { responseFileName } from "./filenames.ts";
+import { forHost, type Session, sessionFiles, writeSession } from "./sessions.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -70,7 +73,11 @@ const CHALLENGE_PHRASES =
 const SHORT_TEXT = 3000;
 /** The fraction of the distinct words of the expected title that the body text must hold. */
 const TITLE_WORDS = 0.8;
-const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+/** Returns the User-Agent string of desktop Chrome on macOS, with the major version of `version` (such as "159.0.8154.6"). */
+const chromeUserAgent = (version: string) =>
+  `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version.split(".")[0]}.0.0.0 Safari/537.36`;
+/** The User-Agent of requests without a browser engine. */
+const BROWSER_UA = chromeUserAgent("142");
 const CHALLENGE_WAIT_MS = 15_000;
 /** The first run of impersonate.py installs its dependencies, which can take longer than a request. */
 const IMPERSONATE_MS = 90_000;
@@ -200,64 +207,87 @@ async function impersonate({ url }: Requested, signal?: AbortSignal): Promise<Fe
 }
 
 /**
- * Returns a page as headless Chromium loads it. While `blockReason` finds
- * the HTML page blocked by its body or its URL, the page gets up to
- * CHALLENGE_WAIT_MS to clear the block. The status and headers are not
- * tested in this wait: they change only with a new main-frame navigation.
- * A URL that Chromium downloads instead of showing (such as a PDF) is
- * fetched again with the cookies of the browser context.
+ * Returns a page as a new headless Chromium instance loads it.
+ * The User-Agent is that of Chrome with the engine's version, not
+ * HeadlessChrome.
  *
  * @param request The URL and the expected title.
  * @param signal Aborts the load.
+ * @param options.session A session file whose cookies and localStorage the
+ *                        browser context starts with. When the
+ *                        result is not blocked, the context's cookies and
+ *                        localStorage of the session's host and its parent
+ *                        domains replace those in the file.
  *
- * @returns The final URL, the status and headers of the last main-frame
- *          navigation response, and the body. For an HTML page, the body is the
- *          DOM serialised as UTF-8.
+ * @returns The page, as `load` returns it.
  */
-async function browser(request: Requested, signal?: AbortSignal): Promise<Fetched> {
-  const { url } = request;
+async function browser(request: Requested, signal?: AbortSignal, options: { session?: Session } = {}): Promise<Fetched> {
+  const { session } = options;
   signal?.throwIfAborted();
   const instance = await chromium.launch({ headless: true });
   const close = () => void instance.close().catch(() => {});
   signal?.addEventListener("abort", close, { once: true });
   try {
-    const context = await instance.newContext({ locale: "en-US", userAgent: BROWSER_UA });
-    const page = await context.newPage();
-    let main: BrowserResponse | undefined;
-    page.on("response", (response) => {
-      if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) main = response;
-    });
-    let response: BrowserResponse | null;
-    try {
-      response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: REQUEST_MS });
-    } catch (error) {
-      if (!/download/i.test((error as Error).message)) throw error;
-      const download = await context.request.get(url, { timeout: REQUEST_MS });
-      return { url: download.url(), status: download.status(), headers: toHeaders(download.headersArray()), body: await download.body() };
-    }
-    const mainHeaders = async () => toHeaders(main ? await main.headersArray() : []);
-    if (response && main && !/html/i.test((await main.headerValue("content-type")) ?? "html"))
-      return { url: page.url(), status: response.status(), headers: await mainHeaders(), body: await response.body() };
-    await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
-    const deadline = Date.now() + CHALLENGE_WAIT_MS;
-    // TextEncoder encodes the page.content() string as UTF-8.
-    const html = "text/html; charset=utf-8";
-    const snapshot = async (): Promise<Fetched> => {
-      const headers = await mainHeaders();
-      headers.set("content-type", html);
-      return { url: page.url(), status: main?.status() ?? 200, headers, body: new TextEncoder().encode(await page.content()) };
-    };
-    const bodyReason = (fetched: Fetched) => blockReason({ ...fetched, status: 200, headers: new Headers({ "content-type": html }) }, request);
-    let fetched = await snapshot();
-    while (Date.now() < deadline && bodyReason(fetched) !== undefined) {
-      await page.waitForTimeout(1000);
-      fetched = await snapshot();
-    }
+    const context = await instance.newContext({ locale: "en-US", userAgent: chromeUserAgent(instance.version()), storageState: session?.file });
+    const fetched = await load(context, request);
+    if (session && blockReason(fetched, request) === undefined)
+      await writeSession(session.file, forHost(await context.storageState(), session.host));
     return fetched;
   } finally {
     signal?.removeEventListener("abort", close);
     await instance.close().catch(() => {});
   }
+}
+
+/**
+ * Loads a URL in a new page of a browser context. While `blockReason` finds
+ * the HTML page blocked by its body or its URL, the page gets up to
+ * CHALLENGE_WAIT_MS to clear the block. The status and headers are not
+ * tested in this wait: they change only with a new main-frame navigation.
+ * A URL that Chromium downloads instead of showing (such as a PDF) is
+ * fetched again with the cookies of the context.
+ *
+ * @param context The browser context.
+ * @param request The URL and the expected title.
+ *
+ * @returns The final URL, the status and headers of the last main-frame
+ *          navigation response, and the body. For an HTML page, the body is the
+ *          DOM serialised as UTF-8.
+ */
+async function load(context: BrowserContext, request: Requested): Promise<Fetched> {
+  const { url } = request;
+  const page = await context.newPage();
+  let main: BrowserResponse | undefined;
+  page.on("response", (response) => {
+    if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) main = response;
+  });
+  let response: BrowserResponse | null;
+  try {
+    response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: REQUEST_MS });
+  } catch (error) {
+    if (!/download/i.test((error as Error).message)) throw error;
+    const download = await context.request.get(url, { timeout: REQUEST_MS });
+    return { url: download.url(), status: download.status(), headers: toHeaders(download.headersArray()), body: await download.body() };
+  }
+  const mainHeaders = async () => toHeaders(main ? await main.headersArray() : []);
+  if (response && main && !/html/i.test((await main.headerValue("content-type")) ?? "html"))
+    return { url: page.url(), status: response.status(), headers: await mainHeaders(), body: await response.body() };
+  await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
+  const deadline = Date.now() + CHALLENGE_WAIT_MS;
+  // TextEncoder encodes the page.content() string as UTF-8.
+  const html = "text/html; charset=utf-8";
+  const snapshot = async (): Promise<Fetched> => {
+    const headers = await mainHeaders();
+    headers.set("content-type", html);
+    return { url: page.url(), status: main?.status() ?? 200, headers, body: new TextEncoder().encode(await page.content()) };
+  };
+  const bodyReason = (fetched: Fetched) => blockReason({ ...fetched, status: 200, headers: new Headers({ "content-type": html }) }, request);
+  let fetched = await snapshot();
+  while (Date.now() < deadline && bodyReason(fetched) !== undefined) {
+    await page.waitForTimeout(1000);
+    fetched = await snapshot();
+  }
+  return fetched;
 }
 
 const STEPS: [string, (request: Requested, signal?: AbortSignal) => Promise<Fetched>][] = [
@@ -269,7 +299,9 @@ const STEPS: [string, (request: Requested, signal?: AbortSignal) => Promise<Fetc
 /**
  * Fetches a URL through the access ladder: a plain fetch, browser TLS
  * impersonation, then a headless browser, until a response is not blocked
- * (see `blockReason`).
+ * (see `blockReason`). When every step is blocked or failed, a headless
+ * browser tries each saved session of the URL and of the final URL of the
+ * last blocked response, one attempt per session file.
  *
  * @param url The URL.
  * @param options The expected title and the abort signal.
@@ -286,20 +318,33 @@ export async function climb(url: string, options: { title?: string; signal?: Abo
   const { title, signal } = options;
   const request = { url, title };
   const failures: string[] = [];
-  for (const [step, get] of STEPS) {
+  let blockedUrl: string | undefined;
+  /** Runs one step and returns its page when not blocked. Otherwise adds the reason, then `hint`, to the failures. */
+  const attempt = async (step: string, get: () => Promise<Fetched>, hint = ""): Promise<Page | undefined> => {
     signal?.throwIfAborted();
     try {
-      const fetched = await get(request, signal);
+      const fetched = await get();
       const reason = blockReason(fetched, request);
       if (reason === undefined) {
         const { headers, ...page } = fetched;
         return { ...page, step, contentType: headers.get("content-type") ?? "", fileName: responseFileName(page.url, headers.get("content-disposition")) };
       }
-      failures.push(`${step}: ${reason}`);
+      blockedUrl = fetched.url;
+      failures.push(`${step}: ${reason}${hint}`);
     } catch (error) {
       signal?.throwIfAborted();
-      failures.push(`${step}: ${(error as Error).message.split("\n")[0]}`);
+      failures.push(`${step}: ${errorLine(error)}${hint}`);
     }
+  };
+  for (const [step, get] of STEPS) {
+    const page = await attempt(step, () => get(request, signal));
+    if (page) return page;
+  }
+  const sessions = [url, blockedUrl].flatMap((u) => (u ? sessionFiles(u) : []));
+  for (const session of new Map(sessions.map((s) => [s.file, s])).values()) {
+    const hint = `; re-import the session with /web-session ${session.host} ${session.browser}`;
+    const page = await attempt(`logged-in browser (${session.host}, ${session.browser})`, () => browser(request, signal, { session }), hint);
+    if (page) return page;
   }
   throw new BlockedError(`Every step was blocked for ${url} (${failures.join("; ")}). Ask the user to open the page and save it.`);
 }

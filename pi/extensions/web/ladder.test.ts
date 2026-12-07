@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
-import { describe, test } from "node:test";
-import { blockReason } from "./ladder.ts";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, test } from "node:test";
+import { BlockedError, blockReason, climb } from "./ladder.ts";
+import { sessionDir, writeSession } from "./sessions.ts";
 
 const URL_ = "https://journal.org/article/1";
 const article = `<html><body><article>${"<p>Real content of the page.</p>".repeat(30)}</article></body></html>`;
@@ -70,5 +76,64 @@ describe("blockReason", () => {
     assert.equal(blockReason(response(200, "application/pdf", "%PDF-1.7"), { url: URL_, title }), undefined);
     assert.equal(blockReason(response(200, "text/html", "<html><body><h1>Capture of CO<sub>2</sub></h1><p>Text</p></body></html>"), { url: URL_, title: "Capture of CO2" }), undefined);
     assert.equal(blockReason(response(404, "text/html", "<html>Not found</html>"), { url: URL_, title }), undefined);
+  });
+});
+
+describe("climb: the logged-in step", { timeout: 300_000 }, () => {
+  const tmp = mkdtempSync(join(tmpdir(), "pi-web-ladder-"));
+  process.env.XDG_STATE_HOME = tmp;
+  // A site that answers 403 unless the request has the cookie token=good; a
+  // page it serves sets the cookie fresh=1.
+  const cookies: (string | undefined)[] = [];
+  const server = createServer((request, response) => {
+    if (request.url !== "/") return void response.writeHead(404).end();
+    cookies.push(request.headers.cookie);
+    const good = /(^|; )token=good(;|$)/.test(request.headers.cookie ?? "");
+    response.writeHead(good ? 200 : 403, { "content-type": "text/html", ...(good && { "set-cookie": "fresh=1; Max-Age=3600" }) });
+    response.end(article);
+  });
+  const listening = new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  after(() => {
+    server.close();
+    rmSync(tmp, { recursive: true });
+  });
+  const url = async () => {
+    await listening;
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  };
+  const file = join(sessionDir(), "127.0.0.1.chrome.json");
+  const token = (value: string) => ({ name: "token", value, domain: "127.0.0.1", path: "/", expires: -1, httpOnly: false, secure: false, sameSite: "Lax" as const });
+  const blocked = async (target: string) => {
+    const error = await climb(target, {}).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    assert.ok(error instanceof BlockedError);
+    return error.message;
+  };
+
+  test("a URL without a session file gets no logged-in attempt", async () => {
+    cookies.length = 0;
+    assert.doesNotMatch(await blocked(await url()), /logged-in/);
+    assert.ok(cookies.length >= 3 && cookies.every((cookie) => cookie === undefined));
+  });
+
+  test("a blocked logged-in attempt says to re-import and leaves the file unchanged", async () => {
+    await writeSession(file, { cookies: [token("stale")], origins: [] });
+    const before = readFileSync(file, "utf8");
+    assert.match(await blocked(await url()), /logged-in browser \(127\.0\.0\.1, chrome\): HTTP 403; .*\/web-session 127\.0\.0\.1 chrome/);
+    assert.equal(readFileSync(file, "utf8"), before);
+  });
+
+  test("the session is used after every anonymous step, and its refreshed cookies are written back", async () => {
+    await writeSession(file, { cookies: [token("good")], origins: [] });
+    cookies.length = 0;
+    const page = await climb(await url(), {});
+    assert.equal(page.step, "logged-in browser (127.0.0.1, chrome)");
+    const first = cookies.findIndex((cookie) => cookie !== undefined);
+    assert.ok(first >= 3 && cookies.slice(0, first).every((cookie) => cookie === undefined));
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    assert.deepEqual(saved.cookies.map((c: { name: string }) => c.name).sort(), ["fresh", "token"]);
+    assert.equal(statSync(file).mode & 0o777, 0o600);
   });
 });

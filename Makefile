@@ -70,10 +70,11 @@ pi/node_modules: pi/package.json pi/package-lock.json
 	cd pi && npm ci --ignore-scripts && touch node_modules
 
 # Install the runtime dependencies of the extensions in pi/extensions/: the npm
-# dependencies, the Python dependencies of web/impersonate.py, and Playwright's
-# headless Chromium.
+# dependencies, the Python dependencies of web/impersonate.py and
+# web/cookies.py, and Playwright's headless Chromium.
 pi-extensions: pi/node_modules
 	uv sync --script pi/extensions/web/impersonate.py
+	uv sync --script pi/extensions/web/cookies.py
 	pi/node_modules/.bin/playwright-core install chromium-headless-shell
 
 # Type-check the pi extensions
