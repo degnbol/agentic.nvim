@@ -312,108 +312,6 @@ describe("agentic.ui.ToolCallLayout", function()
             return Layout.build(block, wrap_width or 80, strwidth, CWD).lines[1]
         end
 
-        describe("subagent block", function()
-            --- @param subagent agentic.ui.MessageWriter.SubagentInfo|nil
-            --- @param body string[]|nil
-            --- @return string[] lines
-            local function subagent_lines(subagent, body)
-                --- @type agentic.ui.MessageWriter.ToolCallBlock
-                local block = {
-                    tool_call_id = "a1b2c3d4e5",
-                    status = "in_progress",
-                    kind = "SubAgent",
-                    argument = "agentic://1/subagent/map-UI-c3d4e5",
-                    subagent = subagent,
-                    body = body,
-                }
-                return Layout.build(block, 80, strwidth, CWD).lines
-            end
-
-            it("heads with the heading, then the transcript name", function()
-                local lines = subagent_lines({
-                    label = "map UI",
-                    mode = "background",
-                    confirmed = false,
-                }, { "Find the files." })
-
-                assert.equal("### Background? map UI", lines[1])
-                assert.equal("agentic://1/subagent/map-UI-c3d4e5", lines[2])
-            end)
-
-            it("does not fold a one-line prompt", function()
-                local lines = subagent_lines({
-                    label = "map UI",
-                    mode = "blocking",
-                    confirmed = true,
-                }, { "Find the files." })
-
-                assert.equal("```markdown", lines[3])
-                assert.equal("Find the files.", lines[4])
-                assert.equal("```", lines[5])
-            end)
-
-            it("folds a multi-line prompt closed at render", function()
-                --- @type agentic.ui.MessageWriter.ToolCallBlock
-                local block = {
-                    tool_call_id = "a1b2c3d4e5",
-                    status = "in_progress",
-                    kind = "SubAgent",
-                    argument = "agentic://1/subagent/map-UI-c3d4e5",
-                    subagent = {
-                        label = "map UI",
-                        mode = "blocking",
-                        confirmed = true,
-                    },
-                    body = { "Find the files.", "", "List them." },
-                }
-                local layout = Layout.build(block, 80, strwidth, CWD)
-
-                assert.equal("```markdown-fold", layout.lines[3])
-                assert.same({ { anchor = 3, state = "closed" } }, layout.folds)
-            end)
-
-            it("prefixes the heading with the agent type once known", function()
-                assert.equal(
-                    "Blocking Explore · map UI",
-                    Layout.subagent_heading({
-                        label = "map UI",
-                        agent_type = "Explore",
-                        mode = "blocking",
-                        confirmed = true,
-                    })
-                )
-            end)
-
-            it("keeps the transcript row Comment on a failed block", function()
-                --- @type agentic.ui.MessageWriter.ToolCallBlock
-                local block = {
-                    tool_call_id = "a1b2c3d4e5",
-                    status = "failed",
-                    kind = "SubAgent",
-                    argument = "agentic://1/subagent/map-UI-c3d4e5",
-                    subagent = {
-                        label = "map UI",
-                        mode = "blocking",
-                        confirmed = true,
-                    },
-                    failure_reason = { "stopped" },
-                }
-                local layout = Layout.build(block, 80, strwidth, CWD)
-
-                assert.same(
-                    { type = "comment", line_index = 1 },
-                    layout.highlights[1]
-                )
-            end)
-
-            it("uses the default head without a subagent", function()
-                local lines = subagent_lines(nil, { "Find the files." })
-
-                assert.equal("### agentic://1/subagent/map-UI-c3d4e5", lines[1])
-                assert.equal("```markdown", lines[2])
-            end)
-        end)
-
         it("leaves a name markdown cannot reinterpret unguarded", function()
             assert.equal(
                 "### Compact conversation",
@@ -1648,7 +1546,7 @@ describe("agentic.ui.ToolCallLayout", function()
             local block = {
                 tool_call_id = "fetch-fold",
                 kind = "fetch",
-                argument = "https://example.com prompt",
+                argument = "https://example.com",
                 status = "completed",
                 body = { "page content line 1", "page content line 2" },
             }
@@ -1670,20 +1568,6 @@ describe("agentic.ui.ToolCallLayout", function()
             local lines = Layout.build(block, 0, strwidth, CWD).lines
             assert_no_markers(lines)
         end)
-
-        it("SubAgent body has no markers", function()
-            --- @type agentic.ui.MessageWriter.ToolCallBlock
-            local block = {
-                tool_call_id = "subagent-fold",
-                kind = "SubAgent",
-                argument = "general-purpose",
-                status = "completed",
-                body = { "subagent output line" },
-            }
-
-            local lines = Layout.build(block, 0, strwidth, CWD).lines
-            assert_no_markers(lines)
-        end)
     end)
 
     it("folds a multi-line fetch body closed at render", function()
@@ -1692,7 +1576,7 @@ describe("agentic.ui.ToolCallLayout", function()
             tool_call_id = "fetch-state",
             status = "in_progress",
             kind = "fetch",
-            argument = "https://example.com prompt",
+            argument = "https://example.com",
             body = { "line 1", "", "line 2" },
         }
         assert.equal(
@@ -2626,24 +2510,19 @@ describe("agentic.ui.ToolCallLayout", function()
             assert.equal("closed", layout.folds[1].state)
         end)
 
-        for _, kind in ipairs({ "SendMessage", "SubagentHandback" }) do
-            it(
-                "folds a multi-row " .. kind .. " body closed, dimmed",
-                function()
-                    local layout = layout_of(kind, { "line 1", "line 2" })
-                    assert.equal("closed", layout.folds[1].state)
-                    assert.equal("```markdown-fold", layout.lines[2])
-                    assert.same({ 2, 3 }, layout.dim)
-                end
-            )
-        end
+        it("folds a multi-row WebSearch body closed, dimmed", function()
+            local layout = layout_of("WebSearch", { "line 1", "line 2" })
+            assert.equal("closed", layout.folds[1].state)
+            assert.equal("```markdown-fold", layout.lines[2])
+            assert.same({ 2, 3 }, layout.dim)
+        end)
 
-        it("leaves a one-row SendMessage body unfolded", function()
-            assert.same({}, layout_of("SendMessage", { "line 1" }).folds)
+        it("leaves a one-row WebSearch body unfolded", function()
+            assert.same({}, layout_of("WebSearch", { "line 1" }).folds)
         end)
 
         it("leaves a body of only fence rows unfolded", function()
-            assert.same({}, layout_of("SendMessage", { "```lua", "```" }).folds)
+            assert.same({}, layout_of("WebSearch", { "```lua", "```" }).folds)
         end)
 
         it("folds a flat JSON table past other_max_lines", function()
@@ -2724,7 +2603,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 tool_call_id = "f1",
                 status = "completed",
                 kind = "fetch",
-                argument = "https://example.com prompt",
+                argument = "https://example.com",
                 body = { "a", "", "b" },
             },
             read = {

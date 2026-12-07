@@ -1,8 +1,8 @@
 --- @diagnostic disable: invisible, missing-fields, assign-type-mismatch, param-type-mismatch
---- Integration test: simulate the full ACP message flow to detect display desync.
+--- Integration test: simulate the full message flow to detect display desync.
 ---
 --- Reproduces the "stuck 1 message behind" bug:
---- 1. Turn 1: SubAgent tool call, turn ends
+--- 1. Turn 1: a tool call still open when the turn ends
 --- 2. Turn 2: user asks status, provider sends message chunks + response
 --- 3. Verify buffer contains turn 2 response content
 local assert = require("tests.helpers.assert")
@@ -27,8 +27,8 @@ local function tool_call(id, status, kind, argument)
     return {
         tool_call_id = id,
         status = status,
-        kind = kind or "SubAgent",
-        argument = argument or "background task",
+        kind = kind or "other",
+        argument = argument or "batch job",
     }
 end
 
@@ -127,18 +127,18 @@ describe("turn desync (stuck 1 message behind)", function()
         end)
     end)
 
-    describe("SubAgent turn then follow-up", function()
+    describe("open tool call, then follow-up", function()
         it(
-            "turn 2 message chunks are present in buffer after turn 1 with SubAgent",
+            "turn 2 message chunks are present in buffer after an open call in turn 1",
             function()
-                -- Turn 1: SubAgent tool call, agent says "running in background"
-                writer:write_tool_call_block(tool_call("sub-1", "in_progress"))
+                -- Turn 1: a tool call, agent says "running in background"
+                writer:write_tool_call_block(tool_call("open-1", "in_progress"))
                 writer:write_message_chunk(
                     chunk(
                         "The batch is running in the background. I'll let you know when it finishes."
                     )
                 )
-                -- Turn 1 ends (SubAgent still in_progress — no update)
+                -- Turn 1 ends (call still in_progress — no update)
                 writer:finalize_turn()
 
                 assert.is_true(

@@ -4430,7 +4430,7 @@ describe("agentic.SessionManager", function()
             local function send_message()
                 session:_on_tool_call({
                     tool_call_id = "tc-msg",
-                    kind = "SendMessage",
+                    kind = "other",
                     argument = "",
                     status = "completed",
                 })

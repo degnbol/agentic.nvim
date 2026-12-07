@@ -69,7 +69,8 @@ function M.parse(request)
     return push
 end
 
---- Known view ids: `failed`, and `tool:<name>` for each pi built-in tool.
+--- Known view ids: `failed`, and `tool:<name>` for each tool
+--- `PiToolCalls.tool_names` lists.
 --- Not exhaustive: `tool:<name>` takes any tool name. The ids pi takes are
 --- defined by `resolveView` in `pi/views/registry.ts`.
 --- @return string[] ids

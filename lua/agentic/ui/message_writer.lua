@@ -107,17 +107,6 @@ end
 --- also hold `cancelled`.
 --- @alias agentic.ui.ToolCallStatus agentic.ToolCallStatus
 
---- How an Agent-tool subagent runs: `blocking` holds the parent's tool call
---- open until the agent ends, `background` returns it at launch.
---- @alias agentic.ui.MessageWriter.SubagentMode "background"|"blocking"
-
---- Identity and execution mode of a subagent.
---- @class agentic.ui.MessageWriter.SubagentInfo
---- @field label? string Display name of the agent. Always set at spawn, absent only on blocks saved by earlier versions
---- @field agent_type? string Subagent type, once the SDK's record of the spawn is read
---- @field mode agentic.ui.MessageWriter.SubagentMode
---- @field confirmed boolean `mode` comes from the SDK's record of the spawn rather than a prediction
-
 --- A line the provider process wrote about a call itself, neither tool output
 --- nor agent text.
 --- @class agentic.ui.MessageWriter.ProviderNote
@@ -139,7 +128,6 @@ end
 --- @field file_created? boolean Whether the call created the file rather than changing existing content. Reported after the tool runs, so absent until then — a mutation with no value here has not been told either way, which is not the same as false.
 --- @field hunk_ranges? agentic.ui.MessageWriter.HunkRange[] Post-edit line range of each changed hunk, as reported by the provider. Not rendered; recorded so the range survives in the session file, which re-deriving from disk cannot (the file is post-edit by then).
 --- @field skill_path? string Absolute path to the SKILL.md a Skill call loaded, verified to exist when it was resolved. Absent when no root held the skill.
---- @field subagent? agentic.ui.MessageWriter.SubagentInfo Set on a subagent's block in its parent's view
 --- @field causes? agentic.PermissionCause[] What let the call run or stopped it; nil when the provider decided
 --- @field shell_facts? agentic.ShellFacts What the permission decision of a shell call found in it
 --- @field rejection? string One line from the provider saying why the call was rejected before it ran
@@ -2134,20 +2122,6 @@ function MessageWriter:finalize_turn()
     end)
 end
 
---- Flush the buffered thought run and end the open prose run. Touches no
---- cross-turn state, so it is safe to call mid-turn.
-function MessageWriter:end_runs()
-    if not vim.api.nvim_buf_is_valid(self.bufnr) then
-        return
-    end
-    self:flush_thought_run()
-    self:_release_prose_pin()
-    self:_schedule_follow()
-    self:_own_edit(function(bufnr)
-        self:_end_prose_run(bufnr)
-    end)
-end
-
 --- Current rows of a tool call block, read from its range extmark.
 --- @param block agentic.ui.MessageWriter.ToolCallBlock
 --- @return integer|nil start_row header row, nil when the range extmark is absent or deleted
@@ -3055,8 +3029,7 @@ end
 
 --- Give this writer's tool call blocks that have no final status yet an
 --- `ended_as`, and `status` when given. A block keeps the `ended_as` it has:
---- the first end of its run is the one that closed it. A subagent's launch
---- block is left alone: its status reports the launch, not the run.
+--- the first end of its run is the one that closed it.
 --- @param ended_as string
 --- @param status? agentic.ui.ToolCallStatus nil keeps each block's own
 --- @return agentic.ui.MessageWriter.ToolCallBase[] updates The updates applied
@@ -3064,16 +3037,14 @@ function MessageWriter:stamp_open_calls(ended_as, status)
     local updates = {}
     for _, id in ipairs(self:nonfinal_tool_call_ids()) do
         local block = self.tool_call_blocks[id]
-        if not block.subagent then
-            --- @type agentic.ui.MessageWriter.ToolCallBase
-            local update = {
-                tool_call_id = id,
-                status = status or block.status,
-                ended_as = block.ended_as or ended_as,
-            }
-            self:update_tool_call_block(update)
-            table.insert(updates, update)
-        end
+        --- @type agentic.ui.MessageWriter.ToolCallBase
+        local update = {
+            tool_call_id = id,
+            status = status or block.status,
+            ended_as = block.ended_as or ended_as,
+        }
+        self:update_tool_call_block(update)
+        table.insert(updates, update)
     end
     return updates
 end

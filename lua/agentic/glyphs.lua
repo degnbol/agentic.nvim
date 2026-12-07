@@ -15,8 +15,8 @@
 --- @class agentic.Glyphs
 local Glyphs = {}
 
---- Identity of an agent, the main one or a subagent: the lead glyph of their
---- headers and a subagent's tool call.
+--- Identity of an agent: the lead glyph of its header, and of a prompt one
+--- agent sent another (`AUTHOR.agent`).
 Glyphs.AGENT = "󰚩"
 
 --- Header state glyphs, shown after the title while the state holds.
@@ -56,13 +56,11 @@ Glyphs.KIND = {
     search = "󰍉",
     fetch = "󰖟",
     websearch = "󰖟",
-    subagent = Glyphs.AGENT,
     skill = "󰗚",
     todowrite = "󰝖",
     -- The toolbox is what a tool search searches; the magnifier is spent on
     -- `search`, and the head carries the query either way.
     toolsearch = "󰦬",
-    sendmessage = "󰒊",
     -- A radar sweeping until a condition holds, rather than `md-monitor_eye`,
     -- which reads as a screen and collides in spirit with `read`'s eye.
     monitor = "󰐷",
@@ -102,29 +100,13 @@ Glyphs.HOOK = "󰛢"
 --- change of the model's tools (`MessageWriter:write_system_message`).
 Glyphs.SYSTEM_PROMPT = "󰯂" -- nf-md-script_text, U+F0BC2
 
---- Identity of a received `message` row. A letter against
---- `KIND.sendmessage`'s send arrow, which marks a sent one.
+--- Identity of an agent note (`MessageWriter:write_agent_note`): a message
+--- from another agent.
 Glyphs.MESSAGE_RECEIVED = "󰇮"
 
---- A subagent handing its result back to its caller: the `SubagentHandback`
---- tool call and the `result` message row are one identity.
+--- Identity of an agent note that is a report: a child agent handing its
+--- result back to its parent.
 Glyphs.HANDBACK = "󰌑"
-Glyphs.KIND.subagenthandback = Glyphs.HANDBACK
-
---- Glyph of a session message row, keyed by the row's kind, or by its view
---- (`sent`/`received`) for a `message` row.
---- @type table<"task"|"result"|"sent"|"received", string>
-Glyphs.MESSAGE = {
-    task = "󰙓",
-    result = Glyphs.HANDBACK,
-    sent = Glyphs.KIND.sendmessage,
-    received = Glyphs.MESSAGE_RECEIVED,
-}
-
---- A subagent run's end, when its state has no usable `Config.status_icons`
---- entry. A flag rather than a square: `status_icons.interrupted` is a square
---- face.
-Glyphs.RUN_ENDED = "󰈼"
 
 --- Identity of a failure the provider reported for the turn
 --- (`MessageWriter:write_error_message`). A crossed circle rather than the alert

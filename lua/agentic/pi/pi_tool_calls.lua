@@ -13,6 +13,8 @@ local KINDS = {
     grep = "search",
     find = "search",
     ls = "search",
+    web_fetch = "fetch",
+    web_search = "websearch",
 }
 
 --- The tool kind of a pi tool.
@@ -22,7 +24,7 @@ function M.kind(tool_name)
     return KINDS[tool_name] or "other"
 end
 
---- The names of pi's built-in tools.
+--- The names of the tools with a kind other than `other`.
 --- @return string[] names Sorted
 function M.tool_names()
     local names = vim.tbl_keys(KINDS)
@@ -66,6 +68,8 @@ function M.from_start(event, cwd)
         argument = args.pattern
     elseif type(args.path) == "string" then
         argument = M.resolve_path(args.path, cwd)
+    else
+        argument = args.url or args.query
     end
 
     --- @type agentic.ui.MessageWriter.ToolCallBlock

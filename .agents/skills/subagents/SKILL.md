@@ -2,13 +2,11 @@
 name: subagents
 description:
   Child agents in agentic.nvim (chat sessions linked by `parent_id`, the
-  agents panel, agent notes). Use when
-  editing `_on_agent_request`, `_spawn_agent`, `_on_agent_note`,
-  `SessionRegistry.children`, `ui/agents_panel.lua`, `pi/pi_agents.lua`,
-  `pi/agents.ts`, `pi/agents/`,
-  `SubagentInfo`/`SubagentMode` in `message_writer.lua`, or when designing or
-  discussing any UI for agents ("child agent", "parent", "subagent",
-  "agents panel", "report").
+  agents panel, agent notes). Use when editing `_on_agent_request`,
+  `_spawn_agent`, `_on_agent_note`, `SessionRegistry.children`,
+  `ui/agents_panel.lua`, `pi/pi_agents.lua`, `pi/agents.ts`, `pi/agents/`, or
+  when designing or discussing any UI for agents ("child agent",
+  "parent agent", "subagent", "agents panel", "agent report").
 ---
 
 # Subagents
@@ -27,10 +25,3 @@ is the vocabulary and the cross-file map. User-facing behaviour:
 | children, descendants | The live child agents of a session, directly or at any depth | `SessionRegistry.children`, `SessionRegistry.descendants` |
 | agent note | A report (`agent-report`, a run's last reply to its parent) or a message (`agent-message`, from `send_message`). A `custom_message` entry of the receiving pi session | `agentic.pi.PiAgents.Note`, `SessionManager:_on_agent_note`, `SessionManager:_report_to_parent`, `reportText` in `pi/agents/report.ts` |
 | waiting | A session with no run while one of its descendants works or has a report on its way to it (`_report_due`) | `SessionManager:_waiting` |
-
-## Names that remain from ACP subagents
-
-These names come from ACP child sessions (Claude's Agent/Task tool):
-`SubAgent` launch blocks (heading from `block.subagent` through
-`ToolCallLayout.subagent_heading`, `SubagentMode`). No pi event produces
-them, and the saved ACP chats that held them are no longer resumable.

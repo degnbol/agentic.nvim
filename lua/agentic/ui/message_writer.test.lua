@@ -303,68 +303,6 @@ describe("agentic.ui.MessageWriter", function()
         end)
     end)
 
-    describe("end_runs", function()
-        local function buffer_lines()
-            return vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-        end
-
-        it("opens the next prose on its own paragraph", function()
-            writer:write_message_chunk(make_message_update("one"))
-            writer:end_runs()
-            writer:write_message_chunk(make_message_update("two"))
-
-            assert.same({ "one", "", "two" }, buffer_lines())
-        end)
-
-        --- The buffer after prose, then `write_next`, with or without
-        --- `end_runs` between the two.
-        --- @param write_next fun()
-        --- @param ended boolean
-        --- @return string[]
-        local function lines_after(write_next, ended)
-            vim.bo[bufnr].modifiable = true
-            vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, {})
-            writer:reset()
-            writer:write_message_chunk(make_message_update("one"))
-            if ended then
-                writer:end_runs()
-            end
-            write_next()
-            return buffer_lines()
-        end
-
-        for name, write_next in pairs({
-            ["tool call"] = function()
-                writer:write_tool_call_block(
-                    make_tool_call_block("t1", "completed")
-                )
-            end,
-            ["thought run"] = function()
-                writer:write_thought_chunk(make_thought_update("hmm"))
-                writer:write_message_chunk(make_message_update("two"))
-            end,
-            ["turn end"] = function()
-                writer:finalize_turn()
-            end,
-        }) do
-            it("leaves the spacing before a " .. name .. " as it is", function()
-                assert.same(
-                    lines_after(write_next, false),
-                    lines_after(write_next, true)
-                )
-            end)
-        end
-
-        it("writes nothing when no run is open", function()
-            writer:write_message_chunk(make_message_update("prose"))
-            writer:end_runs()
-            local after_first = buffer_lines()
-
-            writer:end_runs()
-            assert.same(after_first, buffer_lines())
-        end)
-    end)
-
     describe("prose cursor", function()
         --- Each cursor mark as `{ row, col }`.
         --- @return integer[][]
@@ -1123,14 +1061,6 @@ describe("agentic.ui.MessageWriter", function()
             assert.equal("## Error", lines[6])
         end)
 
-        it("flushes at end_runs", function()
-            writer:write_thought_chunk(make_thought_update("task a\nthinking"))
-            writer:end_runs()
-
-            local lines = buffer_lines()
-            assert.equal("task a", lines[2])
-        end)
-
         it("flushes before a mid-turn notice", function()
             writer:write_thought_chunk(make_thought_update("mid\nthought"))
             writer:write_notice({
@@ -1604,26 +1534,6 @@ describe("agentic.ui.MessageWriter", function()
             local row = opener_row()
             assert.equal("summary one", buffer_lines()[row + 1])
             assert.equal("summary two", buffer_lines()[closer_row() + 1])
-            assert_one_sign_per_row()
-        end)
-
-        it("brackets the runs on each side of end_runs apart", function()
-            -- The subagent pane ends runs per subagent as it closes, long
-            -- before the turn does.
-            writer:write_message_chunk(
-                make_message_update("before one\n\nbefore two")
-            )
-            writer:end_runs()
-            writer:write_message_chunk(
-                make_message_update("after one\n\nafter two")
-            )
-            writer:finalize_turn()
-
-            local rows = opener_rows()
-            assert.equal(2, #rows)
-            assert.equal("before one", buffer_lines()[rows[1] + 1])
-            assert.equal("after one", buffer_lines()[rows[2] + 1])
-            assert.equal("after two", buffer_lines()[closer_row() + 1])
             assert_one_sign_per_row()
         end)
 
@@ -5040,25 +4950,6 @@ describe("agentic.ui.MessageWriter", function()
             assert.equal("interrupted", block.ended_as)
         end)
 
-        it("leaves a subagent's launch block alone", function()
-            local launch = make_tool_call_block("launch", "pending")
-            launch.kind = "SubAgent"
-            launch.subagent =
-                { label = "find it", mode = "blocking", confirmed = false }
-            writer:write_tool_call_block(launch)
-
-            local updates = writer:stamp_open_calls("max_tokens", "failed")
-
-            assert.same(
-                { "running" },
-                vim.tbl_map(function(update)
-                    return update.tool_call_id
-                end, updates)
-            )
-            assert.equal("pending", writer.tool_call_blocks.launch.status)
-            assert.is_nil(writer.tool_call_blocks.launch.ended_as)
-        end)
-
         it("keeps a block's first end word", function()
             writer:stamp_open_calls("interrupted")
             local updates = writer:stamp_open_calls("ended", "failed")
@@ -5837,9 +5728,9 @@ describe("agentic.ui.MessageWriter", function()
             )
         end
 
-        it("closes a subagent block at spawn", function()
+        it("closes a fetch body at its first write", function()
             writer:write_tool_call_block({
-                tool_call_id = "spawn-exec",
+                tool_call_id = "fetch-exec",
                 status = "completed",
                 kind = "execute",
                 argument = "ls",
@@ -5847,67 +5738,54 @@ describe("agentic.ui.MessageWriter", function()
                 body = long_execute_body(),
             })
             writer:write_tool_call_block({
-                tool_call_id = "spawn-edit",
+                tool_call_id = "fetch-edit",
                 status = "pending",
                 kind = "create",
-                argument = "/tmp/agentic_diff_spawn.lua",
+                argument = "/tmp/agentic_diff_fetch.lua",
                 diff = { old = {}, new = diff_new },
             })
             deferred.drain()
             writer:update_tool_call_block({
-                tool_call_id = "spawn-edit",
+                tool_call_id = "fetch-edit",
                 status = "completed",
             })
             deferred.drain()
 
             writer:write_tool_call_block({
-                tool_call_id = "spawn-agent",
+                tool_call_id = "fetch-body",
                 status = "in_progress",
-                kind = "SubAgent",
-                argument = "finder",
+                kind = "fetch",
+                argument = "https://example.com",
                 body = { "first", "", "second", "", "third" },
-                subagent = {
-                    label = "finder",
-                    mode = "blocking",
-                    confirmed = true,
-                },
             })
-            -- Folds in order: the execute output, the edit diff, the subagent.
+            -- Folds in order: the execute output, the edit diff, the fetch.
             local body_start = fold_fence_lines()[3] + 1
             deferred.drain()
             assert.equal(body_start, vim.fn.foldclosed(body_start))
         end)
 
-        it(
-            "keeps a subagent prompt the user opened through completion",
-            function()
-                writer:write_tool_call_block({
-                    tool_call_id = "spawn-reopen",
-                    status = "in_progress",
-                    kind = "SubAgent",
-                    argument = "finder",
-                    body = { "first", "", "second", "", "third" },
-                    subagent = {
-                        label = "finder",
-                        mode = "blocking",
-                        confirmed = true,
-                    },
-                })
-                local body_start = fold_fence_lines()[1] + 1
-                deferred.drain()
-                assert.equal(body_start, vim.fn.foldclosed(body_start))
+        it("keeps a fetch body the user opened through completion", function()
+            writer:write_tool_call_block({
+                tool_call_id = "fetch-reopen",
+                status = "in_progress",
+                kind = "fetch",
+                argument = "https://example.com",
+                body = { "first", "", "second", "", "third" },
+            })
+            local body_start = fold_fence_lines()[1] + 1
+            deferred.drain()
+            assert.equal(body_start, vim.fn.foldclosed(body_start))
 
-                vim.api.nvim_win_call(winid, function()
-                    vim.cmd(body_start .. "foldopen")
-                end)
-                writer:update_tool_call_block({
-                    tool_call_id = "spawn-reopen",
-                    status = "completed",
-                })
-                deferred.drain()
-                assert.equal(-1, vim.fn.foldclosed(body_start))
-            end
-        )
+            vim.api.nvim_win_call(winid, function()
+                vim.cmd(body_start .. "foldopen")
+            end)
+            writer:update_tool_call_block({
+                tool_call_id = "fetch-reopen",
+                status = "completed",
+            })
+            deferred.drain()
+            assert.equal(-1, vim.fn.foldclosed(body_start))
+        end)
 
         describe("large created file", function()
             --- @type integer|nil
@@ -6383,7 +6261,7 @@ describe("agentic.ui.MessageWriter", function()
                 tool_call_id = "dim-fetch",
                 status = "completed",
                 kind = "fetch",
-                argument = "https://example.com prompt",
+                argument = "https://example.com",
                 body = { "page content" },
             }
             writer:write_tool_call_block(block)
@@ -6399,20 +6277,6 @@ describe("agentic.ui.MessageWriter", function()
                 kind = "WebSearch",
                 argument = "lua tables",
                 body = { "result snippet" },
-            }
-            writer:write_tool_call_block(block)
-
-            assert.is_true(#dim_extmarks() > 0)
-        end)
-
-        it("dims SubAgent sidecar bodies", function()
-            --- @type agentic.ui.MessageWriter.ToolCallBlock
-            local block = {
-                tool_call_id = "dim-subagent",
-                status = "completed",
-                kind = "SubAgent",
-                argument = "general-purpose",
-                body = { "subagent output" },
             }
             writer:write_tool_call_block(block)
 
@@ -6739,7 +6603,7 @@ describe("agentic.ui.MessageWriter wrapped table rows", function()
             tool_call_id = "fetch-table",
             status = "completed",
             kind = "fetch",
-            argument = "https://example.com prompt",
+            argument = "https://example.com",
             body = vim.deepcopy(TABLE),
         })
         local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)

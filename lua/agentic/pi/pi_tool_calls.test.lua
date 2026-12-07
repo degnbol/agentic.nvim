@@ -63,11 +63,31 @@ describe("agentic.pi.PiToolCalls", function()
         it("names an unknown tool by itself", function()
             local block = PiToolCalls.from_start({
                 toolCallId = "c4",
+                toolName = "lsp",
+                args = { operation = "hover" },
+            }, "/w")
+            assert.equal("other", block.kind)
+            assert.equal("lsp", block.argument)
+        end)
+
+        it("puts a web_fetch URL in the argument", function()
+            local block = PiToolCalls.from_start({
+                toolCallId = "c5",
                 toolName = "web_fetch",
                 args = { url = "https://x" },
             }, "/w")
-            assert.equal("other", block.kind)
-            assert.equal("web_fetch", block.argument)
+            assert.equal("fetch", block.kind)
+            assert.equal("https://x", block.argument)
+        end)
+
+        it("puts a web_search query in the argument", function()
+            local block = PiToolCalls.from_start({
+                toolCallId = "c6",
+                toolName = "web_search",
+                args = { query = "lua tables" },
+            }, "/w")
+            assert.equal("websearch", block.kind)
+            assert.equal("lua tables", block.argument)
         end)
     end)
 

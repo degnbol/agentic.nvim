@@ -163,7 +163,7 @@ function Theme.setup()
         { Theme.HL_GROUPS.GLYPH_AGENT, { link = "Normal" } },
 
 
-        -- Sidecar body dim (fetch/WebSearch/SubAgent output)
+        -- A dimmed tool call body
         { Theme.HL_GROUPS.DIMMED_BLOCK, { link = "Comment" } },
         -- A prompt sent and not yet taken in, glyph and text alike
         { Theme.HL_GROUPS.UNTAKEN_PROMPT, { link = "Comment" } },

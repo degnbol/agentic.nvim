@@ -3,10 +3,8 @@ local M = {}
 
 --- Normalise a kind value: strip whitespace, lowercase.
 ---
---- Use at every kind comparison or table lookup: the base vocabulary
---- (`PROTOCOL_KINDS`) is lowercase, but kinds minted on top of it are
---- CamelCase (`SubAgent`, `WebSearch`), so a raw `kind` is only comparable
---- once it has been through here.
+--- Use at every kind comparison or table lookup: the kind tables are keyed
+--- lowercase, and a raw `kind` can hold another case (`WebSearch`).
 --- `nil` normalises to the empty string, which matches no kind, so callers need
 --- no nil check of their own.
 --- @param kind string|nil
@@ -18,12 +16,10 @@ function M.normalise(kind)
     return vim.trim(kind):lower()
 end
 
---- The base kind vocabulary, taken from the Agent Client Protocol schema —
---- the values `PiToolCalls.kind` assigns, as against the CamelCase ones
---- minted on top.
+--- The base kind vocabulary, taken from the Agent Client Protocol schema.
 ---
---- Membership separates a base kind from a minted one. Key through
---- `normalise`.
+--- Membership separates a base kind from one minted on top of it
+--- (`websearch`). Key through `normalise`.
 --- @type table<string, boolean>
 M.PROTOCOL_KINDS = {
     read = true,

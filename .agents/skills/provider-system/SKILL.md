@@ -147,8 +147,7 @@ A call open when its run ends gets `ended_as`, the word
 `CanonicalToolCall.status_word` shows once the call is `failed`; the status
 stays on the enum. A stop sets `interrupted` on the calls open at that
 moment, keeping their status (`MessageWriter:stamp_open_calls`). A call
-keeps its first `ended_as`, and a subagent's launch block gets none: its
-status reports the launch, not the run.
+keeps its first `ended_as`.
 
 A turn that ends with any stop reason but `end_turn`, or with an error, then
 ends every still-non-final block in the main chat `failed` with
@@ -202,10 +201,9 @@ fence rather than escaped to literal `\n`.
 ## Tool kinds
 
 `PiToolCalls.kind` maps a pi tool to a base kind (`ToolKind.PROTOCOL_KINDS`,
-lowercase); other code mints CamelCase kinds on top (`SubAgent`,
-`WebSearch`). Every kind lookup in the chat goes through
-`ToolKind.normalise`; a case-sensitive lookup (e.g. of `"Read"` in
-`auto_approve_kinds`) silently misses. Membership of `PROTOCOL_KINDS` tells
+lowercase), or to `websearch`, and any other tool to `other`. Every kind
+lookup in the chat goes through `ToolKind.normalise`; a case-sensitive
+lookup silently misses. Membership of `PROTOCOL_KINDS` tells
 a base kind from a minted one (see `strip_kind_prefix` in
 `ui/tool_call_layout.lua`). Every kind needs a `Glyphs.KIND` entry, or it
 shows `Glyphs.KIND_DEFAULT`.

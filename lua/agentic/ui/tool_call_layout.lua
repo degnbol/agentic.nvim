@@ -74,7 +74,7 @@ local M = {}
 --- @alias agentic.ui.ToolCallLayout.Builder fun(call: agentic.ui.ToolCallLayout.Call): agentic.ui.ToolCallLayout.Section[]
 
 --- Format a tool kind for display: capitalise each word, replace underscores with spaces.
---- Leaves already-capitalised kinds (WebSearch, SubAgent, etc.) unchanged.
+--- Leaves already-capitalised kinds (WebSearch, etc.) unchanged.
 --- @param kind string
 --- @return string
 local function display_kind(kind)
@@ -116,7 +116,7 @@ end
 --- file-mutating half has to match `SessionManager`'s own list of them, or the
 --- same path renders guarded under `read` and bare under `delete`.
 ---
---- Prose kinds — an `execute` description, a `SubAgent` line, a `Skill`
+--- Prose kinds — an `execute` description, a `Skill`
 --- name, a `SlashCommand` line (bare, like the user's own `/command`
 --- prompt), and the generic title bucket — guard only the words that hold a
 --- markdown-special character. That bucket cannot be typed either
@@ -173,34 +173,6 @@ local function collapsed_header(kind, name, wrap_width, truncate)
             CODE_KINDS[kind] and MarkdownGuard.whole_within(name, width)
             or MarkdownGuard.words_within(name, width)
         )
-end
-
---- @type table<agentic.ui.MessageWriter.SubagentMode, string>
-local SUBAGENT_MODE_TEXT = {
-    background = "Background",
-    blocking = "Blocking",
-}
-
---- Display text of a subagent's execution mode: `Background` or `Blocking`,
---- with a trailing `?` while the mode is only predicted.
---- @param subagent agentic.ui.MessageWriter.SubagentInfo
---- @return string
-function M.subagent_mode_text(subagent)
-    return SUBAGENT_MODE_TEXT[subagent.mode]
-        .. (subagent.confirmed and "" or "?")
-end
-
---- Heading text of a subagent: `<mode text> <agent type> · <label>`, without
---- the type while it is unknown, and with the label `Agent` when it has none.
---- @param subagent agentic.ui.MessageWriter.SubagentInfo
---- @return string
-function M.subagent_heading(subagent)
-    return string.format(
-        "%s %s%s",
-        M.subagent_mode_text(subagent),
-        subagent.agent_type and (subagent.agent_type .. " · ") or "",
-        subagent.label or "Agent"
-    )
 end
 
 --- Fence info-string for a shell command: `bash`, which the chat buffer
@@ -393,8 +365,8 @@ local function output_section(rows, max_lines)
     return section
 end
 
---- Text the agent wrote, as dimmed markdown wrapped to the chat width,
---- folded closed when more than one row.
+--- Prose rows as dimmed markdown wrapped to the chat width, folded closed
+--- when more than one row.
 --- @param rows string[]
 --- @param wrap_width integer 0 = soft wrap
 --- @param measure agentic.utils.MarkdownTable.Measure
@@ -540,49 +512,6 @@ local HEADS = {
         }
     end,
 
-    -- Fetch argument is "URL prompt" — show only the URL. The prompt is
-    -- repeated in the body (model instructions to itself).
-    fetch = function(call)
-        local name = call.argument:match("^(%S+)") or call.argument
-        return {
-            {
-                rows = {
-                    collapsed_header(call.kind, name, call.wrap_width, false),
-                },
-            },
-        }
-    end,
-
-    -- A `SubAgent` block without `subagent` gets the default head. With it,
-    -- the argument, the name of the agent's old transcript buffer, is on a
-    -- row of its own.
-    subagent = function(call)
-        local subagent = call.block.subagent
-        if not subagent then
-            return default_head(call)
-        end
-        --- @type agentic.ui.ToolCallLayout.Section[]
-        local sections = {
-            {
-                rows = {
-                    collapsed_header(
-                        call.kind,
-                        M.subagent_heading(subagent),
-                        call.wrap_width,
-                        false
-                    ),
-                },
-            },
-        }
-        if call.argument ~= "" then
-            table.insert(
-                sections,
-                comment_rows({ (call.argument:gsub("\n", "\\n")) })
-            )
-        end
-        return sections
-    end,
-
     -- The name alone says neither which of several same-named skills was
     -- loaded nor where to read it.
     skill = function(call)
@@ -614,9 +543,8 @@ local function generic_body(call)
     return { section }
 end
 
---- Fetch, WebSearch and SubAgent bodies are informational text the agent
---- wrote to itself, and message bodies are traffic between agents:
---- folded when multi-line, dimmed as sidecar content.
+--- Body of a call whose output is retrieved text (fetch, WebSearch): the
+--- text as a prose section.
 --- @type agentic.ui.ToolCallLayout.Builder
 local function sidecar_body(call)
     local body = call.block.body
@@ -709,9 +637,6 @@ local BODIES = {
 
     fetch = sidecar_body,
     websearch = sidecar_body,
-    subagent = sidecar_body,
-    sendmessage = sidecar_body,
-    subagenthandback = sidecar_body,
 
     -- The todo window shows the rendered todos, so the raw request folds away.
     todowrite = function(call)
