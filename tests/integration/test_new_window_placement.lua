@@ -151,6 +151,74 @@ vim.fn.getwininfo(_G.new)[1].topline <= 100
 ]]))
     end)
 
+    it("a hold in the tick of a split is placed in both windows", function()
+        child.lua([[
+local writer = _G.s.message_writer
+local Renderer = require("agentic.ui.tool_call_renderer")
+local id = vim.api.nvim_buf_set_extmark(
+    _G.chat, Renderer.NS_TOOL_BLOCKS, 99, 0, { end_row = 103 }
+)
+writer.tool_call_blocks.h = {
+    tool_call_id = "h", status = "pending", kind = "execute",
+    argument = "ls", extmark_id = id,
+}
+vim.api.nvim_set_current_win(_G.win)
+vim.cmd("vsplit")
+_G.new = vim.api.nvim_get_current_win()
+writer:hold_tool_call("h", false)
+]])
+        settle()
+
+        for _, winid in ipairs({ "_G.win", "_G.new" }) do
+            assert.is_true(child.lua_get(([[
+vim.fn.getwininfo(%s)[1].topline <= 100
+    and vim.fn.getwininfo(%s)[1].botline >= 104
+]]):format(winid, winid)))
+        end
+    end)
+
+    describe("next to a following window off its target", function()
+        before_each(function()
+            -- The state a mouse click in the window leaves: following, with
+            -- the cursor above the last line.
+            child.lua([[
+_G.s.message_writer:_own_change(function()
+    vim.api.nvim_win_set_cursor(_G.win, { 150, 0 })
+end)
+]])
+            child.flush()
+        end)
+
+        --- @return integer
+        local function cursor_line()
+            return child.lua_get("vim.api.nvim_win_get_cursor(_G.win)[1]")
+        end
+
+        it("a split leaves it in place", function()
+            split("vsplit")
+
+            assert.equal(150, cursor_line())
+        end)
+
+        it("a float of another buffer leaves it in place", function()
+            child.lua([[
+vim.api.nvim_set_current_win(_G.win)
+_G.float = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, {
+    relative = "cursor", row = 1, col = 0, width = 10, height = 2,
+})
+]])
+            -- WinNew took the float in as a split of the chat window.
+            assert.is_true(
+                child.lua_get(
+                    "_G.s.message_writer._newly_shown[_G.float] == true"
+                )
+            )
+            settle()
+
+            assert.equal(150, cursor_line())
+        end)
+    end)
+
     describe("of a window in user control", function()
         before_each(function()
             child.type_keys("150G")

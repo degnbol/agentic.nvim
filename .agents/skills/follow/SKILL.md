@@ -44,7 +44,10 @@ that held the view short of the last line (`_pin_held`) puts its window in
 user control when it releases. A window that newly shows the buffer gets its
 mode from `on_window_shown`: following at the follow target without a last
 position (`_has_last_position`), user control with one or when a tag jump
-handed it over (`hand_next_window_to_user`).
+handed it over (`hand_next_window_to_user`). A split (`on_window_split`) takes
+the mode of its source window. A new window that follows is placed by
+`_follow_from_top`, which queues the scheduled scroll without owing it, so
+unless a write owes one, it moves only such windows (`_newly_shown`).
 
 ## Write path
 

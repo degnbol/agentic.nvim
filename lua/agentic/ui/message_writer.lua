@@ -439,11 +439,10 @@ end
 --- Decide the mode of a window that newly shows the buffer. With a last
 --- position, or handed to the user (`hand_next_window_to_user`), it goes to
 --- user control and keeps its place, and both are used up. Otherwise it
---- follows, and the next scroll takes it from the top to the follow target.
---- With `follow.enabled` off, it goes to the last line instead. Call it
---- synchronously, before `flush_pending_fold_ops` scrolls the following
---- windows. Public so the autocmd closure can reach it without tripping
---- LuaLS's invisible-field check.
+--- follows from the top (`_follow_from_top`). Call it synchronously, before
+--- `flush_pending_fold_ops` scrolls the following windows. Public so the
+--- autocmd closure can reach it without tripping LuaLS's invisible-field
+--- check.
 --- @param winid integer A window showing the buffer
 function MessageWriter:on_window_shown(winid)
     -- The view vim's cursor restore leaves is then no motion up.
@@ -457,16 +456,21 @@ function MessageWriter:on_window_shown(winid)
     self:_follow_from_top(winid)
 end
 
---- Put `winid` in following, with the next scroll taking it from the top to
---- the follow target. With `follow.enabled` off, put it on the last line.
+--- Put `winid` in following, and schedule a scroll that takes it from the
+--- top to the follow target and shows the held tool call block in it. The
+--- scroll moves no other window unless a write owes it one. With
+--- `follow.enabled` off, put it on the last line.
 --- @param winid integer A window showing the buffer
 function MessageWriter:_follow_from_top(winid)
     if Config.follow and Config.follow.enabled == false then
         self:go_to_bottom(winid)
         return
     end
+    self._user_controlled[winid] = nil
     self._newly_shown[winid] = true
-    self:follow_in(winid)
+    -- At WinNew, a window from `nvim_open_win` still shows the current buffer.
+    -- It shows its own buffer only after, and by then the scroll skips it.
+    self:_queue_scroll()
 end
 
 --- Take in `winid`, a new window split from one that shows the buffer. It
@@ -2519,9 +2523,10 @@ end
 --- Move each of `winids` that shows the buffer to its follow target, as an
 --- `_own_change`: the held tool call's block (`hold_tool_call`), else the
 --- prose pin (with `follow.pause_on_prose`), else the bottom. Scrolls down
---- only, except to place the held block. Each window records whether the pin
---- held it (`_pin_held`). Scrolls windows in user control too. A no-op with
---- `follow.enabled` off.
+--- only, except to place the held block. A window marked newly shown
+--- (`_newly_shown`) starts from the top, and the held block is placed in it.
+--- Each window records whether the pin held it (`_pin_held`). Scrolls
+--- windows in user control too. A no-op with `follow.enabled` off.
 ---
 --- A held block not yet written stays unplaced, and the window takes the pin
 --- or bottom.
@@ -2554,7 +2559,8 @@ function MessageWriter:_scroll(winids)
                 vim.api.nvim_win_is_valid(winid)
                 and vim.api.nvim_win_get_buf(winid) == self.bufnr
             then
-                if self._newly_shown[winid] then
+                local newly_shown = self._newly_shown[winid]
+                if newly_shown then
                     self._newly_shown[winid] = nil
                     vim.api.nvim_win_call(winid, function()
                         vim.fn.winrestview({ topline = 1, lnum = 1, col = 0 })
@@ -2566,7 +2572,7 @@ function MessageWriter:_scroll(winids)
                         padding,
                         max_topline
                     ) or nil
-                elseif self._hold_unplaced then
+                elseif self._hold_unplaced or newly_shown then
                     BufHelpers.show_rows(winid, padding, held_start, held_end)
                     placed = true
                     self._pin_held[winid] = nil
@@ -2585,19 +2591,22 @@ function MessageWriter:_scroll(winids)
     end
 end
 
---- If a write owes a scroll, scroll every window showing the buffer that is
---- not in user control.
+--- Scroll the windows showing the buffer that are not in user control: all
+--- of them if a write owes a scroll, else those that newly show the buffer
+--- (`_newly_shown`).
 function MessageWriter:_scroll_followers()
-    if not self._scroll_owed then
-        return
-    end
     local winids = {}
     for _, winid in ipairs(vim.fn.win_findbuf(self.bufnr)) do
-        if not self._user_controlled[winid] then
+        if
+            not self._user_controlled[winid]
+            and (self._scroll_owed or self._newly_shown[winid])
+        then
             table.insert(winids, winid)
         end
     end
-    self:_scroll(winids)
+    if #winids > 0 then
+        self:_scroll(winids)
+    end
 end
 
 --- `TextWrap.wrap_prose` at the chat's wrap width, with table cells measured
@@ -2616,19 +2625,24 @@ function MessageWriter:_wrap_prose(lines, code)
 end
 
 --- Owe a scroll for a write and schedule it after the current synchronous
---- write. It goes to the windows not in user control when it runs. Coalesces
---- the calls of one tick into one scroll.
+--- write (`_queue_scroll`). It goes to the windows not in user control when
+--- it runs.
+function MessageWriter:_schedule_follow()
+    self._scroll_owed = true
+    self:_queue_scroll()
+end
+
+--- Schedule `_scroll_followers` after the current synchronous work.
+--- Coalesces the calls of one tick into one scroll.
 ---
---- When the write queued a fold op, the scroll is owned by
+--- When a write queued a fold op, the scroll is owned by
 --- `flush_pending_fold_ops` instead: that runs strictly after treesitter's
 --- fold-level recompute, so it measures the already-*closed* fold. Scrolling
 --- here would race the recompute and park the viewport at the unfolded bottom
 --- (the fold-vs-follow timing bug). The callback skips when fold ops are
 --- pending, leaving the owed scroll for flush — except in insert mode, where
 --- the callback scrolls and still leaves the scroll owed.
-function MessageWriter:_schedule_follow()
-    self._scroll_owed = true
-
+function MessageWriter:_queue_scroll()
     if self._scroll_callback_queued then
         return
     end
@@ -2846,7 +2860,7 @@ end
 --- insert mode, the anchors stay pending until a chat window opens or insert
 --- mode ends, respectively.
 --- Reports the first fold that could not be changed.
---- Then scrolls the windows that follow, if a write owes a scroll.
+--- Then scrolls the windows that follow (`_scroll_followers`).
 --- Public so the BufWinEnter autocmd closure can reach it without tripping
 --- LuaLS's invisible-field check.
 function MessageWriter:flush_pending_fold_ops()
