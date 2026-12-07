@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DocumentSymbol } from "vscode-languageserver-protocol/node";
-import { formatCalls, formatHover, formatLocations, formatSymbols } from "./format.ts";
+import { formatCalls, formatDefinitions, formatHover, formatLocations, formatMatchGroups, formatSummary, formatSymbols } from "./format.ts";
 
 const cwd = "/work";
 const range = (line: number, character: number) => ({ start: { line, character }, end: { line, character: character + 3 } });
@@ -62,4 +62,34 @@ test("formatSymbols prints kind, name and position", () => {
     [[{ name: "M", kind: 2, location: { uri: "file:///elsewhere/m.py" } }], "Module M /elsewhere/m.py"],
   ];
   for (const [symbols, expected] of cases) assert.equal(formatSymbols(symbols, cwd), expected, JSON.stringify(symbols));
+});
+
+const match = (file: string, line: number, character: number) => ({ file, line, character });
+
+test("formatMatchGroups prints each non-empty group under its heading", () => {
+  const groups = {
+    confirmed: [match("/work/a.lua", 0, 4), match("/usr/lib/b.lua", 9, 0)],
+    unresolved: [],
+    other: [{ definition: { uri: "file:///work/c.lua", range: range(2, 9) }, matches: [match("/work/d.lua", 4, 1)] }],
+    otherLanguage: [match("/work/e.py", 0, 0)],
+  };
+  assert.equal(
+    formatMatchGroups(groups, cwd),
+    ["Confirmed:", "a.lua:1:5", "/usr/lib/b.lua:10:1", "Other definitions:", "c.lua:3:10", "  d.lua:5:2", "Other languages:", "e.py:1:1"].join("\n"),
+  );
+  assert.equal(formatMatchGroups({ confirmed: [], unresolved: [], other: [], otherLanguage: [] }, cwd), "");
+});
+
+test("formatSummary counts the groups and names the temp file", () => {
+  const counts = { confirmed: 2, unresolved: 1, other: 3, otherLanguage: 0 };
+  assert.equal(formatSummary(counts, undefined), "2 confirmed, 1 unresolved, 3 other-symbol and 0 other-language matches.");
+  assert.equal(formatSummary(counts, "/tmp/m.txt"), "2 confirmed, 1 unresolved, 3 other-symbol and 0 other-language matches. All matches: /tmp/m.txt");
+});
+
+test("formatDefinitions prints kind, name and path:line", () => {
+  const definitions = [
+    { kind: 6 as const, name: "Foo:m", location: { uri: "file:///work/a.lua", range: range(4, 9) } },
+    { kind: undefined, name: "m", location: { uri: "file:///work/b.lua", range: range(0, 0) } },
+  ];
+  assert.equal(formatDefinitions(definitions, cwd), "Method Foo:m a.lua:5\nm b.lua:1");
 });

@@ -58,6 +58,7 @@ function target(result: Location | Location[] | LocationLink[] | null): [string,
 test("LspClient answers requests of basedpyright and re-sends open documents changed on disk", async () => {
   const client = await LspClient.start(basedpyright, tmp, 30_000);
   try {
+    assert.ok(client.capabilities.definitionProvider);
     await client.open(fileA, "python");
     await client.open(fileB, "python");
     assert.deepEqual(target(await client.request(DefinitionRequest.type, callSite)), [pathToFileURL(fileA).href, 0]);
@@ -69,6 +70,19 @@ test("LspClient answers requests of basedpyright and re-sends open documents cha
     writeFileSync(fileA, "import os\n\n\ndef greet(name: str) -> str:\n    return name\n");
     await client.sync();
     assert.deepEqual(target(await client.request(DefinitionRequest.type, callSite)), [pathToFileURL(fileA).href, 3]);
+  } finally {
+    await client.stop(5_000);
+  }
+});
+
+test("LspClient.open opens a file once, and again after close", async () => {
+  const client = await LspClient.start(basedpyright, tmp, 30_000);
+  try {
+    assert.equal(await client.open(fileA, "python"), true);
+    assert.equal(await client.open(fileA, "python"), false);
+    await client.close(fileA);
+    await client.close(fileA);
+    assert.equal(await client.open(fileA, "python"), true);
   } finally {
     await client.stop(5_000);
   }

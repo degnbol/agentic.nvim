@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import type { CallHierarchyItem } from "vscode-languageserver-protocol/node";
-import { type Send, toRequest } from "./requests.ts";
+import { incomingCalls, references, type Send, toRequest } from "./requests.ts";
 
 const uri = pathToFileURL("/work/a.py").href;
 const position = { line: 2, character: 4 };
@@ -28,12 +28,10 @@ function recorder(replies: Record<string, unknown> = {}) {
 test("toRequest sends the method and parameters of each operation", async () => {
   const cases: [Parameters<typeof toRequest>[0], string, object][] = [
     ["goToDefinition", "textDocument/definition", at],
-    ["findReferences", "textDocument/references", { ...at, context: { includeDeclaration: true } }],
     ["hover", "textDocument/hover", at],
     ["goToImplementation", "textDocument/implementation", at],
     ["documentSymbol", "textDocument/documentSymbol", { textDocument: { uri } }],
     ["workspaceSymbol", "workspace/symbol", { query: "Foo" }],
-    ["incomingCalls", "textDocument/prepareCallHierarchy", at],
     ["outgoingCalls", "textDocument/prepareCallHierarchy", at],
   ];
   for (const [operation, method, params] of cases) {
@@ -53,14 +51,23 @@ const item = (name: string, path: string, line: number): CallHierarchyItem => ({
 });
 const target = item("target", "/work/a.py", 2);
 
-test("incomingCalls asks for the callers of each prepared item and prints their call sites", async () => {
+test("references asks with the declaration and gives an empty list for null", async () => {
+  const { sent, send } = recorder();
+  assert.deepEqual(await references(send, at), []);
+  assert.deepEqual(sent, [["textDocument/references", { ...at, context: { includeDeclaration: true } }]]);
+  const locations = [{ uri, range: range(2, 4) }];
+  assert.deepEqual(await references(recorder({ "textDocument/references": locations }).send, at), locations);
+});
+
+test("incomingCalls asks for the callers of each prepared item, with their call sites", async () => {
+  const caller = item("caller", "/work/b.py", 9);
   const { sent, send } = recorder({
     "textDocument/prepareCallHierarchy": [target],
-    "callHierarchy/incomingCalls": [{ from: item("caller", "/work/b.py", 9), fromRanges: [range(11, 2), range(14, 7)] }],
+    "callHierarchy/incomingCalls": [{ from: caller, fromRanges: [range(11, 2), range(14, 7)] }],
   });
-  const text = await toRequest("incomingCalls", uri, position, undefined)(send, "/work");
+  const calls = await incomingCalls(send, at);
   assert.deepEqual(sent[1], ["callHierarchy/incomingCalls", { item: target }]);
-  assert.equal(text, "Function caller b.py:10:5\n  b.py:12:3\n  b.py:15:8");
+  assert.deepEqual(calls, [{ item: caller, sites: [{ uri: caller.uri, range: range(11, 2) }, { uri: caller.uri, range: range(14, 7) }] }]);
 });
 
 test("outgoingCalls prints the callees with their call sites in the prepared item's file", async () => {
@@ -73,10 +80,10 @@ test("outgoingCalls prints the callees with their call sites in the prepared ite
   assert.equal(text, "Function callee /usr/lib/c.py:1:5\n  a.py:4:9");
 });
 
-test("toRequest throws when a needed position or query is missing", () => {
-  for (const operation of ["goToDefinition", "findReferences", "hover", "goToImplementation", "incomingCalls", "outgoingCalls"] as const) {
+test("toRequest throws when a needed position or symbol is missing", () => {
+  for (const operation of ["goToDefinition", "hover", "goToImplementation", "outgoingCalls"] as const) {
     assert.throws(() => toRequest(operation, uri, undefined, "Foo"), /line and character/, operation);
   }
-  assert.throws(() => toRequest("workspaceSymbol", uri, position, undefined), /query/);
+  assert.throws(() => toRequest("workspaceSymbol", uri, position, undefined), /symbol/);
   assert.doesNotThrow(() => toRequest("documentSymbol", uri, undefined, undefined));
 });

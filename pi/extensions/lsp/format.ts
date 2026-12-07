@@ -17,17 +17,17 @@ import {
   type WorkspaceSymbol,
 } from "vscode-languageserver-protocol/node";
 import { isUnder } from "../../lib/paths.ts";
+import type { TextMatch } from "./matches.ts";
 
 const NO_RESULTS = "No results.";
 
 const KIND_NAMES = new Map(Object.entries(SymbolKind).map(([name, kind]) => [kind as number, name]));
 
+/** Returns a path relative to `cwd` where under it, else as given. */
+export const displayPath = (path: string, cwd: string) => (isUnder(path, cwd) ? relative(cwd, path) : path);
+
 /** Returns the path of a `file:` URI, relative to `cwd` where under it; other URIs as given. */
-function displayUri(uri: string, cwd: string): string {
-  if (!uri.startsWith("file:")) return uri;
-  const path = fileURLToPath(uri);
-  return isUnder(path, cwd) ? relative(cwd, path) : path;
-}
+const displayUri = (uri: string, cwd: string) => (uri.startsWith("file:") ? displayPath(fileURLToPath(uri), cwd) : uri);
 
 /** Returns the 1-based `line:column` of a 0-based position. */
 const displayPosition = (position: Position) => `${position.line + 1}:${position.character + 1}`;
@@ -113,4 +113,73 @@ export function formatSymbols(symbols: DocumentSymbol[] | SymbolInformation[] | 
   };
   for (const symbol of symbols ?? []) add(symbol, 0);
   return lines.join("\n") || NO_RESULTS;
+}
+
+/** Text matches of a name, by what they refer to. */
+export type MatchGroups = {
+  /** Uses of the symbol: in the server's reply, or resolved to its definition. */
+  confirmed: TextMatch[];
+  /** Matches that no server resolved. */
+  unresolved: TextMatch[];
+  /** Matches that resolve to another symbol, by one of its definitions. */
+  other: { definition: Location; matches: TextMatch[] }[];
+  /** Matches in files of another language. */
+  otherLanguage: TextMatch[];
+};
+
+/**
+ * Formats text matches by group.
+ *
+ * @param groups The matches.
+ * @param cwd The canonical directory that paths are relative to.
+ *
+ * @returns Per group that has matches, a heading line, then one
+ *          `path:line:column` line per match. Under `Other definitions:`,
+ *          one line per definition, then its matches indented two spaces.
+ */
+export function formatMatchGroups(groups: MatchGroups, cwd: string): string {
+  const line = (match: TextMatch) => `${displayPath(match.file, cwd)}:${displayPosition(match)}`;
+  const section = (heading: string, lines: string[]) => (lines.length === 0 ? [] : [heading, ...lines]);
+  return [
+    ...section("Confirmed:", groups.confirmed.map(line)),
+    ...section("Unresolved:", groups.unresolved.map(line)),
+    ...section(
+      "Other definitions:",
+      groups.other.flatMap(({ definition, matches }) => [
+        `${displayUri(definition.uri, cwd)}:${displayPosition(definition.range.start)}`,
+        ...matches.map((match) => `  ${line(match)}`),
+      ]),
+    ),
+    ...section("Other languages:", groups.otherLanguage.map(line)),
+  ].join("\n");
+}
+
+/**
+ * Formats the counts of the match groups as one line.
+ *
+ * @param counts The number of matches per group.
+ * @param tempFile The file that holds all matches, if any.
+ *
+ * @returns The counts, then the path of `tempFile` where given.
+ */
+export function formatSummary(counts: Record<keyof MatchGroups, number>, tempFile: string | undefined): string {
+  const summary = `${counts.confirmed} confirmed, ${counts.unresolved} unresolved, ${counts.other} other-symbol and ${counts.otherLanguage} other-language matches.`;
+  return tempFile === undefined ? summary : `${summary} All matches: ${tempFile}`;
+}
+
+/**
+ * Formats named definitions.
+ *
+ * @param definitions The symbol kind, name and location of each definition.
+ * @param cwd The canonical directory that paths are relative to.
+ *
+ * @returns One `kind name path:line` line per definition; `name path:line` where the kind is unknown.
+ */
+export function formatDefinitions(definitions: { kind: SymbolKind | undefined; name: string; location: Location }[], cwd: string): string {
+  return definitions
+    .map(({ kind, name, location }) => {
+      const head = kind === undefined ? name : `${KIND_NAMES.get(kind) ?? kind} ${name}`;
+      return `${head} ${displayUri(location.uri, cwd)}:${location.range.start.line + 1}`;
+    })
+    .join("\n");
 }

@@ -18,6 +18,7 @@ import {
   type ProtocolRequestType,
   RegistrationRequest,
   type RequestParam,
+  type ServerCapabilities,
   ResponseError,
   ShutdownRequest,
   StreamMessageReader,
@@ -78,6 +79,7 @@ export class LspClient {
   private exitReason: string | undefined;
   /** The name of the server, as in `ServerConfig`. */
   private readonly name: string;
+  private serverCapabilities: ServerCapabilities = {};
 
   private constructor(name: string, process: ChildProcess, connection: ProtocolConnection) {
     this.name = name;
@@ -145,7 +147,7 @@ export class LspClient {
       },
     });
     try {
-      await withTimeout(initialize, timeoutMs, `${server.name} did not reply to initialize within ${timeoutMs} ms`);
+      client.serverCapabilities = (await withTimeout(initialize, timeoutMs, `${server.name} did not reply to initialize within ${timeoutMs} ms`)).capabilities;
     } catch (error) {
       if (client.exitReason === undefined) {
         process_.kill("SIGKILL");
@@ -156,6 +158,11 @@ export class LspClient {
     await connection.sendNotification(InitializedNotification.type, {});
     if (server.settings !== undefined) await connection.sendNotification(DidChangeConfigurationNotification.type, { settings: server.settings });
     return client;
+  }
+
+  /** What the server can do, from its `initialize` reply. */
+  get capabilities(): ServerCapabilities {
+    return this.serverCapabilities;
   }
 
   /**
@@ -192,13 +199,28 @@ export class LspClient {
    * @param file The canonical absolute path. Its URI is `pathToFileURL(file)`.
    * @param languageId The LSP language id of the file.
    *
+   * @returns True when it opened the file, false when the file was open.
+   *
    * @throws When the file cannot be read.
    */
-  async open(file: string, languageId: string): Promise<void> {
-    if (this.documents.has(file)) return;
+  async open(file: string, languageId: string): Promise<boolean> {
+    if (this.documents.has(file)) return false;
     const document = { uri: pathToFileURL(file).href, version: 1, text: await readFile(file, "utf8") };
     this.documents.set(file, document);
     await this.connection.sendNotification(DidOpenTextDocumentNotification.type, { textDocument: { ...document, languageId } });
+    return true;
+  }
+
+  /**
+   * Closes an open file on the server and forgets it. Does nothing for a file that is not open.
+   *
+   * @param file The canonical absolute path, as given to `open`.
+   */
+  async close(file: string): Promise<void> {
+    const document = this.documents.get(file);
+    if (document === undefined) return;
+    this.documents.delete(file);
+    await this.connection.sendNotification(DidCloseTextDocumentNotification.type, { textDocument: { uri: document.uri } });
   }
 
   /**
