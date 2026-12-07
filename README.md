@@ -93,7 +93,7 @@ with or without Neovim. Each one's header comment in `pi/extensions/<name>/index
 | `inject` | The `@path` and !`cmd` inclusions of a markdown file, on a read of it, and a block on edits that add a `@path` that includes nothing or too much | `injection.trustedDirs`, `injection.fileLimit`, `injection.totalLimit` |
 | `lsp` | The `lsp` tool, over the servers of `$XDG_CONFIG_HOME/lsp/servers.json` | |
 | `sidecars` | The text of a file's editing sidecars, in a block on its first edit or write | `injection.*` |
-| `web` | The `web_fetch` and `web_search` tools | `web.contactEmail`, `web.zoteroDir`, `web.convertTimeout` |
+| `web` | The `web_fetch` and `web_search` tools | `web.contactEmail`, `web.zoteroDir`, `web.convertTimeout`, `web.loginSites`, `web.loginBrowsers` |
 
 To install:
 
