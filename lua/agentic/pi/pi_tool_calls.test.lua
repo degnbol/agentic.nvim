@@ -141,6 +141,20 @@ describe("agentic.pi.PiToolCalls", function()
             })
             assert.is_nil(edit.body)
         end)
+
+        it("gives a completed edit the diff of its result's patch", function()
+            local edit = PiToolCalls.from_end({
+                toolCallId = "c1",
+                toolName = "edit",
+                isError = false,
+                durationMs = 3,
+                result = {
+                    content = { { type = "text", text = "ok" } },
+                    details = { patch = "--- a\n+++ a\n@@ -1 +1 @@\n-x\n+y" },
+                },
+            })
+            assert.same({ old = { "x" }, new = { "y" } }, edit.diff)
+        end)
     end)
 
     describe("edit_diff", function()

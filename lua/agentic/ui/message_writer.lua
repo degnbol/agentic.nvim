@@ -3112,11 +3112,13 @@ function MessageWriter:update_tool_call_block(tool_call_block)
         tool_call_block.duration_ms = tool_call_block.duration_ms or ms
     end
 
-    -- Some ACP providers don't send the diff on the first tool_call
-    local already_has_diff = tracker.diff ~= nil
+    local previous_diff = tracker.diff
     local previous_body = tracker.body
 
     tracker = vim.tbl_deep_extend("force", tracker, tool_call_block)
+    -- A rendered diff is frozen (`_rerender_tool_call_block`): the tracker
+    -- keeps the diff the buffer shows.
+    tracker.diff = previous_diff or tracker.diff
 
     -- Merge body: append new to previous with divider if both exist and are different
     if
@@ -3131,7 +3133,7 @@ function MessageWriter:update_tool_call_block(tool_call_block)
     end
 
     self.tool_call_blocks[tool_call_block.tool_call_id] = tracker
-    self:_rerender_tool_call_block(tracker, already_has_diff)
+    self:_rerender_tool_call_block(tracker, previous_diff ~= nil)
     self:_block_changed(tracker.tool_call_id)
 end
 
@@ -3146,7 +3148,6 @@ function MessageWriter:set_output_tail(tool_call_id, rows, live)
     if not tracker then
         return
     end
-    -- Assigned, not merged: `tbl_deep_extend` merges lists by index.
     tracker.output_tail = rows
     tracker.output_live = live
     self:_rerender_tool_call_block(tracker, tracker.diff ~= nil)

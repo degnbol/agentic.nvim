@@ -5631,6 +5631,42 @@ describe("agentic.ui.MessageWriter", function()
             end
         )
 
+        it("renders a diff that first arrives with the end update", function()
+            writer:write_tool_call_block({
+                tool_call_id = "diff-late",
+                status = "in_progress",
+                kind = "edit",
+                argument = "/tmp/agentic_diff_late.lua",
+            })
+            writer:update_tool_call_block({
+                tool_call_id = "diff-late",
+                status = "completed",
+                diff = { old = { "stub" }, new = diff_new },
+            })
+            local text = table.concat(
+                vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
+                "\n"
+            )
+            assert.is_not_nil(text:find("local function foo()", 1, true))
+        end)
+
+        it("keeps the first diff when an update brings another", function()
+            local first = { old = { "stub" }, new = diff_new }
+            writer:write_tool_call_block({
+                tool_call_id = "diff-keep",
+                status = "pending",
+                kind = "edit",
+                argument = "/tmp/agentic_diff_keep.lua",
+                diff = first,
+            })
+            writer:update_tool_call_block({
+                tool_call_id = "diff-keep",
+                status = "completed",
+                diff = { old = { "other" }, new = { "x" } },
+            })
+            assert.same(first, writer.tool_call_blocks["diff-keep"].diff)
+        end)
+
         it(
             "shows a saved cancel as interrupted, leaving the diff open",
             function()

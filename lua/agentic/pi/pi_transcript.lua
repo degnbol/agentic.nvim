@@ -154,10 +154,7 @@ local function call_block(call, result, cwd)
         args = args,
     }, cwd)
     if call.name == "edit" then
-        local patch = result
-            and Json.present(vim.tbl_get(result, "details", "patch"))
-        block.diff = type(patch) == "string" and PiToolCalls.patch_diff(patch)
-            or arguments_diff(args)
+        block.diff = PiToolCalls.result_diff(result) or arguments_diff(args)
     end
     return CanonicalToolCall.normalise(block, block.kind)
 end

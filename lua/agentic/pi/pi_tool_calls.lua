@@ -96,7 +96,8 @@ end
 
 --- The update a `tool_execution_end` event gives. A failed call without
 --- `durationMs` never ran (invalid arguments, an unknown tool, a block): its
---- first result line is the rejection.
+--- first result line is the rejection. A completed edit gets its diff from
+--- `result.details.patch`.
 --- @param event table `{ toolCallId, toolName, result, isError, durationMs? }`
 --- @return agentic.ui.MessageWriter.ToolCallBase
 function M.from_end(event)
@@ -112,7 +113,9 @@ function M.from_end(event)
         update.failure_reason = #lines > 0 and lines or nil
     elseif event.isError then
         update.failure_reason = lines
-    elseif event.toolName ~= "edit" and event.toolName ~= "write" then
+    elseif event.toolName == "edit" then
+        update.diff = M.result_diff(event.result)
+    elseif event.toolName ~= "write" then
         update.body = lines
     end
     return update
@@ -220,6 +223,14 @@ function M.patch_diff(patch)
         end
     end
     return in_hunk and diff or nil
+end
+
+--- The diff of an edit result's patch (`details.patch`).
+--- @param result table|nil pi's `AgentToolResult` of an edit
+--- @return agentic.ui.MessageWriter.ToolCallDiff|nil diff Nil without a patch, or when it has no hunk
+function M.result_diff(result)
+    local patch = vim.tbl_get(result or {}, "details", "patch")
+    return type(patch) == "string" and M.patch_diff(patch) or nil
 end
 
 return M
