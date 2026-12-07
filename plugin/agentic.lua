@@ -16,6 +16,7 @@ map("n", "<Plug>(agentic-open)", agentic("open"))
 -- Session management
 map("n", "<Plug>(agentic-new-session)", agentic("new_session"))
 map("n", "<Plug>(agentic-resume-session)", agentic("resume_session"))
+map("n", "<Plug>(agentic-recover-session)", agentic("recover_session"))
 
 -- Context: add file / selection / diagnostics
 map("n", "<Plug>(agentic-add-file)", agentic("add_file"))
@@ -80,6 +81,14 @@ local subcommands = {
             require("agentic").resume_session(text, mods)
         end,
     },
+    recover = {
+        run = function(args)
+            require("agentic").recover_session(args[1])
+        end,
+        complete = function()
+            return require("agentic.session_resume").trashed_ids()
+        end,
+    },
 }
 
 vim.api.nvim_create_user_command("Agentic", function(args)
@@ -127,5 +136,5 @@ end, {
             return vim.startswith(value, arg_lead)
         end, values)
     end,
-    desc = "Show the agentic chat or start a session. `new [{prompt}]`: start another session. `view {id}`: show a view of the session. `resume [{query}]`: resume the saved session a session id prefix or exact title matches, else pick one. A split or tab modifier opens a new window.",
+    desc = "Show the agentic chat or start a session. `new [{prompt}]`: start another session. `view {id}`: show a view of the session. `resume [{query}]`: resume the saved session a session id prefix or exact title matches, else pick one. `recover [{id}]`: restore the newest deleted session, or the one a session id prefix matches. A split or tab modifier opens a new window.",
 })

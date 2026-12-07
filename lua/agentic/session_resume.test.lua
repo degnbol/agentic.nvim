@@ -67,6 +67,8 @@ describe("SessionResume", function()
     local niled_modules = {
         "agentic.session_resume",
         "agentic.session_resume_builtin",
+        "agentic.session_resume_fzf",
+        "agentic.session_resume_snacks",
         "agentic.pi.pi_sessions",
         "agentic.session_registry",
         "agentic.utils.logger",
@@ -85,7 +87,8 @@ describe("SessionResume", function()
         Logger = require("agentic.utils.logger")
         Config = require("agentic.config")
 
-        Config.sessions = { picker = "builtin", cd_on_load = false }
+        Config.sessions =
+            { picker = "quickfix", cd_on_load = false, trash_size = 10 }
 
         pi_list_stub = spy.stub(PiSessions, "list")
         session_registry_stub = spy.stub(SessionRegistry, "create")
@@ -170,16 +173,26 @@ describe("SessionResume", function()
         --- @type TestStub
         local builtin_show_stub
         --- @type TestStub
+        local fzf_show_stub
+        --- @type TestStub
+        local snacks_show_stub
+        --- @type TestStub
         local resume_stub
 
         before_each(function()
             builtin_show_stub =
                 spy.stub(require("agentic.session_resume_builtin"), "show")
+            fzf_show_stub =
+                spy.stub(require("agentic.session_resume_fzf"), "show")
+            snacks_show_stub =
+                spy.stub(require("agentic.session_resume_snacks"), "show")
             resume_stub = spy.stub(SessionResume, "resume")
         end)
 
         after_each(function()
             builtin_show_stub:revert()
+            fzf_show_stub:revert()
+            snacks_show_stub:revert()
             resume_stub:revert()
         end)
 
@@ -204,10 +217,12 @@ describe("SessionResume", function()
         it(
             "passes the pick and mods to resume, marked_id to the backend",
             function()
+                Config.sessions.picker = "snacks"
                 setup_list_stub()
                 local mods = { tab = 1 }
-                builtin_show_stub:invokes(function(items, on_select)
+                snacks_show_stub:invokes(function(items, on_select)
                     on_select(items[1])
+                    return true
                 end)
 
                 SessionResume.show_picker({
@@ -215,13 +230,196 @@ describe("SessionResume", function()
                     marked_id = "session-2",
                 })
 
-                local opts = builtin_show_stub.calls[1][3]
+                local opts = snacks_show_stub.calls[1][3]
                 assert.equal("session-2", opts.marked_id)
                 assert.equal("local", opts.scope)
                 assert.equal("session-1", resume_stub.calls[1][1].id)
                 assert.same({ mods = mods }, resume_stub.calls[1][2])
             end
         )
+
+        it("warns and opens quickfix for a backend not installed", function()
+            for _, case in ipairs({
+                { "snacks", snacks_show_stub },
+                { "fzf-lua", fzf_show_stub },
+            }) do
+                Config.sessions.picker = case[1]
+                case[2]:returns(false)
+                logger_notify_stub:reset()
+                builtin_show_stub:reset()
+
+                SessionResume.show_picker({ sessions = {} })
+
+                assert.spy(case[2]).was.called(1)
+                assert.equal(
+                    vim.log.levels.WARN,
+                    logger_notify_stub.calls[1][2]
+                )
+                assert.spy(builtin_show_stub).was.called(1)
+            end
+        end)
+
+        it("auto takes snacks, else fzf-lua, else quickfix", function()
+            -- Which backends are installed, and the calls each gets.
+            local cases = {
+                {
+                    snacks = true,
+                    fzf = true,
+                    want = { snacks = 1, fzf = 0, quickfix = 0 },
+                },
+                {
+                    snacks = false,
+                    fzf = true,
+                    want = { snacks = 1, fzf = 1, quickfix = 0 },
+                },
+                {
+                    snacks = false,
+                    fzf = false,
+                    want = { snacks = 1, fzf = 1, quickfix = 1 },
+                },
+            }
+            -- false stands for an unset option.
+            for _, picker in ipairs({ "auto", false }) do
+                for _, case in ipairs(cases) do
+                    Config.sessions.picker = picker or nil
+                    snacks_show_stub:returns(case.snacks)
+                    fzf_show_stub:returns(case.fzf)
+                    for _, stub in ipairs({
+                        snacks_show_stub,
+                        fzf_show_stub,
+                        builtin_show_stub,
+                    }) do
+                        stub:reset()
+                    end
+
+                    SessionResume.show_picker({ sessions = {} })
+
+                    local shown = {
+                        snacks = snacks_show_stub.call_count,
+                        fzf = fzf_show_stub.call_count,
+                        quickfix = builtin_show_stub.call_count,
+                    }
+                    assert.same(case.want, shown)
+                end
+            end
+            assert.spy(logger_notify_stub).was.called(0)
+        end)
+    end)
+
+    describe("delete", function()
+        local Trash = require("agentic.utils.trash")
+        local original_dir = Trash.DIR
+        --- @type string
+        local root
+
+        before_each(function()
+            root = vim.fn.tempname()
+            vim.fn.mkdir(root, "p")
+            Trash.DIR = root .. "/trash"
+        end)
+
+        after_each(function()
+            Trash.DIR = original_dir
+            vim.fs.rm(root, { recursive = true, force = true })
+        end)
+
+        --- A picker item of a session saved at a new file.
+        --- @return agentic.SessionResume.PickerItem
+        local function saved_item()
+            local path = root .. "/s.jsonl"
+            vim.fn.writefile({ "{}" }, path)
+            return SessionResume.build_items({
+                vim.tbl_extend("force", test_sessions[1], { path = path }),
+            })[1]
+        end
+
+        it("moves a closed session's file to the trash", function()
+            local item = saved_item()
+
+            local ok, err = SessionResume.delete(item)
+
+            assert.is_true(ok)
+            assert.is_nil(err)
+            assert.is_nil(vim.uv.fs_stat(item.path))
+            assert.equal(item.path, Trash.list()[1].original)
+            assert.spy(logger_notify_stub).was.called(0)
+        end)
+
+        it("refuses a session that a chat holds", function()
+            local item = saved_item()
+            open_session_stub:returns(create_mock_session())
+
+            local ok, err = SessionResume.delete(item)
+
+            assert.is_false(ok)
+            assert.equal(SessionResume.OPEN_DELETE_ERROR, err)
+            assert.is_not_nil(vim.uv.fs_stat(item.path))
+        end)
+    end)
+
+    describe("recover", function()
+        local Trash = require("agentic.utils.trash")
+        local original_dir = Trash.DIR
+        --- @type string
+        local root
+
+        --- Trash a new session file of `id`, and give its path.
+        --- @param id string
+        --- @return string
+        local function trash_session(id)
+            local path = string.format("%s/2026-01-01T00_%s.jsonl", root, id)
+            vim.fn.writefile({ "{}" }, path)
+            Trash.put(path, 10)
+            return path
+        end
+
+        before_each(function()
+            root = vim.fn.tempname()
+            vim.fn.mkdir(root, "p")
+            Trash.DIR = root .. "/trash"
+        end)
+
+        after_each(function()
+            Trash.DIR = original_dir
+            vim.fs.rm(root, { recursive = true, force = true })
+        end)
+
+        it("restores the newest trashed session", function()
+            local older = trash_session("aaa")
+            local newer = trash_session("bbb")
+
+            SessionResume.recover(nil)
+
+            assert.is_not_nil(vim.uv.fs_stat(newer))
+            assert.is_nil(vim.uv.fs_stat(older))
+            assert.truthy(logger_notify_stub.calls[1][1]:find("bbb", 1, true))
+        end)
+
+        it("restores the session an id prefix matches", function()
+            local older = trash_session("aaa-1")
+            trash_session("bbb-1")
+
+            SessionResume.recover("aa")
+
+            assert.is_not_nil(vim.uv.fs_stat(older))
+            assert.equal(1, #Trash.list())
+        end)
+
+        it("notifies an error when nothing matches", function()
+            trash_session("aaa")
+
+            SessionResume.recover("zz")
+
+            assert.equal(vim.log.levels.ERROR, logger_notify_stub.calls[1][2])
+            assert.equal(1, #Trash.list())
+        end)
+
+        it("gives the ids in the trash, newest first", function()
+            trash_session("aaa")
+            trash_session("bbb")
+
+            assert.same({ "bbb", "aaa" }, SessionResume.trashed_ids())
+        end)
     end)
 
     describe("resume", function()

@@ -5330,7 +5330,12 @@ describe("agentic.SessionManager", function()
         end)
 
         describe("/delete", function()
+            local Trash = require("agentic.utils.trash")
+            local original_trash_dir = Trash.DIR
             local confirm_stub, notify_stub
+            --- A temp directory holding the session file and the trash.
+            --- @type string
+            local root
             --- pi's session file of `s-1`.
             --- @type string
             local saved_path
@@ -5345,7 +5350,10 @@ describe("agentic.SessionManager", function()
                 end
                 session._advance_session_epoch = function() end
                 confirm_stub = spy.stub(vim.fn, "confirm")
-                saved_path = vim.fn.tempname()
+                root = vim.fn.tempname()
+                vim.fn.mkdir(root, "p")
+                Trash.DIR = root .. "/trash"
+                saved_path = root .. "/s-1.jsonl"
                 vim.fn.writefile({ "{}" }, saved_path)
                 closed_cb = nil
                 session.agent.session_file = function(_self, id)
@@ -5360,12 +5368,11 @@ describe("agentic.SessionManager", function()
             after_each(function()
                 confirm_stub:revert()
                 notify_stub:revert()
-                vim.fn.delete(saved_path, "rf")
+                Trash.DIR = original_trash_dir
+                vim.fs.rm(root, { recursive = true, force = true })
             end)
 
-            it("truncates the sequence once confirmed", function()
-                confirm_stub:returns(1)
-
+            it("truncates the sequence", function()
                 submit("/delete", { "foo", "bar" })
 
                 assert.is_nil(session.session_id)
@@ -5374,9 +5381,7 @@ describe("agentic.SessionManager", function()
                 assert.is_true(errors[1]:match("^/delete: 2 queued") ~= nil)
             end)
 
-            it("removes the session file once pi has closed it", function()
-                confirm_stub:returns(1)
-
+            it("trashes the session file once pi has closed it", function()
                 submit("/delete", {})
 
                 assert.equal("s-1", session.agent.close_session.calls[1][2])
@@ -5384,14 +5389,14 @@ describe("agentic.SessionManager", function()
                 --- @cast closed_cb fun()
                 closed_cb()
                 assert.is_nil(vim.uv.fs_stat(saved_path))
+                assert.equal(saved_path, Trash.list()[1].original)
                 assert.equal(vim.log.levels.INFO, notify_stub.calls[1][2])
+                assert.spy(confirm_stub).was.called(0)
             end)
 
-            it("reports a file that cannot be removed", function()
-                confirm_stub:returns(1)
-                -- A directory that is not empty: os.remove fails on it.
-                vim.fn.delete(saved_path)
-                vim.fn.mkdir(saved_path .. "/x", "p")
+            it("reports a file that cannot be trashed", function()
+                -- A trash under a file: its directories cannot be made.
+                Trash.DIR = saved_path .. "/trash"
 
                 submit("/delete", {})
                 --- @cast closed_cb fun()
@@ -5406,10 +5411,10 @@ describe("agentic.SessionManager", function()
                     )
                 )
                 assert.equal(vim.log.levels.ERROR, notify_stub.calls[1][2])
+                assert.is_not_nil(vim.uv.fs_stat(saved_path))
             end)
 
             it("reports a session with no saved file", function()
-                confirm_stub:returns(1)
                 vim.fn.delete(saved_path)
                 local written = spy.new(function() end)
                 session.message_writer.write_message = written
@@ -5423,17 +5428,6 @@ describe("agentic.SessionManager", function()
                 assert.truthy(
                     text:find("No saved file for this session", 1, true)
                 )
-            end)
-
-            it("resumes the sequence when declined", function()
-                confirm_stub:returns(2)
-
-                submit("/delete", { "foo", "bar" })
-
-                assert.spy(session.agent.close_session).was.called(0)
-                assert.spy(dispatch_spy).was.called(1)
-                assert.equal(1, #queued)
-                assert.equal(0, #errors)
             end)
         end)
 

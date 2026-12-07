@@ -110,6 +110,14 @@ function M.parent(cwd, session_id, callback)
     end)
 end
 
+--- The session id in the name of a pi session file,
+--- `<timestamp>_<id>.jsonl`.
+--- @param path string
+--- @return string|nil id Nil for any other file name
+function M.id_of_file(path)
+    return vim.fs.basename(path):match("^[^_]+_(.+)%.jsonl$")
+end
+
 --- The summary of a session, for a preview. Waits for the script, at most
 --- 5 s.
 --- @param cwd string Working directory of the session

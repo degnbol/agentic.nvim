@@ -3,6 +3,7 @@ local Config = require("agentic.config")
 local Logger = require("agentic.utils.logger")
 local PiSessions = require("agentic.pi.pi_sessions")
 local SessionRegistry = require("agentic.session_registry")
+local Trash = require("agentic.utils.trash")
 
 --- @class agentic.SessionResume.PickerItem : agentic.pi.PiSessions.Info
 --- @field display string
@@ -20,6 +21,116 @@ SessionResume.OPEN_DELETE_ERROR =
 --- @return boolean
 function SessionResume.is_open(id)
     return SessionRegistry.session_for_acp_id(id) ~= nil
+end
+
+--- Move the saved file of `item`'s session to the trash, unless a chat
+--- holds the session. Does not notify.
+--- @param item agentic.SessionResume.PickerItem
+--- @return boolean ok
+--- @return string|nil err `OPEN_DELETE_ERROR` for a session a chat holds
+function SessionResume.delete(item)
+    if SessionResume.is_open(item.id) then
+        return false, SessionResume.OPEN_DELETE_ERROR
+    end
+    return Trash.put(item.path, Config.sessions.trash_size)
+end
+
+--- Move the saved file of each of `items` to the trash, as
+--- `SessionResume.delete` does. Then notify once: how many went to the
+--- trash, and how many did not, with the first error.
+--- @param items agentic.SessionResume.PickerItem[]
+--- @return table<string, true> deleted The pi session ids of the items moved to the trash
+function SessionResume.delete_each(items)
+    local deleted = {} --- @type table<string, true>
+    local n_deleted, n_failed = 0, 0
+    local first_err --- @type string|nil
+    for _, item in ipairs(items) do
+        local ok, err = SessionResume.delete(item)
+        if ok then
+            deleted[item.id] = true
+            n_deleted = n_deleted + 1
+        else
+            n_failed = n_failed + 1
+            first_err = first_err or err
+        end
+    end
+    local parts = {} --- @type string[]
+    if n_deleted > 0 then
+        table.insert(
+            parts,
+            string.format(
+                "Moved %d session%s to the trash (:Agentic recover)",
+                n_deleted,
+                n_deleted == 1 and "" or "s"
+            )
+        )
+    end
+    if n_failed > 0 then
+        table.insert(
+            parts,
+            string.format("%d not deleted: %s", n_failed, first_err)
+        )
+    end
+    if #parts > 0 then
+        Logger.notify(
+            table.concat(parts, "; "),
+            n_failed > 0 and vim.log.levels.ERROR or vim.log.levels.INFO
+        )
+    end
+    return deleted
+end
+
+--- The pi session ids of the session files in the trash, newest first.
+--- @return string[]
+function SessionResume.trashed_ids()
+    local ids = {} --- @type string[]
+    for _, entry in ipairs(Trash.list()) do
+        table.insert(ids, PiSessions.id_of_file(entry.original))
+    end
+    return ids
+end
+
+--- Restore a session file from the trash: the newest, or the newest whose
+--- pi session id starts with `query`. Notifies the restored session's id,
+--- or the error.
+--- @param query string|nil Nil or "" takes the newest
+function SessionResume.recover(query)
+    local name --- @type string|nil
+    if query and query ~= "" then
+        local entry = vim.iter(Trash.list()):find(function(e)
+            local id = PiSessions.id_of_file(e.original)
+            return id ~= nil and vim.startswith(id, query)
+        end) --[[@as agentic.Trash.Entry|nil]]
+        if not entry then
+            Logger.notify(
+                "No session in the trash matches: " .. query,
+                vim.log.levels.ERROR
+            )
+            return
+        end
+        name = entry.name
+    end
+    local restored, err = Trash.restore(name)
+    if not restored then
+        Logger.notify(
+            "Cannot recover: " .. (err or "unknown error"),
+            vim.log.levels.ERROR
+        )
+        return
+    end
+    Logger.notify(
+        "Restored session " .. (PiSessions.id_of_file(restored) or restored),
+        vim.log.levels.INFO
+    )
+end
+
+--- The preview of `item`'s session: its model, prompt and tool call counts,
+--- first and last prompt, and the plans and files it edited. Waits for
+--- pi's session summary.
+--- @param item agentic.SessionResume.PickerItem
+--- @return string
+function SessionResume.preview(item)
+    return table.concat(PiSessions.show(item.cwd, item.id), "\n")
 end
 
 --- Shorten a path for display: the home directory becomes `~`, and a path with
@@ -252,6 +363,12 @@ end
 --- @field sessions? agentic.pi.PiSessions.Info[] Sessions to show. Default: the saved sessions of `scope`
 --- @field notice? string Notified before the picker shows
 
+--- The options of a picker backend.
+--- @class agentic.SessionResume.BackendOpts
+--- @field scope agentic.SessionResume.Scope
+--- @field mods? vim.api.keyset.cmd_mods
+--- @field marked_id? string pi session id to mark
+
 --- Show saved sessions in a picker and resume the picked one. The picker
 --- opens also when there are none, so its scope can still be toggled.
 --- @param opts agentic.SessionResume.PickerOpts|nil
@@ -276,27 +393,13 @@ function SessionResume.show_picker(opts)
             )
         end
 
-        -- Three genuinely different backends (builtin quickfix, fzf-lua,
-        -- vim.ui.select) selected by config — a real strategy split, not a
-        -- factory to collapse.
-        local picker_name = Config.sessions.picker or "quickfix"
+        --- @type agentic.SessionResume.BackendOpts
         local picker_opts = {
             scope = scope,
             mods = opts.mods,
             marked_id = opts.marked_id,
         }
-
-        if picker_name == "fzf-lua" then
-            local fzf_picker = require("agentic.session_resume_fzf")
-            if fzf_picker.show(items, on_select, picker_opts) then
-                return
-            end
-            Logger.notify(
-                "fzf-lua not installed, falling back to quickfix picker",
-                vim.log.levels.WARN
-            )
-            picker_name = "quickfix"
-        end
+        local picker_name = Config.sessions.picker or "auto"
 
         if picker_name == "select" then
             vim.ui.select(items, {
@@ -312,8 +415,27 @@ function SessionResume.show_picker(opts)
             return
         end
 
-        local qf_picker = require("agentic.session_resume_builtin")
-        qf_picker.show(items, on_select, picker_opts)
+        -- A backend's show returns false when its plugin is not installed.
+        local backends = {
+            snacks = "agentic.session_resume_snacks",
+            ["fzf-lua"] = "agentic.session_resume_fzf",
+        }
+        local tried = picker_name == "auto" and { "snacks", "fzf-lua" }
+            or backends[picker_name] and { picker_name }
+            or {}
+        for _, name in ipairs(tried) do
+            if require(backends[name]).show(items, on_select, picker_opts) then
+                return
+            end
+            if picker_name ~= "auto" then
+                Logger.notify(
+                    name .. " not installed, falling back to quickfix picker",
+                    vim.log.levels.WARN
+                )
+            end
+        end
+
+        require("agentic.session_resume_builtin").show(items, picker_opts)
     end
 
     if opts.sessions then
