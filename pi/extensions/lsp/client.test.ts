@@ -5,7 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { DefinitionRequest, HoverRequest, type Location, type LocationLink, type MarkupContent } from "vscode-languageserver-protocol/node";
+import {
+  DefinitionRequest,
+  HoverRequest,
+  type Location,
+  type LocationLink,
+  type MarkupContent,
+  ProtocolRequestType,
+} from "vscode-languageserver-protocol/node";
 import { configurationSection, LspClient } from "./client.ts";
 import type { ServerConfig } from "./servers.ts";
 
@@ -83,6 +90,16 @@ test("LspClient.request rejects at once when its signal aborts", async () => {
     const reply = client.request(HoverRequest.type, callSite, controller.signal);
     controller.abort();
     await assert.rejects(reply, { name: "AbortError" });
+  } finally {
+    await client.stop(5_000);
+  }
+});
+
+test("LspClient.request rejects a method the server does not have, naming the server and the method", async () => {
+  const client = await LspClient.start(basedpyright, tmp, 30_000);
+  try {
+    const unknown = new ProtocolRequestType<object, null, never, void, void>("agentic/unknown");
+    await assert.rejects(client.request(unknown, {}), { message: "basedpyright does not support agentic/unknown." });
   } finally {
     await client.stop(5_000);
   }

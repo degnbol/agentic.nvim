@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DocumentSymbol } from "vscode-languageserver-protocol/node";
-import { formatHover, formatLocations, formatSymbols } from "./format.ts";
+import { formatCalls, formatHover, formatLocations, formatSymbols } from "./format.ts";
 
 const cwd = "/work";
 const range = (line: number, character: number) => ({ start: { line, character }, end: { line, character: character + 3 } });
@@ -23,6 +23,13 @@ test("formatLocations prints 1-based path:line:column, relative under cwd", () =
     [{ uri: "file:///work%20dir/a.py", range: range(0, 0) }, "/work dir/a.py:1:1"],
   ];
   for (const [result, expected] of cases) assert.equal(formatLocations(result, cwd), expected, JSON.stringify(result));
+});
+
+test("formatCalls prints each call site once", () => {
+  const item = { name: "all", kind: 6 as const, uri: "file:///usr/lib/p.d.ts", range: range(36, 0), selectionRange: range(36, 4) };
+  const site = { uri: "file:///work/a.ts", range: range(122, 16) };
+  const other = { uri: "file:///work/a.ts", range: range(130, 2) };
+  assert.equal(formatCalls([{ item, sites: [site, site, other, site] }], cwd), "Method all /usr/lib/p.d.ts:37:5\n  a.ts:123:17\n  a.ts:131:3");
 });
 
 test("formatHover prints the text of the contents", () => {

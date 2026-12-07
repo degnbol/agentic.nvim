@@ -61,12 +61,12 @@ export type Call = { item: CallHierarchyItem; sites: Location[] };
  *
  * @returns Per item, a `kind name path:line:column` line, where the position
  *          is that of the item's name, then one `path:line:column` line per
- *          call site, indented two spaces.
+ *          distinct call site, indented two spaces.
  */
 export function formatCalls(calls: Call[], cwd: string): string {
   const lines = calls.flatMap(({ item, sites }) => [
     `${KIND_NAMES.get(item.kind) ?? item.kind} ${item.name} ${displayUri(item.uri, cwd)}:${displayPosition(item.selectionRange.start)}`,
-    ...sites.map((site) => `  ${displayUri(site.uri, cwd)}:${displayPosition(site.range.start)}`),
+    ...new Set(sites.map((site) => `  ${displayUri(site.uri, cwd)}:${displayPosition(site.range.start)}`)),
   ]);
   return lines.join("\n") || NO_RESULTS;
 }

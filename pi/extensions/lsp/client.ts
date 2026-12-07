@@ -10,6 +10,7 @@ import {
   DidChangeTextDocumentNotification,
   DidCloseTextDocumentNotification,
   DidOpenTextDocumentNotification,
+  ErrorCodes,
   ExitNotification,
   InitializedNotification,
   InitializeRequest,
@@ -17,6 +18,7 @@ import {
   type ProtocolRequestType,
   RegistrationRequest,
   type RequestParam,
+  ResponseError,
   ShutdownRequest,
   StreamMessageReader,
   StreamMessageWriter,
@@ -74,8 +76,11 @@ export class LspClient {
   private readonly documents = new Map<string, OpenDocument>();
   /** How the process exited, with the end of its stderr. Undefined while it runs. */
   private exitReason: string | undefined;
+  /** The name of the server, as in `ServerConfig`. */
+  private readonly name: string;
 
-  private constructor(process: ChildProcess, connection: ProtocolConnection) {
+  private constructor(name: string, process: ChildProcess, connection: ProtocolConnection) {
+    this.name = name;
     this.process = process;
     this.connection = connection;
     let stderr = "";
@@ -118,7 +123,7 @@ export class LspClient {
     const workspaceFolders = [{ uri: pathToFileURL(root).href, name: basename(root) }];
     connection.onRequest(WorkspaceFoldersRequest.type, () => workspaceFolders);
     connection.listen();
-    const client = new LspClient(process_, connection);
+    const client = new LspClient(server.name, process_, connection);
 
     const initialize = connection.sendRequest(InitializeRequest.type, {
       processId: process.pid,
@@ -204,6 +209,8 @@ export class LspClient {
    * @param signal Aborting it sends `$/cancelRequest` and rejects at once.
    *
    * @throws When `signal` is aborted, or the server replies with an error.
+   *         For a method the server does not have, the error names the
+   *         server and the method.
    */
   async request<P, R>(type: ProtocolRequestType<P, R, unknown, unknown, unknown>, params: RequestParam<P>, signal?: AbortSignal): Promise<R> {
     signal?.throwIfAborted();
@@ -218,6 +225,9 @@ export class LspClient {
     signal?.addEventListener("abort", cancel, { once: true });
     try {
       return await Promise.race([this.connection.sendRequest(type, params, source.token), aborted]);
+    } catch (error) {
+      if (error instanceof ResponseError && error.code === ErrorCodes.MethodNotFound) throw new Error(`${this.name} does not support ${type.method}.`);
+      throw error;
     } finally {
       signal?.removeEventListener("abort", cancel);
       source.dispose();
