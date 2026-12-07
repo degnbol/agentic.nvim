@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { BlockedError, blockReason, climb } from "./ladder.ts";
-import { sessionDir, writeSession } from "./sessions.ts";
+import type { Login } from "./logins.ts";
 
 const URL_ = "https://journal.org/article/1";
 const article = `<html><body><article>${"<p>Real content of the page.</p>".repeat(30)}</article></body></html>`;
@@ -80,31 +77,33 @@ describe("blockReason", () => {
 });
 
 describe("climb: the logged-in step", { timeout: 300_000 }, () => {
-  const tmp = mkdtempSync(join(tmpdir(), "pi-web-ladder-"));
-  process.env.XDG_STATE_HOME = tmp;
-  // A site that answers 403 unless the request has the cookie token=good; a
-  // page it serves sets the cookie fresh=1.
+  // A site that answers 403 unless the request has the cookie token=good.
   const cookies: (string | undefined)[] = [];
   const server = createServer((request, response) => {
     if (request.url !== "/") return void response.writeHead(404).end();
     cookies.push(request.headers.cookie);
     const good = /(^|; )token=good(;|$)/.test(request.headers.cookie ?? "");
-    response.writeHead(good ? 200 : 403, { "content-type": "text/html", ...(good && { "set-cookie": "fresh=1; Max-Age=3600" }) });
+    response.writeHead(good ? 200 : 403, { "content-type": "text/html" });
     response.end(article);
   });
   const listening = new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  after(() => {
-    server.close();
-    rmSync(tmp, { recursive: true });
-  });
+  after(() => server.close());
   const url = async () => {
     await listening;
     return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
   };
-  const file = join(sessionDir(), "127.0.0.1.chrome.json");
-  const token = (value: string) => ({ name: "token", value, domain: "127.0.0.1", path: "/", expires: -1, httpOnly: false, secure: false, sameSite: "Lax" as const });
-  const blocked = async (target: string) => {
-    const error = await climb(target, {}).then(
+  const token = (value: string, domain = "127.0.0.1") => ({ name: "token", value, domain, path: "/", expires: -1, httpOnly: false, secure: false, sameSite: "Lax" as const });
+  const reads: string[] = [];
+  /** Returns a cookie source that gives `list` and adds its name to `reads` on each read. */
+  const source = (name: string, ...list: ReturnType<typeof token>[]) => ({
+    name,
+    read: async () => {
+      reads.push(name);
+      return { cookies: list, origins: [] };
+    },
+  });
+  const blocked = async (target: string, login: Login) => {
+    const error = await climb(target, { login }).then(
       () => undefined,
       (e: unknown) => e,
     );
@@ -112,28 +111,29 @@ describe("climb: the logged-in step", { timeout: 300_000 }, () => {
     return error.message;
   };
 
-  test("a URL without a session file gets no logged-in attempt", async () => {
+  test("a URL that no login site covers gets no logged-in attempt", async () => {
     cookies.length = 0;
-    assert.doesNotMatch(await blocked(await url()), /logged-in/);
+    reads.length = 0;
+    assert.doesNotMatch(await blocked(await url(), { sites: ["example.org"], sources: [source("zen", token("good"))] }), /logged-in/);
+    assert.deepEqual(reads, []);
     assert.ok(cookies.length >= 3 && cookies.every((cookie) => cookie === undefined));
   });
 
-  test("a blocked logged-in attempt says to re-import and leaves the file unchanged", async () => {
-    await writeSession(file, { cookies: [token("stale")], origins: [] });
-    const before = readFileSync(file, "utf8");
-    assert.match(await blocked(await url()), /logged-in browser \(127\.0\.0\.1, chrome\): HTTP 403; .*\/web-session 127\.0\.0\.1 chrome/);
-    assert.equal(readFileSync(file, "utf8"), before);
+  test("blocked logged-in attempts say to log in; a source without cookies of the host gets no request", async () => {
+    cookies.length = 0;
+    const message = await blocked(await url(), { sites: ["127.0.0.1"], sources: [source("zen", token("stale")), source("chrome", token("good", "other.org"))] });
+    assert.match(message, /logged-in browser \(127\.0\.0\.1, zen\): HTTP 403; log in to 127\.0\.0\.1 in zen/);
+    assert.match(message, /logged-in browser \(127\.0\.0\.1, chrome\): no cookies; log in to 127\.0\.0\.1 in chrome/);
+    assert.ok(!cookies.some((cookie) => cookie?.includes("good")));
   });
 
-  test("the session is used after every anonymous step, and its refreshed cookies are written back", async () => {
-    await writeSession(file, { cookies: [token("good")], origins: [] });
+  test("the cookies are used after every anonymous step, source by source", async () => {
     cookies.length = 0;
-    const page = await climb(await url(), {});
+    reads.length = 0;
+    const page = await climb(await url(), { login: { sites: ["127.0.0.1"], sources: [source("zen", token("stale")), source("chrome", token("good"))] } });
     assert.equal(page.step, "logged-in browser (127.0.0.1, chrome)");
+    assert.deepEqual(reads, ["zen", "chrome"]);
     const first = cookies.findIndex((cookie) => cookie !== undefined);
     assert.ok(first >= 3 && cookies.slice(0, first).every((cookie) => cookie === undefined));
-    const saved = JSON.parse(readFileSync(file, "utf8"));
-    assert.deepEqual(saved.cookies.map((c: { name: string }) => c.name).sort(), ["fresh", "token"]);
-    assert.equal(statSync(file).mode & 0o777, 0o600);
   });
 });

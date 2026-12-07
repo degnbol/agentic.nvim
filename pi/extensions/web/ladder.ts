@@ -1,7 +1,7 @@
 // The access ladder: a plain fetch, then Chrome's TLS fingerprint (curl_cffi),
-// then headless Chromium (Playwright), then headless Chromium with each saved
-// session of the site (sessions.ts). The first response that is not blocked
-// is the result.
+// then headless Chromium (Playwright), then headless Chromium with the
+// cookies of the user's browsers, for sites the user listed (logins.ts). The
+// first response that is not blocked is the result.
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -11,7 +11,7 @@ import { errorLine } from "../../lib/error-line.ts";
 import { withTimeout } from "../../lib/signals.ts";
 import { decodeText } from "../documents/files.ts";
 import { responseFileName } from "./filenames.ts";
-import { forHost, type Session, sessionFiles, writeSession } from "./sessions.ts";
+import { forHost, type Login, loginSite, type StorageState } from "./logins.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -213,26 +213,19 @@ async function impersonate({ url }: Requested, signal?: AbortSignal): Promise<Fe
  *
  * @param request The URL and the expected title.
  * @param signal Aborts the load.
- * @param options.session A session file whose cookies and localStorage the
- *                        browser context starts with. When the
- *                        result is not blocked, the context's cookies and
- *                        localStorage of the session's host and its parent
- *                        domains replace those in the file.
+ * @param storageState The cookies and localStorage that the browser
+ *                     context starts with. Undefined for none.
  *
  * @returns The page, as `load` returns it.
  */
-async function browser(request: Requested, signal?: AbortSignal, options: { session?: Session } = {}): Promise<Fetched> {
-  const { session } = options;
+async function browser(request: Requested, signal?: AbortSignal, storageState?: StorageState): Promise<Fetched> {
   signal?.throwIfAborted();
   const instance = await chromium.launch({ headless: true });
   const close = () => void instance.close().catch(() => {});
   signal?.addEventListener("abort", close, { once: true });
   try {
-    const context = await instance.newContext({ locale: "en-US", userAgent: chromeUserAgent(instance.version()), storageState: session?.file });
-    const fetched = await load(context, request);
-    if (session && blockReason(fetched, request) === undefined)
-      await writeSession(session.file, forHost(await context.storageState(), session.host));
-    return fetched;
+    const context = await instance.newContext({ locale: "en-US", userAgent: chromeUserAgent(instance.version()), storageState });
+    return await load(context, request);
   } finally {
     signal?.removeEventListener("abort", close);
     await instance.close().catch(() => {});
@@ -299,14 +292,17 @@ const STEPS: [string, (request: Requested, signal?: AbortSignal) => Promise<Fetc
 /**
  * Fetches a URL through the access ladder: a plain fetch, browser TLS
  * impersonation, then a headless browser, until a response is not blocked
- * (see `blockReason`). When every step is blocked or failed, a headless
- * browser tries each saved session of the URL and of the final URL of the
- * last blocked response, one attempt per session file.
+ * (see `blockReason`). When every step is blocked or failed, and a login
+ * site covers the URL or the final URL of the last blocked response, a
+ * headless browser tries again with the cookies of that hostname from each
+ * cookie source, one attempt per source.
  *
  * @param url The URL.
  * @param options The expected title and the abort signal.
  * @param options.title The expected title of the page, as plain text.
  * @param options.signal Aborts the fetch.
+ * @param options.login The login sites and cookie sources. Undefined for no
+ *                      logged-in attempts.
  *
  * @returns The response and the step that got it, with its Content-Type and
  *          file name. The status can be an error such as 404.
@@ -314,12 +310,12 @@ const STEPS: [string, (request: Requested, signal?: AbortSignal) => Promise<Fetc
  * @throws {BlockedError} Every step was blocked or failed. The message lists why.
  * @throws The abort reason of `signal`, when it aborts.
  */
-export async function climb(url: string, options: { title?: string; signal?: AbortSignal }): Promise<Page> {
-  const { title, signal } = options;
+export async function climb(url: string, options: { title?: string; signal?: AbortSignal; login?: Login }): Promise<Page> {
+  const { title, signal, login } = options;
   const request = { url, title };
   const failures: string[] = [];
   let blockedUrl: string | undefined;
-  /** Runs one step and returns its page when not blocked. Otherwise adds the reason, then `hint`, to the failures. */
+  /** Runs one step and returns its page when not blocked. Otherwise adds why to the failures; `hint` follows a block reason. */
   const attempt = async (step: string, get: () => Promise<Fetched>, hint = ""): Promise<Page | undefined> => {
     signal?.throwIfAborted();
     try {
@@ -333,18 +329,30 @@ export async function climb(url: string, options: { title?: string; signal?: Abo
       failures.push(`${step}: ${reason}${hint}`);
     } catch (error) {
       signal?.throwIfAborted();
-      failures.push(`${step}: ${errorLine(error)}${hint}`);
+      failures.push(`${step}: ${errorLine(error)}`);
     }
   };
   for (const [step, get] of STEPS) {
     const page = await attempt(step, () => get(request, signal));
     if (page) return page;
   }
-  const sessions = [url, blockedUrl].flatMap((u) => (u ? sessionFiles(u) : []));
-  for (const session of new Map(sessions.map((s) => [s.file, s])).values()) {
-    const hint = `; re-import the session with /web-session ${session.host} ${session.browser}`;
-    const page = await attempt(`logged-in browser (${session.host}, ${session.browser})`, () => browser(request, signal, { session }), hint);
-    if (page) return page;
+  const hosts = new Set<string>();
+  for (const u of [url, blockedUrl]) if (u && login && loginSite(u, login.sites)) hosts.add(new URL(u).hostname);
+  for (const host of hosts) {
+    for (const source of login?.sources ?? []) {
+      const step = `logged-in browser (${host}, ${source.name})`;
+      const hint = `; log in to ${host} in ${source.name}`;
+      const page = await attempt(
+        step,
+        async () => {
+          const state = forHost(await source.read(signal), host);
+          if (!state.cookies.length) throw new Error(`no cookies${hint}`);
+          return browser(request, signal, state);
+        },
+        hint,
+      );
+      if (page) return page;
+    }
   }
   throw new BlockedError(`Every step was blocked for ${url} (${failures.join("; ")}). Ask the user to open the page and save it.`);
 }

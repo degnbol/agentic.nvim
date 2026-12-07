@@ -2,11 +2,11 @@
 # /// script
 # dependencies = ["yt-dlp"]
 # ///
-"""Read the cookies of a browser profile on macOS (yt_dlp.cookies).
+"""Read the cookies of a browser's default profile on macOS (yt_dlp.cookies).
 
-Reads `<browser>[:<profile>]` from the first argument: `chrome` or `zen`, and
-the profile directory name. Default profile: Chrome's `Default`; Zen's
-`Default` of the `[Install*]` section of profiles.ini.
+Reads the browser from the first argument: `chrome` or `zen`. The default
+profile: Chrome's `Default`; Zen's `Default` of the `[Install*]` section of
+profiles.ini.
 
 Writes a Playwright storage state as JSON to stdout. `cookies` have
 `expires` in Unix seconds (-1 for a session cookie), `sameSite` Lax and
@@ -39,21 +39,11 @@ CHROME_EPOCH_S = 11_644_473_600
 """Seconds from 1601-01-01, the epoch of Chrome's cookie times, to the Unix epoch."""
 
 
-def cookie_database(browser: Browser, profile: str | None) -> Path:
-    """Return the cookie database of a browser profile.
-
-    Args:
-        browser: The browser.
-        profile: The profile directory name; None for the default profile.
-
-    Returns:
-        The path of the SQLite file.
-    """
+def cookie_database(browser: Browser) -> Path:
+    """Return the path of the cookie database of a browser's default profile."""
     if browser == "chrome":
-        return SUPPORT / "Google/Chrome" / (profile or "Default") / "Network/Cookies"
+        return SUPPORT / "Google/Chrome/Default/Network/Cookies"
     zen = SUPPORT / "zen"
-    if profile:
-        return zen / "Profiles" / profile / "cookies.sqlite"
     ini = configparser.ConfigParser()
     ini.read(zen / "profiles.ini")
     install = next(
@@ -61,7 +51,7 @@ def cookie_database(browser: Browser, profile: str | None) -> Path:
         None,
     )
     if install is None:
-        sys.exit(f"{zen / 'profiles.ini'} has no [Install*] section; name the profile")
+        sys.exit(f"{zen / 'profiles.ini'} has no [Install*] section")
     return zen / ini[install]["Default"] / "cookies.sqlite"
 
 
@@ -96,14 +86,9 @@ class WarningLogger(YDLLogger):
         print(message, file=sys.stderr)
 
 
-def main(browser: Browser, profile: str | None) -> None:
-    """Write the cookies of a browser profile to stdout, as the module docstring gives.
-
-    Args:
-        browser: The browser.
-        profile: The profile directory name; None for the default profile.
-    """
-    database = cookie_database(browser, profile)
+def main(browser: Browser) -> None:
+    """Write the cookies of a browser's default profile to stdout, as the module docstring gives."""
+    database = cookie_database(browser)
     if not database.exists():
         sys.exit(f"no cookie database at {database}")
     with tempfile.TemporaryDirectory() as directory:
@@ -138,7 +123,7 @@ def main(browser: Browser, profile: str | None) -> None:
 
 
 if __name__ == "__main__":
-    name, _, profile = sys.argv[1].partition(":")
+    name = sys.argv[1]
     if name not in get_args(Browser):
         sys.exit(f"unknown browser: {name}; use chrome or zen")
-    main(cast(Browser, name), profile or None)
+    main(cast(Browser, name))

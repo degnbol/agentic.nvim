@@ -13,6 +13,7 @@ import { decodeText, type FileKind, saveExtension } from "../documents/files.ts"
 import { jatsToMarkdown } from "../documents/markdown.ts";
 import { fileToMarkdown } from "../documents/convert.ts";
 import { BlockedError, climb } from "./ladder.ts";
+import type { Login } from "./logins.ts";
 import { classify, convertIds, type Copy, copyLabel, isSupplementUrl, openCopies, type PaperIds, pageCopy, pageDoi, pmcXml, rankCopies, urlDoi } from "./papers.ts";
 import { listSupplements, type Supplement, supplementName } from "./supplements.ts";
 import { annotationsMarkdown, findItem, type LibraryFile, type LibraryItem } from "./zotero.ts";
@@ -72,6 +73,8 @@ interface ReadOptions {
   zoteroDir?: string;
   /** The time limit of one conversion to markdown, in milliseconds. */
   convertMs: number;
+  /** The sites that the access ladder may log in to, and the sources of their cookies. Undefined for none. */
+  login?: Login;
   /** Aborts the reads. */
   signal?: AbortSignal;
 }
@@ -103,7 +106,7 @@ const message = (error: unknown) => (error as Error).message;
  * @throws {Error} An HTTP error status.
  */
 async function readUrl(url: string, options: ReadOptions, title?: string): Promise<Doc> {
-  const page = await climb(url, { title, signal: options.signal });
+  const page = await climb(url, { title, signal: options.signal, login: options.login });
   if (page.status >= 400) throw new Error(`HTTP ${page.status} for ${page.url} (${page.step})`);
   const read = await convertOriginal({ contentType: page.contentType, body: page.body, name: page.fileName }, page.url, options);
   return { ...read, url: page.url, step: page.step };
