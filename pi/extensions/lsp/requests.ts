@@ -1,4 +1,8 @@
 import {
+  type CallHierarchyItem,
+  CallHierarchyIncomingCallsRequest,
+  CallHierarchyOutgoingCallsRequest,
+  CallHierarchyPrepareRequest,
   DefinitionRequest,
   DocumentSymbolRequest,
   HoverRequest,
@@ -6,37 +10,46 @@ import {
   type Position,
   type ProtocolRequestType,
   ReferencesRequest,
+  type RequestParam,
+  type TextDocumentPositionParams,
   WorkspaceSymbolRequest,
 } from "vscode-languageserver-protocol/node";
-import { formatHover, formatLocations, formatSymbols } from "./format.ts";
+import { type Call, formatCalls, formatHover, formatLocations, formatSymbols } from "./format.ts";
 
 /** The operations of the `lsp` tool, named as in Claude Code's LSP tool. */
-export type Operation = "goToDefinition" | "findReferences" | "hover" | "documentSymbol" | "workspaceSymbol" | "goToImplementation";
+export type Operation =
+  | "goToDefinition"
+  | "findReferences"
+  | "hover"
+  | "documentSymbol"
+  | "workspaceSymbol"
+  | "goToImplementation"
+  | "incomingCalls"
+  | "outgoingCalls";
+
+/** Sends an LSP request and returns its reply. */
+export type Send = <P, R>(type: ProtocolRequestType<P, R, unknown, unknown, unknown>, params: RequestParam<P>) => Promise<R>;
 
 /**
- * An LSP request with the formatter of its reply. The parameter and reply
- * types differ per request, so a list of requests holds them as `any`.
+ * Sends the LSP requests of an operation and formats the replies, with paths
+ * relative to the canonical `cwd` where under it.
  */
-export type Request = {
-  // biome-ignore lint/suspicious/noExplicitAny: the parameter and reply types differ per request.
-  type: ProtocolRequestType<any, any, unknown, unknown, unknown>;
-  params: object;
-  /** Formats the reply, with paths relative to the canonical `cwd` where under it. */
-  // biome-ignore lint/suspicious/noExplicitAny: the reply type differs per request.
-  format: (result: any, cwd: string) => string;
-};
+export type Request = (send: Send, cwd: string) => Promise<string>;
 
 /**
- * Returns the LSP request of an operation. `findReferences` includes the declaration.
+ * Returns the LSP requests of an operation. `findReferences` includes the
+ * declaration. `incomingCalls` and `outgoingCalls` prepare the call
+ * hierarchy at the position, then ask for the calls of each item it gives.
  *
+ * @param operation The operation.
  * @param uri The URI of the document the operation is on.
  * @param position The 0-based position in the document. Needed by all
  *                 operations but `documentSymbol` and `workspaceSymbol`.
  * @param query The symbol query. Needed by `workspaceSymbol`.
  *
- * @returns The request type, its parameters and the formatter of its reply.
+ * @returns The function that sends the requests and formats the replies.
  *
- * @throws When `position` or `query` is missing for an operation that needs it.
+ * @throws {Error} When `position` or `query` is missing for an operation that needs it.
  */
 export function toRequest(operation: Operation, uri: string, position: Position | undefined, query: string | undefined): Request {
   const textDocument = { uri };
@@ -45,18 +58,67 @@ export function toRequest(operation: Operation, uri: string, position: Position 
     return { textDocument, position };
   };
   switch (operation) {
-    case "goToDefinition":
-      return { type: DefinitionRequest.type, params: at(), format: formatLocations };
-    case "findReferences":
-      return { type: ReferencesRequest.type, params: { ...at(), context: { includeDeclaration: true } }, format: formatLocations };
-    case "hover":
-      return { type: HoverRequest.type, params: at(), format: formatHover };
-    case "goToImplementation":
-      return { type: ImplementationRequest.type, params: at(), format: formatLocations };
+    case "goToDefinition": {
+      const params = at();
+      return async (send, cwd) => formatLocations(await send(DefinitionRequest.type, params), cwd);
+    }
+    case "findReferences": {
+      const params = { ...at(), context: { includeDeclaration: true } };
+      return async (send, cwd) => formatLocations(await send(ReferencesRequest.type, params), cwd);
+    }
+    case "hover": {
+      const params = at();
+      return async (send) => formatHover(await send(HoverRequest.type, params));
+    }
+    case "goToImplementation": {
+      const params = at();
+      return async (send, cwd) => formatLocations(await send(ImplementationRequest.type, params), cwd);
+    }
     case "documentSymbol":
-      return { type: DocumentSymbolRequest.type, params: { textDocument }, format: formatSymbols };
-    case "workspaceSymbol":
+      return async (send, cwd) => formatSymbols(await send(DocumentSymbolRequest.type, { textDocument }), cwd);
+    case "workspaceSymbol": {
       if (query === undefined) throw new Error("workspaceSymbol needs query");
-      return { type: WorkspaceSymbolRequest.type, params: { query }, format: formatSymbols };
+      return async (send, cwd) => formatSymbols(await send(WorkspaceSymbolRequest.type, { query }), cwd);
+    }
+    case "incomingCalls": {
+      const params = at();
+      return async (send, cwd) =>
+        formatCalls(
+          await hierarchyCalls(send, params, async (item) =>
+            ((await send(CallHierarchyIncomingCallsRequest.type, { item })) ?? []).map(({ from, fromRanges }) => ({
+              item: from,
+              sites: fromRanges.map((range) => ({ uri: from.uri, range })),
+            })),
+          ),
+          cwd,
+        );
+    }
+    case "outgoingCalls": {
+      const params = at();
+      return async (send, cwd) =>
+        formatCalls(
+          await hierarchyCalls(send, params, async (item) =>
+            ((await send(CallHierarchyOutgoingCallsRequest.type, { item })) ?? []).map(({ to, fromRanges }) => ({
+              item: to,
+              sites: fromRanges.map((range) => ({ uri: item.uri, range })),
+            })),
+          ),
+          cwd,
+        );
+    }
   }
+}
+
+/**
+ * Prepares the call hierarchy at a position and returns the calls of each item it gives.
+ *
+ * @param send Sends the prepare request.
+ * @param params The document and the 0-based position in it.
+ * @param callsOf Returns the calls of one item.
+ *
+ * @returns The calls of all items, in the order of the items.
+ */
+async function hierarchyCalls(send: Send, params: TextDocumentPositionParams, callsOf: (item: CallHierarchyItem) => Promise<Call[]>): Promise<Call[]> {
+  const items = (await send(CallHierarchyPrepareRequest.type, params)) ?? [];
+  return (await Promise.all(items.map(callsOf))).flat();
 }

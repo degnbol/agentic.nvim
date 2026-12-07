@@ -4,6 +4,7 @@
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  type CallHierarchyItem,
   type DocumentSymbol,
   type Hover,
   type Location,
@@ -46,6 +47,27 @@ export function formatLocations(result: Location | Location[] | LocationLink[] |
       ? `${displayUri(location.targetUri, cwd)}:${displayPosition(location.targetSelectionRange.start)}`
       : `${displayUri(location.uri, cwd)}:${displayPosition(location.range.start)}`,
   );
+  return lines.join("\n") || NO_RESULTS;
+}
+
+/** A call hierarchy item, a caller or a callee, with the locations of its call sites. */
+export type Call = { item: CallHierarchyItem; sites: Location[] };
+
+/**
+ * Formats call hierarchy items with their call sites.
+ *
+ * @param calls The items, each with the locations of its call sites.
+ * @param cwd The canonical directory that paths are relative to.
+ *
+ * @returns Per item, a `kind name path:line:column` line, where the position
+ *          is that of the item's name, then one `path:line:column` line per
+ *          call site, indented two spaces.
+ */
+export function formatCalls(calls: Call[], cwd: string): string {
+  const lines = calls.flatMap(({ item, sites }) => [
+    `${KIND_NAMES.get(item.kind) ?? item.kind} ${item.name} ${displayUri(item.uri, cwd)}:${displayPosition(item.selectionRange.start)}`,
+    ...sites.map((site) => `  ${displayUri(site.uri, cwd)}:${displayPosition(site.range.start)}`),
+  ]);
   return lines.join("\n") || NO_RESULTS;
 }
 

@@ -16,7 +16,7 @@ const START_MS = 30_000;
 const STOP_MS = 5_000;
 
 const Params = Type.Object({
-  operation: Type.Enum(["goToDefinition", "findReferences", "hover", "documentSymbol", "workspaceSymbol", "goToImplementation"]),
+  operation: Type.Enum(["goToDefinition", "findReferences", "hover", "documentSymbol", "workspaceSymbol", "goToImplementation", "incomingCalls", "outgoingCalls"]),
   filePath: Type.String({ description: "The file. For workspaceSymbol, a file of the language to search." }),
   line: Type.Optional(Type.Integer({ minimum: 1, description: "1-based line. Needed by all operations but documentSymbol and workspaceSymbol." })),
   character: Type.Optional(Type.Integer({ minimum: 1, description: "1-based column. Needed by all operations but documentSymbol and workspaceSymbol." })),
@@ -64,8 +64,8 @@ export default function (pi: ExtensionAPI) {
     name: "lsp",
     label: "LSP",
     description:
-      "Code navigation through language servers: goToDefinition, findReferences, hover (type and documentation), documentSymbol (symbols of a file), workspaceSymbol (symbols by name), goToImplementation.",
-    promptSnippet: "Code navigation through language servers: definitions, references, types, symbols",
+      "Code navigation through language servers: goToDefinition, findReferences, hover (type and documentation), documentSymbol (symbols of a file), workspaceSymbol (symbols by name), goToImplementation, incomingCalls (the callers of the function at the position, with their call sites), outgoingCalls (the functions it calls, with the call sites).",
+    promptSnippet: "Code navigation through language servers: definitions, references, types, symbols, callers and callees",
     promptGuidelines: ["Use lsp over grep to find definitions, references and types."],
     parameters: Params,
     executionMode: "sequential",
@@ -82,7 +82,7 @@ export default function (pi: ExtensionAPI) {
       signal?.throwIfAborted();
       await lsp.sync();
       await lsp.open(file, match.languageId);
-      return text(request.format(await lsp.request(request.type, request.params, signal), root));
+      return text(await request((type, params) => lsp.request(type, params, signal), root));
     },
   });
 }

@@ -135,6 +135,7 @@ export class LspClient {
           references: {},
           hover: { contentFormat: ["markdown", "plaintext"] },
           documentSymbol: { hierarchicalDocumentSymbolSupport: true },
+          callHierarchy: {},
         },
       },
     });
