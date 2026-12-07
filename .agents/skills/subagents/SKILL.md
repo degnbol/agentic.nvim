@@ -8,11 +8,11 @@ description:
 
 # Child agents
 
-A subagent of Claude Code lives inside one tool call of its parent, in the
-parent's process. pi has no built-in subagent; its example extension runs one
-as a `pi -p --no-session` process, also inside one tool call. Either way the
-subagent's output is the call's result, the user cannot talk to it, and no
-session of it is kept.
+A subagent of Claude Code runs in its parent's process, and so does one of
+the popular pi extensions (`pi-subagents`, `@tintinweb/pi-subagents`; the
+former moves a background run to a runner process). The parent's tool call
+starts it, its output comes back as a tool result, and the user sees and
+steers it only through views of the parent, not as a chat of its own.
 
 agentic.nvim has child agents instead: a child is a normal chat session
 (`SessionManager`) on its own pi process, linked to the session that spawned
