@@ -35,6 +35,7 @@ local SessionResume = require("agentic.session_resume")
 local SlashCommands = require("agentic.slash_commands")
 local States = require("agentic.states")
 local SessionId = require("agentic.utils.session_id")
+local Trash = require("agentic.utils.trash")
 local WidgetLayout = require("agentic.ui.widget_layout")
 
 --- @class agentic._SessionManagerPrivate
@@ -1161,9 +1162,8 @@ function SessionManager:_rename_session(new_name)
     end)
 end
 
---- Delete the current session: stop its pi process, then remove pi's
---- session file, and clear the UI. With confirm_delete enabled (default),
---- prompts before proceeding.
+--- Delete the current session: stop its pi process, then move pi's session
+--- file to the trash, and clear the UI. Does not ask to confirm.
 function SessionManager:_delete_session()
     local session_id = self.session_id
     if not session_id then
@@ -1175,51 +1175,38 @@ function SessionManager:_delete_session()
     end
     local short_id = session_id:sub(1, 8)
 
-    local function do_delete()
-        local path = self.agent:session_file(session_id)
-        if not (path and vim.uv.fs_stat(path)) then
-            self.message_writer:write_message(
-                Payloads.text_chunk(
-                    "Failed to delete session: No saved file for this session"
-                )
+    local path = self.agent:session_file(session_id)
+    if not (path and vim.uv.fs_stat(path)) then
+        self.message_writer:write_message(
+            Payloads.text_chunk(
+                "Failed to delete session: No saved file for this session"
             )
-            self:_finalize_turn()
-            return
-        end
-        -- pi could write the file again until its process has exited.
-        self.agent:close_session(session_id, function()
-            local removed, err = os.remove(path)
-            if removed then
-                Logger.notify(
-                    "Session " .. short_id .. " deleted.",
-                    vim.log.levels.INFO
-                )
-            else
-                Logger.notify(
-                    "Failed to delete session: " .. tostring(err),
-                    vim.log.levels.ERROR
-                )
-            end
-        end)
-        self:_reset_conversation()
-        -- Deleting is the one transition with no new_session after it, so
-        -- nothing else supersedes the callbacks left in flight.
-        self:_advance_session_epoch()
-        self:_truncate_queue()
-    end
-
-    if Config.sessions.confirm_delete ~= false then
-        local choice = vim.fn.confirm( -- no nvim_* equivalent
-            "Delete session " .. short_id .. "?",
-            "&Yes\n&No",
-            2
         )
-        if choice == 1 then
-            do_delete()
-        end
-    else
-        do_delete()
+        self:_finalize_turn()
+        return
     end
+    -- pi could write the file again until its process has exited.
+    self.agent:close_session(session_id, function()
+        local trashed, err = Trash.put(path, Config.sessions.trash_size)
+        if trashed then
+            Logger.notify(
+                "Session "
+                    .. short_id
+                    .. " moved to the trash (:Agentic recover).",
+                vim.log.levels.INFO
+            )
+        else
+            Logger.notify(
+                "Failed to delete session: " .. tostring(err),
+                vim.log.levels.ERROR
+            )
+        end
+    end)
+    self:_reset_conversation()
+    -- Deleting is the one transition with no new_session after it, so
+    -- nothing else supersedes the callbacks left in flight.
+    self:_advance_session_epoch()
+    self:_truncate_queue()
 end
 
 --- Build the agent client handlers table.

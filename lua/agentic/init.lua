@@ -218,6 +218,13 @@ function Agentic.resume_session(query, mods)
     })
 end
 
+--- Restore a deleted session's file from the trash: the newest, or the
+--- newest whose pi session id starts with `query`.
+--- @param query string|nil
+function Agentic.recover_session(query)
+    SessionResume.recover(query)
+end
+
 --- Send arbitrary text as a prompt to the current session.
 --- Convenience for custom keymaps, e.g.:
 ---   vim.keymap.set("n", "<localLeader>x", function()

@@ -463,15 +463,17 @@ local ConfigDefault = {
     },
 
     --- @class agentic.UserConfig.Sessions
-    --- @field picker? "quickfix"|"fzf-lua"|"select" Session picker backend.
-    --- "quickfix" (default) — quickfix window with delete/undo/scope toggle keymaps.
-    --- "fzf-lua" — fzf-lua with preview and scope toggle; falls back to quickfix if not installed.
+    --- @field picker? "auto"|"snacks"|"fzf-lua"|"quickfix"|"select" Session picker backend.
+    --- "auto" (default) — the first installed of snacks, fzf-lua, quickfix.
+    --- "snacks" — snacks.picker with preview, delete and scope toggle; falls back to quickfix if not installed.
+    --- "fzf-lua" — fzf-lua with preview, delete and scope toggle; falls back to quickfix if not installed.
+    --- "quickfix" — quickfix window with delete/restore/scope toggle keymaps.
     --- "select" — delegates to vim.ui.select (works with dressing.nvim, etc; no scope toggle or delete).
-    --- @field confirm_delete? boolean Prompt for confirmation before /delete (default: true)
+    --- @field trash_size? integer The maximum number of deleted sessions the trash keeps, at least 1. A delete past it removes the oldest for good (default: 100)
     --- @field cd_on_load? boolean Change nvim's working directory to the session's recorded cwd on resume (default: true). Applies to every resume: the picker, `:Agentic resume` and `load_acp_session`.
     sessions = {
-        picker = "quickfix",
-        confirm_delete = true,
+        picker = "auto",
+        trash_size = 100,
         cd_on_load = true,
     },
 }

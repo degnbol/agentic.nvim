@@ -276,17 +276,27 @@ All options with defaults are in `lua/agentic/config_default.lua`.
 `sessions` table
     The sessions are pi's: pi saves each one in its session folder
     (`~/.pi/agent/sessions/`), and the picker lists them.
-    `picker`            `"quickfix"` | `"fzf-lua"` | `"select"`
-                        (default: `"quickfix"`)
-        Session picker backend. `"quickfix"` offers delete, undo and a
-        scope toggle; a delete refuses a session that a chat holds, which
-        `/delete` in that chat deletes; `"fzf-lua"` adds a preview (the session's model,
+    `picker`            `"auto"` | `"snacks"` | `"fzf-lua"` | `"quickfix"`
+                        | `"select"` (default: `"auto"`)
+        Session picker backend. `"auto"` takes the first installed of
+        snacks.nvim, fzf-lua and the quickfix picker. `"snacks"` and
+        `"fzf-lua"` match fuzzily and show a preview (the session's model,
         prompt and tool call counts, first and last prompt, and the plans
-        and files it edited) and falls back to
-        quickfix when not installed; `"select"` delegates to
-        |vim.ui.select()| and offers neither scope toggle nor delete.
-    `confirm_delete`    boolean (default: true)
-        Prompt before `/delete`.
+        and files it edited); keys: <CR> resume, <C-x> delete, <C-g>
+        toggle the scope. When not installed, they warn and fall back to
+        the quickfix picker. `"quickfix"` lists the sessions in the
+        quickfix window; keys: <CR> resume (as for any quickfix entry, the
+        picker stays open), `dd`, `D` and visual `d` delete, `u` restore
+        the newest deleted session, <Tab> toggle the scope. `"select"`
+        delegates to |vim.ui.select()| and offers neither scope toggle nor
+        delete.
+        A delete moves the session file to the trash at once, from where
+        |:Agentic-recover| restores it. It refuses a session that a chat
+        holds, which `/delete` in that chat deletes.
+    `trash_size`        integer (default: 100)
+        The maximum number of deleted sessions the trash
+        (`stdpath("state")/agentic/trash/`) keeps, at least 1. A delete past
+        it removes the oldest for good.
     `cd_on_load`        boolean (default: true)
         Change nvim's working directory to the session's recorded cwd on
         resume. Applies to every resume: the picker, |:Agentic-resume| and
@@ -470,6 +480,11 @@ agentic.resolve_session({query}, {callback})
 agentic.resume_session({query}, {mods})
     Resume a saved session, as |:Agentic-resume| does. {query} and {mods}
     are optional.
+
+                                                   *agentic.recover_session()*
+agentic.recover_session({query})
+    Restore a deleted session, as |:Agentic-recover| does. {query} is
+    optional.
 
                                                  *agentic.send_operatorfunc()*
 agentic.send_operatorfunc({type})
@@ -674,6 +689,8 @@ Global `<Plug>` mappings for binding from any buffer:
     `<Plug>(agentic-add-buffer-diagnostics)`   n      Add buffer diagnostics
     `<Plug>(agentic-new-session)`              n      New session
     `<Plug>(agentic-resume-session)`           n      Resume a saved session
+    `<Plug>(agentic-recover-session)`          n      Restore the newest
+                                                      deleted session
 
 ==============================================================================
 7. COMMANDS                                                 *agentic-commands*
@@ -689,9 +706,8 @@ advertises them, and appear in slash-command completion.
     `/clear [name]`    Alias of `/new`.
     `/rename {name}`   Rename the session. The name becomes pi's session
                        name and the chat's title.
-    `/delete`          Delete the current session from disk and clear the
-                       UI. Prompts first while
-                       `sessions.confirm_delete` is on.
+    `/delete`          Move the current session's file to the trash
+                       (|:Agentic-recover| restores it) and clear the UI.
     `/context`         Token-usage readout for the session.
     `/compact [instructions]`
                        Compact the conversation: a summary takes the place
@@ -765,8 +781,18 @@ notification. `[[` and `]]` stop on notices as well as prompts
     sessions, so its scope can be toggled. The picker does not list the
     chats of child agents (|agentic-child-agents|); {query} matches them.
     Takes |:command-modifiers|:
-    `:tab Agentic resume` shows the resumed chat in a new tabpage.
+    `:tab Agentic resume` shows the resumed chat in a new tabpage. The
+    quickfix picker does not take them: its <CR> opens the chat as for any
+    quickfix entry.
     `sessions.cd_on_load` governs the working directory.
+
+                                                            *:Agentic-recover*
+:Agentic recover [{id}]
+    Restore a session that `/delete` or a picker deleted: move its file
+    back from the trash. Without {id}, the newest deleted session; with
+    {id}, the newest whose pi session id starts with {id}. <Tab> completes
+    the ids in the trash. Refuses when a file is at the session's path.
+    See `sessions.trash_size`.
 
 ==============================================================================
 8. PERMISSIONS                                           *agentic-permissions*
@@ -1376,7 +1402,8 @@ User AgenticBudgetChanged
 
 SNACKS.NVIM                                      *agentic-integrations-snacks*
 
-A snacks picker can open its choice in the chat's window.
+A snacks picker can open its choice in the chat's window. The session
+picker has a snacks backend (`sessions.picker`).
 
 WARNING: after a snacks picker previews the chat, the next window that
 shows it gets the global 'signcolumn' and 'winhighlight'. To limit that

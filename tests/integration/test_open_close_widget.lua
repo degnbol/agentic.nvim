@@ -198,46 +198,15 @@ end
             stub_saved({ meta("sid-a", "First"), meta("sid-b", "Second") })
         end)
 
-        it("<CR> from the input shows the pick in the home window", function()
-            open()
-            local chat_win = child.api.nvim_get_current_win()
-            child.type_keys("i", "<Esc>")
-            child.flush()
-            assert.equal("AgenticInput", child.lua_get("vim.bo.filetype"))
-
-            child.cmd("Agentic resume")
-            child.flush()
-            assert.are_not.equal(0, qf_win())
-            child.type_keys("<CR>")
-            child.flush()
-
-            assert.equal("sid-a", child.lua_get("_G.loaded"))
-            assert.equal(0, qf_win())
-            local shown = child.api.nvim_win_get_buf(chat_win)
-            assert.are_not.equal(
-                child.lua_get("_G.s.id"),
-                child.lua_get(
-                    string.format(
-                        [[require("agentic.session_registry").owner_of_buf(%d).id]],
-                        shown
-                    )
-                )
-            )
-        end)
-
-        for _, used in ipairs({ false, true }) do
+        -- The chat windows fix their buffer: the quickfix <CR> splits.
+        for _, from in ipairs({ "input", "chat" }) do
             it(
-                "a pick from "
-                    .. (used and "a used" or "an unused")
-                    .. " chat "
-                    .. (used and "keeps" or "ends")
-                    .. " its session",
+                "<CR> from the " .. from .. " loads the pick beside it",
                 function()
                     open()
-                    if used then
-                        child.lua([[
-_G.s.message_writer:write_user_prompt("hi", nil, nil, { text = "hi" })
-]])
+                    if from == "input" then
+                        child.type_keys("i", "<Esc>")
+                        child.flush()
                     end
 
                     child.cmd("Agentic resume")
@@ -245,34 +214,17 @@ _G.s.message_writer:write_user_prompt("hi", nil, nil, { text = "hi" })
                     child.type_keys("<CR>")
                     child.flush()
 
-                    assert.equal(used and 2 or 1, live_sessions())
-                    assert.equal(not used, child.lua_get("_G.s.destroyed"))
+                    assert.equal("sid-a", child.lua_get("_G.loaded"))
+                    assert.are_not.equal(0, qf_win())
+                    assert.equal(2, live_sessions())
+                    assert.is_false(child.lua_get("_G.s.destroyed"))
+                    assert.equal(
+                        "AgenticChat",
+                        child.lua_get("vim.bo.filetype")
+                    )
                 end
             )
         end
-
-        it(
-            ":tab Agentic resume then <CR> shows the pick in a new tabpage",
-            function()
-                open()
-                child.lua([[
-_G.s.message_writer:write_user_prompt("hi", nil, nil, { text = "hi" })
-]])
-                local first_tab = child.api.nvim_get_current_tabpage()
-
-                child.cmd("tab Agentic resume")
-                child.flush()
-                child.type_keys("<CR>")
-                child.flush()
-
-                assert.are_not.equal(
-                    first_tab,
-                    child.api.nvim_get_current_tabpage()
-                )
-                assert.same({ "AgenticChat" }, get_tabpage_filetypes(0))
-                assert.same({ "AgenticChat" }, get_tabpage_filetypes(first_tab))
-            end
-        )
 
         it("{query} with two id matches opens the picker on them", function()
             stub_saved({

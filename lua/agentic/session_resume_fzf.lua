@@ -1,20 +1,13 @@
-local Logger = require("agentic.utils.logger")
-local PiSessions = require("agentic.pi.pi_sessions")
 local SessionResume = require("agentic.session_resume")
 
 --- @class agentic.SessionResumeFzf
 local M = {}
 
---- @class agentic.SessionResumeFzf.Opts
---- @field scope agentic.SessionResume.Scope
---- @field mods? vim.api.keyset.cmd_mods
---- @field marked_id? string
-
 --- Show the fzf-lua session picker with preview and scope toggle.
 --- @param items agentic.SessionResume.PickerItem[]
 --- @param on_select fun(item: agentic.SessionResume.PickerItem)
---- @param opts agentic.SessionResumeFzf.Opts
---- @return boolean success
+--- @param opts agentic.SessionResume.BackendOpts
+--- @return boolean shown False when fzf-lua is not installed
 function M.show(items, on_select, opts)
     local fzf_ok, fzf = pcall(require, "fzf-lua")
     if not fzf_ok then
@@ -62,8 +55,7 @@ function M.show(items, on_select, opts)
         end
 
         if not preview_cache[item.id] then
-            preview_cache[item.id] =
-                table.concat(PiSessions.show(item.cwd, item.id), "\n")
+            preview_cache[item.id] = SessionResume.preview(item)
         end
         return preview_cache[item.id]
     end, {}, "{}") --[[@as string]]
@@ -104,29 +96,16 @@ function M.show(items, on_select, opts)
                     if not item then
                         return
                     end
-                    if SessionResume.is_open(item.id) then
-                        Logger.notify(
-                            SessionResume.OPEN_DELETE_ERROR,
-                            vim.log.levels.ERROR
-                        )
+                    if not SessionResume.delete_each({ item })[item.id] then
                         return
                     end
-                    local ok, err = os.remove(item.path)
-                    if ok then
-                        for i, it in ipairs(items) do
-                            if it.id == item.id then
-                                table.remove(items, i)
-                                break
-                            end
+                    for i, it in ipairs(items) do
+                        if it.id == item.id then
+                            table.remove(items, i)
+                            break
                         end
-                        preview_cache[item.id] = nil
-                        Logger.notify("Deleted session", vim.log.levels.INFO)
-                    else
-                        Logger.notify(
-                            "Failed to delete: " .. (err or "unknown"),
-                            vim.log.levels.WARN
-                        )
                     end
+                    preview_cache[item.id] = nil
                 end,
                 reload = true,
                 noclose = true,
