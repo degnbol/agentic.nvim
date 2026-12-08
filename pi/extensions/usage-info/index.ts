@@ -27,8 +27,8 @@ export default function (pi: ExtensionAPI) {
     label: "Usage info",
     description:
       "Report the available models (context window, max output, thinking, price), this session's context use, " +
-      "and the last-seen usage limits: the Anthropic plan's 5h and 7d windows (account) and the LiteLLM key's spend and rate limits. " +
-      "Each section names its scope; limits give when and in which session they were seen.",
+      "and the last-seen usage limits: the Anthropic plan's 5h and 7d windows (account) and the LiteLLM key's spend and the user and team rate limits. " +
+      "Each limit names its scope and when and in which session it was seen.",
     promptSnippet: "Available models, this session's context use, and usage limits",
     parameters: Type.Object({
       sections: Type.Optional(Type.Array(Type.Enum([...SECTIONS]), { uniqueItems: true, description: "The sections to return. Default: all." })),

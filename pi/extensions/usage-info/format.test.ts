@@ -9,16 +9,16 @@ const opus = model("anthropic", "opus");
 const local = model("litellm", "local");
 
 describe("formatModels", () => {
-  test("marks the current model and lists limits and prices", () => {
+  test("one row per model, with the current mark", () => {
     const text = formatModels([opus, local], opus, []);
-    assert.match(text, /^anthropic\/opus \(current\): context 200,000 tokens, max output 64,000 tokens, thinking: yes, \$3 \/ \$15 per Mtok input \/ output$/m);
-    assert.match(text, /^litellm\/local: /m);
+    assert.match(text, /^## Models\n\| Model \| Context \| Max output \| Thinking \| \$\/Mtok in \/ out \| Mark \|$/m);
+    assert.match(text, /^\| anthropic\/opus \| 200,000 \| 64,000 \| yes \| 3 \/ 15 \| current \|$/m);
+    assert.match(text, /^\| litellm\/local \| .* \|  \|$/m);
     assert.doesNotMatch(text, /scope/);
   });
   test("marks models outside a non-empty scope", () => {
     const text = formatModels([opus, local], undefined, [opus]);
-    assert.match(text, /^litellm\/local \(not in this session's model scope\):/m);
-    assert.match(text, /^anthropic\/opus:/m);
+    assert.match(text, /^\| litellm\/local \| .* \| not in this session's model scope \|$/m);
   });
 });
 
@@ -36,37 +36,38 @@ describe("formatLimits", () => {
     sessionId,
     values: { status: "allowed", overageInUse: false, windows: { "5h": { utilization: 0.42, resetsAtMs } } },
   });
+  /** Returns the table row whose first two cells are `limit` and `scope`. */
+  const row = (text: string, limit: string, scope: string) => text.split("\n").find((line) => line.startsWith(`| ${limit} | ${scope} |`));
 
   test("no entry", () => {
     const text = formatLimits(undefined, undefined, "a", nowMs);
-    for (const heading of ["Anthropic plan, 5h window (account)", "Anthropic plan, 7d window (account)", "LiteLLM"]) assert.ok(text.includes(`## ${heading}`), heading);
-    assert.equal(text.match(/No data yet\./g)?.length, 4);
+    assert.match(text, /^## Limits$/m);
+    assert.match(row(text, "Plan", "Anthropic account") ?? "", /no data yet/);
+    assert.match(row(text, "LiteLLM", "LiteLLM") ?? "", /no data yet/);
   });
   test("this session", () => {
     const text = formatLimits(anthropic("a", nowMs + 3_600_000), undefined, "a", nowMs);
-    assert.match(text, /this session/);
-    assert.match(text, /Utilization: 42%/);
+    assert.match(row(text, "5h window", "Anthropic account") ?? "", /\| 42% \| .*\(in 1h00m\) \| .*\(1m00s ago\), this session \|$/);
   });
   test("another session", () => {
     const text = formatLimits(anthropic("b", nowMs + 3_600_000), undefined, "a", nowMs);
-    assert.match(text, /another session \(b\)/);
+    assert.match(row(text, "Plan status", "Anthropic account") ?? "", /another session \(b\)/);
   });
   test("a window that reset since it was seen", () => {
     const text = formatLimits(anthropic("a", nowMs - 1000), undefined, "a", nowMs);
-    assert.match(text, /42% when seen; it reset at .*, so it is unknown now/);
+    assert.match(row(text, "5h window", "Anthropic account") ?? "", /\| 42% when seen, unknown now \| .*ago\) \|/);
   });
   test("a window the headers did not give, and unknown fields", () => {
     const text = formatLimits(anthropic("a", nowMs + 1000), undefined, "a", nowMs);
-    const week = text.slice(text.indexOf("## Anthropic plan, 7d window"));
-    assert.match(week, /Utilization: unknown/);
-    assert.match(text, /Extra Usage: status unknown/);
+    assert.match(row(text, "7d window", "Anthropic account") ?? "", /\| unknown \| unknown \|/);
+    assert.match(row(text, "Extra Usage", "Anthropic account") ?? "", /\| unknown; not used by that response \|/);
   });
-  test("LiteLLM rate limits are labelled key or upstream provider", () => {
-    const litellm = { seenAtMs: nowMs, sessionId: "a", values: { spend: 1.5, requests: { limit: 100, remaining: 99, resetAfterMs: 60_000 } } };
+  test("LiteLLM rows per scope", () => {
+    const litellm = { seenAtMs: nowMs, sessionId: "a", values: { spend: 1.5, user: { requests: { limit: 7500, remaining: 7498 } } } };
     const text = formatLimits(undefined, litellm, "a", nowMs);
-    assert.match(text, /Key spend: \$1\.5/);
-    assert.match(text, /Key max budget: unknown/);
-    assert.match(text, /Requests \(key or upstream provider\): 99 of 100 remaining/);
-    assert.match(text, /Tokens \(key or upstream provider\): unknown/);
+    assert.match(row(text, "Spend", "LiteLLM key") ?? "", /\$1\.5, can miss the latest requests/);
+    assert.match(row(text, "Requests", "LiteLLM user") ?? "", /\| 7,498 of 7,500 remaining \| unknown \|/);
+    assert.match(row(text, "Tokens", "LiteLLM user") ?? "", /\| unknown \| unknown \|/);
+    assert.match(row(text, "Requests", "LiteLLM team") ?? "", /\| unknown \|/);
   });
 });

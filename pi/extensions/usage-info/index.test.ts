@@ -58,7 +58,7 @@ test("the tool returns only the requested sections", async () => {
   const { call } = load("anthropic");
   const context = await call({ sections: ["context"] });
   assert.match(context, /## Context \(this session\)/);
-  assert.doesNotMatch(context, /## Models|## Anthropic|## LiteLLM/);
+  assert.doesNotMatch(context, /## Models|## Limits/);
   const all = await call({});
-  for (const heading of ["## Models", "## Context", "## Anthropic plan, 5h window", "## LiteLLM"]) assert.ok(all.includes(heading), heading);
+  for (const heading of ["## Models", "## Context", "## Limits"]) assert.ok(all.includes(heading), heading);
 });
