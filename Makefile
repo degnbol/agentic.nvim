@@ -66,7 +66,9 @@ format-file:
 # Dependencies of the pi extensions, with their dev tools (tsc, esbuild, Biome).
 # --ignore-scripts skips all install scripts: those of the tree-sitter grammar
 # packages build native bindings, and only their .wasm is used.
+# npm ci empties node_modules, and through a symlink it empties the target.
 pi/node_modules: pi/package.json pi/package-lock.json
+	@test ! -L $@ || { echo "$@ is a symlink; npm ci would empty its target. Give this checkout its own node_modules." >&2; exit 1; }
 	cd pi && npm ci --ignore-scripts && touch node_modules
 
 # Install the runtime dependencies of the extensions in pi/extensions/: the npm
