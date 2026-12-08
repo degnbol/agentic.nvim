@@ -47,7 +47,8 @@ local builtins = {
 
 --- Replace all commands with new list.
 --- Validates each command has required fields, skips invalid commands and commands with spaces.
---- Adds the builtins the provider does not supply.
+--- Adds the builtins the provider does not supply, then fires the
+--- `AgenticSlashCommandsChanged` User autocmd.
 --- @param bufnr integer
 --- @param available_commands agentic.AvailableCommand[]
 function SlashCommands.setCommands(bufnr, available_commands)
@@ -80,6 +81,10 @@ function SlashCommands.setCommands(bufnr, available_commands)
 
     -- must be set at the end, as it gets serialized and loses the reference
     States.setSlashCommands(bufnr, commands)
+    vim.api.nvim_exec_autocmds("User", {
+        pattern = "AgenticSlashCommandsChanged",
+        data = { buf = bufnr },
+    })
 end
 
 return SlashCommands

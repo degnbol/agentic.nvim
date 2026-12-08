@@ -31,6 +31,30 @@ describe("agentic.SlashCommands", function()
     end
 
     describe("setCommands", function()
+        it("fires AgenticSlashCommandsChanged with the buffer", function()
+            --- @type integer[]
+            local bufs = {}
+            local id = vim.api.nvim_create_autocmd("User", {
+                pattern = "AgenticSlashCommandsChanged",
+                callback = function(ev)
+                    -- Fired after the store, so listeners read the new list.
+                    assert.equal(
+                        "plan",
+                        States.getSlashCommands(ev.data.buf)[1].word
+                    )
+                    table.insert(bufs, ev.data.buf)
+                end,
+            })
+
+            SlashCommands.setCommands(
+                bufnr,
+                { { name = "plan", description = "Create a plan" } }
+            )
+            vim.api.nvim_del_autocmd(id)
+
+            assert.same({ bufnr }, bufs)
+        end)
+
         it("sets commands from ACP provider and adds builtins", function()
             --- @type agentic.AvailableCommand[]
             local commands_mock = {
