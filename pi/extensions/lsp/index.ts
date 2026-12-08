@@ -17,7 +17,7 @@ import { type TextMatch, textMatches, wordAt } from "./matches.ts";
 import { Pass, type Served } from "./pass.ts";
 import { incomingCalls, type Operation, references, toRequest, type UseOperation } from "./requests.ts";
 import { groupByDefinition, isDocument, lastQualifierPart, locationKey, type MatchedSymbol, matchesQualifier, namesLanguage, splitSymbol } from "./resolve.ts";
-import { parseServers, type ServerConfig, serverFor } from "./servers.ts";
+import { parseServers, type ServerConfig, serverFor, serverRoot } from "./servers.ts";
 
 const START_MS = 30_000;
 const STOP_MS = 5_000;
@@ -44,12 +44,17 @@ async function lineOf(file: string, line: number): Promise<string> {
   return (await readFile(file, "utf8")).split("\n")[line] ?? "";
 }
 
-/** Returns, per language server, the first file of the text matches that the server handles. */
-function firstFilePerServer(servers: ServerConfig[], matches: TextMatch[]): string[] {
+/**
+ * Returns, per language server and root, the first file of the text matches
+ * that the server handles under that root (`serverRoot`).
+ */
+function firstFilePerRoot(servers: ServerConfig[], matches: TextMatch[], cwd: string): string[] {
   const files = new Map<string, string>();
   for (const { file } of matches) {
-    const server = serverFor(servers, file)?.server.name;
-    if (server !== undefined && !files.has(server)) files.set(server, file);
+    const server = serverFor(servers, file)?.server;
+    if (server === undefined) continue;
+    const key = JSON.stringify([server.name, serverRoot(server, file, cwd)]);
+    if (!files.has(key)) files.set(key, file);
   }
   return [...files.values()];
 }
@@ -194,17 +199,23 @@ export default function (pi: ExtensionAPI) {
   const clients = new Map<string, Promise<LspClient>>();
 
   /**
-   * Returns the running client of `server`, started in `root` on first use.
-   * A later call reuses that client, whatever its `root`. A client that
-   * fails to start or exits is forgotten.
+   * Returns the running client of `server` for `file`: one client per root
+   * (`serverRoot`), started on first use. A client that fails to start or
+   * exits is forgotten.
+   *
+   * @param server The server of `file`.
+   * @param file A canonical absolute path.
+   * @param cwd The canonical cwd of the session.
    */
-  function client(server: ServerConfig, root: string): Promise<LspClient> {
-    const running = clients.get(server.name);
+  function client(server: ServerConfig, file: string, cwd: string): Promise<LspClient> {
+    const root = serverRoot(server, file, cwd);
+    const key = JSON.stringify([server.name, root]);
+    const running = clients.get(key);
     if (running) return running;
     const started = LspClient.start(server, root, START_MS);
-    const forget = () => clients.get(server.name) === started && clients.delete(server.name);
+    const forget = () => clients.get(key) === started && clients.delete(key);
     started.then((lsp) => lsp.exited.then(forget), forget);
-    clients.set(server.name, started);
+    clients.set(key, started);
     return started;
   }
 
@@ -249,11 +260,11 @@ export default function (pi: ExtensionAPI) {
         throw new Error(`${operation} needs symbol, or line and character.`);
       }
       const noServer = (file: string) => new Error(`No language server for ${extname(file) || basename(file)} files.`);
-      const pass = new Pass(servers, (server) => client(server, cwd), signal);
+      const pass = new Pass(servers, (server, file) => client(server, file, cwd), signal);
       let target: string | undefined;
       try {
         if (operation === "documentSymbol" || operation === "workspaceSymbol") {
-          const files = isFile ? [path] : firstFilePerServer(servers, await textMatches(splitSymbol(symbol!).name, [path], signal));
+          const files = isFile ? [path] : firstFilePerRoot(servers, await textMatches(splitSymbol(symbol!).name, [path], signal), cwd);
           if (files.length === 0) throw new Error(`No file in ${displayPath(path, cwd) || "."} that a server handles has a text match of "${splitSymbol(symbol!).name}", so no server was asked. Give path as a file of the language.`);
           const texts = [];
           for (const file of files) {

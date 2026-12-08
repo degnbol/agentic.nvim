@@ -88,6 +88,17 @@ test("LspClient.open opens a file once, and again after close", async () => {
   }
 });
 
+test("LspClient with no root answers about the files it has open", async () => {
+  const client = await LspClient.start(basedpyright, undefined, 30_000);
+  try {
+    await client.open(fileA, "python");
+    await client.open(fileB, "python");
+    assert.equal(target(await client.request(DefinitionRequest.type, callSite))[0], pathToFileURL(fileA).href);
+  } finally {
+    await client.stop(5_000);
+  }
+});
+
 test("LspClient.start rejects for a command that does not exist", async () => {
   await assert.rejects(LspClient.start({ ...basedpyright, command: join(tmp, "missing") }, tmp, 5_000), /ENOENT/);
 });

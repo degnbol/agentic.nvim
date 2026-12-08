@@ -8,7 +8,12 @@ import { stubPi } from "../../test/stub-pi.ts";
 import lsp from "./index.ts";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "lsp-index-")));
-after(() => rmSync(tmp, { recursive: true }));
+/** A Lua library outside `tmp`, which only the project `nested/` adds to its workspace. */
+const library = realpathSync(mkdtempSync(join(tmpdir(), "lsp-library-")));
+after(() => {
+  rmSync(tmp, { recursive: true });
+  rmSync(library, { recursive: true });
+});
 process.env.XDG_CONFIG_HOME = join(tmp, "config");
 const serversJson = join(tmp, "config/lsp/servers.json");
 
@@ -20,7 +25,11 @@ function writeFiles(dir: string, files: Record<string, string>) {
   }
 }
 
+writeFiles(library, { "libmod.lua": "function LibThing.go() end\n" });
 writeFiles(tmp, {
+  ".luarc.json": "{}",
+  "nested/.luarc.json": JSON.stringify({ "workspace.library": [library] }),
+  "nested/use.lua": "LibThing.go()\n",
   "a.rs": "",
   "session.lua": `local SessionManager = {}
 SessionManager.__index = SessionManager
@@ -52,6 +61,7 @@ return title
   "script.py": "_own_title = 1\n",
   // Two methods named m, named in a document that no server is asked about.
   "two/README.md": "Call `A:m`.\n",
+  "two/.luarc.json": "{}",
   "two/plain.lua": `local A = {}
 local B = {}
 
@@ -69,6 +79,7 @@ A:m()
 return { A, B, call }
 `,
   // A union-typed call resolves to both methods named m.
+  "union/.luarc.json": "{}",
   "union/union.lua": `---@class A
 local A = {}
 ---@class B
@@ -169,7 +180,7 @@ test("with lua_ls", { skip: !luaLs && "lua-language-server is not installed" }, 
   writeFileSync(
     serversJson,
     JSON.stringify({
-      lua_ls: { command: luaLs, extensionToLanguage: { ".lua": "lua" } },
+      lua_ls: { command: luaLs, extensionToLanguage: { ".lua": "lua" }, rootMarkers: [[".luarc.json"], ".git"] },
       vimls: { command: missing, extensionToLanguage: { ".vim": "vim" } },
       marksman: { command: missing, extensionToLanguage: { ".md": "markdown" } },
       basedpyright: { command: pyright || missing, args: ["--stdio"], extensionToLanguage: { ".py": "python" } },
@@ -235,6 +246,10 @@ test("with lua_ls", { skip: !luaLs && "lua-language-server is not installed" }, 
     const file = lines[21].match(/^\[and 5 more\. All: (\S+)\]$/)?.[1];
     assert.ok(file, lines[21]);
     assert.equal(readFileSync(file, "utf8").split("\n").length, 25);
+  });
+
+  await t.test("a file in a nested project gets a server rooted at that project, with its configuration", async () => {
+    assert.equal(await output({ operation: "goToDefinition", symbol: "LibThing.go", path: "nested/use.lua" }), `${join(library, "libmod.lua")}:1:19`);
   });
 
   await t.test("goToDefinition by symbol gives the definitions that resolution found", async () => {

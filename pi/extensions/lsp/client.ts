@@ -102,7 +102,9 @@ export class LspClient {
    * Starts a server and initializes it.
    *
    * @param server The server to run.
-   * @param root The canonical root directory: the cwd of the process and the one workspace folder.
+   * @param root The canonical root directory: the cwd of the process and the
+   *        one workspace folder. Undefined: no workspace folder, as Neovim's
+   *        single-file mode, and the process runs in the cwd of pi.
    * @param timeoutMs The time the server has to reply to `initialize`.
    *
    * @returns The initialized client.
@@ -110,7 +112,7 @@ export class LspClient {
    * @throws When the process cannot spawn. When it exits, replies with an error
    *         or does not reply to `initialize` in time: then the process is killed.
    */
-  static async start(server: ServerConfig, root: string, timeoutMs: number): Promise<LspClient> {
+  static async start(server: ServerConfig, root: string | undefined, timeoutMs: number): Promise<LspClient> {
     const process_ = spawn(server.command, server.args, { cwd: root, env: { ...process.env, ...server.env } });
     await new Promise((resolve, reject) => {
       process_.once("spawn", resolve);
@@ -122,14 +124,14 @@ export class LspClient {
     connection.onRequest(RegistrationRequest.type, () => {});
     connection.onRequest(UnregistrationRequest.type, () => {});
     connection.onRequest(WorkDoneProgressCreateRequest.type, () => {});
-    const workspaceFolders = [{ uri: pathToFileURL(root).href, name: basename(root) }];
+    const workspaceFolders = root === undefined ? null : [{ uri: pathToFileURL(root).href, name: basename(root) }];
     connection.onRequest(WorkspaceFoldersRequest.type, () => workspaceFolders);
     connection.listen();
     const client = new LspClient(server.name, process_, connection);
 
     const initialize = connection.sendRequest(InitializeRequest.type, {
       processId: process.pid,
-      rootUri: workspaceFolders[0].uri,
+      rootUri: workspaceFolders?.[0].uri ?? null,
       workspaceFolders,
       initializationOptions: server.initializationOptions,
       capabilities: {

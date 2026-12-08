@@ -19,15 +19,15 @@ export class Pass {
   private readonly files = new Map<string, Promise<Served | undefined>>();
   private readonly opened: [LspClient, string][] = [];
   private readonly servers: ServerConfig[];
-  private readonly client: (server: ServerConfig) => Promise<LspClient>;
+  private readonly client: (server: ServerConfig, file: string) => Promise<LspClient>;
   private readonly signal: AbortSignal | undefined;
 
   /**
    * @param servers The server configurations.
-   * @param client Returns the client of a server, and starts the server where needed.
+   * @param client Returns the client of a server for a canonical file, and starts the server where needed.
    * @param signal Aborts the requests.
    */
-  constructor(servers: ServerConfig[], client: (server: ServerConfig) => Promise<LspClient>, signal: AbortSignal | undefined) {
+  constructor(servers: ServerConfig[], client: (server: ServerConfig, file: string) => Promise<LspClient>, signal: AbortSignal | undefined) {
     this.servers = servers;
     this.client = client;
     this.signal = signal;
@@ -53,7 +53,7 @@ export class Pass {
   private async open(file: string): Promise<Served | undefined> {
     const match = serverFor(this.servers, file);
     if (match === undefined) return undefined;
-    const lsp = await this.client(match.server);
+    const lsp = await this.client(match.server, file);
     this.signal?.throwIfAborted();
     let synced = this.synced.get(lsp);
     if (synced === undefined) {
