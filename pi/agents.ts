@@ -152,7 +152,7 @@ export default function (pi: ExtensionAPI) {
       model: Type.Optional(
         Type.String({
           minLength: 1,
-          description: "The new agent's model: `provider/id`, an id, or a pattern that matches one.",
+          description: "The new agent's model: `provider/id`, an id, or a pattern that matches one. usage_info lists the available models.",
         }),
       ),
       thinking: Type.Optional(Type.Enum([...THINKING_LEVELS], { description: "The new agent's thinking level." })),

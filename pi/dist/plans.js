@@ -13755,6 +13755,9 @@ async function repoName(main) {
   const name2 = url?.split(/[/:]/).filter(Boolean).pop()?.replace(/\.git$/, "");
   return name2 || basename(main);
 }
+function xdgStateHome() {
+  return process.env.XDG_STATE_HOME || join(homedir(), ".local/state");
+}
 
 // ../pi/plans/check.ts
 import { resolve as resolve2 } from "node:path";
@@ -17896,7 +17899,7 @@ async function writeAtomic(file, text4) {
 // ../pi/plans/repos.ts
 var REPO_PATH = /^([^\s:/~][^\s:/]*):(.+)$/;
 function stateDir() {
-  return join2(process.env.XDG_STATE_HOME || join2(homedir2(), ".local/state"), "agents");
+  return join2(xdgStateHome(), "agents");
 }
 function registryFile() {
   return join2(stateDir(), "repos.yaml");

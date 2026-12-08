@@ -174,3 +174,8 @@ export async function repoName(main: string): Promise<string> {
   const name = url?.split(/[/:]/).filter(Boolean).pop()?.replace(/\.git$/, "");
   return name || basename(main);
 }
+
+/** Returns the XDG state directory: `$XDG_STATE_HOME`, else `~/.local/state`. */
+export function xdgStateHome(): string {
+  return process.env.XDG_STATE_HOME || join(homedir(), ".local/state");
+}

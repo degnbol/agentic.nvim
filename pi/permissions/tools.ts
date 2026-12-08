@@ -35,6 +35,7 @@ const PATH_TOOLS: Record<string, { kind: ToolKind; optional: boolean }> = {
 const BUNDLED_TOOLS: Record<string, ToolKind> = {
   plan_query: "read",
   plan_edit: "plan",
+  usage_info: "read",
 };
 
 /**

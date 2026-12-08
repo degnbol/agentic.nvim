@@ -2,8 +2,8 @@
 // are synchronous, so a caller can read the block without await.
 import { readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { xdgStateHome } from "../../lib/paths.ts";
 import { writeAtomic } from "../../lib/write-atomic.ts";
 
 /** A block of model requests. */
@@ -16,7 +16,7 @@ export type Block = {
 
 /** Returns the block file, `$XDG_STATE_HOME/pi/extra-usage.json`. */
 function blockFile(): string {
-  return join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "pi/extra-usage.json");
+  return join(xdgStateHome(), "pi/extra-usage.json");
 }
 
 /**

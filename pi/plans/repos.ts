@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { parse, stringify } from "yaml";
-import { canonical, expandHome, type FileIndex, fileIndex, gitRoots, isUnder, repoName, type Resolution, resolvePath } from "../lib/paths.ts";
+import { canonical, expandHome, xdgStateHome, type FileIndex, fileIndex, gitRoots, isUnder, repoName, type Resolution, resolvePath } from "../lib/paths.ts";
 import { writeAtomic } from "../lib/write-atomic.ts";
 
 /** Repo name to the root that the repo's stored paths resolve against. */
@@ -32,7 +32,7 @@ const REPO_PATH = /^([^\s:/~][^\s:/]*):(.+)$/;
 
 /** Returns the state directory of the plan stores, `$XDG_STATE_HOME/agents`. */
 export function stateDir(): string {
-  return join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "agents");
+  return join(xdgStateHome(), "agents");
 }
 
 /** Returns the registry file, `repos.yaml` in the state directory. */

@@ -17172,7 +17172,8 @@ var PATH_TOOLS = {
 };
 var BUNDLED_TOOLS = {
   plan_query: "read",
-  plan_edit: "plan"
+  plan_edit: "plan",
+  usage_info: "read"
 };
 function toolTarget(toolName, input, cwd, bundled = false) {
   if (bundled && Object.hasOwn(BUNDLED_TOOLS, toolName)) return { kind: BUNDLED_TOOLS[toolName], paths: [] };

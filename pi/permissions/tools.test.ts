@@ -18,7 +18,8 @@ test("toolTarget gives the kind and absolute paths of pi's tools", () => {
 test("toolTarget gives a bundled tool its kind only when it is bundled", () => {
   assert.deepEqual(toolTarget("plan_query", { op: "list" }, cwd, true), { kind: "read", paths: [] });
   assert.deepEqual(toolTarget("plan_edit", { op: "set" }, cwd, true), { kind: "plan", paths: [] });
-  for (const name of ["plan_query", "plan_edit"]) assert.deepEqual(toolTarget(name, {}, cwd), { kind: "other", paths: [] }, name);
+  assert.deepEqual(toolTarget("usage_info", {}, cwd, true), { kind: "read", paths: [] });
+  for (const name of ["plan_query", "plan_edit", "usage_info"]) assert.deepEqual(toolTarget(name, {}, cwd), { kind: "other", paths: [] }, name);
   assert.deepEqual(toolTarget("lsp", {}, cwd, true), { kind: "other", paths: [] });
 });
 
