@@ -53,7 +53,7 @@ function ChatBuffer.win_opts()
         foldminlines = 1,
         foldcolumn = "0",
         conceallevel = 2,
-        concealcursor = "n",
+        concealcursor = "nv",
         foldtext = 'v:lua.require("agentic.ui.folds").foldtext()',
         winhighlight = CHAT_WINHIGHLIGHT,
     }
