@@ -119,14 +119,19 @@ async function resolveSymbol(symbol: string, matches: TextMatch[], pass: Pass, c
   if (symbols.length === 0) throw new Error(`No server resolved the ${matches.length} text matches of "${name}" to a definition.`);
   let candidates = symbols;
   if (qualifier !== undefined) {
+    // A line is qualified when one of its definitions is: in `Foo.bar = function`, a server can give the value too.
     const qualified = await Promise.all(
       symbols.map(async ({ definitions }) => {
-        const checks = await Promise.all(
+        const lines = new Map<string, boolean>();
+        await Promise.all(
           definitions.map(async (location) => {
             const text = await lineOf(fileURLToPath(location.uri), location.range.start.line);
-            return matchesQualifier(qualifier, text, location.range.start.character) || (await pass.symbolAt(location))?.parentName === lastQualifierPart(qualifier);
+            const check = matchesQualifier(qualifier, text, location.range.start.character) || (await pass.symbolAt(location))?.parentName === lastQualifierPart(qualifier);
+            const line = `${location.uri}:${location.range.start.line}`;
+            lines.set(line, check || (lines.get(line) ?? false));
           }),
         );
+        const checks = [...lines.values()];
         return checks.every(Boolean) ? "all" : checks.some(Boolean) ? "some" : "none";
       }),
     );

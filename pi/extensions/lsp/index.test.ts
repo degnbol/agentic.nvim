@@ -30,6 +30,7 @@ writeFiles(tmp, {
   ".luarc.json": "{}",
   "nested/.luarc.json": JSON.stringify({ "workspace.library": [library] }),
   "nested/use.lua": "LibThing.go()\n",
+  "assign/assign.lua": "local Assigned = {}\nAssigned.go = function() end\nAssigned.go()\nreturn Assigned\n",
   "a.rs": "",
   "session.lua": `local SessionManager = {}
 SessionManager.__index = SessionManager
@@ -250,6 +251,10 @@ test("with lua_ls", { skip: !luaLs && "lua-language-server is not installed" }, 
 
   await t.test("a file in a nested project gets a server rooted at that project, with its configuration", async () => {
     assert.equal(await output({ operation: "goToDefinition", symbol: "LibThing.go", path: "nested/use.lua" }), `${join(library, "libmod.lua")}:1:19`);
+  });
+
+  await t.test("a qualified name resolves where its server also gives the assigned value on the definition's line", async () => {
+    assert.equal(await output({ operation: "goToDefinition", symbol: "Assigned.go", path: "assign/assign.lua" }), "assign/assign.lua:2:10\nassign/assign.lua:2:15");
   });
 
   await t.test("goToDefinition by symbol gives the definitions that resolution found", async () => {
