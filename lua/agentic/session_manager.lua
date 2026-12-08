@@ -3426,8 +3426,9 @@ end
 
 --- Answer a request of this session's agent to operate on agents:
 --- - `spawn`: create a chat session on its own pi process, with this
----   session's cwd, model and thinking level, and send it the task as a
----   prompt from `agent`. Replies with its pi session id once sent.
+---   session's cwd, the op's model and thinking level or else this
+---   session's, and send it the task as a prompt from `agent`. Replies with
+---   its pi session id once sent.
 --- - `send`: give `text` as a message to the session whose pi id is `to`.
 ---   Replies `{}`.
 --- - `stop`: stop the run of a child agent of this session. Replies
@@ -3438,7 +3439,12 @@ end
 --- @param respond fun(reply: table|nil, err: string|nil)
 function SessionManager:_on_agent_request(op, respond)
     if op.op == "spawn" then
-        self:_spawn_agent(op.prompt --[[@as string]], respond)
+        self:_spawn_agent(
+            op.prompt --[[@as string]],
+            op.model,
+            op.thinking,
+            respond
+        )
         return
     end
     if op.op == "report" then
@@ -3478,16 +3484,20 @@ end
 --- Spawn an agent on `prompt`, see `_on_agent_request`. The child's pi gets
 --- the author command first, so the task's user entry is marked as an
 --- agent's (`PiAgents.AUTHOR_COMMAND`). A child agent whose task cannot be
---- sent is destroyed.
+--- sent is destroyed, as is one whose pi does not start, e.g. on a model
+--- name pi cannot resolve.
 --- @param prompt string
+--- @param model string|nil pi's `--model` value, or nil for this session's model
+--- @param thinking string|nil pi's `--thinking` value, or nil for this session's level
 --- @param respond fun(reply: table|nil, err: string|nil)
-function SessionManager:_spawn_agent(prompt, respond)
+function SessionManager:_spawn_agent(prompt, model, thinking, respond)
     --- @type agentic.SessionManager|nil
     local child
     child = SessionRegistry.create({
         cwd = self._cwd,
-        model = nonempty(self.config_options:current_model_id()),
-        thinking = nonempty(self.config_options:current_thought_level()),
+        model = model or nonempty(self.config_options:current_model_id()),
+        thinking = thinking
+            or nonempty(self.config_options:current_thought_level()),
         parent_id = self.id,
         parent_session_id = self.session_id,
         on_ready = function(err)

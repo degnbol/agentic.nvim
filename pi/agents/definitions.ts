@@ -1,10 +1,15 @@
 // Agent definitions: Markdown files in the Claude Code subagent format
 // (https://code.claude.com/docs/en/sub-agents), YAML frontmatter then the
-// agent's instructions. pi reads `name`, `description` and `skills`.
+// agent's instructions. pi reads `name`, `description`, `skills`, `model`
+// and `effort`.
 import { parseFrontmatter, type Skill, stripFrontmatter } from "@earendil-works/pi-coding-agent";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gitRoot } from "../lib/paths.ts";
+import type { ThinkingLevel } from "../lib/thinking.ts";
+
+/** The values of Claude Code's `effort` field, each also a pi thinking level. */
+const EFFORTS: readonly ThinkingLevel[] = ["low", "medium", "high", "xhigh", "max"];
 
 /** An agent definition file. */
 export type Definition = {
@@ -12,6 +17,10 @@ export type Definition = {
   description: string;
   /** The names of the skills that the agent starts with. */
   skills: string[];
+  /** The agent's model, as pi's `--model` takes it. Absent for none or `inherit`. */
+  model?: string;
+  /** The agent's thinking level, from `effort`. */
+  thinking?: ThinkingLevel;
   /** The instructions: the file without its frontmatter. */
   body: string;
   /** The absolute path of the file. */
@@ -76,13 +85,25 @@ export function loadDefinitions(dirs: string[]): { definitions: Map<string, Defi
  * @param text The file content.
  * @param path The absolute path of the file. Becomes `Definition.path`.
  *
- * @throws {Error} The frontmatter is not YAML, or lacks `name` or `description`.
+ * @throws {Error} The frontmatter is not YAML, lacks `name` or `description`, has
+ *                 a `model` that is not a string, or an `effort` that is not one
+ *                 of Claude Code's.
  */
 function parseDefinition(text: string, path: string): Definition {
-  const { frontmatter, body } = parseFrontmatter<{ name?: unknown; description?: unknown; skills?: unknown }>(text);
+  const { frontmatter, body } = parseFrontmatter<{
+    name?: unknown;
+    description?: unknown;
+    skills?: unknown;
+    model?: unknown;
+    effort?: unknown;
+  }>(text);
   if (typeof frontmatter.name !== "string") throw new Error("no name");
   if (typeof frontmatter.description !== "string") throw new Error("no description");
-  const skills = frontmatter.skills;
+  const { skills, model, effort } = frontmatter;
+  if (model !== undefined && typeof model !== "string") throw new Error(`invalid model ${String(model)}`);
+  if (effort !== undefined && !EFFORTS.includes(effort as ThinkingLevel)) {
+    throw new Error(`invalid effort ${String(effort)}`);
+  }
   return {
     name: frontmatter.name,
     description: frontmatter.description,
@@ -94,30 +115,28 @@ function parseDefinition(text: string, path: string): Definition {
             .map((skill) => skill.trim())
             .filter(Boolean)
         : [],
+    ...(typeof model === "string" && model !== "inherit" ? { model } : {}),
+    ...(effort !== undefined ? { thinking: effort as ThinkingLevel } : {}),
     body,
     path,
   };
 }
 
 /**
- * Returns the first prompt of an agent started from the definition named
- * `name` in `dirs`, as {@link spawnPrompt} builds it.
+ * Reads the definition named `name` from the files in `dirs`.
  *
  * @param dirs Absolute directories, lowest precedence first: a definition
  *             replaces an earlier one of the same name.
  * @param name The definition's name.
- * @param skills The available skills.
- * @param task The agent's task.
  *
  * @throws {Error} No definition is named `name`; the message also lists the files
- *                 that are not definitions. Or a skill of the definition is not in
- *                 `skills`.
+ *                 that are not definitions.
  */
-export function definitionPrompt(dirs: string[], name: string, skills: Skill[], task: string): string {
+export function findDefinition(dirs: string[], name: string): Definition {
   const { definitions, problems } = loadDefinitions(dirs);
   const definition = definitions.get(name);
   if (definition === undefined) throw new Error([`No agent definition named ${name}.`, ...problems].join("\n"));
-  return spawnPrompt(definition, skills, task);
+  return definition;
 }
 
 /**

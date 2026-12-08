@@ -21,6 +21,7 @@ local PiTransport = require("agentic.pi.pi_transport")
 --- @field _next_id integer
 --- @field _exited boolean
 --- @field _exit_waiters fun(code: integer|nil)[]
+--- @field _last_stderr? string The last stderr line, trimmed; pi writes a start failure there
 local PiProcess = {}
 PiProcess.__index = PiProcess
 
@@ -67,6 +68,7 @@ function PiProcess:_start(opts)
         end,
         on_stderr_line = function(line)
             Logger.debug("pi stderr: " .. line)
+            self._last_stderr = vim.trim(line)
         end,
     })
 
@@ -112,8 +114,9 @@ function PiProcess:_on_record(record, line, opts)
     end
 end
 
---- Fail the pending requests with `TRANSPORT_ERROR` and run the exit
---- waiters. Runs once per process.
+--- Fail the pending requests with `TRANSPORT_ERROR`, whose message ends
+--- with the last stderr line, and run the exit waiters. Runs once per
+--- process.
 function PiProcess:_on_exit()
     if self._exited then
         return
@@ -123,10 +126,12 @@ function PiProcess:_on_exit()
     self._transport:stop()
     local pending = self._pending
     self._pending = {}
+    local message = self._last_stderr and ("pi exited: " .. self._last_stderr)
+        or "pi exited"
     for _, callback in pairs(pending) do
         callback(nil, {
             code = AgentClient.ERROR_CODES.TRANSPORT_ERROR,
-            message = "pi exited",
+            message = message,
         })
     end
     for _, waiter in ipairs(self._exit_waiters) do

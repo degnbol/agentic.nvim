@@ -7,8 +7,11 @@ const TITLE_PREFIX = "agentic-agent:";
 
 /** An operation on agents. */
 export type HostOp =
-  /** Start a new agent on `prompt`. */
-  | { op: "spawn"; prompt: string }
+  /**
+   * Start a new agent on `prompt`, with pi's `--model` and `--thinking`
+   * values if given, else the parent's.
+   */
+  | { op: "spawn"; prompt: string; model?: string; thinking?: string }
   /** Send `text` to agent `to`. */
   | { op: "send"; to: string; text: string }
   /** Abort the run of agent `id`. */

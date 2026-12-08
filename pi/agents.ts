@@ -2,8 +2,9 @@
 // message and stop agents. Each agent is a chat session in agentic.nvim on
 // its own pi process, and its id is that process's pi session id. The tools
 // ask agentic.nvim to run each operation (./agents/host.ts), so they work
-// only when agentic.nvim hosts pi. A child agent gets the cwd, model and
-// thinking level of its parent, and `--agent-parent <parent id>`.
+// only when agentic.nvim hosts pi. A child agent gets the cwd of its parent,
+// the model and thinking level given to spawn_agent or set by its
+// definition, else its parent's, and `--agent-parent <parent id>`.
 // A child agent's extension sends the report of each run that is not aborted
 // to its parent (./agents/report.ts). agentic.nvim delivers notes to an agent as the
 // command `/agent-message <JSON of a Note>`. Before a child agent's task,
@@ -14,11 +15,18 @@
 import type { ExtensionAPI, Skill } from "@earendil-works/pi-coding-agent";
 import { homedir } from "node:os";
 import { Type } from "typebox";
-import { type Definition, definitionDirs, definitionPrompt, loadDefinitions } from "./agents/definitions.ts";
+import {
+  type Definition,
+  definitionDirs,
+  findDefinition,
+  loadDefinitions,
+  spawnPrompt,
+} from "./agents/definitions.ts";
 import { Delivery, type Note } from "./agents/delivery.ts";
 import { request } from "./agents/host.ts";
 import { PROMPT_AUTHOR_TYPE } from "./agents/prompt-author.ts";
 import { reportText } from "./agents/report.ts";
+import { THINKING_LEVELS } from "./lib/thinking.ts";
 
 /**
  * Adapted from the Claude Code 2.1.332 system prompt sentence on waiting for a
@@ -35,7 +43,8 @@ const WAIT =
  * `run_in_background`.
  */
 const SPAWN_DESCRIPTION =
-  "Start a new agent on `prompt`. It runs in parallel, in your working directory, on your model. " +
+  "Start a new agent on `prompt`. It runs in parallel, in your working directory, " +
+  "on `model` and `thinking` if given, else on your model and thinking level. " +
   "The call returns at once without its report, and you will be automatically notified when it completes " +
   "— do NOT sleep, poll, or proactively check on its progress. " +
   "Continue with other work or respond to the user instead. " +
@@ -57,7 +66,7 @@ function spawnDescription(definitions: Map<string, Definition>): string {
   return (
     `${SPAWN_DESCRIPTION}\n\n` +
     "Set `agent` to start the agent from a definition: it gets the definition's instructions and skills, " +
-    "and `prompt` is its task. Available agents:\n" +
+    "and the model and thinking level it sets where you give none, and `prompt` is its task. Available agents:\n" +
     lines.join("\n")
   );
 }
@@ -140,15 +149,24 @@ export default function (pi: ExtensionAPI) {
     description: spawnDescription(definitions),
     parameters: Type.Object({
       prompt: Type.String({ description: "The new agent's task." }),
+      model: Type.Optional(
+        Type.String({
+          minLength: 1,
+          description: "The new agent's model: `provider/id`, an id, or a pattern that matches one.",
+        }),
+      ),
+      thinking: Type.Optional(Type.Enum([...THINKING_LEVELS], { description: "The new agent's thinking level." })),
       ...(definitions.size > 0
         ? { agent: Type.Optional(Type.Enum([...definitions.keys()], { description: "The agent definition to start from." })) }
         : {}),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       // Read again, so an edit to the definition applies without a new session.
-      const prompt =
-        typeof params.agent === "string" ? definitionPrompt(dirs, params.agent, skills, params.prompt) : params.prompt;
-      const { id } = await request(ctx.ui, { op: "spawn", prompt }, signal);
+      const definition = typeof params.agent === "string" ? findDefinition(dirs, params.agent) : undefined;
+      const prompt = definition === undefined ? params.prompt : spawnPrompt(definition, skills, params.prompt);
+      const model = params.model ?? definition?.model;
+      const thinking = params.thinking ?? definition?.thinking;
+      const { id } = await request(ctx.ui, { op: "spawn", prompt, model, thinking }, signal);
       return { content: [{ type: "text", text: `Spawned agent ${id}.` }], details: { id } };
     },
   });

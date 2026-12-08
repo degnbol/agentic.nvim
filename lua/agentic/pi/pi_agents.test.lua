@@ -16,6 +16,7 @@ describe("agentic.pi.PiAgents", function()
         it("reads each operation from the extension's input", function()
             for _, op in ipairs({
                 { op = "spawn", prompt = "p" },
+                { op = "spawn", prompt = "p", model = "m", thinking = "low" },
                 { op = "send", to = "s2", text = "t" },
                 { op = "stop", id = "s2" },
                 { op = "report", text = "done" },
@@ -24,12 +25,17 @@ describe("agentic.pi.PiAgents", function()
             end
         end)
 
-        it("is nil for an operation with a missing field", function()
+        it("is nil for a missing or non-string field", function()
             assert.is_nil(
                 PiAgents.parse(input_request({ op = "send", to = "s2" }))
             )
             assert.is_nil(PiAgents.parse(input_request({ op = "report" })))
             assert.is_nil(PiAgents.parse(input_request({ op = "fly" })))
+            assert.is_nil(PiAgents.parse(input_request({
+                op = "spawn",
+                prompt = "p",
+                model = 1,
+            })))
         end)
 
         it("is nil for other dialogs", function()

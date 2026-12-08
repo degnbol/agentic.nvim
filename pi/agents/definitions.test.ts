@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { Skill } from "@earendil-works/pi-coding-agent";
-import { definitionDirs, definitionPrompt, loadDefinitions, spawnPrompt } from "./definitions.ts";
+import { definitionDirs, findDefinition, loadDefinitions, spawnPrompt } from "./definitions.ts";
 
 function dir(files: Record<string, string>): string {
   const at = mkdtempSync(join(tmpdir(), "definitions-"));
@@ -28,6 +28,30 @@ test("a definition has its frontmatter fields, body and path", () => {
     body: "Body of a.",
     path: join(at, "a.md"),
   });
+});
+
+test("model and effort are read; `model: inherit` and absent fields are none", () => {
+  const at = dir({
+    "a.md": "---\nname: a\ndescription: d\nmodel: anthropic/claude-haiku-5-5\neffort: low\n---\nb",
+    "b.md": "---\nname: b\ndescription: d\nmodel: inherit\n---\nb",
+  });
+  const { definitions, problems } = loadDefinitions([at]);
+  assert.deepEqual(problems, []);
+  assert.equal(definitions.get("a")?.model, "anthropic/claude-haiku-5-5");
+  assert.equal(definitions.get("a")?.thinking, "low");
+  assert.equal(definitions.get("b")?.model, undefined);
+  assert.equal(definitions.get("b")?.thinking, undefined);
+});
+
+test("a model that is not a string, or an effort that is not a Claude Code effort level, is a problem", () => {
+  const at = dir({
+    "a.md": "---\nname: a\ndescription: d\neffort: minimal\n---\nb",
+    "b.md": "---\nname: b\ndescription: d\nmodel: 4\n---\nb",
+  });
+  assert.deepEqual(loadDefinitions([at]).problems, [
+    `${join(at, "a.md")}: invalid effort minimal`,
+    `${join(at, "b.md")}: invalid model 4`,
+  ]);
 });
 
 test("skills may be a YAML list or absent", () => {
@@ -88,15 +112,15 @@ test("the spawn prompt is the body, each skill block, then the task", () => {
   );
 });
 
-test("definitionPrompt builds the prompt of the named definition", () => {
+test("findDefinition reads the named definition from the files", () => {
   const at = dir({ "a.md": "---\nname: a\ndescription: d\n---\nBody." });
-  assert.equal(definitionPrompt([at], "a", [], "Task."), "Body.\n\nTask.");
+  assert.equal(findDefinition([at], "a").body, "Body.");
 });
 
 test("an unknown definition throws, with the files that are not definitions", () => {
   const at = dir({ "a.md": "---\nname: a\n---\nb" });
   assert.throws(
-    () => definitionPrompt([at], "a", [], "t"),
+    () => findDefinition([at], "a"),
     (error: Error) => error.message === `No agent definition named a.\n${join(at, "a.md")}: no description`,
   );
 });

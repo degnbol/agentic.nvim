@@ -25,7 +25,9 @@ children first), and the session picker leaves it out (`agentTask` in
 Branch on `parent_id` only for a difference chosen as useful. The chosen
 ones:
 - the parent spawns it (`SessionManager:_spawn_agent`) with the parent's cwd,
-  model and thinking level, and its first prompt is the parent's task;
+  and the model and thinking level that `spawn_agent` or the agent
+  definition names, else the parent's;
+  its first prompt is the parent's task;
 - the last reply of each run that is not aborted goes to the parent as a
   report (`pi/agents.ts`, text from `pi/agents/report.ts`);
 - its permission prompts go to the queue of the session at the top of the

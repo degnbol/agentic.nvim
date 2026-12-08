@@ -28,13 +28,16 @@ M.NOTE_TYPES = { ["agent-message"] = true, ["agent-report"] = true }
 M.PROMPT_AUTHOR_ENTRY = "agentic-prompt-author"
 
 --- An operation on agents.
---- - `spawn`: start a new agent on `prompt`
+--- - `spawn`: start a new agent on `prompt`, on `model` and `thinking` if
+---   given (pi's `--model` and `--thinking` values)
 --- - `send`: send `text` to the agent with pi session id `to`
 --- - `stop`: abort the run of the agent with pi session id `id`
 --- - `report`: send `text` to the requesting agent's parent as its report
 --- @class agentic.pi.PiAgents.Op
 --- @field op "spawn"|"send"|"stop"|"report"
 --- @field prompt? string With `spawn`
+--- @field model? string Optional with `spawn`
+--- @field thinking? string Optional with `spawn`
 --- @field to? string With `send`
 --- @field text? string With `send` and `report`
 --- @field id? string With `stop`
@@ -54,9 +57,15 @@ local OP_FIELDS = {
     report = { "text" },
 }
 
+--- The optional string fields of each operation.
+--- @type table<string, string[]>
+local OP_OPTIONAL_FIELDS = {
+    spawn = { "model", "thinking" },
+}
+
 --- The operation an extension UI request asks the host to run.
 --- @param request table An `extension_ui_request`
---- @return agentic.pi.PiAgents.Op|nil op Nil for any other request, and for an operation with a missing field
+--- @return agentic.pi.PiAgents.Op|nil op Nil for any other request, and for an operation with a missing field or a field that is not a string
 function M.parse(request)
     local title = request.title
     if
@@ -73,6 +82,11 @@ function M.parse(request)
     end
     for _, field in ipairs(fields) do
         if type(op[field]) ~= "string" then
+            return nil
+        end
+    end
+    for _, field in ipairs(OP_OPTIONAL_FIELDS[op.op] or {}) do
+        if op[field] ~= nil and type(op[field]) ~= "string" then
             return nil
         end
     end

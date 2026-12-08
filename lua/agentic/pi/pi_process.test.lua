@@ -164,6 +164,19 @@ describe("agentic.pi.PiProcess", function()
         assert.is_true(stopped)
     end)
 
+    it("fails pending requests with the last stderr line", function()
+        local process = start()
+        local err
+        process:request({ type = "get_state" }, function(_, e)
+            err = e
+        end)
+        transport.callbacks.on_stderr_line("Warning: x")
+        transport.callbacks.on_stderr_line('Error: Model "m" not found.\n')
+        transport.callbacks.on_state_change("disconnected")
+        deferred.drain()
+        assert.equal('pi exited: Error: Model "m" not found.', err.message)
+    end)
+
     it("closes stdin to stop, and kills after the grace period", function()
         local process = start()
         local stdin = transport.stdin --[[@as table]]

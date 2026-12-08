@@ -1178,29 +1178,38 @@ limits.
 
 The pi tools `spawn_agent`, `send_message` and `stop_agent` work only when
 agentic.nvim hosts pi. `spawn_agent` starts a child agent: a chat session of
-its own on a new pi process, with the parent's working directory, model and
-thinking level, and returns its pi session id once the task is sent. The task
-is the agent's first prompt, marked with 󰚩. The chat streams, takes input,
-prompts for permissions, is saved by pi and resumes like any chat; it does not show
-in a window unless `agents.show_on_spawn` (|agentic-config-agents|). An
-agent chat with no title (|agentic-attention|) is titled `agent <id>`, where
-`<id>` is the last 8 characters of its pi session id.
+its own on a new pi process, with the parent's working directory, and
+returns its pi session id once the task is sent. Its model and thinking level
+are the tool's optional `model` (pi's `--model` value: `provider/id`, an id,
+or a fuzzy name) and `thinking` (any pi thinking level, `off` to `max`), else
+those of the agent definition (|agentic-agent-definitions|), else the
+parent's. A model that pi cannot resolve fails the call with pi's error. The
+task is the agent's first prompt, marked with 󰚩. The chat streams, takes
+input, prompts for permissions, is saved by pi and resumes like any chat; it
+does not show in a window unless `agents.show_on_spawn`
+(|agentic-config-agents|). An agent chat with no title (|agentic-attention|)
+is titled `agent <id>`, where `<id>` is the last 8 characters of its pi
+session id.
 
                                                    *agentic-agent-definitions*
 `spawn_agent` takes an optional `agent`: the name of an agent definition, a
 Markdown file in the Claude Code subagent format (YAML frontmatter, then the
 agent's instructions). The first prompt of the agent is then the
 instructions, the text of each skill in `skills`, and the task. pi reads the
-frontmatter fields `name`, `description` and `skills`, and ignores the
-others. `skills` is a YAML list or a comma-separated string of the names of
-skills that pi loaded. The definitions are the `*.md` files in
-`~/.claude/agents`, then in `.claude/agents` of each directory from the git
-root down to the working directory. A nearer file replaces a definition of
-the same name. A file with no `name` or `description`, or whose frontmatter
-is not YAML, is skipped, with an error when the session starts. The tool
+frontmatter fields `name`, `description`, `skills`, `model` and `effort`,
+and ignores the others. `skills` is a YAML list or a comma-separated string
+of the names of skills that pi loaded. `model` takes pi's `--model` value;
+`inherit` is the same as no `model`. `effort` is one of `low`, `medium`,
+`high`, `xhigh` and `max`, and sets the thinking level. The definitions are
+the `*.md` files in `~/.claude/agents`, then in `.claude/agents` of each
+directory from the git root down to the working directory. A nearer file
+replaces a definition of the same name. A file with no `name` or
+`description`, with an `effort` not in that list, or whose frontmatter is not
+YAML, is skipped, with an error when the session starts. The tool
 lists the names and descriptions that were there when the session started,
-so a new or renamed definition needs a new session. A change to the instructions or skills of a listed definition
-applies at the next spawn.
+so a new or renamed definition needs a new session. A change to the
+instructions, `skills`, `model` or `effort` of a listed definition applies at
+the next spawn.
 
 When a run of the agent ends, not interrupted, its last reply, or the error
 text of a failed run, goes to the parent as a report. A run the user
@@ -1390,6 +1399,13 @@ User AgenticHeadersChanged
     from |agentic-highlights|. The texts concatenate to the header text
     without |agentic-config-headers|. The buffer's panel name is
     `vim.b[buf].agentic_window`.
+
+                                                *AgenticSlashCommandsChanged*
+User AgenticSlashCommandsChanged
+    Fired when the slash commands of an input buffer change, e.g. when the
+    provider sends them after the session starts. The `data` table contains
+    `buf`. A completion menu that is open shows the old commands until it
+    asks the completion server again.
 
                                                        *AgenticBudgetChanged*
 User AgenticBudgetChanged

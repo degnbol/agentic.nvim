@@ -6048,6 +6048,20 @@ describe("agentic.SessionManager", function()
             assert.same({ { { id = "p-2" } } }, replies)
         end)
 
+        it("spawns with the model and thinking level the op names", function()
+            local parent = make_parent()
+            parent:_on_agent_request({
+                op = "spawn",
+                prompt = "task",
+                model = "anthropic/haiku",
+                thinking = "low",
+            }, respond)
+
+            local opts = spawn_opts --[[@as agentic.SessionManager.Opts]]
+            assert.equal("anthropic/haiku", opts.model)
+            assert.equal("low", opts.thinking)
+        end)
+
         it("answers an error when the author command fails", function()
             child.agent.send_command = spy.new(function(_self, _sid, _text, cb)
                 cb({ message = "unknown command" })
