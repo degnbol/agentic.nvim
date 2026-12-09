@@ -1,5 +1,6 @@
 local LineReader = require("agentic.utils.line_reader")
 local Logger = require("agentic.utils.logger")
+local SpawnEnv = require("agentic.utils.spawn_env")
 
 --- @class agentic.pi.PiTransport
 local M = {}
@@ -67,28 +68,15 @@ function M.create_stdio_transport(config, callbacks)
         local env = config.env
 
         -- Inherit full parent environment to support Nix, AWS Bedrock, proxies, custom CA bundles, etc.
-        -- uv.spawn replaces the entire environment, so we must explicitly include everything
-        local env_map = {}
-        for k, v in pairs(vim.fn.environ()) do
-            env_map[k] = v
-        end
-
         -- Add default variables for the agent process (overwrites parent if present)
-        env_map["NODE_NO_WARNINGS"] = "1"
-        env_map["IS_AI_TERMINAL"] = "1"
-
         -- Apply user-provided env overrides/additions (overwrites defaults)
-        if env then
-            for k, v in pairs(env) do
-                env_map[k] = v
-            end
-        end
-
-        -- Serialize map to array format expected by libuv
-        local final_env = {}
-        for k, v in pairs(env_map) do
-            table.insert(final_env, k .. "=" .. v)
-        end
+        local final_env = SpawnEnv.list(
+            vim.tbl_extend(
+                "force",
+                { NODE_NO_WARNINGS = "1", IS_AI_TERMINAL = "1" },
+                env or {}
+            )
+        )
 
         --- @diagnostic disable-next-line: missing-fields
         local handle, pid = vim.uv.spawn(config.command, {

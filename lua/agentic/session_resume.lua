@@ -125,8 +125,8 @@ function SessionResume.recover(query)
 end
 
 --- The preview of `item`'s session: its model, prompt and tool call counts,
---- first and last prompt, and the plans and files it edited. Waits for
---- pi's session summary.
+--- the plans and files it edited, its first and last prompt, and the last
+--- reply. Waits for pi's session summary.
 --- @param item agentic.SessionResume.PickerItem
 --- @return string
 function SessionResume.preview(item)
@@ -147,9 +147,10 @@ local function shorten_cwd(cwd)
 end
 
 --- Build the list of picker items from saved sessions. A row shows the
---- session's name, else the first line of its first message.
+--- session's name, else the first line of its first message, and the
+--- matched line of a search.
 --- @param sessions agentic.pi.PiSessions.Info[]
---- @param opts? { show_cwd?: boolean }
+--- @param opts { show_cwd?: boolean }|nil
 --- @return agentic.SessionResume.PickerItem[]
 function SessionResume.build_items(sessions, opts)
     local show_cwd = opts and opts.show_cwd or false
@@ -161,6 +162,9 @@ function SessionResume.build_items(sessions, opts)
             or "(no prompt)"
 
         local display = string.format("%s │ %s", date_str, title)
+        if s.line then
+            display = string.format("%s │ %s", display, s.line)
+        end
         if show_cwd and s.cwd ~= "" then
             display = string.format("%s  [%s]", display, shorten_cwd(s.cwd))
         end
@@ -171,7 +175,34 @@ function SessionResume.build_items(sessions, opts)
     return items
 end
 
+--- The picker item of one row of `session-summary search`.
+--- @param row string One JSON line
+--- @param opts { show_cwd?: boolean }|nil
+--- @return agentic.SessionResume.PickerItem|nil item Nil for a session of a child agent, and for a bad row, which it notifies
+function SessionResume.search_item(row, opts)
+    local ok, sessions = pcall(PiSessions.parse_list, row)
+    if not ok then
+        Logger.notify(
+            "Bad session search row: " .. tostring(sessions),
+            vim.log.levels.ERROR
+        )
+        return nil
+    end
+    local session = sessions[1]
+    if not session or session.agent_task then
+        return nil
+    end
+    return SessionResume.build_items({ session }, opts)[1]
+end
+
 --- @alias agentic.SessionResume.Scope "local"|"all"
+
+--- The directory whose sessions `scope` holds.
+--- @param scope agentic.SessionResume.Scope
+--- @return string|nil cwd `vim.fn.getcwd()` for "local", nil (every directory) for "all"
+function SessionResume.scope_cwd(scope)
+    return scope ~= "all" and vim.fn.getcwd() or nil
+end
 
 --- Warn that pi's sessions could not be listed.
 --- @param err string|nil
@@ -189,8 +220,7 @@ end
 --- @param scope agentic.SessionResume.Scope
 --- @param callback fun(sessions: agentic.pi.PiSessions.Info[])
 function SessionResume.list(scope, callback)
-    local cwd = scope ~= "all" and vim.fn.getcwd() or nil
-    PiSessions.list(cwd, function(sessions, err)
+    PiSessions.list(SessionResume.scope_cwd(scope), function(sessions, err)
         if not sessions then
             warn_unlisted(err)
         end
@@ -362,12 +392,16 @@ end
 --- @field marked_id? string pi session id to mark
 --- @field sessions? agentic.pi.PiSessions.Info[] Sessions to show. Default: the saved sessions of `scope`
 --- @field notice? string Notified before the picker shows
+--- @field live? boolean Search the message text of the sessions (backends with a query only), not the rows
+--- @field query? string The text in the query prompt
 
 --- The options of a picker backend.
 --- @class agentic.SessionResume.BackendOpts
 --- @field scope agentic.SessionResume.Scope
 --- @field mods? vim.api.keyset.cmd_mods
 --- @field marked_id? string pi session id to mark
+--- @field live? boolean Search the message text of the sessions, not the rows
+--- @field query? string The text in the query prompt
 
 --- Show saved sessions in a picker and resume the picked one. The picker
 --- opens also when there are none, so its scope can still be toggled.
@@ -398,6 +432,8 @@ function SessionResume.show_picker(opts)
             scope = scope,
             mods = opts.mods,
             marked_id = opts.marked_id,
+            live = opts.live,
+            query = opts.query,
         }
         local picker_name = Config.sessions.picker or "auto"
 

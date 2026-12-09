@@ -27,7 +27,7 @@ export function toolCall(id: string, name: string, args: Record<string, unknown>
   return { type: "toolCall", id, name, arguments: args };
 }
 
-/** Returns the result message of tool call `id`. */
-export function toolResult(id: string, name: string, isError = false): Message {
-  return { role: "toolResult", toolCallId: id, toolName: name, content: [{ type: "text", text: "ok" }], isError, timestamp: 0 } as Message;
+/** Returns the result message of tool call `id`, with the text `text`. */
+export function toolResult(id: string, name: string, isError = false, text = "ok"): Message {
+  return { role: "toolResult", toolCallId: id, toolName: name, content: [{ type: "text", text }], isError, timestamp: 0 } as Message;
 }

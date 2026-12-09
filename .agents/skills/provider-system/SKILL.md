@@ -77,7 +77,8 @@ through the same `MessageWriter` calls as the live handlers.
   pi answers, the process runs under a temporary key (`PiClient.Session.key`, read by
   the process's callbacks); `_rekey` moves it to the fork's id.
 - **Session list.** `PiSessions` runs `pi/dist/session-summary.js` (pi's own
-  session reader) for the picker, its preview and a session's parent.
+  session reader) for the picker (rows, preview, and `search` of message
+  text with pi's `/resume` matcher) and a session's parent.
 
 ## Client handlers
 

@@ -5,13 +5,6 @@ local Config = require("agentic.config")
 --- @class agentic.pi.PiSessions
 local M = {}
 
---- The options of a run of the script: pi's environment
---- (`agentic.UserConfig.Pi.env`), which can move pi's session folder.
---- @return vim.SystemOpts
-local function system_opts()
-    return { text = true, env = Config.pi.env }
-end
-
 --- The bundled script (`make pi-build`).
 M.SCRIPT = vim.fs.joinpath(
     assert(vim.fs.root(debug.getinfo(1, "S").source:sub(2), "lua")),
@@ -26,29 +19,56 @@ M.SCRIPT = vim.fs.joinpath(
 --- @field path string Absolute path of the session file
 --- @field cwd string Working directory of the session
 --- @field name? string The session's name
---- @field first_message string Text of the session's first user message
+--- @field first_message string Text of the session's first user message, a skill block collapsed to `[skill: <name>]`
 --- @field modified integer Unix time of the last activity
 --- @field parent_id? string The session it was forked from
 --- @field agent_task boolean Its first prompt was written by an agent: the session is a child agent's
+--- @field line? string In a `search` row: the first message line that holds the query
+
+--- A run of the script.
+--- @class agentic.pi.PiSessions.Command
+--- @field cmd string
+--- @field args string[]
+--- @field env? table<string, string> Variables added to the editor's environment
+
+--- The run of the script with `args`.
+--- @param args string[]
+--- @return agentic.pi.PiSessions.Command
+function M.command(args)
+    --- @type agentic.pi.PiSessions.Command
+    local command = {
+        cmd = "node",
+        args = vim.list_extend({ M.SCRIPT }, args),
+        env = Config.pi.env,
+    }
+    return command
+end
+
+--- Start `command`.
+--- @param command agentic.pi.PiSessions.Command
+--- @param on_exit fun(result: vim.SystemCompleted)|nil
+--- @return vim.SystemObj
+local function system(command, on_exit)
+    return vim.system(
+        vim.list_extend({ command.cmd }, command.args),
+        { text = true, env = command.env },
+        on_exit
+    )
+end
 
 --- Run the script with `args`.
 --- @param args string[]
 --- @param callback fun(stdout: string|nil, err: string|nil) On the main loop
 local function run(args, callback)
-    local ok, err = pcall(
-        vim.system,
-        vim.list_extend({ "node", M.SCRIPT }, args),
-        system_opts(),
-        function(result)
-            vim.schedule(function()
-                if result.code ~= 0 then
-                    callback(nil, vim.trim(result.stderr or ""))
-                else
-                    callback(result.stdout or "", nil)
-                end
-            end)
-        end
-    )
+    local ok, err = pcall(system, M.command(args), function(result)
+        vim.schedule(function()
+            if result.code ~= 0 then
+                callback(nil, vim.trim(result.stderr or ""))
+            else
+                callback(result.stdout or "", nil)
+            end
+        end)
+    end)
     if not ok then
         vim.schedule(function()
             callback(nil, tostring(err))
@@ -56,8 +76,8 @@ local function run(args, callback)
     end
 end
 
---- The sessions in the output of `session-summary list`, one JSON object
---- per line.
+--- The sessions in the output of `session-summary list` or `search`, one
+--- JSON object per line.
 --- @param stdout string
 --- @return agentic.pi.PiSessions.Info[]
 function M.parse_list(stdout)
@@ -75,6 +95,7 @@ function M.parse_list(stdout)
             modified = item.modified or 0,
             parent_id = item.parentId,
             agent_task = item.agentTask == true,
+            line = item.line,
         }
         table.insert(sessions, info)
     end
@@ -125,11 +146,7 @@ end
 --- @return string[] lines The error, when the script failed
 function M.show(cwd, session_id)
     local ok, result = pcall(function()
-        return vim.system(
-            { "node", M.SCRIPT, "show", cwd, session_id },
-            system_opts()
-        )
-            :wait(5000)
+        return system(M.command({ "show", cwd, session_id })):wait(5000)
     end)
     if not ok then
         return { tostring(result) }

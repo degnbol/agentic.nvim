@@ -47,7 +47,11 @@ BUNDLES=(permissions.js plans.js session-summary.js)
 bundles() {
     bundle $pi/permissions/index.ts $1/permissions.js --external:@earendil-works/pi-coding-agent
     bundle $pi/plans/index.ts $1/plans.js --external:@earendil-works/pi-coding-agent
-    bundle $pi/session-summary.ts $1/session-summary.js
+    # pi's session search imports fuzzyMatch from the pi-tui package root,
+    # which bundles the TUI: the bundle grows from 84 to 391 KB and crashes on
+    # load (a second `createRequire`). fuzzy.js is the string matching alone.
+    bundle $pi/session-summary.ts $1/session-summary.js \
+        --alias:@earendil-works/pi-tui=$pi/node_modules/@earendil-works/pi-tui/dist/fuzzy.js
 }
 
 # Copies the WASM, tags query and license of each grammar to directory $1.

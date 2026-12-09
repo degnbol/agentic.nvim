@@ -167,6 +167,49 @@ describe("SessionResume", function()
             assert.is_nil(items[1].display:find("\n"))
             assert.truthy(items[1].display:match("│ First line$"))
         end)
+
+        it("appends the matched line", function()
+            local items = SessionResume.build_items({
+                vim.tbl_extend("force", test_sessions[1], { line = "a hit" }),
+            })
+            assert.truthy(items[1].display:match("│ First chat │ a hit$"))
+        end)
+    end)
+
+    describe("search_item", function()
+        --- A `session-summary search` row.
+        --- @param fields table Overrides of the row's fields
+        --- @return string
+        local function row(fields)
+            return vim.json.encode(vim.tbl_extend("force", {
+                id = "s",
+                path = "/pi/p/s.jsonl",
+                cwd = "/p",
+                firstMessage = "Prompt",
+                modified = 1704067200,
+                agentTask = false,
+                line = "the hit",
+            }, fields))
+        end
+
+        it("gives the item of a row, with its line", function()
+            local item = SessionResume.search_item(row({}))
+            --- @cast item agentic.SessionResume.PickerItem
+            assert.equal("s", item.id)
+            assert.equal("the hit", item.line)
+            assert.truthy(item.display:match("│ Prompt │ the hit$"))
+        end)
+
+        it("shows the cwd when asked", function()
+            local item = SessionResume.search_item(row({}), { show_cwd = true })
+            --- @cast item agentic.SessionResume.PickerItem
+            assert.truthy(item.display:match("%[/p%]$"))
+        end)
+
+        it("gives nil for a child agent's session and a bad row", function()
+            assert.is_nil(SessionResume.search_item(row({ agentTask = true })))
+            assert.is_nil(SessionResume.search_item("not json"))
+        end)
     end)
 
     describe("show_picker", function()
@@ -233,10 +276,26 @@ describe("SessionResume", function()
                 local opts = snacks_show_stub.calls[1][3]
                 assert.equal("session-2", opts.marked_id)
                 assert.equal("local", opts.scope)
+                assert.is_nil(opts.live)
                 assert.equal("session-1", resume_stub.calls[1][1].id)
                 assert.same({ mods = mods }, resume_stub.calls[1][2])
             end
         )
+
+        it("passes the search mode and query to the backend", function()
+            Config.sessions.picker = "snacks"
+            snacks_show_stub:returns(true)
+
+            SessionResume.show_picker({
+                sessions = {},
+                live = true,
+                query = "needle",
+            })
+
+            local opts = snacks_show_stub.calls[1][3]
+            assert.is_true(opts.live)
+            assert.equal("needle", opts.query)
+        end)
 
         it("warns and opens quickfix for a backend not installed", function()
             for _, case in ipairs({

@@ -2214,11 +2214,276 @@ var SessionManager = class _SessionManager {
   }
 };
 
+// ../pi/node_modules/@earendil-works/pi-tui/dist/fuzzy.js
+function scorePositions(textLower, positions) {
+  let score = 0;
+  let lastMatchIndex = -1;
+  let consecutiveMatches = 0;
+  for (const i of positions) {
+    if (lastMatchIndex === i - 1) {
+      consecutiveMatches++;
+      score -= consecutiveMatches * 5;
+    } else {
+      consecutiveMatches = 0;
+      if (lastMatchIndex >= 0) {
+        score += (i - lastMatchIndex - 1) * 2;
+      }
+    }
+    if (i === 0 || /[\s\-_./:]/.test(textLower[i - 1])) {
+      score -= 10;
+    }
+    score += i * 0.1;
+    lastMatchIndex = i;
+  }
+  return score;
+}
+function matchQuery(normalizedQuery, textLower) {
+  if (normalizedQuery.length === 0) {
+    return { matches: true, score: 0 };
+  }
+  if (normalizedQuery.length > textLower.length) {
+    return { matches: false, score: 0 };
+  }
+  const positions = [];
+  let lastMatchIndex = -1;
+  for (let queryIndex = 0; queryIndex < normalizedQuery.length; queryIndex++) {
+    const i = textLower.indexOf(normalizedQuery[queryIndex], lastMatchIndex + 1);
+    if (i === -1) {
+      return { matches: false, score: 0 };
+    }
+    positions.push(i);
+    lastMatchIndex = i;
+  }
+  let score = scorePositions(textLower, positions);
+  for (let start = textLower.indexOf(normalizedQuery); start !== -1; start = textLower.indexOf(normalizedQuery, start + 1)) {
+    for (let k = 0; k < positions.length; k++) {
+      positions[k] = start + k;
+    }
+    score = Math.min(score, scorePositions(textLower, positions));
+  }
+  if (normalizedQuery === textLower) {
+    score -= 100;
+  }
+  return { matches: true, score };
+}
+function fuzzyMatch(query, text) {
+  const queryLower = query.toLowerCase();
+  const textLower = text.toLowerCase();
+  const primaryMatch = matchQuery(queryLower, textLower);
+  if (primaryMatch.matches) {
+    return primaryMatch;
+  }
+  const alphaNumericMatch = queryLower.match(/^(?<letters>[a-z]+)(?<digits>[0-9]+)$/);
+  const numericAlphaMatch = queryLower.match(/^(?<digits>[0-9]+)(?<letters>[a-z]+)$/);
+  const swappedQuery = alphaNumericMatch ? `${alphaNumericMatch.groups?.digits ?? ""}${alphaNumericMatch.groups?.letters ?? ""}` : numericAlphaMatch ? `${numericAlphaMatch.groups?.letters ?? ""}${numericAlphaMatch.groups?.digits ?? ""}` : "";
+  if (!swappedQuery) {
+    return primaryMatch;
+  }
+  const swappedMatch = matchQuery(swappedQuery, textLower);
+  if (!swappedMatch.matches) {
+    return primaryMatch;
+  }
+  return { matches: true, score: swappedMatch.score + 5 };
+}
+
+// ../pi/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/session-selector-search.js
+function normalizeWhitespaceLower(text) {
+  return text.toLowerCase().replace(/\s+/g, " ").trim();
+}
+var TIER_NAME = 0;
+var TIER_TEXT = 1;
+var TIER_FUZZY = 2;
+var TIER_WEIGHT = 1e6;
+var messageTextCache = /* @__PURE__ */ new WeakMap();
+function getMessageText(session) {
+  let cached = messageTextCache.get(session);
+  if (!cached || cached.source !== session.allMessagesText) {
+    cached = { source: session.allMessagesText, lower: session.allMessagesText.toLowerCase() };
+    messageTextCache.set(session, cached);
+  }
+  return cached;
+}
+function getNormalizedMessageText(session) {
+  const cached = getMessageText(session);
+  cached.normalized ??= cached.lower.replace(/\s+/g, " ").trim();
+  return cached.normalized;
+}
+function tierScore(tier, score = 0) {
+  return tier * TIER_WEIGHT + score;
+}
+function matchLiteralToken(session, value) {
+  const name = session.name?.toLowerCase() ?? "";
+  if (name.includes(value))
+    return tierScore(TIER_NAME, fuzzyMatch(value, name).score);
+  if (session.id.toLowerCase().includes(value))
+    return tierScore(TIER_TEXT);
+  if (getMessageText(session).lower.includes(value))
+    return tierScore(TIER_TEXT);
+  if (session.cwd.toLowerCase().includes(value))
+    return tierScore(TIER_TEXT);
+  return void 0;
+}
+function matchFuzzyToken(session, value) {
+  const literal = matchLiteralToken(session, value.toLowerCase());
+  if (literal !== void 0)
+    return literal;
+  let best;
+  for (const field of [session.name ?? "", session.cwd]) {
+    const m = fuzzyMatch(value, field);
+    if (m.matches && (best === void 0 || m.score < best))
+      best = m.score;
+  }
+  return best === void 0 ? void 0 : tierScore(TIER_FUZZY, best);
+}
+function matchPhraseToken(session, phrase) {
+  const name = normalizeWhitespaceLower(session.name ?? "");
+  if (name.includes(phrase))
+    return tierScore(TIER_NAME, fuzzyMatch(phrase, name).score);
+  if (session.id.toLowerCase().includes(phrase))
+    return tierScore(TIER_TEXT);
+  if (getNormalizedMessageText(session).includes(phrase))
+    return tierScore(TIER_TEXT);
+  if (normalizeWhitespaceLower(session.cwd).includes(phrase))
+    return tierScore(TIER_TEXT);
+  return void 0;
+}
+function matchRegex(session, regex) {
+  if (session.name && regex.test(session.name))
+    return tierScore(TIER_NAME);
+  if (regex.test(session.id) || regex.test(session.allMessagesText) || regex.test(session.cwd)) {
+    return tierScore(TIER_TEXT);
+  }
+  return void 0;
+}
+function hasSessionName(session) {
+  return Boolean(session.name?.trim());
+}
+function matchesNameFilter(session, filter) {
+  if (filter === "all")
+    return true;
+  return hasSessionName(session);
+}
+function parseSearchQuery(query) {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    return { mode: "tokens", tokens: [], regex: null };
+  }
+  if (trimmed.startsWith("re:")) {
+    const pattern = trimmed.slice(3).trim();
+    if (!pattern) {
+      return { mode: "regex", tokens: [], regex: null, error: "Empty regex" };
+    }
+    try {
+      return { mode: "regex", tokens: [], regex: new RegExp(pattern, "i") };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return { mode: "regex", tokens: [], regex: null, error: msg };
+    }
+  }
+  const tokens = [];
+  let buf = "";
+  let inQuote = false;
+  let hadUnclosedQuote = false;
+  const flush = (kind) => {
+    const v = buf.trim();
+    buf = "";
+    if (!v)
+      return;
+    tokens.push({ kind, value: v });
+  };
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '"') {
+      if (inQuote) {
+        flush("phrase");
+        inQuote = false;
+      } else {
+        flush("fuzzy");
+        inQuote = true;
+      }
+      continue;
+    }
+    if (!inQuote && /\s/.test(ch)) {
+      flush("fuzzy");
+      continue;
+    }
+    buf += ch;
+  }
+  if (inQuote) {
+    hadUnclosedQuote = true;
+  }
+  if (hadUnclosedQuote) {
+    return {
+      mode: "tokens",
+      tokens: trimmed.split(/\s+/).map((t) => t.trim()).filter((t) => t.length > 0).map((t) => ({ kind: "fuzzy", value: t })),
+      regex: null
+    };
+  }
+  flush(inQuote ? "phrase" : "fuzzy");
+  return { mode: "tokens", tokens, regex: null };
+}
+function matchSession(session, parsed) {
+  if (parsed.mode === "regex") {
+    if (!parsed.regex) {
+      return { matches: false, score: 0 };
+    }
+    const score = matchRegex(session, parsed.regex);
+    return score === void 0 ? { matches: false, score: 0 } : { matches: true, score };
+  }
+  let totalScore = 0;
+  for (const token of parsed.tokens) {
+    let score;
+    if (token.kind === "phrase") {
+      const phrase = normalizeWhitespaceLower(token.value);
+      if (!phrase)
+        continue;
+      score = matchPhraseToken(session, phrase);
+    } else {
+      score = matchFuzzyToken(session, token.value);
+    }
+    if (score === void 0)
+      return { matches: false, score: 0 };
+    totalScore += score;
+  }
+  return { matches: true, score: totalScore };
+}
+function filterAndSortSessions(sessions, query, sortMode, nameFilter = "all") {
+  const nameFiltered = nameFilter === "all" ? sessions : sessions.filter((session) => matchesNameFilter(session, nameFilter));
+  const trimmed = query.trim();
+  if (!trimmed)
+    return nameFiltered;
+  const parsed = parseSearchQuery(query);
+  if (parsed.error)
+    return [];
+  if (sortMode === "recent") {
+    const filtered = [];
+    for (const s of nameFiltered) {
+      const res = matchSession(s, parsed);
+      if (res.matches)
+        filtered.push(s);
+    }
+    return filtered;
+  }
+  const scored = [];
+  for (const s of nameFiltered) {
+    const res = matchSession(s, parsed);
+    if (!res.matches)
+      continue;
+    scored.push({ session: s, score: res.score });
+  }
+  scored.sort((a, b) => {
+    if (a.score !== b.score)
+      return a.score - b.score;
+    return b.session.modified.getTime() - a.session.modified.getTime();
+  });
+  return scored.map((r) => r.session);
+}
+
 // ../pi/agents/prompt-author.ts
 var PROMPT_AUTHOR_TYPE = "agentic-prompt-author";
 
 // ../pi/session-summary.ts
-var USAGE = "usage: session-summary list [cwd] | parent <cwd> <id> | show <cwd> <id>";
+var USAGE = "usage: session-summary list [cwd] | search <query> [cwd] | parent <cwd> <id> | show <cwd> <id>";
 var EDIT_TOOLS = /* @__PURE__ */ new Set(["edit", "write"]);
 var PLAN_DIR = "/.agents/plans/";
 var PROMPT_LINES = 10;
@@ -2267,26 +2532,56 @@ async function listRow(info) {
     path: info.path,
     cwd: info.cwd,
     name: info.name,
-    firstMessage: info.firstMessage,
+    firstMessage: collapseSkill(info.firstMessage),
     modified: Math.floor(info.modified.getTime() / 1e3),
     parentId: info.parentSessionPath === void 0 ? void 0 : (await readHeader(info.parentSessionPath))?.id,
     agentTask: await isAgentTask(info.path)
   };
+}
+function collapseSkill(text) {
+  const match = text.match(/^<skill name="([^"]+)" location="([^"]+)">\n([\s\S]*?)\n<\/skill>(?:\n\n([\s\S]+))?$/);
+  if (!match) return text;
+  const userText = match[4]?.trim();
+  return userText ? `[skill: ${match[1]}] ${userText}` : `[skill: ${match[1]}]`;
 }
 function messageText(content) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content.flatMap((block) => block.type === "text" && block.text ? [block.text] : []).join("\n\n");
 }
+function matchedLine(texts, parsed) {
+  const tokens = parsed.tokens.map((t) => ({
+    kind: t.kind,
+    value: t.kind === "phrase" ? t.value.toLowerCase().replace(/\s+/g, " ").trim() : t.value.toLowerCase()
+  }));
+  const holds = (line) => {
+    if (parsed.mode === "regex") return parsed.regex?.test(line) ?? false;
+    const lower = line.toLowerCase();
+    const normalized = lower.replace(/\s+/g, " ");
+    return tokens.some((t) => (t.kind === "phrase" ? normalized : lower).includes(t.value));
+  };
+  for (const text of texts) for (const line of text.split("\n")) if (holds(line)) return line.trim();
+  return void 0;
+}
+function messageTexts(path) {
+  return loadEntriesFromFile(path).flatMap(
+    (entry) => entry.type === "message" && (entry.message.role === "user" || entry.message.role === "assistant") ? [collapseSkill(messageText(entry.message.content))] : []
+  );
+}
 function summary(branch, model, cwd) {
   const prompts = [];
+  let replies = [];
   const calls = /* @__PURE__ */ new Map();
   const failed = /* @__PURE__ */ new Set();
   for (const entry of branch) {
     if (entry.type !== "message") continue;
     const message = entry.message;
-    if (message.role === "user") prompts.push(messageText(message.content));
-    else if (message.role === "assistant") {
+    if (message.role === "user") {
+      prompts.push(collapseSkill(messageText(message.content)));
+      replies = [];
+    } else if (message.role === "assistant") {
+      const text = messageText(message.content);
+      if (text) replies.push(text);
       for (const block of message.content)
         if (block.type === "toolCall") calls.set(block.id, { name: block.name, args: block.arguments });
     } else if (message.role === "toolResult" && message.isError) failed.add(message.toolCallId);
@@ -2308,13 +2603,15 @@ function summary(branch, model, cwd) {
   lines.push(`Prompts: ${prompts.length}`, `Tool calls: ${calls.size}`);
   const section = (title, body) => lines.push("", `## ${title}`, "", body);
   const head = (text) => {
-    const rows = text.split("\n");
-    return rows.length > PROMPT_LINES ? [...rows.slice(0, PROMPT_LINES), "\u2026"].join("\n") : text;
+    const rows = text.trim().split("\n");
+    if (rows.length <= PROMPT_LINES) return text;
+    return [...rows.slice(0, PROMPT_LINES), `\u2026 ${rows.length - PROMPT_LINES} more lines`].join("\n");
   };
   if (plans.size > 0) section("Plans edited", [...plans].map((p) => `- ${p}`).join("\n"));
   if (files.size > 0) section("Files edited", [...files].map((f) => `- ${f}`).join("\n"));
   if (prompts.length > 0) section("First prompt", head(prompts[0]));
-  if (prompts.length > 1) section("Last prompt", head(prompts.at(-1)));
+  if (prompts.length > 1) section("Last prompt", prompts.at(-1));
+  if (replies.length > 0) section("Last reply", replies.join("\n\n"));
   return `${lines.join("\n")}
 `;
 }
@@ -2326,15 +2623,28 @@ function loadSession(path) {
 async function main(args) {
   const envDir = process.env[ENV_SESSION_DIR];
   const sessionDir = envDir ? expandTildePath(envDir) : void 0;
-  const [command, cwd, id] = args;
-  if (command === "list" && args.length <= 2) {
-    const infos = cwd === void 0 ? await SessionManager.listAll(sessionDir) : await SessionManager.list(cwd, sessionDir);
+  const [command, ...rest] = args;
+  const sessions = (dir) => dir === void 0 ? SessionManager.listAll(sessionDir) : SessionManager.list(dir, sessionDir);
+  if (command === "list" && rest.length <= 1) {
+    const [cwd2] = rest;
     const rows = [];
-    for (const info of infos) rows.push(`${JSON.stringify(await listRow(info))}
+    for (const info of await sessions(cwd2)) rows.push(`${JSON.stringify(await listRow(info))}
 `);
     return rows.join("");
   }
-  if ((command === "parent" || command === "show") && cwd !== void 0 && id !== void 0 && args.length === 3) {
+  const [query, searchCwd] = rest;
+  if (command === "search" && query !== void 0 && rest.length <= 2) {
+    const parsed = parseSearchQuery(query);
+    const rows = [];
+    for (const info of filterAndSortSessions(await sessions(searchCwd), query, "relevance")) {
+      const line = matchedLine(messageTexts(info.path), parsed);
+      rows.push(`${JSON.stringify({ ...await listRow(info), line })}
+`);
+    }
+    return rows.join("");
+  }
+  const [cwd, id] = rest;
+  if ((command === "parent" || command === "show") && cwd !== void 0 && id !== void 0 && rest.length === 2) {
     const path = SessionManager.findById(cwd, id, sessionDir);
     if (command === "parent") {
       const parent = path === void 0 ? void 0 : (await readHeader(path))?.parentSession;
