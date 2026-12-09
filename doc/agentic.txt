@@ -598,8 +598,7 @@ What the queue bindings dispatch, and when, is in |agentic-queue|.
     Key    Mode    Description ~
     `[[`     n       Previous prompt or notice
     `]]`     n       Next prompt or notice
-    `<localLeader>F`
-             n       Fork before this turn (`fork`), chat only
+    `C`      n       Fork before this turn (`fork`), chat only
     `a A i I o O gi gI p P`
              n       Run in the input (`to_input`)
 
@@ -658,21 +657,20 @@ An option whose kind has no key, or whose kind's key an earlier option
 took, gets `<localLeader>` and its position, for example `<localLeader>3`.
 
 While a prompt shows away from its tool call (|agentic-permissions-prompt|),
-the `keymaps.permission_open` keys open the tool call's buffer. The prompt
-stays pending and moves to that buffer's window. `false` disables a key.
+the `keymaps.permission_open` key opens the tool call's buffer, by default
+`<localLeader>p`. The prompt stays pending and moves to that buffer's
+window. `false` disables it. As with `fork` and |CTRL-W_gf|:
 
-    Key              Field    Opens the buffer in ~
-    `<localLeader>e`   `edit`     The current window (*)
-    `<localLeader>s`   `split`    A split
-    `<localLeader>v`   `vsplit`   A vertical split
-    `<localLeader>t`   `tab`      A new last tabpage
+    Key                       Opens the buffer in ~
+    `<localLeader>p`            The current window (*)
+    `<C-w><localLeader>p`       A split
+    `<C-w>g<localLeader>p`      A new last tabpage
 
 (*) From an input or a widget panel other than the chat: the chat's window.
 From the float: the previous window.
 
-The float's footer lists the enabled keys, with a shared prefix written once:
-`\{e,s,v,t}`. Without a border, the list is the float's last line and the
-title its first.
+The float's footer shows the key, `\p`. Without a border, the key is the
+float's last line and the title its first.
 
 ------------------------------------------------------------------------------
 6.5 PLUG MAPPINGS                                      *agentic-plug-mappings*

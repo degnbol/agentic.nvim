@@ -23,7 +23,7 @@ local PERMISSION_KIND_PRIORITY = {
 --- @class agentic.ui.PermissionManager.Owner
 --- @field buf_nrs agentic.ui.ChatWidget.BufNrs The owner's widget buffers
 --- @field writer_for fun(tool_call_id: string): agentic.ui.MessageWriter The writer of the buffer that shows one of the owner's tool calls
---- @field open_anchor? fun(bufnr: integer, how: agentic.ui.OpenHow): integer|nil Opens `bufnr` and returns its window, or nil when nothing opened. Called by the open keys, which are bound while a request's float is on a fallback host
+--- @field open_anchor? fun(bufnr: integer, how: agentic.OpenHow): integer|nil Opens `bufnr` and returns its window, or nil when nothing opened. Called by the open keys, which are bound while a request's float is on a fallback host
 --- @field title_for? fun(anchor_bufnr: integer): string|nil The float's title while it is on a fallback host; nil for none
 
 --- The prompts of permission requests: one at a time, in a float with the
@@ -134,7 +134,7 @@ end
 --- Open the current request's anchor buffer with its owner's `open_anchor`,
 --- from the previous window when the float is current, and follow in the
 --- window it opens. Leaves the request pending.
---- @param how agentic.ui.OpenHow
+--- @param how agentic.OpenHow
 function PermissionManager:_open_anchor(how)
     local request = self.current_request
     if not request or not request.owner.open_anchor then

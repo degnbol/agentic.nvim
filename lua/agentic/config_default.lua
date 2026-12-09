@@ -53,17 +53,11 @@
 --- @field prompt table<string, agentic.UserConfig.KeymapValue>
 --- @field agent agentic.UserConfig.Keymaps.Agent
 --- @field permission table<string, string> Key for permission responses by option kind
---- @field permission_open agentic.UserConfig.Keymaps.PermissionOpen
+--- @field permission_open string|false Opens the buffer asking permission; see `BufHelpers.OPEN_PREFIXES` for the split and tab keys
 
 --- @class agentic.UserConfig.Keymaps.Agent
 --- @field to_input string|string[]
 --- @field [string] agentic.UserConfig.KeymapValue
-
---- @class agentic.UserConfig.Keymaps.PermissionOpen
---- @field edit string|false In the current window (`:edit`)
---- @field split string|false In a split
---- @field vsplit string|false In a vertical split
---- @field tab string|false In a new last tabpage
 
 --- Window options passed to nvim_set_option_value
 --- Overrides the window options the widget sets
@@ -265,7 +259,7 @@ local ConfigDefault = {
             --- Chat only. Fork the conversation before the turn at the cursor
             --- into a new chat, with that turn's prompt as its draft.
             --- `<C-w>` before the key opens it in a split, `<C-w>g` in a tab.
-            fork = "<localLeader>F",
+            fork = "C",
 
             --- Normal-mode keys that move to this buffer's input, then run
             --- there as typed, at the input's own cursor. Also bound in the
@@ -285,14 +279,10 @@ local ConfigDefault = {
             __reject_all__ = "<localLeader>x",
         },
 
-        --- Each key opens the prompting child agent's chat, only while its
-        --- prompt is shown on another chat. `false` disables a key.
-        permission_open = {
-            edit = "<localLeader>e",
-            split = "<localLeader>s",
-            vsplit = "<localLeader>v",
-            tab = "<localLeader>t",
-        },
+        --- Opens the prompting child agent's chat, only while its prompt is
+        --- shown on another chat. `<C-w>` before the key opens it in a
+        --- split, `<C-w>g` in a tab. `false` disables it.
+        permission_open = "<localLeader>p",
     },
 
     --- Icons used to identify tool call states

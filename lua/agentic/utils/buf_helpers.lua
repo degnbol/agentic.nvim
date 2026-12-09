@@ -223,6 +223,18 @@ function BufHelpers.multi_keymap_set(
     end
 end
 
+--- @alias agentic.OpenHow "edit"|"split"|"tab"
+
+--- The prefixes of a key that opens something, as `gf`, |CTRL-W_f| and
+--- |CTRL-W_gf| open a file: none in the current window, `<C-w>` in a split,
+--- `<C-w>g` in a tab.
+--- @type { how: agentic.OpenHow, prefix: string }[]
+BufHelpers.OPEN_PREFIXES = {
+    { how = "edit", prefix = "" },
+    { how = "split", prefix = "<C-w>" },
+    { how = "tab", prefix = "<C-w>g" },
+}
+
 --- Where a key opens something: in a window placed by command modifiers, or
 --- in a new tab after the current tabpage.
 --- @class agentic.utils.BufHelpers.Placement

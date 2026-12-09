@@ -528,13 +528,6 @@ describe("WidgetLayout", function()
             assert.is_true(vim.api.nvim_win_is_valid(before))
         end)
 
-        it("vsplit opens a window beside the current one", function()
-            local winid = WidgetLayout.open_buf(bufnr, "vsplit", nil)
-
-            assert.equal(bufnr, vim.api.nvim_win_get_buf(winid))
-            assert.equal("row", vim.fn.winlayout()[1])
-        end)
-
         it("tab opens a last tabpage and enters it", function()
             vim.cmd("1tabnew")
 

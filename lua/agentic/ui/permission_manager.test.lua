@@ -293,7 +293,7 @@ describe("agentic.ui.PermissionManager", function()
             it("puts the map back under an open key of the same lhs", function()
                 local Config = require("agentic.config")
                 local saved = vim.deepcopy(Config.keymaps.permission_open)
-                Config.keymaps.permission_open.edit = "<localLeader>1"
+                Config.keymaps.permission_open = "<localLeader>1"
                 host_stub:returns("chat")
                 pm.owner.open_anchor = function() end
 

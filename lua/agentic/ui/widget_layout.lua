@@ -330,12 +330,10 @@ function WidgetLayout.open_input_below(input_buf)
     return winid
 end
 
---- @alias agentic.ui.OpenHow "edit"|"split"|"vsplit"|"tab"
-
 --- Open a buffer as the commands of the same name would, and focus its
 --- window. "tab" opens a new last tabpage.
 --- @param bufnr integer
---- @param how agentic.ui.OpenHow
+--- @param how agentic.OpenHow
 --- @param edit_win integer|nil The window "edit" replaces; nil falls back to "split"
 --- @return integer winid
 function WidgetLayout.open_buf(bufnr, how, edit_win)
@@ -347,7 +345,6 @@ function WidgetLayout.open_buf(bufnr, how, edit_win)
     vim.cmd.sbuffer({
         args = { bufnr },
         mods = {
-            vertical = how == "vsplit",
             tab = how == "tab" and #vim.api.nvim_list_tabpages() or nil,
         },
     })

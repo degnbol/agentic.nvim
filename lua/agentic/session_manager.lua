@@ -611,24 +611,24 @@ function SessionManager:_setup_session_buf(bufnr, writer)
 end
 
 --- Bind each key of `Config.keymaps.agent.fork` in `bufnr` to fork at the
---- cursor, and with `<C-w>` or `<C-w>g` before it, to fork into a split or a
---- tab, as `gf`, `<C-w>f` and `<C-w>gf` open a file.
+--- cursor, in the current window, a split or a tab by its prefix
+--- (`BufHelpers.OPEN_PREFIXES`).
 --- @param bufnr integer
 function SessionManager:_bind_fork_keymaps(bufnr)
     local keys = Config.keymaps.agent.fork
-    --- @type { prefix: string, placement: agentic.utils.BufHelpers.Placement }[]
-    local variants = {
-        { prefix = "", placement = {} },
-        { prefix = "<C-w>", placement = { mods = { horizontal = true } } },
-        { prefix = "<C-w>g", placement = { new_tab = true } },
+    --- @type table<agentic.OpenHow, agentic.utils.BufHelpers.Placement>
+    local placements = {
+        edit = {},
+        split = { mods = { horizontal = true } },
+        tab = { new_tab = true },
     }
-    for _, variant in ipairs(variants) do
+    for _, variant in ipairs(BufHelpers.OPEN_PREFIXES) do
         BufHelpers.multi_keymap_set(
             BufHelpers.prefix_keymaps(keys, variant.prefix),
             bufnr,
             function()
                 self:fork_at_cursor(
-                    BufHelpers.placement_mods(variant.placement)
+                    BufHelpers.placement_mods(placements[variant.how])
                 )
             end,
             { desc = "Agentic: Fork before this turn" }

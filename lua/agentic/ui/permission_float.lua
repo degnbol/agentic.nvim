@@ -158,68 +158,17 @@ local function build_lines(options)
     return lines, option_mapping
 end
 
---- @type agentic.ui.OpenHow[]
-local OPEN_HOWS = { "edit", "split", "vsplit", "tab" }
-
---- The enabled `Config.keymaps.permission_open` keys, in the order edit,
---- split, vsplit, tab.
---- @return { how: agentic.ui.OpenHow, lhs: string }[]
+--- The open keys of `Config.keymaps.permission_open`, by prefix
+--- (`BufHelpers.OPEN_PREFIXES`). Empty when the key is disabled.
+--- @return { how: agentic.OpenHow, lhs: string }[]
 function PermissionFloat.open_keys()
-    local keys = {}
-    for _, how in ipairs(OPEN_HOWS) do
-        local lhs = Config.keymaps.permission_open[how]
-        if lhs and lhs ~= "" then
-            table.insert(keys, { how = how, lhs = lhs })
-        end
+    local key = Config.keymaps.permission_open
+    if not key or key == "" then
+        return {}
     end
-    return keys
-end
-
---- Split a key sequence as `keytrans` writes it into its keys: each `<…>`
---- name or single character.
---- @param keys string
---- @return string[]
-local function key_tokens(keys)
-    local tokens = {}
-    local i = 1
-    while i <= #keys do
-        local token = keys:match("^<[^<>]+>", i)
-            or keys:match("^[%z\1-\127\194-\244][\128-\191]*", i)
-        table.insert(tokens, token)
-        i = i + #token
-    end
-    return tokens
-end
-
---- Write key sequences as one string: when they all share a prefix of whole
---- keys, the prefix once and the rest in braces (`\{e,s}`), else joined with
---- spaces.
---- @param keys string[] Key sequences as `keytrans` writes them
---- @return string
-local function format_keys(keys)
-    local token_lists = vim.tbl_map(key_tokens, keys)
-    local first = token_lists[1]
-    -- Each key keeps at least one key of its own after the prefix.
-    local n_shared = #keys > 1 and #first - 1 or 0
-    for _, tokens in ipairs(token_lists) do
-        n_shared = math.min(n_shared, #tokens - 1)
-        for i = 1, n_shared do
-            if tokens[i] ~= first[i] then
-                n_shared = i - 1
-                break
-            end
-        end
-    end
-    if n_shared == 0 then
-        return table.concat(keys, " ")
-    end
-    local rests = vim.tbl_map(function(tokens)
-        return table.concat(tokens, "", n_shared + 1)
-    end, token_lists)
-    return table.concat(first, "", 1, n_shared)
-        .. "{"
-        .. table.concat(rests, ",")
-        .. "}"
+    return vim.tbl_map(function(variant)
+        return { how = variant.how, lhs = variant.prefix .. key }
+    end, BufHelpers.OPEN_PREFIXES)
 end
 
 --- Whether a float border has a top and a bottom edge, where a title and a
@@ -239,18 +188,16 @@ local function has_title_edges(border)
     return edge(2) ~= "" and edge(6) ~= ""
 end
 
---- The hint listing the open keys, cut to `width`
---- characters. Nil when every key is disabled.
+--- The hint: the open key as `keytrans` writes it, cut to `width`
+--- characters. Nil when the key is disabled.
 --- @param width integer
 --- @return string|nil
-local function open_keys_hint(width)
-    local keys = vim.tbl_map(function(key)
-        return vim.fn.keytrans(vim.keycode(key.lhs))
-    end, PermissionFloat.open_keys())
-    if #keys == 0 then
+local function open_key_hint(width)
+    local key = Config.keymaps.permission_open
+    if not key or key == "" then
         return nil
     end
-    return vim.fn.strcharpart(format_keys(keys), 0, width)
+    return vim.fn.strcharpart(vim.fn.keytrans(vim.keycode(key)), 0, width)
 end
 
 --- A new scratch buffer for the float.
@@ -426,7 +373,7 @@ function PermissionFloat:place()
     if host == "anchor" then
         return
     end
-    local hint = open_keys_hint(cfg.width)
+    local hint = open_key_hint(cfg.width)
     -- The border as opened, `'winborder'` applied when `cfg.border` is unset.
     if has_title_edges(vim.api.nvim_win_get_config(self._winid).border) then
         vim.api.nvim_win_set_config(

@@ -12,6 +12,33 @@ describe("agentic.ui.PermissionFloat", function()
         MessageWriter = require("agentic.ui.message_writer")
     end)
 
+    describe("open_keys", function()
+        local Config = require("agentic.config")
+        local saved
+
+        before_each(function()
+            saved = Config.keymaps.permission_open
+        end)
+
+        after_each(function()
+            Config.keymaps.permission_open = saved
+        end)
+
+        it("opens in a split after <C-w> and in a tab after <C-w>g", function()
+            Config.keymaps.permission_open = "<F5>"
+            assert.same({
+                { how = "edit", lhs = "<F5>" },
+                { how = "split", lhs = "<C-w><F5>" },
+                { how = "tab", lhs = "<C-w>g<F5>" },
+            }, PermissionFloat.open_keys())
+        end)
+
+        it("gives none when the key is disabled", function()
+            Config.keymaps.permission_open = false
+            assert.same({}, PermissionFloat.open_keys())
+        end)
+    end)
+
     describe("_anchor_position", function()
         it("NW: (row_offset, col_offset)", function()
             local row, col =
@@ -310,12 +337,7 @@ describe("agentic.ui.PermissionFloat", function()
                 )
                 saved_open_keys = vim.deepcopy(Config.keymaps.permission_open)
                 saved_float_cfg = vim.deepcopy(Config.permission_float)
-                Config.keymaps.permission_open = {
-                    edit = "<localLeader>e",
-                    split = "<localLeader>s",
-                    vsplit = "<localLeader>v",
-                    tab = "<localLeader>t",
-                }
+                Config.keymaps.permission_open = "<localLeader>p"
             end)
 
             after_each(function()
@@ -332,16 +354,7 @@ describe("agentic.ui.PermissionFloat", function()
                 local cfg = vim.api.nvim_win_get_config(float._winid)
                 assert.equal(chat_winid, cfg.win)
                 assert.equal("finder", chunk_text(cfg.title))
-                assert.equal("\\{e,s,v,t}", chunk_text(cfg.footer))
-            end)
-
-            it("leaves a disabled open key out of the hint", function()
-                Config.keymaps.permission_open.split = false
-
-                float:open(make_options(), anchor_bufnr)
-
-                local cfg = vim.api.nvim_win_get_config(float._winid)
-                assert.equal("\\{e,v,t}", chunk_text(cfg.footer))
+                assert.equal("\\p", chunk_text(cfg.footer))
             end)
 
             it("writes a space leader as <Space>", function()
@@ -350,21 +363,16 @@ describe("agentic.ui.PermissionFloat", function()
                 float:open(make_options(), anchor_bufnr)
 
                 local cfg = vim.api.nvim_win_get_config(float._winid)
-                assert.equal("<Space>{e,s,v,t}", chunk_text(cfg.footer))
+                assert.equal("<Space>p", chunk_text(cfg.footer))
             end)
 
-            it("lists keys with no shared prefix in full", function()
-                Config.keymaps.permission_open = {
-                    edit = "<F1>",
-                    split = "<F2>",
-                    vsplit = false,
-                    tab = false,
-                }
+            it("shows no hint when the open key is disabled", function()
+                Config.keymaps.permission_open = false
 
                 float:open(make_options(), anchor_bufnr)
 
                 local cfg = vim.api.nvim_win_get_config(float._winid)
-                assert.equal("<F1> <F2>", chunk_text(cfg.footer))
+                assert.is_nil(chunk_text(cfg.footer))
             end)
 
             it(
@@ -377,7 +385,7 @@ describe("agentic.ui.PermissionFloat", function()
                     local lines =
                         vim.api.nvim_buf_get_lines(float._bufnr, 0, -1, false)
                     assert.equal(4, #lines)
-                    assert.equal("\\{e,s,v,t}", lines[4])
+                    assert.equal("\\p", lines[4])
                     assert.equal(4, vim.api.nvim_win_get_height(float._winid))
                 end
             )
@@ -391,10 +399,7 @@ describe("agentic.ui.PermissionFloat", function()
 
                     local lines =
                         vim.api.nvim_buf_get_lines(float._bufnr, 0, -1, false)
-                    assert.same(
-                        { "finder", "\\{e,s,v,t}" },
-                        { lines[1], lines[5] }
-                    )
+                    assert.same({ "finder", "\\p" }, { lines[1], lines[5] })
                     assert.equal(5, vim.api.nvim_win_get_height(float._winid))
                 end
             )
@@ -408,7 +413,7 @@ describe("agentic.ui.PermissionFloat", function()
 
                     local lines =
                         vim.api.nvim_buf_get_lines(float._bufnr, 0, -1, false)
-                    assert.equal("\\{e,s,v,t}", lines[4])
+                    assert.equal("\\p", lines[4])
                     assert.is_nil(
                         chunk_text(
                             vim.api.nvim_win_get_config(float._winid).footer
@@ -453,7 +458,7 @@ describe("agentic.ui.PermissionFloat", function()
                     local cfg = vim.api.nvim_win_get_config(float._winid)
                     assert.equal(vim.api.nvim_tabpage_list_wins(0)[1], cfg.win)
                     assert.equal("finder", chunk_text(cfg.title))
-                    assert.equal("\\{e,s,v,t}", chunk_text(cfg.footer))
+                    assert.equal("\\p", chunk_text(cfg.footer))
                 end
             )
 

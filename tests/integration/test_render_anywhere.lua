@@ -239,7 +239,7 @@ vim.keymap.set("n", ..., function() _G.reached_below = true end, { buf = 0 })
 
         it("an open key in the float opens in the previous window", function()
             child.type_keys("<C-w>w")
-            child.type_keys(child.configured_key("permission_open", "edit"))
+            child.type_keys(child.configured_key("permission_open"))
             child.flush()
 
             assert.equal(
