@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { DOMParser, parseHTML } from "linkedom";
+import { MathMLToLaTeX } from "mathml-to-latex";
 import TurndownService from "turndown";
 import { runWithStdin } from "../../lib/run-with-stdin.ts";
 // @ts-expect-error: the package has no types.
@@ -27,13 +28,132 @@ export const htmlFragmentToMarkdown = (html: string) =>
 const squash = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
 
 /**
+ * Returns whether the braces of TeX are balanced. Escaped braces (`\{`,
+ * `\}`) are not counted.
+ *
+ * @param tex The TeX.
+ *
+ * @returns True when each `{` has a `}` after it and each `}` a `{` before it.
+ */
+function bracesBalanced(tex: string): boolean {
+  let depth = 0;
+  for (const brace of tex.replace(/\\[\s\S]/g, "").replace(/[^{}]/g, "")) {
+    depth += brace === "{" ? 1 : -1;
+    if (depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+/**
+ * Returns the TeX source that MediaWiki (Parsoid) stores for a formula, in
+ * the `data-mw` attribute of the math element, else of the element with
+ * the same `about` and type `mw:Extension/math`.
+ *
+ * @param math A `math` element.
+ *
+ * @returns The TeX; undefined when there is none.
+ */
+function mediaWikiTex(math: Element): string | undefined {
+  const about = math.getAttribute("about");
+  const holder = math.hasAttribute("data-mw") ? math : about ? math.ownerDocument.querySelector(`[typeof~="mw:Extension/math"][about="${about.replace(/"/g, '\\"')}"]`) : null;
+  try {
+    return JSON.parse(holder?.getAttribute("data-mw") ?? "null")?.body?.extsrc;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Returns the LaTeX of a MathML `math` element: the TeX that the element
+ * stores, else its conversion by mathml-to-latex. Stored TeX is, in this
+ * order: an `application/x-tex` annotation, the `alttext` attribute, the
+ * TeX source of MediaWiki (`mediaWikiTex`). An outer `{\displaystyle …}`
+ * (MediaWiki) is removed.
+ *
+ * @param math The element, from an HTML or XML document; its names can have
+ *             an `mml:` prefix.
+ *
+ * @returns The LaTeX on one line; undefined when there is none.
+ */
+function mathTex(math: Element): string | undefined {
+  const stored =
+    squash(math.querySelector('annotation[encoding="application/x-tex"], mml\\:annotation[encoding="application/x-tex"]')?.textContent) ||
+    squash(math.getAttribute("alttext")) ||
+    squash(mediaWikiTex(math));
+  if (stored) {
+    const inner = /^\{\\displaystyle\s*(.*)\}$/.exec(stored)?.[1];
+    return inner !== undefined && bracesBalanced(inner) ? inner.trim() : stored;
+  }
+  try {
+    return squash(MathMLToLaTeX.convert(math.outerHTML)) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Returns an HTML element that holds LaTeX as code.
+ *
+ * @param document The document of the element.
+ * @param tex The LaTeX.
+ * @param display Whether the math is display math.
+ *
+ * @returns `<code>`, or `<p><code>` for display math.
+ */
+function texElement(document: Document, tex: string, display: boolean): Element {
+  const code = document.createElement("code");
+  code.textContent = tex;
+  if (!display) return code;
+  const paragraph = document.createElement("p");
+  paragraph.append(code);
+  return paragraph;
+}
+
+/**
+ * Replaces the math of an HTML document with code elements that hold its
+ * LaTeX, in a paragraph of its own for display math; math without LaTeX
+ * becomes its text. Handles MathJax 3 containers, MathJax 2 scripts of TeX
+ * or MathML (their rendered output and preview are removed) and MathML
+ * `math` elements.
+ *
+ * @param document The document, changed in place.
+ */
+function replaceMath(document: Document): void {
+  const replace = (element: Element, math: Element, display: boolean) => {
+    const tex = mathTex(math);
+    element.replaceWith(tex === undefined ? document.createTextNode(squash(math.textContent)) : texElement(document, tex, display));
+  };
+  for (const container of document.querySelectorAll("mjx-container")) {
+    const math = container.querySelector("mjx-assistive-mml math");
+    if (math) replace(container, math, container.getAttribute("display") === "true");
+  }
+  for (const script of document.querySelectorAll('script[type^="math/tex"], script[type^="math/mml"]')) {
+    // MathJax 2 renders into the element with id `<script id>-Frame`, in a
+    // `.MathJax_Display` for display math, after a `.MathJax_Preview`.
+    const frame = script.id ? document.getElementById(`${script.id}-Frame`) : null;
+    (frame?.closest(".MathJax_Display") ?? frame)?.remove();
+    if (script.previousElementSibling?.matches(".MathJax_Preview")) script.previousElementSibling.remove();
+    const type = script.getAttribute("type")!;
+    const display = /mode=display/.test(type);
+    if (type.startsWith("math/tex")) {
+      script.replaceWith(texElement(document, squash(script.textContent), display));
+      continue;
+    }
+    const math = parseHTML(script.textContent ?? "").document.querySelector("math");
+    if (math) replace(script, math, display || math.getAttribute("display") === "block");
+  }
+  for (const math of document.querySelectorAll("math")) replace(math, math, math.getAttribute("display") === "block");
+}
+
+/**
  * Returns the main content of an HTML page as markdown: the article that
  * Readability finds, else the whole body. A page with exactly one visible
  * `<main>` or `role="main"` element is read as that element only, because
  * it holds the dominant content (HTML Standard, the main element); this
- * also keeps Readability from picking a banner outside it. Relative links
- * and image sources become absolute. An image with a `data:` URL, as in a
- * saved page, becomes its alt text, else `[image]`.
+ * also keeps Readability from picking a banner outside it. Math becomes its
+ * LaTeX as code. Relative links and image sources become absolute. An image
+ * with a `data:` URL, as in a saved page, becomes its alt text, else
+ * `[image]`.
  *
  * @param html The page.
  * @param url The URL of the page, the base of relative URLs unless the page
@@ -44,6 +164,7 @@ const squash = (text: string | null | undefined) => (text ?? "").replace(/\s+/g,
  */
 export function mainContentToMarkdown(html: string, url: string): { title: string; markdown: string } {
   const { document } = parseHTML(html);
+  replaceMath(document as unknown as Document);
   const base = new URL(document.querySelector("base[href]")?.getAttribute("href") ?? "", url).href;
   for (const image of document.querySelectorAll("img[src]"))
     if (/^\s*data:/i.test(image.getAttribute("src")!)) image.replaceWith(document.createTextNode(image.getAttribute("alt")?.trim() || "[image]"));
@@ -84,10 +205,23 @@ function captionHtml(element: Element): string {
   return parts.length ? `<p>${parts.join(" ")}</p>` : "";
 }
 
-/** Returns the TeX of a formula as inline code, else its text. */
+/**
+ * Returns a JATS formula as HTML: its LaTeX as inline code, else its text;
+ * then its label (the equation number), if any. The LaTeX is its `tex-math`,
+ * else the LaTeX of its first MathML `math`; either can be in `<alternatives>`.
+ *
+ * @param element A `disp-formula` or `inline-formula`.
+ *
+ * @returns The HTML.
+ */
 function formulaHtml(element: Element): string {
+  const label = element.querySelector(":scope > label");
   const tex = element.querySelector("tex-math");
-  return tex ? `<code>${escapeHtml(squash(tex.textContent))}</code>` : escapeHtml(squash(element.textContent));
+  // linkedom selectors do not take namespaces; JATS MathML has an `mml:` prefix or none.
+  const math = element.querySelector("mml\\:math, math");
+  const formula = tex ? squash(tex.textContent) : math ? mathTex(math) : undefined;
+  const text = [...element.childNodes].filter((child) => child !== label).map((child) => child.textContent).join("");
+  return [formula === undefined ? escapeHtml(squash(text)) : `<code>${escapeHtml(formula)}</code>`, escapeHtml(squash(label?.textContent))].filter(Boolean).join(" ");
 }
 
 /** Returns one JATS node as HTML. Section titles start at heading `level`; cross-references become `[text]`. */

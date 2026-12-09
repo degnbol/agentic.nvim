@@ -86,6 +86,53 @@ describe("mainContentToMarkdown", () => {
     assert.doesNotMatch(main, /cookies/);
   });
 
+  describe("math becomes LaTeX in code", () => {
+    const read = (content: string) => mainContentToMarkdown(`<html><body><p>Before ${content} after.</p></body></html>`, "https://example.com/").markdown;
+
+    test("a math element gives its alttext (arXiv, LaTeXML)", () =>
+      assert.equal(read('<math alttext="k_{1}" display="inline"><msub><mi>k</mi><mn>1</mn></msub></math>'), "Before `k_{1}` after."));
+    test("a math element without stored TeX is converted", () =>
+      assert.equal(read("<math><mfrac><mi>a</mi><mi>b</mi></mfrac></math>"), "Before `\\frac{a}{b}` after."));
+    test("a MediaWiki math element gives the TeX source in data-mw", () =>
+      assert.equal(read(`<math class="mwe-math-element" data-mw='{"name":"math","attrs":{},"body":{"extsrc":"E=mc^2"}}'><mi>E</mi></math>`), "Before `E=mc^2` after."));
+    test("a MediaWiki math element gives the TeX source in data-mw of the element with its about", () =>
+      assert.equal(
+        read(`<span typeof="mw:Extension/math" about="#mwt1" data-mw='{"name":"math","attrs":{"qid":"Q1"},"body":{"extsrc":"E=mc^2"}}'></span><math about="#mwt1"><mi>E</mi></math>`),
+        "Before `E=mc^2` after.",
+      ));
+    test("an outer {\\displaystyle} is removed", () => assert.equal(read('<math alttext="{\\displaystyle x^{2}}"><mi>x</mi></math>'), "Before `x^{2}` after."));
+    test("{\\displaystyle} is kept when it does not wrap the whole formula", () =>
+      assert.equal(read('<math alttext="{\\displaystyle a}+{b}"><mi>a</mi></math>'), "Before `{\\displaystyle a}+{b}` after."));
+    test("a TeX annotation comes before alttext; an empty alttext is skipped", () => {
+      const semantics = '<semantics><mi>x</mi><annotation encoding="application/x-tex">x_a</annotation></semantics>';
+      assert.equal(read(`<math alttext="x sub a">${semantics}</math>`), "Before `x_a` after.");
+      assert.equal(read(`<math alttext=""><mi>x</mi></math>`), "Before `x` after.");
+    });
+    test("math without LaTeX gives its text", () => assert.equal(read("<math><bogus>w</bogus></math>"), "Before w after."));
+    test("display math is a paragraph", () =>
+      assert.equal(read('<math display="block" alttext="x=1"><mi>x</mi></math>'), "Before\n\n`x=1`\n\nafter."));
+    test("a MathJax 3 container gives its assistive MathML, not its rendered output", () =>
+      assert.equal(
+        read('<mjx-container class="MathJax" jax="CHTML"><mjx-math aria-hidden="true"><mjx-mo><mjx-c class="mjx-c2264"></mjx-c></mjx-mo></mjx-math><mjx-assistive-mml display="inline"><math><mo>≤</mo></math></mjx-assistive-mml></mjx-container>'),
+        "Before `\\leq` after.",
+      ));
+    test("a MathJax 2 script gives its TeX; the rendered output and preview are removed", () =>
+      assert.equal(
+        read('<span class="MathJax_Preview" style="display:none"></span><span class="MathJax" id="MathJax-Element-1-Frame"><nobr><span class="math">x2</span></nobr></span><script type="math/tex" id="MathJax-Element-1">x^2</script>'),
+        "Before `x^2` after.",
+      ));
+    test("a MathJax 2 display script is a paragraph", () =>
+      assert.equal(
+        read('<div class="MathJax_Display"><span class="MathJax" id="MathJax-Element-2-Frame">y</span></div><script type="math/tex; mode=display" id="MathJax-Element-2">y</script>'),
+        "Before\n\n`y`\n\nafter.",
+      ));
+    test("a MathJax 2 MathML script gives its LaTeX", () =>
+      assert.equal(
+        read('<span class="MathJax" id="MathJax-Element-3-Frame">ab</span><script type="math/mml" id="MathJax-Element-3"><math display="block"><mfrac><mi>a</mi><mi>b</mi></mfrac></math></script>'),
+        "Before\n\n`\\frac{a}{b}`\n\nafter.",
+      ));
+  });
+
   test("a page Readability cannot parse keeps its body", () => {
     const { markdown: short } = mainContentToMarkdown("<html><body><p>Short <b>text</b>.</p></body></html>", "https://example.com/");
     assert.equal(short, "Short **text**.");
@@ -152,6 +199,26 @@ describe("jatsToMarkdown", () => {
         "1.  Jumper J. AlphaFold. Nature. 2021.",
       ].join("\n"),
     ));
+
+  describe("formulas", () => {
+    const read = (formula: string) =>
+      jatsToMarkdown(`<article xmlns:mml="http://www.w3.org/1998/Math/MathML"><body><p>Rate ${formula} here.</p></body></article>`).markdown;
+    const mathml = '<mml:math id="m1"><mml:msub><mml:mi>k</mml:mi><mml:mn>1</mml:mn></mml:msub><mml:mo>=</mml:mo><mml:mfrac><mml:mi>a</mml:mi><mml:mi>b</mml:mi></mml:mfrac></mml:math>';
+
+    test("tex-math as code", () => assert.equal(read("<inline-formula><tex-math>k_1</tex-math></inline-formula>"), "Rate `k_1` here."));
+    test("MathML in <alternatives> as LaTeX, with the label (PLOS, PMC)", () =>
+      assert.equal(read(`<disp-formula id="e1"><label>(3a)</label><alternatives><graphic xlink:href="e1.tif"/>${mathml}</alternatives></disp-formula>`), "Rate\n\n`k_{1} = \\frac{a}{b}` (3a)\n\nhere."));
+    test("the TeX annotation of MathML", () =>
+      assert.equal(
+        read('<inline-formula><mml:math><mml:semantics><mml:mi>x</mml:mi><mml:annotation encoding="application/x-tex">x_{\\rm a}</mml:annotation></mml:semantics></mml:math></inline-formula>'),
+        "Rate `x_{\\rm a}` here.",
+      ));
+    test("tex-math keeps the label", () => assert.equal(read("<disp-formula><label>(2)</label><tex-math>y</tex-math></disp-formula>"), "Rate\n\n`y` (2)\n\nhere."));
+    test("a formula without TeX or MathML gives its text and label", () =>
+      assert.equal(read("<disp-formula><label>(4)</label>a + b</disp-formula>"), "Rate\n\na + b (4)\n\nhere."));
+    test("MathML that converts to nothing gives its text", () =>
+      assert.equal(read("<inline-formula><mml:math><mml:bogus>w</mml:bogus></mml:math></inline-formula>"), "Rate w here."));
+  });
 
   test("a published article without body", () => {
     const bare = jatsToMarkdown('<article><front><article-meta><article-id pub-id-type="pmcid">PMC1</article-id><title-group><article-title>T</article-title></title-group></article-meta></front></article>');
