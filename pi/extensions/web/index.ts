@@ -2,7 +2,7 @@
 // contact address sent to NCBI, Unpaywall and OpenAlex; `web.zoteroDir`, the
 // Zotero data directory that web_fetch reads papers from first (default
 // ~/Documents/zotero); `web.convertTimeout`, the time limit in seconds of
-// web_fetch's pdftotext and tables.py conversions to markdown (default 60);
+// each of web_fetch's PDF and tables.py conversions to markdown (default 60);
 // `web.loginSites`, the hostnames (subdomains included) that web_fetch may
 // fetch with the user's browser cookies when every anonymous step is blocked
 // (default none); `web.loginBrowsers`, the browsers to read those cookies
@@ -139,7 +139,8 @@ export default async function (pi: ExtensionAPI) {
       "The result states which copy was read (published version, accepted manuscript or preprint). " +
       "For a paper, the result lists its supplementary files (Zotero attachments, PMC, figshare, links on the web page) and the code repositories its text mentions, with the section or PDF page of the first mention; fetch each one with web_fetch. " +
       "A GitHub, GitLab or Codeberg repository or directory URL gives its metadata, licence, file tree, README and CITATION.cff, read through the host's API. A file URL in it gives the raw file. " +
-      "PDF text has a line `<!-- page N -->` before each page. Wikipedia URLs work.",
+      "PDF markdown has a line `<!-- page N -->` before each page, tables, headings, and links to an image file of each figure and display equation, in a directory the result names; read an image file to see an equation. " +
+      "Inline math in PDF text, and the text read from an image, can have wrong symbols. Wikipedia URLs work.",
     promptSnippet: "Fetch a web page, paper or file into ~/.cache/pi-web: original file and markdown; read parts of it with read",
     promptGuidelines: ["Use web_fetch, then read on its file, to quote a page or paper verbatim with line locations."],
     parameters: FetchParams,

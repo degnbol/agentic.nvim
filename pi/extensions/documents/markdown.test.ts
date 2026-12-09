@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { describe, test } from "node:test";
-import { mainContentToMarkdown, jatsToMarkdown, pdfToText } from "./markdown.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { before, describe, test } from "node:test";
+import { mainContentToMarkdown, jatsToMarkdown, pdfToMarkdown, pdfToText } from "./markdown.ts";
 
 /** Returns a PDF with one page of text for each item of `pages`, without a cross-reference table (poppler rebuilds it). */
 function minimalPdf(pages: string[]): Uint8Array {
@@ -18,6 +20,31 @@ function minimalPdf(pages: string[]): Uint8Array {
 test("pdfToText: a marker before each page, none after the last", async () => {
   const { text } = await pdfToText(minimalPdf(["First page", "Second page"]));
   assert.equal(text, "<!-- page 1 -->\nFirst page\n\n<!-- page 2 -->\nSecond page");
+});
+
+describe("pdfToMarkdown", () => {
+  // Page 1: a heading, an equation and a table; page 2: an image without a text layer.
+  const pdf = new Uint8Array(readFileSync(join(import.meta.dirname, "fixtures", "paper.pdf")));
+  let read: Awaited<ReturnType<typeof pdfToMarkdown>>;
+  before(async () => {
+    read = await pdfToMarkdown(pdf);
+  });
+
+  test("title from the PDF metadata", () => assert.equal(read.title, "Rate constants of two variants"));
+  test("a marker before each page", () => assert.match(read.markdown, /^<!-- page 1 -->\n[\s\S]*\n\n<!-- page 2 -->\n/));
+  test("a heading", () => assert.match(read.markdown, /^# \*\*Rate constants\*\*$/m));
+  test("a table with its rows", () => assert.match(read.markdown, /^\|Wild type\|1\.2e9\|52\.1\|\n\|Mutant\|3\.4e8\|47\.9\|$/m));
+  test("each image link names a returned PNG", () => {
+    const linked = [...read.markdown.matchAll(/\]\(images\/([^)]+)\)/g)].map((match) => match[1]);
+    assert.deepEqual(linked.toSorted(), read.images.map((image) => image.name).toSorted());
+    for (const image of read.images) assert.deepEqual([...image.body.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
+  });
+  test("the text of an equation follows its image, labelled", () =>
+    assert.match(read.markdown, /!\[\]\(images\/page-0001-\d\d\.png\)\n\n> Text read from the equation image above; symbols can be wrong:\n> k = A exp\(-Ea \/ R T\) \(1\)\n/));
+  test("a page without a text layer is a page image after its marker", () => {
+    assert.deepEqual(read.imagePages, [2]);
+    assert.match(read.markdown, /\n<!-- page 2 -->\n!\[Page 2: image only, no text layer\]\(images\/page-0002\.png\)$/);
+  });
 });
 
 describe("mainContentToMarkdown", () => {

@@ -1,15 +1,33 @@
 import assert from "node:assert/strict";
-import { chmodSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
-import { resultText, slug, webFetch } from "./fetch.ts";
+import { resultText, slug, webFetch, writeImages } from "./fetch.ts";
 import { zoteroLibrary } from "./zotero-fixture.ts";
 
 test("slug", () => {
   assert.equal(slug("Protéine: folding & “stability”!"), "proteine-folding-stability");
   assert.equal(slug(`${"a".repeat(59)} b`), "a".repeat(59));
   assert.equal(slug("!!!"), "");
+});
+
+test("writeImages: replaces the image directory, and rewrites only the links to the images", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-web-images-"));
+  const images = join(dir, "doc-images");
+  try {
+    mkdirSync(images);
+    writeFileSync(join(images, "stale.png"), "");
+    const markdown = "![](images/a.png) ![](images/a.png.bak) [x](images/b.png)";
+    const linked = await writeImages(images, markdown, [{ name: "a.png", body: new TextEncoder().encode("A") }]);
+    assert.equal(linked, "![](doc-images/a.png) ![](images/a.png.bak) [x](images/b.png)");
+    assert.deepEqual(readdirSync(images), ["a.png"]);
+    assert.equal(readFileSync(join(images, "a.png"), "utf8"), "A");
+    assert.equal(await writeImages(images, "text", []), "text");
+    assert.deepEqual(readdirSync(dir), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("resultText", () => {
@@ -122,6 +140,16 @@ describe("webFetch: files by type", () => {
     assert.deepEqual(readdirSync(dir).filter((file) => file.startsWith("report")), [basename(result.text!.path)]);
   });
 
+  test("the images of a PDF are written next to its markdown, which links them", async () => {
+    const result = await webFetch(join(fixtures, "paper.pdf"), options);
+    const images = result.text!.path.replace(/\.md$/, "-images");
+    assert.deepEqual(result.images, { dir: images, count: 2 });
+    const links = [...result.text!.content.matchAll(/\]\(([^)]+\.png)\)/g)].map((match) => match[1]);
+    assert.equal(links.length, 2);
+    for (const link of links) assert.ok(existsSync(join(dir, link)), link);
+    assert.match(resultText(result), new RegExp(`\nImages: ${images} \\(2 files\\)\n`));
+  });
+
   test("a local UTF-8 text file is its own markdown", async () => {
     const path = join(dir, "notes.csv");
     writeFileSync(path, "x,y\n1,ü\n");
@@ -149,7 +177,7 @@ describe("webFetch: files by type", () => {
     };
     const result = await webFetch("10.1234/broken-pdf", options);
     assert.match(result.text!.content, /Abstract only\./);
-    assert.match(result.doc.notes.join("\n"), /PDF https:\/\/pub\.org\/a\.pdf failed: Conversion of the pdf file to markdown failed/);
+    assert.match(result.doc.notes.join("\n"), /PDF https:\/\/pub\.org\/a\.pdf failed: Conversion of the PDF to markdown with pymupdf4llm failed/);
   });
 
   test("a missing local path or a directory is an error", async () => {

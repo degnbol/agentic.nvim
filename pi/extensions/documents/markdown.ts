@@ -1,12 +1,13 @@
 // Conversion of documents to markdown: HTML, PMC JATS XML and PDF.
 import { Readability } from "@mozilla/readability";
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { DOMParser, parseHTML } from "linkedom";
 import TurndownService from "turndown";
+import { runWithStdin } from "../../lib/run-with-stdin.ts";
 // @ts-expect-error: the package has no types.
 import { gfm } from "turndown-plugin-gfm";
 
@@ -193,6 +194,48 @@ export function jatsToMarkdown(xml: string): { title: string; markdown: string; 
     manuscript: meta?.querySelector('article-id[pub-id-type="manuscript-id"], article-id[pub-id-type="manuscript"]') != null,
     hasBody: body != null,
   };
+}
+
+/** An image file of a converted document. */
+export interface ImageFile {
+  /** The file name. */
+  name: string;
+  body: Uint8Array;
+}
+
+/**
+ * Returns a PDF as markdown, by pymupdf4llm (pdf.py): tables, headings, and
+ * an image of each equation and figure. The text that pymupdf4llm reads from
+ * an equation or figure follows its image, labelled as possibly wrong. A page
+ * without a text layer that holds an image (a scanned page) is given as an
+ * image of the page.
+ *
+ * @param pdf The PDF file contents.
+ * @param signal Stops pdf.py.
+ *
+ * @returns `title`, from the PDF metadata, empty when it has none;
+ *          `markdown`, each page after a line `<!-- page N -->` (N, the
+ *          1-based page number), each image linked as `images/<name>`;
+ *          `images`, the PNG files; `imagePages`, the 1-based numbers of the
+ *          pages given as page images.
+ *
+ * @throws {Error} pdf.py fails, or `signal` aborts.
+ */
+export async function pdfToMarkdown(pdf: Uint8Array, signal?: AbortSignal): Promise<{ title: string; markdown: string; images: ImageFile[]; imagePages: number[] }> {
+  const dir = await mkdtemp(join(tmpdir(), "pi-documents-pdf-"));
+  try {
+    const stdout = await runWithStdin(join(import.meta.dirname, "pdf.py"), [], pdf, { cwd: dir, signal });
+    const read: { title: string; markdown: string; imagePages: number[] } = JSON.parse(stdout);
+    const imageDir = join(dir, "images");
+    const names = await readdir(imageDir).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+    const images = await Promise.all(names.map(async (name) => ({ name, body: new Uint8Array(await readFile(join(imageDir, name))) })));
+    return { ...read, images };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 /**

@@ -9,11 +9,11 @@
 // repositories its text mentions. A blocked supplement URL is read from
 // another source of the same file.
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { decodeText, type FileKind, saveExtension } from "../documents/files.ts";
-import { jatsToMarkdown } from "../documents/markdown.ts";
+import { type ImageFile, jatsToMarkdown } from "../documents/markdown.ts";
 import { fileToMarkdown } from "../documents/convert.ts";
 import { landmark, linesOutsideCode } from "../../lib/markdown-lines.ts";
 import { makePrivateDir } from "../../lib/private-dir.ts";
@@ -44,6 +44,8 @@ export interface Doc {
   title: string;
   /** Undefined when the file has no converter or its conversion failed. `notes` then says why. */
   markdown?: string;
+  /** The image files that `markdown` links as `images/<name>`. Empty or undefined for none. */
+  images?: ImageFile[];
   /** The URL the text came from. */
   url: string;
   /** How the text was fetched: a ladder step or an API. */
@@ -71,8 +73,10 @@ export interface FetchResult {
   original: { path: string; kind: FileKind; size: number };
   /** The text file to read: the markdown file, or the original when it is UTF-8 text. Undefined without markdown. */
   text?: { path: string; content: string };
+  /** The directory of the images that the text file links, and their number. Undefined for none. */
+  images?: { dir: string; count: number };
   /** How the document was read. */
-  doc: Omit<Doc, "markdown" | "original">;
+  doc: Omit<Doc, "markdown" | "images" | "original">;
 }
 
 /** How to read a document. */
@@ -125,7 +129,7 @@ async function readUrl(url: string, options: ReadOptions, title?: string): Promi
 }
 
 /** Returns `fileToMarkdown` of a file, with the file and its kind as `original`, and the setting of the time limit in the notes when it stopped the conversion. */
-async function convertOriginal(file: Omit<Original, "kind">, url: string, options: Pick<ReadOptions, "convertMs" | "signal">): Promise<Pick<Doc, "title" | "markdown" | "notes" | "original">> {
+async function convertOriginal(file: Omit<Original, "kind">, url: string, options: Pick<ReadOptions, "convertMs" | "signal">): Promise<Pick<Doc, "title" | "markdown" | "images" | "notes" | "original">> {
   const { kind, timedOut, notes, ...read } = await fileToMarkdown({ ...file, url }, options);
   const setting = timedOut ? ["The time limit is the setting web.convertTimeout."] : [];
   return { ...read, notes: [...notes, ...setting], original: { ...file, kind } };
@@ -555,7 +559,8 @@ export const slug = (text: string) =>
 /**
  * Reads a URL, paper identifier or local file, and writes to `dir` the
  * original file, unless it is a local file, and its markdown, which starts
- * with a `Source:` line. UTF-8 text is its own
+ * with a `Source:` line, and the images that the markdown links, in
+ * `<markdown stem>-images/`. UTF-8 text is its own
  * markdown: no second file is written. The files are named by the title,
  * else the file name, else the host name, and a hash of the input. `dir` gets
  * mode 0700. Each file gets mode 0600 and replaces a file, symlink or hard
@@ -567,7 +572,8 @@ export const slug = (text: string) =>
  * @param options.dir The output directory.
  *
  * @returns The input, the original file, the text file to read (undefined when
- *          there is no markdown) and how the document was read.
+ *          there is no markdown), the image directory (undefined for no
+ *          images) and how the document was read.
  *
  * @throws {Error} The input is no URL, identifier or file, every ladder step was
  *                 blocked, the page has an HTTP error status, or `dir` is a
@@ -575,19 +581,45 @@ export const slug = (text: string) =>
  */
 export async function webFetch(input: string, options: ReadOptions & { dir: string }): Promise<FetchResult> {
   const { dir, ...readOptions } = options;
-  const { markdown, original, ...doc } = await read(input, readOptions);
+  const { markdown, images = [], original, ...doc } = await read(input, readOptions);
   const stem = original.name?.replace(/\.[^.]*$/, "") ?? "";
-  const base = join(dir, `${slug(doc.title) || slug(stem) || slug(new URL(doc.url).hostname) || "page"}-${createHash("sha256").update(input).digest("hex").slice(0, 8)}`);
+  const name = `${slug(doc.title) || slug(stem) || slug(new URL(doc.url).hostname) || "page"}-${createHash("sha256").update(input).digest("hex").slice(0, 8)}`;
+  const base = join(dir, name);
   await makePrivateDir(dir);
   const originalPath = original.path ?? `${base}${saveExtension(original.kind, original)}`;
   if (!original.path) await writeAtomic(originalPath, original.body, 0o600);
   const result = { input, original: { path: originalPath, kind: original.kind, size: original.body.length }, doc };
   if (markdown === undefined) return result;
   if (Buffer.from(markdown).equals(original.body)) return { ...result, text: { path: originalPath, content: markdown } };
-  const path = originalPath === `${base}.md` ? `${base}-markdown.md` : `${base}.md`;
-  const content = `Source: ${doc.url}\n\n${markdown}\n`;
+  const textName = originalPath === `${base}.md` ? `${name}-markdown` : name;
+  const path = join(dir, `${textName}.md`);
+  const imageDir = join(dir, `${textName}-images`);
+  const content = `Source: ${doc.url}\n\n${await writeImages(imageDir, markdown, images)}\n`;
   await writeAtomic(path, content, 0o600);
-  return { ...result, text: { path, content } };
+  const imageInfo = images.length ? { images: { dir: imageDir, count: images.length } } : {};
+  return { ...result, text: { path, content }, ...imageInfo };
+}
+
+/**
+ * Writes images to a directory, which is removed first, so that it holds
+ * these images only, and is not created for none. The directory gets mode
+ * 0700, each file 0600.
+ *
+ * @param imageDir The directory, next to the markdown file.
+ * @param markdown The markdown that links the images as `images/<name>`.
+ * @param images The image files.
+ *
+ * @returns `markdown` with each link target `images/<name>` of an image
+ *          rewritten to `<directory name>/<name>`, relative to the markdown
+ *          file.
+ */
+export async function writeImages(imageDir: string, markdown: string, images: ImageFile[]): Promise<string> {
+  await rm(imageDir, { recursive: true, force: true });
+  if (!images.length) return markdown;
+  await mkdir(imageDir, { mode: 0o700 });
+  await Promise.all(images.map((image) => writeAtomic(join(imageDir, image.name), image.body, 0o600)));
+  const prefix = basename(imageDir);
+  return images.reduce((text, { name }) => text.replaceAll(`](images/${name})`, `](${prefix}/${name})`), markdown);
 }
 
 /** Returns a size in bytes as whole kB, rounded up. */
@@ -639,7 +671,8 @@ function outline(lines: string[], limit: number): string[] {
 
 /**
  * Returns the web_fetch result text: the input; the original file with its
- * kind and size; the text file with its line count and size; the title, URL,
+ * kind and size; the text file with its line count and size; the image
+ * directory with its number of files; the title, URL,
  * copy, step and notes; the supplementary files and code repositories of a
  * paper; for a long text file, its outline; then the first lines of the text
  * file.
@@ -650,6 +683,7 @@ export function resultText(result: FetchResult): string {
     `Input: ${result.input}`,
     `Original: ${original.path} (${original.kind}, ${kB(original.size)})`,
     text && `File: ${text.path} (${text.content.split("\n").length - (text.content.endsWith("\n") ? 1 : 0)} lines, ${kB(Buffer.byteLength(text.content))})`,
+    result.images && `Images: ${result.images.dir} (${result.images.count} files)`,
     doc.title && `Title: ${doc.title}`,
     `URL: ${doc.url}`,
     doc.copy && `Copy: ${doc.copy}`,
