@@ -223,17 +223,16 @@ function ChatWidget:reveal(target_win)
     end
 end
 
---- Show the chat. With a split or tab modifier in `mods`, in a new window
---- (`:sbuffer`) that becomes home, else as `reveal(target_win)`.
---- @param mods vim.api.keyset.cmd_mods|nil
+--- Show the chat. With `open`, in the new window it opens, which becomes
+--- home, else as `reveal(target_win)`.
+--- @param open agentic.OpenWin|nil
 --- @param target_win integer|nil
-function ChatWidget:show(mods, target_win)
-    if not BufHelpers.opens_window(mods) then
+function ChatWidget:show(open, target_win)
+    if not open then
         self:reveal(target_win)
         return
     end
-    vim.cmd.sbuffer({ args = { self.buf_nrs.agent }, mods = mods })
-    self:show_in(vim.api.nvim_get_current_win())
+    self:show_in(open(self.buf_nrs.agent))
 end
 
 --- The stack panels that `sync_panels` never opens or closes from their

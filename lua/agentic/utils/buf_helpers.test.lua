@@ -10,6 +10,73 @@ describe("BufHelpers", function()
         BufHelpers = require("agentic.utils.buf_helpers")
     end)
 
+    describe("open_split and open_tab", function()
+        --- @type integer
+        local bufnr
+
+        before_each(function()
+            bufnr = vim.api.nvim_create_buf(false, true)
+        end)
+
+        after_each(function()
+            vim.cmd.tabonly()
+            vim.cmd.only()
+            vim.api.nvim_buf_delete(bufnr, { force = true })
+        end)
+
+        it(
+            "open_split opens above the current window without 'splitbelow'",
+            function()
+                local before = vim.api.nvim_get_current_win()
+
+                local winid = BufHelpers.open_split(bufnr)
+
+                assert.equal(vim.api.nvim_get_current_win(), winid)
+                assert.equal(bufnr, vim.api.nvim_win_get_buf(winid))
+                assert.equal("col", vim.fn.winlayout()[1])
+                assert.equal(1, vim.fn.win_id2win(winid))
+                assert.equal(2, vim.fn.win_id2win(before))
+            end
+        )
+
+        it("open_tab opens a tabpage after the current one", function()
+            vim.cmd("tabnew")
+            vim.cmd("tabnew")
+            vim.cmd("tabprevious")
+            local current = vim.api.nvim_tabpage_get_number(0)
+            local n_bufs = #vim.api.nvim_list_bufs()
+
+            local winid = BufHelpers.open_tab(bufnr)
+
+            assert.equal(vim.api.nvim_get_current_win(), winid)
+            assert.equal(bufnr, vim.api.nvim_win_get_buf(winid))
+            assert.equal(current + 1, vim.api.nvim_tabpage_get_number(0))
+            assert.is_true(current + 1 < #vim.api.nvim_list_tabpages())
+            assert.equal(n_bufs, #vim.api.nvim_list_bufs())
+        end)
+    end)
+
+    describe("mods_opener", function()
+        it("gives none for modifiers that open no window", function()
+            assert.is_nil(BufHelpers.mods_opener(nil))
+            assert.is_nil(BufHelpers.mods_opener({ tab = -1, split = "" }))
+        end)
+
+        it("opens the buffer as :sbuffer with the modifiers", function()
+            local bufnr = vim.api.nvim_create_buf(false, true)
+            local before = vim.api.nvim_get_current_win()
+
+            local winid = BufHelpers.mods_opener({ vertical = true })(bufnr)
+
+            assert.equal(vim.api.nvim_get_current_win(), winid)
+            assert.equal(bufnr, vim.api.nvim_win_get_buf(winid))
+            assert.equal("row", vim.fn.winlayout()[1])
+            vim.api.nvim_win_close(winid, true)
+            vim.api.nvim_set_current_win(before)
+            vim.api.nvim_buf_delete(bufnr, { force = true })
+        end)
+    end)
+
     describe("set_search_dir", function()
         it("makes findfile search dir first, then the global path", function()
             local root = vim.fn.tempname()

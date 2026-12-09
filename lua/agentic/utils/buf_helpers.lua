@@ -111,17 +111,46 @@ function BufHelpers.named(name)
     return nil
 end
 
---- Whether command modifiers open a new window: a split or tab modifier.
+--- Opens a new window on a buffer, enters it and returns it.
+--- @alias agentic.OpenWin fun(bufnr: integer): integer
+
+--- Open a window on `bufnr` above or below the current one, as 'splitbelow'
+--- gives, and enter it.
+--- @param bufnr integer
+--- @return integer winid
+function BufHelpers.open_split(bufnr)
+    return vim.api.nvim_open_win(bufnr, true, { win = 0, vertical = false })
+end
+
+--- Open a tabpage on `bufnr` after the current one, as `:tab`, and enter it.
+--- @param bufnr integer
+--- @return integer winid
+function BufHelpers.open_tab(bufnr)
+    return vim.api.nvim_tabpage_get_win(
+        vim.api.nvim_open_tabpage(bufnr, true, {})
+    )
+end
+
+--- The opener that Ex command modifiers ask for: a split or tab modifier
+--- opens the buffer as `:sbuffer` with them would. `:sbuffer` follows
+--- 'switchbuf', so the window can be one that already shows the buffer.
 --- @param mods vim.api.keyset.cmd_mods|nil
---- @return boolean
-function BufHelpers.opens_window(mods)
-    return mods ~= nil
+--- @return agentic.OpenWin|nil open Nil when the modifiers open no window
+function BufHelpers.mods_opener(mods)
+    local opens = mods ~= nil
         and (
             (mods.tab or -1) ~= -1
             or (mods.split or "") ~= ""
             or mods.vertical == true
             or mods.horizontal == true
         )
+    if not opens then
+        return nil
+    end
+    return function(bufnr)
+        vim.cmd.sbuffer({ args = { bufnr }, mods = mods })
+        return vim.api.nvim_get_current_win()
+    end
 end
 
 --- Sets a keymap for a specific buffer.
@@ -223,34 +252,15 @@ function BufHelpers.multi_keymap_set(
     end
 end
 
---- @alias agentic.OpenHow "edit"|"split"|"tab"
-
 --- The prefixes of a key that opens something, as `gf`, |CTRL-W_f| and
---- |CTRL-W_gf| open a file: none in the current window, `<C-w>` in a split,
---- `<C-w>g` in a tab.
---- @type { how: agentic.OpenHow, prefix: string }[]
+--- |CTRL-W_gf| open a file: none in the current window (`open` nil),
+--- `<C-w>` in a split, `<C-w>g` in a tab.
+--- @type { name: string, prefix: string, open: agentic.OpenWin|nil }[]
 BufHelpers.OPEN_PREFIXES = {
-    { how = "edit", prefix = "" },
-    { how = "split", prefix = "<C-w>" },
-    { how = "tab", prefix = "<C-w>g" },
+    { name = "edit", prefix = "" },
+    { name = "split", prefix = "<C-w>", open = BufHelpers.open_split },
+    { name = "tab", prefix = "<C-w>g", open = BufHelpers.open_tab },
 }
-
---- Where a key opens something: in a window placed by command modifiers, or
---- in a new tab after the current tabpage.
---- @class agentic.utils.BufHelpers.Placement
---- @field mods? vim.api.keyset.cmd_mods
---- @field new_tab? boolean
-
---- The command modifiers of `placement`, with the current tabpage as it is
---- at the call.
---- @param placement agentic.utils.BufHelpers.Placement
---- @return vim.api.keyset.cmd_mods
-function BufHelpers.placement_mods(placement)
-    if placement.new_tab then
-        return { tab = vim.api.nvim_tabpage_get_number(0) }
-    end
-    return vim.deepcopy(placement.mods or {})
-end
 
 --- `keymaps` with `prefix` before each key, in the same form. A disabled
 --- value (`is_keymap_disabled`) stays as it is.

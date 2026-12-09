@@ -12,7 +12,7 @@ local Logger = require("agentic.utils.logger")
 --- The calls the panel's rows act through.
 --- @class agentic.ui.AgentsPanel.Actions
 --- @field buf_of fun(session_id: integer): integer|nil An agent's chat buffer, while the agent lives
---- @field open fun(session_id: integer, tab: boolean) Show an agent's chat: in the window the session's chats show in, or in a new tabpage
+--- @field open fun(session_id: integer, open: agentic.OpenWin|nil) Show an agent's chat: in the new window `open` opens, else in the window the session's chats show in
 
 --- The agents a session spawned, one row each: how its work stands, its
 --- chat's name and its title.
@@ -90,11 +90,11 @@ end
 
 --- Show the chat of the agent on `row` (1-based). No-op past the last row.
 --- @param row integer
---- @param tab boolean In a new tabpage
-function AgentsPanel:open_row(row, tab)
+--- @param open agentic.OpenWin|nil Opens a new window for it; nil for the window the session's chats show in
+function AgentsPanel:open_row(row, open)
     local entry = self._entries[row]
     if entry then
-        self._actions.open(entry.session_id, tab)
+        self._actions.open(entry.session_id, open)
     end
 end
 
@@ -115,8 +115,9 @@ end
 local OPERATORFUNC = "v:lua.require'agentic.ui.agents_panel'.delete_operator"
 
 --- Bind in `bufnr`: `d` as an operator over rows (`dd`, `d{motion}`, visual
---- `d`) running `delete_rows`, `gf` and `<CR>` to show the cursor row's chat,
---- and `<C-w>gf` to show it in a new tabpage.
+--- `d`) running `delete_rows`, and the keys that open the cursor row's chat
+--- as `gf`, `<C-w>f` and `<C-w>gf` open a file (`BufHelpers.OPEN_PREFIXES`),
+--- `<CR>` as `gf`.
 --- @param bufnr integer
 function AgentsPanel:bind_keymaps(bufnr)
     for _, map in ipairs({
@@ -131,17 +132,12 @@ function AgentsPanel:bind_keymaps(bufnr)
             desc = "Agentic: Delete agent chats",
         })
     end
-    for _, map in ipairs({
-        { lhs = "gf", tab = false },
-        { lhs = "<CR>", tab = false },
-        { lhs = "<C-w>gf", tab = true },
-    }) do
-        BufHelpers.keymap_set(bufnr, "n", map.lhs, function()
-            self:open_row(vim.api.nvim_win_get_cursor(0)[1], map.tab)
-        end, {
-            desc = map.tab and "Agentic: Open agent chat in a new tab"
-                or "Agentic: Open agent chat",
-        })
+    for _, variant in ipairs(BufHelpers.OPEN_PREFIXES) do
+        local keys = variant.prefix == "" and { "gf", "<CR>" }
+            or { variant.prefix .. "f" }
+        BufHelpers.multi_keymap_set(keys, bufnr, function()
+            self:open_row(vim.api.nvim_win_get_cursor(0)[1], variant.open)
+        end, { desc = "Agentic: Open agent chat: " .. variant.name })
     end
 end
 

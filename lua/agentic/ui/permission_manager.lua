@@ -23,7 +23,7 @@ local PERMISSION_KIND_PRIORITY = {
 --- @class agentic.ui.PermissionManager.Owner
 --- @field buf_nrs agentic.ui.ChatWidget.BufNrs The owner's widget buffers
 --- @field writer_for fun(tool_call_id: string): agentic.ui.MessageWriter The writer of the buffer that shows one of the owner's tool calls
---- @field open_anchor? fun(bufnr: integer, how: agentic.OpenHow): integer|nil Opens `bufnr` and returns its window, or nil when nothing opened. Called by the open keys, which are bound while a request's float is on a fallback host
+--- @field show_chat? fun(open: agentic.OpenWin|nil): integer|nil Shows the owner's chat, in the new window `open` opens or else as `ChatWidget:reveal`, and returns its window, or nil when none shows it. Called by the open keys, which are bound while a request's float is on a fallback host
 --- @field title_for? fun(anchor_bufnr: integer): string|nil The float's title while it is on a fallback host; nil for none
 
 --- The prompts of permission requests: one at a time, in a float with the
@@ -131,20 +131,20 @@ function PermissionManager:_process_next()
     self:_sync_keymaps()
 end
 
---- Open the current request's anchor buffer with its owner's `open_anchor`,
---- from the previous window when the float is current, and follow in the
---- window it opens. Leaves the request pending.
---- @param how agentic.OpenHow
-function PermissionManager:_open_anchor(how)
+--- Show the chat of the current request's owner with its `show_chat`, from
+--- the previous window when the float is current, and follow in the window
+--- that shows it. Leaves the request pending.
+--- @param open agentic.OpenWin|nil Opens a new window for the chat; nil shows it as `ChatWidget:reveal`
+function PermissionManager:_show_chat(open)
     local request = self.current_request
-    if not request or not request.owner.open_anchor then
+    if not request or not request.owner.show_chat then
         return
     end
     if vim.api.nvim_get_current_buf() == self.permission_float:get_bufnr() then
         vim.cmd.wincmd("p")
     end
     self:_sync_anchor()
-    local winid = request.owner.open_anchor(request.writer.bufnr, how)
+    local winid = request.owner.show_chat(open)
     if winid then
         request.writer:follow_in(winid)
     end
@@ -398,12 +398,12 @@ function PermissionManager:_sync_keymaps()
         })
     end
 
-    if host ~= "anchor" and request.owner.open_anchor then
+    if host ~= "anchor" and request.owner.show_chat then
         for _, key in ipairs(PermissionFloat.open_keys()) do
             self:_shadow_keymap(bufnrs, key.lhs, function()
-                self:_open_anchor(key.how)
+                self:_show_chat(key.open)
             end, {
-                desc = "Open the buffer asking permission: " .. key.how,
+                desc = "Open the buffer asking permission: " .. key.name,
             })
         end
     end

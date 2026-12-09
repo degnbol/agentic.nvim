@@ -1,3 +1,4 @@
+local BufHelpers = require("agentic.utils.buf_helpers")
 local BufferNames = require("agentic.utils.buffer_names")
 local Config = require("agentic.config")
 local Logger = require("agentic.utils.logger")
@@ -241,7 +242,10 @@ local function show_chat(session, opts)
     if opts.winid then
         session.widget:show_in(opts.winid)
     else
-        session.widget:show(opts.mods, SessionRegistry.target_win())
+        session.widget:show(
+            BufHelpers.mods_opener(opts.mods),
+            SessionRegistry.target_win()
+        )
     end
 end
 

@@ -160,14 +160,14 @@ end
 
 --- The open keys of `Config.keymaps.permission_open`, by prefix
 --- (`BufHelpers.OPEN_PREFIXES`). Empty when the key is disabled.
---- @return { how: agentic.OpenHow, lhs: string }[]
+--- @return { name: string, prefix: string, lhs: string, open: agentic.OpenWin|nil }[]
 function PermissionFloat.open_keys()
     local key = Config.keymaps.permission_open
     if not key or key == "" then
         return {}
     end
     return vim.tbl_map(function(variant)
-        return { how = variant.how, lhs = variant.prefix .. key }
+        return vim.tbl_extend("force", variant, { lhs = variant.prefix .. key })
     end, BufHelpers.OPEN_PREFIXES)
 end
 

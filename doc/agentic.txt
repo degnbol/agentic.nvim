@@ -644,11 +644,13 @@ An option whose kind has no key, or whose kind's key an earlier option
 took, gets `<localLeader>` and its position, for example `<localLeader>3`.
 
 While a prompt shows away from its tool call (|agentic-permissions-prompt|),
-the `keymaps.permission_open` key opens the tool call's buffer, by default
-`<localLeader>p`. The prompt stays pending and moves to that buffer's
-window. `false` disables it. As with `fork` and |CTRL-W_gf|:
+the `keymaps.permission_open` key shows the chat that holds the tool call,
+by default `<localLeader>p`. The prompt stays pending and moves to that
+chat's window. In a new split or tab, the chat's panels move there, as
+with |agentic.open()|. `false` disables the key. As with `fork` and
+|CTRL-W_gf|:
 
-    Key                       Opens the buffer in ~
+    Key                       Shows the chat in ~
     `<localLeader>p`            The current window (*)
     `<C-w><localLeader>p`       A split
     `<C-w>g<localLeader>p`      A new tabpage after the current one
@@ -1248,7 +1250,9 @@ name, title. `toggle_agents` shows or hides it. With
 
     Key              Mode    Description ~
     `gf`, `<CR>`       n       Show the row's chat in the chat's window
-    `<C-w>gf`          n       Show the row's chat in a new tabpage
+    `<C-w>f`           n       Show the row's chat in a split
+    `<C-w>gf`          n       Show the row's chat in a new tabpage after the
+                               current one
     `dd`, `d{motion}`  n       |:bdelete| the chats of the rows
     `d`                x       |:bdelete| the chats of the selected rows
 

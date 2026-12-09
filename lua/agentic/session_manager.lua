@@ -36,7 +36,6 @@ local SlashCommands = require("agentic.slash_commands")
 local States = require("agentic.states")
 local SessionId = require("agentic.utils.session_id")
 local Trash = require("agentic.utils.trash")
-local WidgetLayout = require("agentic.ui.widget_layout")
 
 --- @class agentic._SessionManagerPrivate
 local P = {}
@@ -488,8 +487,9 @@ function SessionManager:new(create_opts)
         writer_for = function()
             return self.message_writer
         end,
-        open_anchor = function(bufnr, how)
-            return WidgetLayout.open_buf(bufnr, how, self.widget:target_win())
+        show_chat = function(open)
+            self.widget:show(open, SessionRegistry.target_win())
+            return self.widget:chat_win_in_tab()
         end,
         title_for = function()
             return self:_chat_title()
@@ -535,18 +535,10 @@ function SessionManager:new(create_opts)
             local spawned = SessionRegistry.by_id[session_id]
             return spawned and spawned.widget.buf_nrs.agent
         end,
-        open = function(session_id, tab)
+        open = function(session_id, open)
             local spawned = SessionRegistry.by_id[session_id]
-            if not spawned then
-                return
-            end
-            if tab then
-                spawned.widget:show(
-                    { tab = #vim.api.nvim_list_tabpages() },
-                    nil
-                )
-            else
-                spawned.widget:show(nil, self.widget:target_win())
+            if spawned then
+                spawned.widget:show(open, self.widget:target_win())
             end
         end,
     })
@@ -616,20 +608,12 @@ end
 --- @param bufnr integer
 function SessionManager:_bind_fork_keymaps(bufnr)
     local keys = Config.keymaps.agent.fork
-    --- @type table<agentic.OpenHow, agentic.utils.BufHelpers.Placement>
-    local placements = {
-        edit = {},
-        split = { mods = { horizontal = true } },
-        tab = { new_tab = true },
-    }
     for _, variant in ipairs(BufHelpers.OPEN_PREFIXES) do
         BufHelpers.multi_keymap_set(
             BufHelpers.prefix_keymaps(keys, variant.prefix),
             bufnr,
             function()
-                self:fork_at_cursor(
-                    BufHelpers.placement_mods(placements[variant.how])
-                )
+                self:fork_at_cursor(variant.open)
             end,
             { desc = "Agentic: Fork before this turn" }
         )
@@ -3726,8 +3710,8 @@ end
 --- it is a new session. A prompt pi wrote no entry for gives way to the one
 --- above it. Warns instead while the session loads or is not ready. Works
 --- during a running turn; the source chat is not touched.
---- @param mods vim.api.keyset.cmd_mods|nil A split or tab modifier shows the new chat in a new window
-function SessionManager:fork_at_cursor(mods)
+--- @param open agentic.OpenWin|nil Opens the new chat in a new window; nil shows it as `ChatWidget:reveal`
+function SessionManager:fork_at_cursor(open)
     local hold = SUBMIT_HOLDS[self:_busy_reason()]
     if hold then
         Logger.notify("Cannot fork: " .. hold, vim.log.levels.WARN)
@@ -3755,28 +3739,28 @@ function SessionManager:fork_at_cursor(mods)
     local source_name = self._name
 
     --- @param entry_id string|nil Nil for a new session
-    local function open(entry_id)
+    local function start(entry_id)
         if entry_id then
             self:_start_fork({
                 source_id = source_id,
                 entry_id = entry_id,
                 source_name = source_name,
-            }, mods)
+            }, open)
             return
         end
         local new = SessionRegistry.create({ cwd = cwd })
         if new then
-            new.widget:show(mods, SessionRegistry.target_win())
+            new.widget:show(open, SessionRegistry.target_win())
         end
     end
 
     local target = index and payloads[index]
     if not target then
-        open(nil)
+        start(nil)
         return
     end
     if target.entry_id then
-        open(target.entry_id)
+        start(target.entry_id)
         return
     end
     self.agent:get_entries(source_id, nil, function(entries, leaf_id, _, err)
@@ -3803,7 +3787,7 @@ function SessionManager:fork_at_cursor(mods)
             )
             return
         end
-        open(entry_id)
+        start(entry_id)
     end)
 end
 
@@ -3812,8 +3796,8 @@ end
 --- with buffers named after that id, and renders the fork at pi's answer. A
 --- fork pi refuses before it has an id opens no chat.
 --- @param fork agentic.SessionManager.ForkStart
---- @param mods vim.api.keyset.cmd_mods|nil A split or tab modifier shows the fork's chat in a new window
-function SessionManager:_start_fork(fork, mods)
+--- @param open agentic.OpenWin|nil Opens the fork's chat in a new window; nil shows it as `ChatWidget:reveal`
+function SessionManager:_start_fork(fork, open)
     local cwd = self._cwd
     --- @type agentic.SessionManager|nil
     local new
@@ -3838,7 +3822,7 @@ function SessionManager:_start_fork(fork, mods)
             return none --[[@as agentic.AgentClient.ClientHandlers]]
         end
         epoch = new:_begin_fork(fork_id)
-        new.widget:show(mods, SessionRegistry.target_win())
+        new.widget:show(open, SessionRegistry.target_win())
         return new:_build_handlers()
     end, function(fork_id, result, text, err)
         if new then

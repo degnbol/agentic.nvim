@@ -492,10 +492,10 @@ describe("SessionResume", function()
                 { mods = mods }
             )
 
-            assert.same(
-                { open_session.widget, mods, TARGET_WIN, n = 3 },
-                open_session.widget.show.calls[1]
-            )
+            local call = open_session.widget.show.calls[1]
+            assert.equal(open_session.widget, call[1])
+            assert.equal("function", type(call[2]))
+            assert.equal(TARGET_WIN, call[3])
             assert.spy(session_registry_stub).was.called(0)
             assert.equal(open_session, shown)
         end)
@@ -533,7 +533,7 @@ describe("SessionResume", function()
                 { session, "sid-x", "/p", n = 3 },
                 session.load_acp_session.calls[1]
             )
-            assert.equal(mods, session.widget.show.calls[1][2])
+            assert.equal("function", type(session.widget.show.calls[1][2]))
             assert.equal(TARGET_WIN, session.widget.show.calls[1][3])
         end)
 

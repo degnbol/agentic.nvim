@@ -68,7 +68,7 @@ describe("agentic.ui.AgentsPanel", function()
                 buf_of = function(session_id)
                     return chats[session_id]
                 end,
-                open = open --[[@as fun(session_id: integer, tab: boolean)]],
+                open = open --[[@as fun(session_id: integer, open: agentic.OpenWin|nil)]],
             })
             SessionRegistry.by_id[owner_id] = { agents_panel = panel } --[[@as agentic.SessionManager]]
             panel:bind_keymaps(bufnr)
@@ -131,16 +131,19 @@ describe("agentic.ui.AgentsPanel", function()
         end)
 
         it(
-            "opens the row's chat with gf and <CR>, in a tab with <C-w>gf",
+            "opens the row's chat with gf and <CR>, split with <C-w>f, in a tab with <C-w>gf",
             function()
+                local BufHelpers = require("agentic.utils.buf_helpers")
                 vim.api.nvim_win_set_cursor(0, { 3, 0 })
                 vim.cmd("normal gf")
                 vim.cmd('execute "normal \\<CR>"')
+                vim.cmd('execute "normal \\<C-w>f"')
                 vim.cmd('execute "normal \\<C-w>gf"')
-                assert.equal(3, open.call_count)
-                assert.same({ 3, false, n = 2 }, open.calls[1])
-                assert.same({ 3, false, n = 2 }, open.calls[2])
-                assert.same({ 3, true, n = 2 }, open.calls[3])
+                assert.equal(4, open.call_count)
+                assert.same({ 3, nil, n = 2 }, open.calls[1])
+                assert.same({ 3, nil, n = 2 }, open.calls[2])
+                assert.same({ 3, BufHelpers.open_split, n = 2 }, open.calls[3])
+                assert.same({ 3, BufHelpers.open_tab, n = 2 }, open.calls[4])
             end
         )
 

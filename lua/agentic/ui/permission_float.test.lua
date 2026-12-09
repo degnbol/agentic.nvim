@@ -26,11 +26,17 @@ describe("agentic.ui.PermissionFloat", function()
 
         it("opens in a split after <C-w> and in a tab after <C-w>g", function()
             Config.keymaps.permission_open = "<F5>"
-            assert.same({
-                { how = "edit", lhs = "<F5>" },
-                { how = "split", lhs = "<C-w><F5>" },
-                { how = "tab", lhs = "<C-w>g<F5>" },
-            }, PermissionFloat.open_keys())
+            local BufHelpers = require("agentic.utils.buf_helpers")
+            local keys = PermissionFloat.open_keys()
+            assert.same(
+                { "<F5>", "<C-w><F5>", "<C-w>g<F5>" },
+                vim.tbl_map(function(key)
+                    return key.lhs
+                end, keys)
+            )
+            assert.is_nil(keys[1].open)
+            assert.equal(BufHelpers.open_split, keys[2].open)
+            assert.equal(BufHelpers.open_tab, keys[3].open)
         end)
 
         it("gives none when the key is disabled", function()
@@ -318,7 +324,7 @@ describe("agentic.ui.PermissionFloat", function()
             local Config = require("agentic.config")
             --- @type integer
             local anchor_bufnr
-            --- @type table
+            --- @type string|false
             local saved_open_keys
             --- @type table
             local saved_float_cfg
@@ -335,7 +341,7 @@ describe("agentic.ui.PermissionFloat", function()
                     anchor_bufnr,
                     "/tmp/agentic/transcript-a"
                 )
-                saved_open_keys = vim.deepcopy(Config.keymaps.permission_open)
+                saved_open_keys = Config.keymaps.permission_open
                 saved_float_cfg = vim.deepcopy(Config.permission_float)
                 Config.keymaps.permission_open = "<localLeader>p"
             end)

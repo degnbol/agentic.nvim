@@ -48,7 +48,7 @@ end
 --- `opts.auto_add_to_context` is false.
 ---
 --- With a split or tab modifier in `opts.mods`, the chat opens in a new
---- window (`:sbuffer`) that becomes its home: the panels of the previous home
+--- window (as `:sbuffer`) that becomes its home: the panels of the previous home
 --- close, and the non-empty content panels open at the new one. Else focus a
 --- window in the current tabpage that shows the chat, the home window first,
 --- or show the chat in the current window. From an input or a widget panel,
@@ -64,7 +64,10 @@ function Agentic.open(opts)
     if opts.auto_add_to_context ~= false then
         session:add_selection_or_file_to_session()
     end
-    session.widget:show(opts.mods, SessionRegistry.target_win())
+    session.widget:show(
+        BufHelpers.mods_opener(opts.mods),
+        SessionRegistry.target_win()
+    )
 end
 
 --- Show the buffer of the view `id` of the current session, and open the
@@ -80,8 +83,9 @@ function Agentic.open_view(id, mods)
         return
     end
     local bufnr = session:open_view(id)
-    if BufHelpers.opens_window(mods) then
-        vim.cmd.sbuffer({ args = { bufnr }, mods = mods })
+    local open = BufHelpers.mods_opener(mods)
+    if open then
+        open(bufnr)
     else
         local winid = SessionRegistry.target_win()
         if winid then
@@ -181,7 +185,10 @@ function Agentic.new_session(opts)
         if opts.auto_add_to_context ~= false then
             session:add_selection_or_file_to_session()
         end
-        session.widget:show(opts.mods, SessionRegistry.target_win())
+        session.widget:show(
+            BufHelpers.mods_opener(opts.mods),
+            SessionRegistry.target_win()
+        )
         if opts.prompt then
             submit(session, opts.prompt)
         end

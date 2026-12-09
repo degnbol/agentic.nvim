@@ -330,27 +330,6 @@ function WidgetLayout.open_input_below(input_buf)
     return winid
 end
 
---- Open a buffer as the commands of the same name would, and focus its
---- window. "tab" opens a new tabpage after the current one, as |CTRL-W_gf|.
---- @param bufnr integer
---- @param how agentic.OpenHow
---- @param edit_win integer|nil The window "edit" replaces; nil falls back to "split"
---- @return integer winid
-function WidgetLayout.open_buf(bufnr, how, edit_win)
-    if how == "edit" and edit_win then
-        vim.api.nvim_win_set_buf(edit_win, bufnr)
-        vim.api.nvim_set_current_win(edit_win)
-        return edit_win
-    end
-    vim.cmd.sbuffer({
-        args = { bufnr },
-        mods = {
-            tab = how == "tab" and vim.api.nvim_tabpage_get_number(0) or nil,
-        },
-    })
-    return vim.api.nvim_get_current_win()
-end
-
 --- Close the panel windows and empty every slot, leaving open a slot window
 --- that shows another buffer.
 --- @param win_nrs agentic.ui.ChatWidget.WinNrs

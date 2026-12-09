@@ -62,12 +62,12 @@ _G.src_sent = #_G.src_process.sent
 --- Fork `_G.s` with the cursor on the chat row holding `text`. A new
 --- session it opens at once is `_G.f`; a fork's opens at its id
 --- (`_G.adopt_fork`).
-_G.fork_at = function(text, mods)
+_G.fork_at = function(text)
     local win = vim.fn.bufwinid(_G.s.widget.buf_nrs.agent)
     vim.api.nvim_set_current_win(win)
     vim.api.nvim_win_set_cursor(win, { _G.row_of(_G.s, text), 0 })
     local before = Registry.last_active_id
-    _G.s:fork_at_cursor(mods)
+    _G.s:fork_at_cursor()
     if Registry.last_active_id ~= before then
         _G.f = Registry.by_id[Registry.last_active_id]
     end

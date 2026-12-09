@@ -292,10 +292,10 @@ describe("agentic.ui.PermissionManager", function()
 
             it("puts the map back under an open key of the same lhs", function()
                 local Config = require("agentic.config")
-                local saved = vim.deepcopy(Config.keymaps.permission_open)
+                local saved = Config.keymaps.permission_open
                 Config.keymaps.permission_open = "<localLeader>1"
                 host_stub:returns("chat")
-                pm.owner.open_anchor = function() end
+                pm.owner.show_chat = function() end
 
                 pm:add_request({
                     sessionId = "test-session",
@@ -314,7 +314,7 @@ describe("agentic.ui.PermissionManager", function()
                 )
                 pm:_complete_request("allow-once")
 
-                pm.owner.open_anchor = nil
+                pm.owner.show_chat = nil
                 Config.keymaps.permission_open = saved
                 assert.equal(
                     "own",
