@@ -18,14 +18,18 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import Type from "typebox";
 import { expandHome } from "../../lib/paths.ts";
+import { removeOldEntries } from "../../lib/prune.ts";
 import { FETCH_TARGET, type FetchTarget, registerTarget } from "../../lib/target.ts";
 import { resultText, webFetch } from "./fetch.ts";
 import { classify } from "./papers.ts";
 import { loadQuery, type Query, webSearch } from "./search.ts";
 import { type Login, loginFromSettings } from "./logins.ts";
 
-/** web_fetch's output directory: outside the default grants, and hidden from a grant of `~`. */
-const DIR = expandHome("~/.cache/pi-web");
+/** Returns web_fetch's output directory under the current HOME: outside the default grants, and hidden from a grant of `~`. */
+const outputDir = (): string => expandHome("~/.cache/pi-web");
+
+/** The age in milliseconds after which a web_fetch output file is removed. */
+const MAX_OUTPUT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Returns the permission target of a web_fetch call: `fetch` for a DOI,
@@ -98,6 +102,9 @@ export default async function (pi: ExtensionAPI) {
   registerTarget(pi, import.meta.url, "web_fetch", fetchTarget);
   registerTarget(pi, import.meta.url, "web_search", () => FETCH_TARGET);
   const token = githubToken();
+  pi.on("session_start", (event) => {
+    if (event.reason === "startup") void removeOldEntries(outputDir(), MAX_OUTPUT_AGE_MS).catch(() => {});
+  });
   let query: Query | undefined;
   let problem = "it needs a global pi-claude-bridge install (pi install npm:pi-claude-bridge)";
   try {
@@ -130,6 +137,7 @@ export default async function (pi: ExtensionAPI) {
     label: "Web fetch",
     description:
       "Fetch a web page, paper or file into ~/.cache/pi-web/: the original file, and a markdown version when a converter exists. " +
+      "Files there are deleted 7 days after their last write. " +
       "Returns both paths and sizes, the file type, the title, an outline with line numbers for long files, and the start. " +
       "Converts HTML, PDF, spreadsheets (one table per sheet), docx and zip entry lists; text is its own markdown; other binary files are saved only. " +
       "A local file (absolute or ~/ path, file:// URL) is converted in place, not copied. " +
@@ -141,11 +149,11 @@ export default async function (pi: ExtensionAPI) {
       "A GitHub, GitLab or Codeberg repository or directory URL gives its metadata, licence, file tree, README and CITATION.cff, read through the host's API. A file URL in it gives the raw file. " +
       "PDF markdown has a line `<!-- page N -->` before each page, tables, headings, and links to an image file of each figure and display equation, in a directory the result names; read an image file to see an equation. " +
       "Inline math in PDF text, and the text read from an image, can have wrong symbols. Wikipedia URLs work.",
-    promptSnippet: "Fetch a web page, paper or file into ~/.cache/pi-web: original file and markdown; read parts of it with read",
+    promptSnippet: "Fetch a web page, paper or file into ~/.cache/pi-web: original file and markdown, deleted after 7 days; read parts of it with read",
     promptGuidelines: ["Use web_fetch, then read on its file, to quote a page or paper verbatim with line locations."],
     parameters: FetchParams,
     async execute(_toolCallId, params, signal) {
-      const options = { email: contactEmail(pi), dir: DIR, zoteroDir: zoteroDir(pi), convertMs: convertTimeoutMs(pi), login: login(pi), githubToken: await token, signal };
+      const options = { email: contactEmail(pi), dir: outputDir(), zoteroDir: zoteroDir(pi), convertMs: convertTimeoutMs(pi), login: login(pi), githubToken: await token, signal };
       return text(resultText(await webFetch(params.url, options)));
     },
   });

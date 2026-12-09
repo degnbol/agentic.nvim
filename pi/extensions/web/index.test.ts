@@ -1,13 +1,42 @@
 import assert from "node:assert/strict";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { TARGET_CHANNEL, type TargetQuery } from "../../lib/target.ts";
 import { stubPi } from "../../test/stub-pi.ts";
 import web from "./index.ts";
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Sets HOME to a new temporary directory until the test ends.
+ *
+ * @param t The test's context.
+ *
+ * @returns The temporary HOME.
+ */
+function tempHome(t: TestContext): string {
+  const home = mkdtempSync(join(tmpdir(), "web-home-"));
+  const previous = process.env.HOME;
+  t.after(() => {
+    if (previous === undefined) delete process.env.HOME;
+    else process.env.HOME = previous;
+    rmSync(home, { recursive: true });
+  });
+  process.env.HOME = home;
+  return home;
+}
+
+/** Writes `file` with an mtime `days` days ago. */
+function writeAged(file: string, days: number): void {
+  writeFileSync(file, "x");
+  const time = new Date(Date.now() - days * DAY);
+  utimesSync(file, time, time);
+}
 
 test("web_fetch declares fetch for a paper identifier or Wikipedia article, web_search always", async () => {
   const stub = stubPi("/tmp");
@@ -58,6 +87,7 @@ test("without the Agent SDK in the agent directory, web_search is off and a sess
     rmSync(agentDir, { recursive: true });
   });
   process.env.PI_CODING_AGENT_DIR = agentDir;
+  tempHome(t);
   const stub = stubPi("/tmp");
   await web(stub.pi);
   assert.equal(stub.tools.has("web_search"), false);
@@ -65,4 +95,24 @@ test("without the Agent SDK in the agent directory, web_search is off and a sess
   await stub.emit("session_start", { reason: "startup" });
   await stub.emit("session_start", { reason: "new" });
   assert.equal(stub.notes.length, 1);
+});
+
+test("a session start with reason startup removes output files older than 7 days", async (t) => {
+  const dir = join(tempHome(t), ".cache", "pi-web");
+  mkdirSync(dir, { recursive: true });
+  const old = join(dir, "old.md");
+  const recent = join(dir, "recent.md");
+  writeAged(old, 8);
+  writeAged(recent, 1);
+  const stub = stubPi("/tmp");
+  await web(stub.pi);
+
+  await stub.emit("session_start", { reason: "new" });
+  await sleep(50);
+  assert.ok(existsSync(old));
+
+  await stub.emit("session_start", { reason: "startup" });
+  for (let i = 0; i < 100 && existsSync(old); i++) await sleep(10);
+  assert.equal(existsSync(old), false);
+  assert.ok(existsSync(recent));
 });
