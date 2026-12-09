@@ -118,7 +118,9 @@ describe("gate check", () => {
   test("a block opens no prompt and is the call's decision", async () => {
     const { call, selects, gate, decisions } = await load();
     gate("a", () => ({ block: true, reason: "no" }), []);
-    assert.deepEqual((await call("bash", { command: "frob" })).result, { block: true, reason: "no" });
+    const { result } = await call("bash", { command: "frob" });
+    assert.equal(result?.block, true);
+    assert.match(result?.reason ?? "", /^Not run\b[^\n]*\nno$/);
     assert.deepEqual(selects, []);
     assert.deepEqual(
       decisions().map((d) => [d.allow, d.causes.map((c) => [c.code, c.text])]),
@@ -132,7 +134,7 @@ describe("gate check", () => {
     gate("a", () => undefined, runs);
     gate("b", () => ({ block: true, reason: "b" }), runs);
     gate("c", () => ({ block: true, reason: "c" }), runs);
-    assert.deepEqual((await call("bash", ls)).result, { block: true, reason: "b\n\nc" });
+    assert.match((await call("bash", ls)).result?.reason ?? "", /^Not run\b[^\n]*\nb\n\nc$/);
     assert.deepEqual(runs, ["a", "b", "c"]);
     assert.deepEqual(
       decisions().map((d) => d.causes.map((c) => [c.code, c.text])),
@@ -151,15 +153,17 @@ describe("gate check", () => {
       runs,
     );
     gate("b", () => ({ block: true, reason: "b" }), runs);
-    assert.deepEqual((await call("bash", ls)).result, { block: true, reason: "broken\n\nb" });
+    assert.match((await call("bash", ls)).result?.reason ?? "", /^Not run\b[^\n]*\nbroken\n\nb$/);
     assert.deepEqual(runs, ["a", "b"]);
   });
 
-  test("the joined block terminates when any block does, and has no reason when none has one", async () => {
+  test("the joined block terminates when any block does, and has only the not-run line when no block has a reason", async () => {
     const { call, gate } = await load();
     gate("a", () => ({ block: true }), []);
     gate("b", () => ({ block: true, reason: "", terminate: true }), []);
-    assert.deepEqual((await call("bash", ls)).result, { block: true, terminate: true });
+    const { result } = await call("bash", ls);
+    assert.equal(result?.terminate, true);
+    assert.match(result?.reason ?? "", /^Not run\b[^\n]*$/);
   });
 
   test("the check carries the call and the context", async () => {
@@ -321,7 +325,8 @@ describe("decision", () => {
       const { call, decisions } = await load({ answer });
       const { result } = await call("bash", { command: "frob" });
       assert.equal(result?.block, true);
-      assert.equal(result?.reason, decisions()[0]!.causes[0]!.text);
+      assert.match(result?.reason ?? "", /^Not run\b[^\n]*\n/);
+      assert.equal(result?.reason?.endsWith(`\n${decisions()[0]!.causes[0]!.text}`), true);
       assert.equal(decisions()[0]!.causes[0]!.code, code);
     }
   });

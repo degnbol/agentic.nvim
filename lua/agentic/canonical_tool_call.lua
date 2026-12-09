@@ -53,10 +53,8 @@ function M.split_read_range(message, kind)
     return split
 end
 
---- The line saying why a call was rejected before it ran: the first line
---- of the provider's reason. For a call the permission extension rejected,
---- that is the line `rejectReason` (`pi/permissions/records.ts`) gives its
---- first cause.
+--- The first line of the provider's reason for a call rejected before it
+--- ran.
 --- @param call agentic.ui.MessageWriter.ToolCallBase
 --- @return string|nil line nil when the call was not rejected
 function M.rejection_line(call)

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { stubPi } from "../test/stub-pi.ts";
-import { type Guidance, guidanceClaimed, requireGuidance } from "./guidance.ts";
+import { type Guidance, guidanceClaimed, NEXT_STEP, requireGuidance } from "./guidance.ts";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "guidance-")));
 after(() => rmSync(dir, { recursive: true }));
@@ -26,14 +26,14 @@ function load() {
 describe("requireGuidance", () => {
   test("a file without inject gets a pointer and no claim", async () => {
     const { ctx, run } = load();
-    assert.deepEqual(await run("c1", [item(a, false)]), { reason: `G: ${a}. Read it before this edit.`, blocked: [a] });
+    assert.deepEqual(await run("c1", [item(a, false)]), { reason: `G: ${a}. Read it.\n\n${NEXT_STEP}`, blocked: [a] });
     assert.equal(guidanceClaimed(ctx, OPTS.claimType, a), false);
   });
 
   test("the first call gets the text without frontmatter and claims the file", async () => {
     const { ctx, run, assistantMessage } = load();
     assistantMessage("c1");
-    assert.deepEqual(await run("c1", [item(a, true)]), { reason: `G: ${a}.\nA body`, blocked: [a] });
+    assert.deepEqual(await run("c1", [item(a, true)]), { reason: `G: ${a}.\nA body\n\n${NEXT_STEP}`, blocked: [a] });
     assert.equal(guidanceClaimed(ctx, OPTS.claimType, a), true);
   });
 
@@ -42,7 +42,7 @@ describe("requireGuidance", () => {
     assistantMessage("c1", "c2");
     await run("c1", [item(a, true)]);
     assert.deepEqual(await run("c2", [item(a, true)]), {
-      reason: `Blocked until the guidance in the block of a sibling call is read: \`${a}\`.`,
+      reason: `The guidance of \`${a}\` is in the block of a sibling call.\n\n${NEXT_STEP}`,
       blocked: [a],
     });
   });
@@ -73,6 +73,6 @@ describe("requireGuidance", () => {
     assistantMessage("c1");
     const pointer = join(dir, "p.md");
     const { reason } = await run("c1", [item(pointer, false), item(b, true), item(a, true)]);
-    assert.equal(reason, `G: ${b}.\nB body\n\nG: ${a}.\nA body\n\nG: ${pointer}. Read it before this edit.`);
+    assert.equal(reason, `G: ${b}.\nB body\n\nG: ${a}.\nA body\n\nG: ${pointer}. Read it.\n\n${NEXT_STEP}`);
   });
 });

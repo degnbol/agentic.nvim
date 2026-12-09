@@ -13667,6 +13667,18 @@ var build_default = typebox_exports;
 
 // ../pi/permissions/gate.ts
 var GATE_CHANNEL = "gate:check";
+function blockedReason(toolName, reason) {
+  const line = `Not run: this ${toolName} call was blocked, so it changed nothing.`;
+  return reason ? `${line}
+${reason}` : line;
+}
+async function settled(gate) {
+  try {
+    return await gate();
+  } catch (error) {
+    return { block: true, reason: error instanceof Error ? error.message : String(error) };
+  }
+}
 var GATED = /* @__PURE__ */ Symbol("gated");
 function registerGate(pi, gate) {
   const runs = /* @__PURE__ */ new Map();
@@ -13682,7 +13694,11 @@ function registerGate(pi, gate) {
     const check = data;
     check.gates.push(() => run2(check.event, check.ctx));
   });
-  pi.on("tool_call", Object.assign(run2, { [GATED]: true }));
+  async function handle2(event, ctx) {
+    const result = await settled(() => run2(event, ctx));
+    return result?.block ? { ...result, reason: blockedReason(event.toolName, result.reason) } : result;
+  }
+  pi.on("tool_call", Object.assign(handle2, { [GATED]: true }));
   pi.on("tool_execution_end", (event) => {
     runs.delete(event.toolCallId);
   });

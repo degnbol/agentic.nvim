@@ -23,6 +23,34 @@ export type GateCheck = {
 };
 
 /**
+ * Returns the result text of a blocked tool call: a line that says the call
+ * did not run, then `reason`. The agent gets only this text as the result.
+ *
+ * @param toolName The name of the blocked tool.
+ * @param reason Why the call was blocked, and what to do next.
+ *
+ * @returns The not-run line, then a newline and `reason` when it is not empty.
+ */
+export function blockedReason(toolName: string, reason?: string): string {
+  const line = `Not run: this ${toolName} call was blocked, so it changed nothing.`;
+  return reason ? `${line}\n${reason}` : line;
+}
+
+/**
+ * Returns the result of a gate, or on a rejection a block with the error
+ * message as reason, as pi treats a `tool_call` handler that throws.
+ *
+ * @param gate Runs the gate.
+ */
+async function settled(gate: () => Promise<ToolCallEventResult | undefined>): Promise<ToolCallEventResult | undefined> {
+  try {
+    return await gate();
+  } catch (error) {
+    return { block: true, reason: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
  * Asks the gates that listen to `gate:check` about a tool call.
  *
  * @param events The event bus of the extensions.
@@ -45,12 +73,8 @@ export async function gateBlock(
   events.emit(GATE_CHANNEL, check);
   const blocks: ToolCallEventResult[] = [];
   for (const gate of check.gates) {
-    try {
-      const result = await gate();
-      if (result?.block) blocks.push(result);
-    } catch (error) {
-      blocks.push({ block: true, reason: error instanceof Error ? error.message : String(error) });
-    }
+    const result = await settled(gate);
+    if (result?.block) blocks.push(result);
   }
   if (blocks.length === 0) return undefined;
   const reason = blocks
@@ -73,8 +97,11 @@ export const GATED = Symbol("gated");
 /**
  * Registers `gate` as a `gate:check` listener and as a `tool_call` handler.
  * The gate runs once per tool call, on whichever asks first; the other gets
- * the same result. Without a `gate:check` emitter, as when the permission
- * extension is not loaded, the `tool_call` handler gates alone.
+ * the same result. The `tool_call` handler prefixes the reason of a block
+ * with the not-run line of `blockedReason`, and turns a throw into a block
+ * with the error message. Without a `gate:check` emitter,
+ * as when the permission extension is not loaded, the `tool_call` handler
+ * gates alone.
  *
  * @param pi The extension API.
  * @param gate Returns a block for a call it stops. A throw blocks the call, as
@@ -98,7 +125,13 @@ export function registerGate(
     const check = data as GateCheck;
     check.gates.push(() => run(check.event, check.ctx));
   });
-  pi.on("tool_call", Object.assign(run, { [GATED]: true }));
+  // pi uses the first block of the `tool_call` handlers, in extension load
+  // order, so this block can reach the agent before the permission extension's.
+  async function handle(event: ToolCallEvent, ctx: ExtensionContext): Promise<ToolCallEventResult | undefined> {
+    const result = await settled(() => run(event, ctx));
+    return result?.block ? { ...result, reason: blockedReason(event.toolName, result.reason) } : result;
+  }
+  pi.on("tool_call", Object.assign(handle, { [GATED]: true }));
   pi.on("tool_execution_end", (event) => {
     runs.delete(event.toolCallId);
   });

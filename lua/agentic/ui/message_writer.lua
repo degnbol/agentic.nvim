@@ -130,7 +130,7 @@ end
 --- @field skill_path? string Absolute path to the SKILL.md a Skill call loaded, verified to exist when it was resolved. Absent when no root held the skill.
 --- @field causes? agentic.PermissionCause[] What let the call run or stopped it; nil when the provider decided
 --- @field shell_facts? agentic.ShellFacts What the permission decision of a shell call found in it
---- @field rejection? string One line from the provider saying why the call was rejected before it ran
+--- @field rejection? string The first line of the provider's reason for a call rejected before it ran
 --- @field ended_as? string How the run holding the call ended while the call was open: `interrupted` for a stop, else a `CanonicalToolCall.stop_reason_word`. Shown when the call fails
 --- @field output_file? string Absolute path of the file the command's own output goes to
 --- @field output_ended? boolean The command has ended. Only meaningful with `output_file`

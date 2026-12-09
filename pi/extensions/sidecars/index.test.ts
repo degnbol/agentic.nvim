@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { ToolCallEvent } from "@earendil-works/pi-coding-agent";
+import { NEXT_STEP } from "../../lib/guidance.ts";
 import { gateBlock } from "../../permissions/gate.ts";
 import { stubPi } from "../../test/stub-pi.ts";
 import docHints from "../doc-hints/index.ts";
@@ -29,19 +30,21 @@ type Block = { block: boolean; reason: string };
 function load() {
   const stub = stubPi(root, { injection: { fileLimit: 50, totalLimit: 100 } });
   sidecars(stub.pi);
-  /** Runs the `tool_call` handlers on a call of `toolName` on `path`. */
+  /** Returns the block of the gates on a call of `toolName` on `path`, before the not-run line of the `tool_call` handler. */
   const call = (toolName: string, id: string, path: string) =>
-    stub.emit("tool_call", { toolName, toolCallId: id, input: { path, edits: [], content: "" } }) as Promise<Block | undefined>;
+    gateBlock(stub.pi.events, { type: "tool_call", toolName, toolCallId: id, input: { path, edits: [], content: "" } } as ToolCallEvent, stub.ctx) as Promise<
+      Block | undefined
+    >;
   return { ...stub, call };
 }
 
-const pointer = (file: string) => `Sidecar: ${file}. Read it before this edit.`;
+const pointer = (file: string) => `Sidecar: ${file}. Read it.\n\n${NEXT_STEP}`;
 
 describe("sidecars", () => {
   test("the first edit is blocked with the sidecar text, the retry in a later message passes", async () => {
     const { call, assistantMessage } = load();
     assistantMessage("c1");
-    assert.deepEqual(await call("edit", "c1", at("docs", "pi", "pi.md")), { block: true, reason: `Sidecar: ${docsSidecar}.\nDir guidance` });
+    assert.deepEqual(await call("edit", "c1", at("docs", "pi", "pi.md")), { block: true, reason: `Sidecar: ${docsSidecar}.\nDir guidance\n\n${NEXT_STEP}` });
     assistantMessage("c2");
     assert.equal(await call("edit", "c2", at("docs", "pi", "pi.md")), undefined);
   });
@@ -49,7 +52,7 @@ describe("sidecars", () => {
   test("a write of a new file gets the sidecars of its directories", async () => {
     const { call, assistantMessage } = load();
     assistantMessage("c1");
-    assert.match((await call("write", "c1", "docs/pi/new/n.md"))?.reason ?? "", /^Sidecar: .*docs\/EDITING\.md\.\nDir guidance$/);
+    assert.match((await call("write", "c1", "docs/pi/new/n.md"))?.reason ?? "", /^Sidecar: .*docs\/EDITING\.md\.\nDir guidance\n\nChange the edit [^\n]*$/);
   });
 
   test("a sibling edit gets the sibling-call pointer", async () => {
@@ -58,7 +61,7 @@ describe("sidecars", () => {
     await call("edit", "c1", at("docs", "pi", "pi.md"));
     assert.deepEqual(await call("edit", "c2", at("docs", "pi", "pi.md")), {
       block: true,
-      reason: `Blocked until the guidance in the block of a sibling call is read: \`${docsSidecar}\`.`,
+      reason: `The guidance of \`${docsSidecar}\` is in the block of a sibling call.\n\n${NEXT_STEP}`,
     });
   });
 
@@ -96,6 +99,7 @@ describe("sidecars", () => {
         `Sidecar: ${at("multi", "x.editing.md")}.\nFile guidance`,
         `Sidecar: ${at("multi", ".x.editing.md")}.\nHidden guidance`,
         `Sidecar: ${at("multi", "EDITING.md")}.\nMulti guidance`,
+        NEXT_STEP,
       ].join("\n\n"),
     );
   });
@@ -116,7 +120,7 @@ describe("sidecars", () => {
     const edit = (id: string) => ({ type: "tool_call", toolName: "edit", toolCallId: id, input: { path: "docs/y.req", edits: [] } }) as ToolCallEvent;
     stub.assistantMessage("c1");
     const block = await gateBlock(stub.pi.events, edit("c1"), stub.ctx);
-    assert.match(block?.reason ?? "", /^Doc: .*req\.md .*\nDoc guidance\n\nSidecar: .*docs\/EDITING\.md\.\nDir guidance$/);
+    assert.match(block?.reason ?? "", /^Doc: .*req\.md .*\nDoc guidance\n\nChange the edit .*\n\nSidecar: .*docs\/EDITING\.md\.\nDir guidance\n\nChange the edit [^\n]*$/);
     stub.assistantMessage("c2");
     assert.equal(await gateBlock(stub.pi.events, edit("c2"), stub.ctx), undefined);
   });

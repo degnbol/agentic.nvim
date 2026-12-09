@@ -33,7 +33,7 @@ import { type Cause, cause, type Verdict } from "./cause.ts";
 import { type Config, configPath, loadConfig } from "./config.ts";
 import { type Decision, decide, withoutPrompt } from "./decide.ts";
 import { isUnder, sameFile } from "../lib/paths.ts";
-import { gateBlock } from "./gate.ts";
+import { blockedReason, gateBlock } from "./gate.ts";
 import { addGrant, addGrantsQuietly, grantToggles } from "./grants/command.ts";
 import { type EditRecord, editableText, editRecords, type Replacement } from "./grants/edits.ts";
 import { resolvePath, tmpRoots } from "./grants/scope.ts";
@@ -193,7 +193,7 @@ export default function (pi: ExtensionAPI) {
     const block = await gateBlock(pi.events, event, ctx);
     if (block) {
       record(false, [cause("gate", { ...(block.reason ? { detail: block.reason } : {}) })]);
-      return block;
+      return { ...block, reason: blockedReason(event.toolName, block.reason) };
     }
 
     let decision: Decision | undefined;
@@ -242,7 +242,7 @@ export default function (pi: ExtensionAPI) {
     }
 
     record(allow, causes, decision);
-    if (!allow) return { block: true, reason: rejectReason(causes) };
+    if (!allow) return { block: true, reason: blockedReason(event.toolName, rejectReason(causes)) };
     if (event.toolName === "edit") state.recordPendingEdit(id, pendingEditRecords(input, ctx.cwd));
     approved.set(id, { toolName: event.toolName, copy: structuredClone(approvedInput(event.toolName, input)), live: input });
     return undefined;
