@@ -174,8 +174,6 @@ export function jatsToMarkdown(xml: string): { title: string; markdown: string; 
   });
   const journal = squash(document.querySelector("journal-meta journal-title")?.textContent);
   const year = squash(meta?.querySelector("pub-date year")?.textContent);
-  const idText = [ids.pmid && `PMID ${ids.pmid}`, ids.pmcid && `PMCID ${ids.pmcid}`, ids.doi && `DOI ${ids.doi}`].filter(Boolean).join(", ");
-  const source = [journal, year].filter(Boolean).join(", ");
   const abstracts = [...(meta?.querySelectorAll("abstract") ?? [])].map((abstract) => {
     const type = abstract.getAttribute("abstract-type");
     return `<h2>${type ? `Abstract (${escapeHtml(type)})` : "Abstract"}</h2>${jatsHtml(abstract, 3)}`;
@@ -183,9 +181,7 @@ export function jatsToMarkdown(xml: string): { title: string; markdown: string; 
   const body = document.querySelector("article > body");
   const back = document.querySelector("article > back");
   const html = [
-    `<h1>${titleElement ? jatsHtml(titleElement, 1) : ""}</h1>`,
-    authors.length ? `<p>${escapeHtml(authors.join(", "))}</p>` : "",
-    source || idText ? `<p>${escapeHtml([source, idText].filter(Boolean).join(". "))}</p>` : "",
+    headerHtml(titleElement ? jatsHtml(titleElement, 1) : "", authors, [journal, year], ids),
     ...abstracts,
     body ? jatsHtml(body, 2) : "",
     back ? jatsHtml(back, 2) : "",
@@ -199,10 +195,17 @@ export function jatsToMarkdown(xml: string): { title: string; markdown: string; 
   };
 }
 
-/** PubMed inline markup elements (`AbstractText` and `ArticleTitle` hold HTML-like markup), to HTML elements. */
+/** The HTML element of each inline markup element of PubMed XML (in `ArticleTitle` and `AbstractText`). */
 const PUBMED_INLINE: Record<string, string> = { i: "em", b: "strong", u: "span", sup: "sup", sub: "sub" };
 
-/** Returns the children of a PubMed element as HTML, with its inline markup. */
+/**
+ * Returns the content of a PubMed XML element as HTML.
+ *
+ * @param element An element that can hold inline markup, e.g. `ArticleTitle`.
+ *
+ * @returns The escaped text, with each inline markup element as its HTML
+ *          element. Other elements give their text only.
+ */
 function pubmedHtml(element: Element): string {
   return [...element.childNodes]
     .map((child) => {
@@ -216,47 +219,71 @@ function pubmedHtml(element: Element): string {
 }
 
 /**
+ * Returns the HTML of the header of an article: its title, then a paragraph
+ * of its authors, then a paragraph of its source and identifiers.
+ *
+ * @param titleHtml The title as HTML.
+ * @param authors The names of the authors.
+ * @param source The parts of the source, such as journal and year; empty
+ *               parts are left out.
+ * @param ids The identifiers of the article.
+ *
+ * @returns The HTML; a paragraph without content is left out.
+ */
+function headerHtml(titleHtml: string, authors: string[], source: string[], ids: ArticleIds): string {
+  const idText = [ids.pmid && `PMID ${ids.pmid}`, ids.pmcid && `PMCID ${ids.pmcid}`, ids.doi && `DOI ${ids.doi}`].filter(Boolean).join(", ");
+  const sourceText = source.filter(Boolean).join(", ");
+  return [
+    `<h1>${titleHtml}</h1>`,
+    authors.length ? `<p>${escapeHtml(authors.join(", "))}</p>` : "",
+    sourceText || idText ? `<p>${escapeHtml([sourceText, idText].filter(Boolean).join(". "))}</p>` : "",
+  ].join("");
+}
+
+/**
  * Returns a PubMed record (PubMed XML, as E-utilities returns it) as
- * markdown: title, authors, journal, year and identifiers, then the
+ * markdown: title, authors, source, year and identifiers, then the
  * abstract, each labelled part of a structured abstract as a paragraph
- * that starts with its label.
+ * that starts with its label as PubMed gives it. A record without abstract
+ * gets a sentence that says so. The record can be of a journal article or
+ * of a book or book chapter (NCBI Bookshelf); the source of a chapter is its
+ * book.
  *
  * @param xml The XML of a `PubmedArticleSet` with one record.
  *
  * @returns `title`: the title as plain text.
  *          `markdown`: the record.
  *          `ids`: the PMID, PMCID and DOI of the article, each when present.
- *
- * @throws {Error} The XML holds no `PubmedArticle`.
+ *          Undefined when the XML holds no record.
  */
-export function pubmedToMarkdown(xml: string): { title: string; markdown: string; ids: ArticleIds } {
+export function pubmedToMarkdown(xml: string): { title: string; markdown: string; ids: ArticleIds } | undefined {
   const document = new DOMParser().parseFromString(xml, "text/xml");
-  const record = document.querySelector("PubmedArticle");
-  if (!record) throw new Error("PubMed has no record");
-  const article = record.querySelector("MedlineCitation > Article");
+  const record = document.querySelector("PubmedArticle, PubmedBookArticle");
+  if (!record) return undefined;
+  const book = record.localName === "PubmedBookArticle";
+  const item = record.querySelector(book ? "BookDocument" : "MedlineCitation > Article");
   const ids: ArticleIds = {};
   for (const [key, type] of [["pmid", "pubmed"], ["pmcid", "pmc"], ["doi", "doi"]] as const) {
-    const id = squash(record.querySelector(`PubmedData > ArticleIdList > ArticleId[IdType="${type}"]`)?.textContent);
+    const id = squash(record.querySelector(`:is(PubmedData, PubmedBookData) > ArticleIdList > ArticleId[IdType="${type}"]`)?.textContent);
     if (id) ids[key] = id;
   }
-  ids.pmid ??= squash(record.querySelector("MedlineCitation > PMID")?.textContent) || undefined;
-  const titleElement = article?.querySelector("ArticleTitle");
-  const authors = [...(article?.querySelectorAll("AuthorList > Author") ?? [])].map((author) =>
+  ids.pmid ??= squash(record.querySelector(":is(MedlineCitation, BookDocument) > PMID")?.textContent) || undefined;
+  const bookTitle = item?.querySelector("Book > BookTitle");
+  const chapterTitle = item?.querySelector(":scope > ArticleTitle");
+  const titleElement = book ? (chapterTitle ?? bookTitle) : chapterTitle;
+  // A book record also lists the editors of the book (Type="editors").
+  const authors = [...(item?.querySelectorAll(book ? 'AuthorList[Type="authors"] > Author' : "AuthorList > Author") ?? [])].map((author) =>
     squash(author.querySelector("CollectiveName")?.textContent ?? `${author.querySelector("ForeName")?.textContent ?? ""} ${author.querySelector("LastName")?.textContent ?? ""}`),
   );
-  const journal = squash(article?.querySelector("Journal > Title")?.textContent);
-  const date = article?.querySelector("Journal PubDate");
-  const year = squash(date?.querySelector("Year")?.textContent) || squash(date?.querySelector("MedlineDate")?.textContent).slice(0, 4);
-  const idText = [ids.pmid && `PMID ${ids.pmid}`, ids.pmcid && `PMCID ${ids.pmcid}`, ids.doi && `DOI ${ids.doi}`].filter(Boolean).join(", ");
-  const source = [journal, year].filter(Boolean).join(", ");
-  const parts = [...(article?.querySelectorAll("Abstract > AbstractText") ?? [])].map((part) => {
-    const label = squash(part.getAttribute("Label")).toLowerCase();
-    return `<p>${label ? `<strong>${escapeHtml(label[0].toUpperCase() + label.slice(1))}.</strong> ` : ""}${pubmedHtml(part)}</p>`;
+  const source = squash((book ? (chapterTitle ? bookTitle : undefined) : item?.querySelector("Journal > Title"))?.textContent);
+  const date = item?.querySelector(book ? "Book > PubDate" : "Journal PubDate");
+  const year = squash(date?.querySelector("Year")?.textContent) || (date?.querySelector("MedlineDate")?.textContent?.match(/\d{4}/)?.[0] ?? "");
+  const parts = [...(item?.querySelectorAll("Abstract > AbstractText") ?? [])].map((part) => {
+    const label = squash(part.getAttribute("Label"));
+    return `<p>${label ? `<strong>${escapeHtml(label)}.</strong> ` : ""}${pubmedHtml(part)}</p>`;
   });
   const html = [
-    `<h1>${titleElement ? pubmedHtml(titleElement) : ""}</h1>`,
-    authors.length ? `<p>${escapeHtml(authors.join(", "))}</p>` : "",
-    source || idText ? `<p>${escapeHtml([source, idText].filter(Boolean).join(". "))}</p>` : "",
+    headerHtml(titleElement ? pubmedHtml(titleElement) : "", authors, [source, year], ids),
     "<h2>Abstract</h2>",
     ...(parts.length ? parts : ["<p>PubMed has no abstract of this article.</p>"]),
   ].join("");

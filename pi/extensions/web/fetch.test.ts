@@ -224,18 +224,22 @@ describe("webFetch: the output directory and files", () => {
   const PAGE = "https://x.org/page.html";
   let requests: string[];
 
-  // The network: one HTML page; NCBI's ID converter gives the DOI of the request's `ids` when it is a PMID; the indexes know no copy.
+  /** The PubMed XML of PMID `pmid`, with the DOI `doi` (XML-escaped). */
+  const pubmed = (pmid: string, doi: string) =>
+    `<PubmedArticleSet><PubmedArticle><MedlineCitation><PMID>${pmid}</PMID></MedlineCitation><PubmedData><ArticleIdList><ArticleId IdType="doi">${doi}</ArticleId></ArticleIdList></PubmedData></PubmedArticle></PubmedArticleSet>`;
+
+  // The network: one HTML page; PubMed gives a DOI for PMIDs 1 and 2; the indexes know no copy.
   beforeEach(() => {
     requests = [];
     globalThis.fetch = async (input: string | URL | Request) => {
       const url = String(input);
       requests.push(url);
-      const ids = new URL(url).searchParams.get("ids");
+      const id = new URL(url).searchParams.get("id");
       const response =
         url === PAGE
           ? new Response("<html><head><title>Page</title></head><body><p>Text.</p></body></html>", { headers: { "content-type": "text/html" } })
-          : url.includes("/idconv/")
-            ? new Response(JSON.stringify({ records: [ids === "1" ? { doi: "10.1234/../x" } : ids === "2" ? { doi: "10.1234/a:b<c>" } : {}] }))
+          : url.includes("efetch.fcgi?db=pubmed&")
+            ? new Response(id === "1" ? pubmed("1", "10.1234/../x") : pubmed("2", "10.1234/a:b&lt;c&gt;"))
             : url.startsWith("https://api.openalex.org/")
               ? new Response(JSON.stringify({ locations: [] }))
               : new Response("Not found", { status: 404 });
@@ -289,9 +293,10 @@ describe("webFetch: the output directory and files", () => {
   });
 
   test("a DOI that is no strict DOI is not read; the doi.org URL of a DOI is encoded", async () => {
-    await assert.rejects(() => webFetch("PMID: 1", options(join(root, "doi"))), /DOI/);
+    const loose = await webFetch("PMID: 1", options(join(root, "doi")));
+    assert.match(loose.doc.notes.join("\n"), /Not a DOI that web_fetch reads: 10\.1234\/\.\.\/x/);
     assert.ok(!requests.some((url) => url.startsWith("https://doi.org/")));
-    await assert.rejects(() => webFetch("PMID: 2", options(join(root, "doi"))));
+    await webFetch("PMID: 2", options(join(root, "doi")));
     assert.ok(requests.includes("https://doi.org/10.1234/a%3Ab%3Cc%3E"), requests.join("\n"));
   });
 });
@@ -308,7 +313,7 @@ describe("webFetch: the Zotero library before the web", () => {
   let requests: string[];
   let controller: AbortController;
 
-  // The network: NCBI's ID converter knows the paper, its PMC XML and figshare list no supplements; every other request aborts the fetch.
+  // The network: NCBI's ID converter and PubMed know the paper, its PMC XML and figshare list no supplements; every other request aborts the fetch.
   beforeEach(() => {
     requests = [];
     controller = new AbortController();
@@ -316,6 +321,10 @@ describe("webFetch: the Zotero library before the web", () => {
       const url = String(input);
       requests.push(url);
       if (url.includes("/idconv/") && !url.includes("nofile")) return new Response(JSON.stringify({ records: [{ pmid: 12345, pmcid: "PMC99", doi: "10.1234/lib" }] }));
+      if (url.includes("efetch.fcgi?db=pubmed&"))
+        return new Response(
+          '<PubmedArticleSet><PubmedArticle><MedlineCitation><PMID>12345</PMID></MedlineCitation><PubmedData><ArticleIdList><ArticleId IdType="pubmed">12345</ArticleId><ArticleId IdType="pmc">PMC99</ArticleId><ArticleId IdType="doi">10.1234/lib</ArticleId></ArticleIdList></PubmedData></PubmedArticle></PubmedArticleSet>',
+        );
       if (url.startsWith("https://eutils.ncbi.nlm.nih.gov/")) return new Response("<pmc-articleset><article/></pmc-articleset>");
       if (url.startsWith("https://api.figshare.com/")) return new Response("[]");
       if (url.startsWith("https://api.datacite.org/")) return new Response(JSON.stringify({ data: [], meta: { total: 0 } }));
@@ -338,12 +347,12 @@ describe("webFetch: the Zotero library before the web", () => {
 
   const fetchOptions = () => ({ dir, zoteroDir: lib.dir, convertMs: 60_000, signal: controller.signal });
 
-  // The requests of the read (each input's first), then of the supplement and registry lookups, in parallel: the ID converter when the PMCID is unknown, PMC, figshare, DataCite and Crossref.
+  // The requests of the read (each input's first: the PubMed record for a PMID), then of the supplement and registry lookups, in parallel: the ID converter when the PMCID is unknown, PMC, figshare, DataCite and Crossref.
   const lookups = ["idconv", "eutils", "figshare", "datacite", "crossref"];
   const hits: [string, string, string[]][] = [
     ["DOI", "10.1234/LIB", lookups],
     ["URL", "http://journal.org/article/lib/", lookups],
-    ["PMID", "12345", ["idconv", ...lookups.slice(1)]],
+    ["PMID", "12345", ["eutils", ...lookups.slice(1)]],
     ["PMCID", "PMC99", ["idconv", ...lookups.slice(1)]],
     ["URL of a page with the DOI in its meta tags", "https://mirror.org/lib", ["mirror.org", ...lookups]],
   ];
@@ -676,12 +685,12 @@ describe("webFetch: the connections of a paper", () => {
 describe("webFetch: a PMID outside PMC", () => {
   const dir = mkdtempSync(join(tmpdir(), "pi-web-pubmed-"));
   const realFetch = globalThis.fetch;
-  const record = (doi?: string) =>
-    `<?xml version="1.0" ?><PubmedArticleSet><PubmedArticle><MedlineCitation><PMID>777</PMID><Article><Journal><Title>J</Title></Journal><ArticleTitle>A record.</ArticleTitle><Abstract><AbstractText>The abstract.</AbstractText></Abstract></Article></MedlineCitation><PubmedData><ArticleIdList><ArticleId IdType="pubmed">777</ArticleId>${doi ? `<ArticleId IdType="doi">${doi}</ArticleId>` : ""}</ArticleIdList></PubmedData></PubmedArticle></PubmedArticleSet>`;
+  const record = (ids = "") =>
+    `<?xml version="1.0" ?><PubmedArticleSet><PubmedArticle><MedlineCitation><PMID>777</PMID><Article><Journal><Title>J</Title></Journal><ArticleTitle>A record.</ArticleTitle><Abstract><AbstractText>The abstract.</AbstractText></Abstract></Article></MedlineCitation><PubmedData><ArticleIdList><ArticleId IdType="pubmed">777</ArticleId>${ids}</ArticleIdList></PubmedData></PubmedArticle></PubmedArticleSet>`;
   let requests: string[];
 
-  /** Replaces `fetch`: the ID converter knows no PMC article; E-utilities gives `xml` for PubMed; other URLs give HTTP 404. */
-  const serve = (xml: string) => {
+  /** Replaces `fetch`: the ID converter knows no PMC article; E-utilities gives `xml` for PubMed; `other` answers other URLs, else HTTP 404. */
+  const serve = (xml: string, other?: (url: string) => Promise<Response> | undefined) => {
     requests = [];
     globalThis.fetch = async (input: string | URL | Request) => {
       const url = String(input);
@@ -690,7 +699,7 @@ describe("webFetch: a PMID outside PMC", () => {
         ? new Response(JSON.stringify({ records: [{}] }))
         : url.startsWith("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&")
           ? new Response(xml)
-          : new Response("Not found", { status: 404 });
+          : ((await other?.(url)) ?? new Response("Not found", { status: 404 }));
       return Object.defineProperty(response, "url", { value: url });
     };
   };
@@ -700,22 +709,43 @@ describe("webFetch: a PMID outside PMC", () => {
   });
   after(() => rmSync(dir, { recursive: true, force: true }));
 
-  test("a record without DOI is read from E-utilities, not the PubMed page", async () => {
+  test("a record without PMCID or DOI is read from E-utilities, not the PubMed page", async () => {
     serve(record());
     const result = await webFetch("https://pubmed.ncbi.nlm.nih.gov/777/", { dir, convertMs: 60_000 });
-    assert.equal(result.doc.step, "E-utilities (PubMed XML)");
-    assert.equal(result.doc.copy, "PubMed record (abstract only)");
     assert.equal(result.doc.url, "https://pubmed.ncbi.nlm.nih.gov/777/");
     assert.match(result.text!.content, /\n## Abstract\n\nThe abstract\.\n$/);
     assert.ok(!requests.some((url) => url.startsWith("https://pubmed.ncbi.nlm.nih.gov/")));
+    // The record is no format that has another format.
+    assert.ok(!result.doc.notes.some((note) => note.startsWith("Other format")), result.doc.notes.join("\n"));
+  });
+
+  test("a PMID without record is an error that names it", async () => {
+    serve('<?xml version="1.0" ?><PubmedArticleSet></PubmedArticleSet>');
+    await assert.rejects(() => webFetch("PMID: 777", { dir, convertMs: 60_000 }), /PubMed has no record of PMID 777/);
+  });
+
+  test("the PMCID of a record is read from PMC", async () => {
+    serve(record('<ArticleId IdType="pmc">PMC55</ArticleId>'));
+    await webFetch("PMID: 777", { dir, convertMs: 60_000 }).catch(() => undefined);
+    assert.ok(requests.some((url) => url.startsWith("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pmc&id=55&")), requests.join("\n"));
   });
 
   test("a record with a DOI is read by its DOI; when that fails, the record is the document, with a note", async () => {
-    serve(record("10.1234/rec"));
+    serve(record('<ArticleId IdType="doi">10.1234/rec</ArticleId>'));
     const result = await webFetch("PMID: 777", { dir, convertMs: 60_000 });
     assert.ok(requests.includes("https://doi.org/10.1234/rec"));
-    assert.equal(result.doc.step, "E-utilities (PubMed XML)");
+    assert.equal(result.doc.url, "https://pubmed.ncbi.nlm.nih.gov/777/");
     assert.equal(result.doc.paper?.doi, "10.1234/rec");
     assert.match(result.doc.notes.join("\n"), /^Reading DOI 10\.1234\/rec failed, so the document is the PubMed record: HTTP 404 /m);
+  });
+
+  test("an abort while the DOI is read is not taken as a failed read", async () => {
+    const controller = new AbortController();
+    serve(record('<ArticleId IdType="doi">10.1234/rec</ArticleId>'), (url) => {
+      if (url !== "https://doi.org/10.1234/rec") return undefined;
+      controller.abort();
+      return Promise.reject(controller.signal.reason);
+    });
+    await assert.rejects(() => webFetch("PMID: 777", { dir, convertMs: 60_000, signal: controller.signal }), { name: "AbortError" });
   });
 });

@@ -363,11 +363,20 @@ export const pmcXml = (pmcid: string, email: string | undefined, signal?: AbortS
  *
  * @throws {Error} An HTTP error status.
  */
-export const pubmedXml = (pmid: string, email: string | undefined, signal?: AbortSignal) => efetch("pubmed", pmid, email, signal, { retmode: "xml" });
+export const pubmedXml = (pmid: string, email: string | undefined, signal?: AbortSignal) => efetch("pubmed", pmid, email, signal);
 
-/** Returns the response of E-utilities' efetch for one record of a database. Throws on an HTTP error status. */
-async function efetch(db: string, id: string, email: string | undefined, signal?: AbortSignal, params: Record<string, string> = {}): Promise<string> {
-  const query = new URLSearchParams({ db, id, ...params, tool: TOOL, ...(email ? { email } : {}) });
+/**
+ * Returns the response body of an E-utilities efetch request for one record.
+ *
+ * @param db The Entrez database, e.g. `pmc` or `pubmed`.
+ * @param id The UID of the record in `db`.
+ * @param email The contact address for NCBI, or undefined.
+ * @param signal Aborts the request.
+ *
+ * @throws {Error} An HTTP error status.
+ */
+async function efetch(db: string, id: string, email: string | undefined, signal?: AbortSignal): Promise<string> {
+  const query = new URLSearchParams({ db, id, tool: TOOL, ...(email ? { email } : {}) });
   const response = await fetch(`https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?${query}`, { signal: withTimeout(signal, REQUEST_MS) });
   if (!response.ok) throw new Error(`E-utilities: HTTP ${response.status}`);
   return response.text();

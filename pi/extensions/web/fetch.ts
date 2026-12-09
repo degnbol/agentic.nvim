@@ -1,10 +1,11 @@
 // web_fetch: reads a URL, paper identifier or local file, saves the fetched
 // file and its markdown version. A paper in the user's Zotero library is read
 // from its file there, with its annotations. Another paper identifier goes to
-// a legal open-access copy first; a PubMed record without PMC copy or DOI is
-// read from E-utilities as its abstract. A GitHub, GitLab or Codeberg repository URL
-// is read through the host's API: its metadata, licence, file tree, README and
-// CITATION.cff, or the file of a file URL. Another URL goes through the
+// a legal open-access copy first. A PMID without PMC copy or readable DOI is
+// read as its PubMed record from E-utilities: the abstract and metadata. A
+// GitHub, GitLab or Codeberg repository URL is read through the host's API:
+// its metadata, licence, file tree, README and CITATION.cff, or the file of a
+// file URL. Another URL goes through the
 // access ladder, then to an open-access copy when the page is of a paywalled
 // paper. For a paper, the result lists its connections: its supplementary
 // files, and the code, data, models and database entries that its text
@@ -205,7 +206,9 @@ function pmcDoc(pmcid: string, xml: string): { doc: Doc; manuscript: boolean; ha
  * @throws {Error} The XML holds no record.
  */
 function pubmedDoc(pmid: string, xml: string): Doc {
-  const { title, markdown, ids } = pubmedToMarkdown(xml);
+  const record = pubmedToMarkdown(xml);
+  if (!record) throw new Error(`PubMed has no record of PMID ${pmid}`);
+  const { title, markdown, ids } = record;
   const original: Original = { kind: "text", contentType: "application/xml", body: new TextEncoder().encode(xml), name: `${pmid}.xml` };
   const url = `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`;
   return { title, markdown, url, step: "E-utilities (PubMed XML)", copy: "PubMed record (abstract only)", notes: [], original, paper: { ...ids, pmid } };
@@ -494,11 +497,11 @@ async function paperConnections(
 
 /**
  * Returns the identifiers of the paper that an input names: its DOI or
- * PMCID. For a PMID, the DOI and PMCID of NCBI's ID converter. For a URL
+ * PMCID. For a PMID, the DOI and PMCID of its PubMed record. For a URL
  * that is not a supplement URL, the DOI in it.
  *
  * @returns `paper`, the identifiers, undefined when the input names no paper or
- *          the ID converter fails; `notes`, the failed lookup.
+ *          the PubMed lookup fails; `notes`, the failed lookup.
  *
  * @throws {Error} The input is no URL, identifier or file.
  */
@@ -510,9 +513,9 @@ async function inputPaper(input: string, { email, signal }: ReadOptions): Promis
     case "pmcid":
       return { paper: { pmcid: target.pmcid }, notes: [] };
     case "pmid":
-      return convertIds(target.pmid, email, signal).then(
-        (paper) => ({ paper, notes: [] }),
-        (error) => ({ notes: [`NCBI ID converter failed, so no supplementary files were searched: ${message(error)}`] }),
+      return pubmedXml(target.pmid, email, signal).then(
+        (xml) => ({ paper: pubmedToMarkdown(xml)?.ids, notes: [] }),
+        (error) => ({ notes: [`PubMed lookup failed, so no supplementary files were searched: ${message(error)}`] }),
       );
     case "url": {
       const doi = isSupplementUrl(target.url) ? undefined : urlDoi(target.url);
@@ -698,7 +701,7 @@ async function read(input: string, options: ReadOptions): Promise<Doc> {
   }
   if (!doc.paper) return withAnnotations(doc);
   const { original, paper } = doc;
-  const paired = doc.markdown === undefined ? { main: doc, notes: [] } : await pairFormats(formatSources(doc, options), doc, options.signal);
+  const paired = doc.markdown === undefined || !docFormat(doc) ? { main: doc, notes: [] } : await pairFormats(formatSources(doc, options), doc, options.signal);
   const { main, other } = paired;
   const sources = {
     attachments: doc.attachments?.filter((file) => file.path !== other?.doc.original.path),
@@ -727,22 +730,15 @@ async function readTarget(input: string, options: ReadOptions): Promise<Doc> {
     case "doi":
       return readDoi(target.doi, options);
     case "pmid": {
-      const notes: string[] = [];
-      const ids = await convertIds(target.pmid, email, signal).catch((error) => {
-        notes.push(`NCBI ID converter failed: ${message(error)}`);
-        return { pmcid: undefined, doi: undefined };
-      });
-      if (ids.pmcid) return withNotes(await readPmcArticle(ids.pmcid, ids.doi, options), notes);
-      if (ids.doi) return withNotes(await readDoi(ids.doi, options), notes);
+      // The PubMed record gives the PMCID and DOI; NCBI's ID converter knows only PMC articles.
       const record = pubmedDoc(target.pmid, await pubmedXml(target.pmid, email, signal));
-      const { pmcid, doi } = record.paper!;
-      if (pmcid) return withNotes(await readPmcArticle(pmcid, doi, options), notes);
-      if (!doi) return withNotes(record, notes);
-      const doc = await readDoi(doi, options).catch((error: unknown) => {
+      const { pmcid, doi } = record.paper ?? {};
+      if (pmcid) return readPmcArticle(pmcid, doi, options);
+      if (!doi) return record;
+      return readDoi(doi, options).catch((error: unknown) => {
         signal?.throwIfAborted();
         return withNotes(record, [`Reading DOI ${doi} failed, so the document is the PubMed record: ${message(error)}`]);
       });
-      return withNotes(doc, notes);
     }
     case "wikipedia": {
       const doc = await readUrl(`https://${target.lang}.wikipedia.org/api/rest_v1/page/html/${encodeURIComponent(target.title)}`, options);

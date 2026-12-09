@@ -38,6 +38,7 @@ describe("blockReason", () => {
         '<html><head><title>pubmed.ncbi.nlm.nih.gov</title></head><body><div id="cookie-required" hidden><h1>Cookies must be enabled</h1></div><script>const challengeId = "x"; const bits = 12; const name = `__identity_pow_cookie_check_${suffix}`;</script></body></html>',
         "bot challenge (proof-of-work challenge)",
       ],
+      [200, "text/html", article.replace("<article>", "<article><p>PubMed sets the cookie __identity_pow_cookie_check_.</p>"), undefined],
       [200, "text/html", "<html><body><noscript>You need to enable JavaScript to run this app.</noscript><div id=root></div></body></html>", "page needs JavaScript"],
       [200, "text/html", '<html><body><div id="root"></div><script src="/app.js"></script></body></html>', "page needs JavaScript"],
       [200, "text/html", "<html><body><p>A short page.</p><script src=/s.js></script></body></html>", undefined],

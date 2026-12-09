@@ -161,20 +161,26 @@ describe("jatsToMarkdown", () => {
 });
 
 describe("pubmedToMarkdown", () => {
-  const record = (abstract: string) =>
-    `<?xml version="1.0" ?><PubmedArticleSet><PubmedArticle><MedlineCitation><PMID Version="1">32109013</PMID><Article><Journal><JournalIssue><PubDate><Year>2020</Year><Month>Apr</Month></PubDate></JournalIssue><Title>The New England journal of medicine</Title></Journal>
+  const set = (record: string) => `<?xml version="1.0" ?><PubmedArticleSet>${record}</PubmedArticleSet>`;
+  const article = (abstract: string, pubDate = "<Year>2020</Year><Month>Apr</Month>") =>
+    set(`<PubmedArticle><MedlineCitation><PMID Version="1">32109013</PMID><Article><Journal><JournalIssue><PubDate>${pubDate}</PubDate></JournalIssue><Title>The New England journal of medicine</Title></Journal>
       <ArticleTitle>Clinical <i>Characteristics</i> of Coronavirus Disease 2019 in China.</ArticleTitle>${abstract}
       <AuthorList><Author><LastName>Guan</LastName><ForeName>Wei-Jie</ForeName></Author><Author><CollectiveName>China Medical Treatment Expert Group</CollectiveName></Author></AuthorList></Article></MedlineCitation>
       <PubmedData><ArticleIdList><ArticleId IdType="pubmed">32109013</ArticleId><ArticleId IdType="pmc">PMC7092819</ArticleId><ArticleId IdType="doi">10.1056/NEJMoa2002032</ArticleId></ArticleIdList>
-      <ReferenceList><Reference><Citation>Huang C. Clinical features.</Citation><ArticleIdList><ArticleId IdType="doi">10.1016/other</ArticleId><ArticleId IdType="pmc">PMC1</ArticleId></ArticleIdList></Reference></ReferenceList></PubmedData></PubmedArticle></PubmedArticleSet>`;
-  const structured = `<Abstract><AbstractText Label="BACKGROUND" NlmCategory="BACKGROUND">Data were needed.</AbstractText><AbstractText Label="METHODS">We extracted <sup>1</sup> data.</AbstractText><CopyrightInformation>Copyright © 2020.</CopyrightInformation></Abstract>`;
+      <ReferenceList><Reference><Citation>Huang C. Clinical features.</Citation><ArticleIdList><ArticleId IdType="doi">10.1016/other</ArticleId><ArticleId IdType="pmc">PMC1</ArticleId></ArticleIdList></Reference></ReferenceList></PubmedData></PubmedArticle>`);
+  const structured = `<Abstract><AbstractText Label="BACKGROUND" NlmCategory="BACKGROUND">Data were needed.</AbstractText><AbstractText Label="HIV TESTING">We extracted <sup>1</sup> data.</AbstractText><CopyrightInformation>Copyright © 2020.</CopyrightInformation></Abstract>`;
+  /** A record of NCBI Bookshelf, in the shape of GeneReviews (PMID 20301295): the book lists editors; a chapter has its own title and authors. */
+  const book = (chapter: string) =>
+    set(`<PubmedBookArticle><BookDocument><PMID Version="1">20301295</PMID><Book><BookTitle book="gene">GeneReviews<sup>®</sup></BookTitle><PubDate><Year>1993</Year></PubDate>
+      <AuthorList Type="editors"><Author><LastName>Adam</LastName><ForeName>Margaret P</ForeName></Author></AuthorList></Book>${chapter}
+      <Abstract><AbstractText>A <i>resource</i>.</AbstractText></Abstract></BookDocument><PubmedBookData><ArticleIdList><ArticleId IdType="pubmed">20301295</ArticleId></ArticleIdList></PubmedBookData></PubmedBookArticle>`);
 
-  test("title, authors, journal, identifiers and a structured abstract", () => {
-    const result = pubmedToMarkdown(record(structured));
-    assert.equal(result.title, "Clinical Characteristics of Coronavirus Disease 2019 in China.");
-    assert.deepEqual(result.ids, { pmid: "32109013", pmcid: "PMC7092819", doi: "10.1056/NEJMoa2002032" });
+  test("an article: title, authors, journal, identifiers and a structured abstract", () => {
+    const result = pubmedToMarkdown(article(structured));
+    assert.equal(result?.title, "Clinical Characteristics of Coronavirus Disease 2019 in China.");
+    assert.deepEqual(result?.ids, { pmid: "32109013", pmcid: "PMC7092819", doi: "10.1056/NEJMoa2002032" });
     assert.equal(
-      result.markdown,
+      result?.markdown,
       [
         "# Clinical _Characteristics_ of Coronavirus Disease 2019 in China.",
         "",
@@ -184,18 +190,35 @@ describe("pubmedToMarkdown", () => {
         "",
         "## Abstract",
         "",
-        "**Background.** Data were needed.",
+        "**BACKGROUND.** Data were needed.",
         "",
-        "**Methods.** We extracted 1 data.",
+        "**HIV TESTING.** We extracted 1 data.",
       ].join("\n"),
     );
   });
 
+  test("a MedlineDate gives its year", () => {
+    assert.match(pubmedToMarkdown(article(structured, "<MedlineDate>Winter 1998-1999</MedlineDate>"))?.markdown ?? "", /\nThe New England journal of medicine, 1998\. /);
+  });
+
   test("a record without abstract says so", () => {
-    assert.match(pubmedToMarkdown(record("")).markdown, /\n\nPubMed has no abstract of this article\.$/);
+    assert.match(pubmedToMarkdown(article(""))?.markdown ?? "", /\n\nPubMed has no abstract of this article\.$/);
+  });
+
+  test("a book: its title, no editors as authors, its abstract", () => {
+    const result = pubmedToMarkdown(book(""));
+    assert.equal(result?.title, "GeneReviews®");
+    assert.deepEqual(result?.ids, { pmid: "20301295" });
+    assert.equal(result?.markdown, ["# GeneReviews®", "", "1993\\. PMID 20301295", "", "## Abstract", "", "A _resource_."].join("\n"));
+  });
+
+  test("a book chapter: its title and authors; the book is its source", () => {
+    const result = pubmedToMarkdown(book(`<ArticleTitle>Alpha</ArticleTitle><AuthorList Type="authors"><Author><LastName>Smith</LastName><ForeName>Jo</ForeName></Author></AuthorList>`));
+    assert.equal(result?.title, "Alpha");
+    assert.match(result?.markdown ?? "", /^# Alpha\n\nJo Smith\n\nGeneReviews®, 1993\. PMID 20301295\n/);
   });
 
   test("no record", () => {
-    assert.throws(() => pubmedToMarkdown('<?xml version="1.0" ?><PubmedArticleSet></PubmedArticleSet>'), /^Error: PubMed has no record$/);
+    assert.equal(pubmedToMarkdown(set("")), undefined);
   });
 });

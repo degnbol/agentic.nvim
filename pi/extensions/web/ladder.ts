@@ -65,7 +65,7 @@ const VENDOR_MARKERS: [RegExp, string][] = [
   [/Incapsula\s+incident\s+ID/i, "Imperva/Incapsula incident"],
   [/Sucuri\s+WebSite\s+Firewall/i, "Sucuri firewall block"],
   [/KPSDK\.scriptStart\s*=\s*KPSDK\.now\(\)/i, "Kasada challenge"],
-  [/__identity_pow_cookie_check_/, "proof-of-work challenge"],
+  [/<script\b[^>]*>(?:(?!<\/script>)[\s\S])*__identity_pow_cookie_check_/i, "proof-of-work challenge"],
   [/blocked\s+by\s+network\s+security/i, "Network security block"],
 ];
 /** Phrases and widgets of challenge pages that real pages can hold too; only tested on pages with less body text than SHORT_TEXT. */
