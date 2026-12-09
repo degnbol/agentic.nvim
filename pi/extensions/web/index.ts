@@ -114,7 +114,7 @@ export default async function (pi: ExtensionAPI) {
       "A paper in the user's Zotero library (by DOI, PMID, PMCID or URL) is read from its file there, with the user's annotations at the end. " +
       "For another paper (DOI, PMID, PMCID or a paywalled publisher URL) it reads a legal open-access copy: PMC first (XML with PMID and DOI), else one found by Unpaywall or OpenAlex. " +
       "The result states which copy was read (published version, accepted manuscript or preprint). " +
-      "For a paper, the result lists its supplementary files (Zotero attachments, PMC, figshare, links on the web page); fetch each one with web_fetch. " +
+      "For a paper, the result lists its supplementary files (Zotero attachments, PMC, figshare, links on the web page) and the code repositories its text mentions, with the section or PDF page of the first mention; fetch each one with web_fetch. " +
       "A GitHub, GitLab or Codeberg repository or directory URL gives its metadata, licence, file tree, README and CITATION.cff, read through the host's API. A file URL in it gives the raw file. " +
       "PDF text has a line `<!-- page N -->` before each page. Wikipedia URLs work.",
     promptSnippet: "Fetch a web page, paper or file into /tmp: original file and markdown; read parts of it with read",

@@ -4,6 +4,7 @@
 // URL gives the file.
 import { decodeText } from "../documents/files.ts";
 import { numericHeader } from "../../lib/headers.ts";
+import { landmark, linesOutsideCode } from "../../lib/markdown-lines.ts";
 import { fetchBytes, fetchJson, request } from "./http.ts";
 
 /** The repository of a repository URL. */
@@ -210,6 +211,90 @@ export function parseRepositoryUrl(url: string): RepositoryUrl | undefined {
   }
 }
 
+/** The web host of each repository host. */
+const HOST_DOMAINS = { github: "github.com", gitlab: "gitlab.com", codeberg: "codeberg.org" } as const;
+
+/** Returns the web page of a repository. */
+const rootUrl = ({ host, path }: RepositoryLocation) => `https://${HOST_DOMAINS[host]}/${path}`;
+
+/**
+ * A URL with a scheme, or a repository host name without one that no word
+ * character, `.`, `/` or `-` comes before. It ends at whitespace, `)`, `]`,
+ * `>`, `<`, `*`, `}`, or a straight or curly quote.
+ */
+const URL_PATTERN = /(?:https?:\/\/|(?<![\w./-])(?=(?:www\.)?(?:github\.com|gitlab\.com|codeberg\.org)\/))[^\s)\]><*}"'‘’“”]+/gi;
+
+/** A markdown link: its text and its URL. */
+const LINK_PATTERN = /\[([^\]]*)\]\(([^)\s]+)\)/g;
+
+/** Returns the URLs that a text holds, as `URL_PATTERN` matches them, without trailing `.,;:`. */
+const urlsIn = (text: string) => [...text.matchAll(URL_PATTERN)].map(([url]) => url.replace(/[.,;:]+$/, ""));
+
+/**
+ * Returns the URLs of a line of markdown, grouped by mention: a markdown
+ * link is one mention, of the URLs in its text and its URL; every other URL
+ * is a mention on its own. In order of appearance.
+ */
+function mentionsIn(line: string): string[][] {
+  const mentions: string[][] = [];
+  let end = 0;
+  for (const link of line.matchAll(LINK_PATTERN)) {
+    mentions.push(...urlsIn(line.slice(end, link.index)).map((url) => [url]), [...urlsIn(link[1]), link[2]]);
+    end = link.index + link[0].length;
+  }
+  mentions.push(...urlsIn(line.slice(end)).map((url) => [url]));
+  return mentions;
+}
+
+/** A code repository that a text mentions. */
+export interface RepositoryMention {
+  /** The root URL on the host's web domain, with the repository path spelled as at its first mention. */
+  url: string;
+  /** The paths in the repository that the mentions name, in order of first mention. */
+  paths: string[];
+  /** The heading above the first mention, else `page N` of the PDF page marker above it. Undefined when there is neither. */
+  where?: string;
+  /** The number of mentions. */
+  mentions: number;
+}
+
+/**
+ * Returns the code repositories that markdown mentions by URL, in order of
+ * first mention. Backslash escapes are removed first. A URL without scheme
+ * gets `https://`; trailing `.,;:` is not part of a URL. URLs that differ
+ * only in scheme, `www.`, `.git`, a path in the repository, or case name
+ * one repository. A markdown link mentions each repository in its text and
+ * URL once. Fenced code is skipped. A URL that a line break cuts is matched
+ * up to the break.
+ *
+ * @param markdown The markdown. PDF text marks each page with a line
+ *                 `<!-- page N -->`.
+ */
+export function repositoryMentions(markdown: string): RepositoryMention[] {
+  const found = new Map<string, RepositoryMention>();
+  let where: string | undefined;
+  for (const { text } of linesOutsideCode(markdown.split("\n"))) {
+    const place = landmark(text);
+    if (place) {
+      where = place;
+      continue;
+    }
+    for (const urls of mentionsIn(text.replace(/\\([!-/:-@[-`{-~])/g, "$1"))) {
+      const repositories = urls.map((url) => parseRepositoryUrl(/^https?:/i.test(url) ? url : `https://${url}`)).filter((repository) => repository !== undefined);
+      const counted = new Set<string>();
+      for (const repository of repositories) {
+        const key = `${repository.host}:${repository.path.toLowerCase()}`;
+        const mention = found.get(key) ?? { url: rootUrl(repository), paths: [], ...(where ? { where } : {}), mentions: 0 };
+        found.set(key, mention);
+        if (!counted.has(key)) mention.mentions += 1;
+        counted.add(key);
+        if (repository.kind !== "root" && !mention.paths.includes(repository.subpath)) mention.paths.push(repository.subpath);
+      }
+    }
+  }
+  return [...found.values()];
+}
+
 /** Returns a path with each segment URL-encoded. */
 const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 
@@ -247,7 +332,7 @@ function github(repository: RepositoryUrl, token: string | undefined, signal?: A
       const licence: Licence = !license ? { kind: "none" } : !spdx || spdx === "NOASSERTION" ? { kind: "unidentified", name: nonEmpty(license.name) } : { kind: "spdx", id: spdx };
       return {
         path: nonEmpty(repo.full_name) ?? repository.path,
-        url: nonEmpty(repo.html_url) ?? `https://github.com/${repository.path}`,
+        url: nonEmpty(repo.html_url) ?? rootUrl(repository),
         description: nonEmpty(repo.description),
         defaultBranch: String(repo.default_branch),
         licence,
@@ -286,7 +371,7 @@ function gitlab(repository: RepositoryUrl, signal?: AbortSignal): Adapter {
       const { license } = project;
       return {
         path: nonEmpty(project.path_with_namespace) ?? repository.path,
-        url: nonEmpty(project.web_url) ?? `https://gitlab.com/${repository.path}`,
+        url: nonEmpty(project.web_url) ?? rootUrl(repository),
         description: nonEmpty(project.description),
         defaultBranch: String(project.default_branch),
         licence: license ? { kind: "key", key: license.key, name: nonEmpty(license.name) } : { kind: "none" },
@@ -339,7 +424,7 @@ function codeberg(repository: RepositoryUrl, signal?: AbortSignal): Adapter {
       const names = licenceFiles(Array.isArray(root) ? root.filter((entry) => entry.type === "file").map((entry) => entry.name) : []);
       return {
         path: nonEmpty(repo.full_name) ?? repository.path,
-        url: nonEmpty(repo.html_url) ?? `https://codeberg.org/${repository.path}`,
+        url: nonEmpty(repo.html_url) ?? rootUrl(repository),
         description: nonEmpty(repo.description),
         defaultBranch,
         licence: { kind: "files", names, ref: defaultBranch },

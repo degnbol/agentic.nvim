@@ -41,6 +41,19 @@ describe("resultText", () => {
     );
   });
 
+  test("code repositories after the supplementary files, one line each", () => {
+    const supplements = [{ name: "s1.csv", target: "https://d/1", source: "figshare" as const }];
+    const repositories = [
+      { url: "https://github.com/a/b", paths: ["src/x.py", "data"], where: "Code availability", mentions: 2 },
+      { url: "https://gitlab.com/c/d", paths: [], mentions: 1 },
+    ];
+    const text = resultText({ input: "x", original: { ...original, kind: "binary" }, doc: { ...doc, supplements, repositories } });
+    assert.match(
+      text,
+      /\]: https:\/\/d\/1\nCode repositories mentioned \(web_fetch reads each one by its URL\):\n- https:\/\/github\.com\/a\/b \[paths: src\/x\.py, data; first in: Code availability; mentions: 2\]\n- https:\/\/gitlab\.com\/c\/d \[mentions: 1\]\nNo markdown/,
+    );
+  });
+
   test("without a text file, no start of the file", () => {
     const text = resultText({ input: "x", original: { ...original, kind: "binary" }, doc });
     assert.match(text, /Note: N1\nNo markdown file: see the notes\.$/);

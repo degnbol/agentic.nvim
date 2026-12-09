@@ -5,8 +5,9 @@
 // is read through the host's API: its metadata, licence, file tree, README and
 // CITATION.cff, or the file of a file URL. Another URL goes through the
 // access ladder, then to an open-access copy when the page is of a paywalled
-// paper. For a paper, the result lists its supplementary files. A blocked
-// supplement URL is read from another source of the same file.
+// paper. For a paper, the result lists its supplementary files and the code
+// repositories its text mentions. A blocked supplement URL is read from
+// another source of the same file.
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -14,11 +15,12 @@ import { pathToFileURL } from "node:url";
 import { decodeText, type FileKind, saveExtension } from "../documents/files.ts";
 import { jatsToMarkdown } from "../documents/markdown.ts";
 import { fileToMarkdown } from "../documents/convert.ts";
+import { landmark, linesOutsideCode } from "../../lib/markdown-lines.ts";
 import { HttpError } from "./http.ts";
 import { BlockedError, climb } from "./ladder.ts";
 import type { Login } from "./logins.ts";
 import { classify, convertIds, type Copy, copyLabel, isSupplementUrl, openCopies, type PaperIds, pageCopy, pageDoi, pmcXml, rankCopies, urlDoi } from "./papers.ts";
-import { NoRepositoryError, NotFoundError, parseRepositoryUrl, type RepositoryRead, type RepositoryUrl, readRepository } from "./repositories.ts";
+import { NoRepositoryError, NotFoundError, parseRepositoryUrl, type RepositoryMention, type RepositoryRead, type RepositoryUrl, readRepository, repositoryMentions } from "./repositories.ts";
 import { listSupplements, type Supplement, supplementName } from "./supplements.ts";
 import { annotationsMarkdown, findItem, type LibraryFile, type LibraryItem } from "./zotero.ts";
 
@@ -55,6 +57,8 @@ export interface Doc {
   attachments?: LibraryFile[];
   /** For a paper: its supplementary files. */
   supplements?: Supplement[];
+  /** For a paper with markdown: the code repositories its text mentions. */
+  repositories?: RepositoryMention[];
 }
 
 /** What web_fetch wrote. */
@@ -403,9 +407,10 @@ async function inputPaper(input: string, { email, signal }: ReadOptions): Promis
 
 /**
  * Reads a URL, paper identifier or local file. For a paper, lists its
- * supplementary files in `supplements` and adds the failed lookups to
- * `notes`. When the input names a paper, the message of either error lists
- * its supplements and the failed lookups.
+ * supplementary files in `supplements`, adds the failed lookups to `notes`,
+ * and lists the code repositories its markdown mentions in `repositories`.
+ * When the input names a paper, the message of either error lists its
+ * supplements and the failed lookups.
  *
  * @param input A URL, DOI, PMID, PMCID, absolute or `~/` path, or `file://`
  *              URL.
@@ -438,7 +443,8 @@ async function read(input: string, options: ReadOptions): Promise<Doc> {
     ...(doc.step === JATS_STEP ? { jats: decodeText(original) } : {}),
   };
   const { supplements, notes } = await listSupplements(doc.paper, sources, options);
-  return { ...doc, supplements, notes: [...doc.notes, ...notes] };
+  const repositories = doc.markdown === undefined ? {} : { repositories: repositoryMentions(doc.markdown) };
+  return { ...doc, supplements, ...repositories, notes: [...doc.notes, ...notes] };
 }
 
 /** Reads a URL, paper identifier or local file by what it names (see `classify`). See `read`. */
@@ -595,6 +601,19 @@ function supplementsText(supplements: Supplement[], paper?: string): string {
 }
 
 /**
+ * Returns code repositories as lines: a heading, then one line per
+ * repository with its root URL, the paths cited in it, where it is first
+ * mentioned and the number of mentions.
+ */
+function repositoriesText(repositories: RepositoryMention[]): string {
+  const lines = repositories.map(({ url, paths, where, mentions }) => {
+    const facts = [paths.length && `paths: ${paths.join(", ")}`, where && `first in: ${where}`, `mentions: ${mentions}`].filter(Boolean).join("; ");
+    return `- ${url} [${facts}]`;
+  });
+  return ["Code repositories mentioned (web_fetch reads each one by its URL):", ...lines].join("\n");
+}
+
+/**
  * Returns the headings and PDF page markers of markdown outside fenced code,
  * each as `<line>: <text>` with its 1-based line number.
  *
@@ -602,20 +621,18 @@ function supplementsText(supplements: Supplement[], paper?: string): string {
  * @param limit The most entries returned; a last line counts the rest.
  */
 function outline(lines: string[], limit: number): string[] {
-  const entries: string[] = [];
-  let fenced = false;
-  for (const [i, line] of lines.entries()) {
-    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-    else if (!fenced && /^#{1,6} |^<!-- page \d+ -->$/.test(line)) entries.push(`${i + 1}: ${line}`);
-  }
+  const entries = linesOutsideCode(lines)
+    .filter(({ text }) => landmark(text))
+    .map(({ text, number }) => `${number}: ${text}`);
   return entries.length > limit ? [...entries.slice(0, limit), `(${entries.length - limit} more)`] : entries;
 }
 
 /**
  * Returns the web_fetch result text: the input; the original file with its
  * kind and size; the text file with its line count and size; the title, URL,
- * copy, step and notes; the supplementary files of a paper; for a long text
- * file, its outline; then the first lines of the text file.
+ * copy, step and notes; the supplementary files and code repositories of a
+ * paper; for a long text file, its outline; then the first lines of the text
+ * file.
  */
 export function resultText(result: FetchResult): string {
   const { doc, original, text } = result;
@@ -629,6 +646,7 @@ export function resultText(result: FetchResult): string {
     `Step: ${doc.step}`,
     ...doc.notes.map((note) => `Note: ${note}`),
     doc.supplements?.length && supplementsText(doc.supplements),
+    doc.repositories?.length && repositoriesText(doc.repositories),
   ].filter(Boolean);
   if (!text) return [...meta, "No markdown file: see the notes."].join("\n");
   const lines = text.content.split("\n");
