@@ -60,6 +60,22 @@ export function isUnder(path: string, dir: string): boolean {
   return path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
 }
 
+/**
+ * Whether two paths name the same file, symlinks resolved.
+ *
+ * @param a A path.
+ * @param b A path.
+ *
+ * @returns False when either does not exist.
+ */
+export function sameFile(a: string, b: string): boolean {
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+
 /** The files of a git work tree, relative to its root. */
 export interface FileIndex {
   /** The canonical root of the work tree. */

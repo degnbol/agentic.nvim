@@ -34,11 +34,13 @@ test("the file's rules merge over the bundled rules, and its options over the de
   assert.equal(loadConfig(bundled, path), config);
 });
 
-test("approvedKinds accepts plan, which the default holds", () => {
-  assert.ok(DEFAULT_OPTIONS.approvedKinds.includes("plan"));
-  const path = join(dir, "plan.json");
-  write(path, JSON.stringify({ options: { approvedKinds: ["read", "plan"] } }));
-  assert.deepEqual(loadConfig(bundled, path).options.approvedKinds, ["read", "plan"]);
+test("approvedKinds accepts plan and fetch, which the default holds", () => {
+  for (const kind of ["plan", "fetch"]) {
+    assert.ok(DEFAULT_OPTIONS.approvedKinds.includes(kind), kind);
+    const path = join(dir, `${kind}.json`);
+    write(path, JSON.stringify({ options: { approvedKinds: ["read", kind] } }));
+    assert.deepEqual(loadConfig(bundled, path).options.approvedKinds, ["read", kind]);
+  }
 });
 
 test("an invalid file throws with its path", () => {

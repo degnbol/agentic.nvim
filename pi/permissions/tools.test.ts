@@ -23,6 +23,27 @@ test("toolTarget gives a bundled tool its kind only when it is bundled", () => {
   assert.deepEqual(toolTarget("lsp", {}, cwd, true), { kind: "other", paths: [] });
 });
 
+test("toolTarget takes a declared target only for a tool it does not know, only fetch with no paths, all equal", () => {
+  const fetch = { kind: "fetch", paths: [] };
+  const other = { kind: "other", paths: [] };
+  assert.deepEqual(toolTarget("web_fetch", {}, cwd, false, [fetch]), fetch);
+  assert.deepEqual(toolTarget("web_fetch", {}, cwd, false, [fetch, { kind: "fetch", paths: [] }]), fetch);
+  for (const [name, declared] of [
+    ["web_fetch", []],
+    ["web_fetch", [{ kind: "read", paths: [] }]],
+    ["web_fetch", [{ kind: "fetch", paths: ["/x"] }]],
+    ["web_fetch", [{ kind: "fetch", paths: [], extra: 1 }]],
+    ["web_fetch", [fetch, { kind: "read", paths: [] }]],
+    ["web_fetch", ["fetch"]],
+    ["web_fetch", [null]],
+  ] as const) {
+    assert.deepEqual(toolTarget(name, {}, cwd, false, declared), other, JSON.stringify(declared));
+  }
+  assert.deepEqual(toolTarget("bash", { command: "ls" }, cwd, false, [fetch]), { kind: "execute", command: "ls", paths: [] });
+  assert.deepEqual(toolTarget("read", {}, cwd, false, [fetch]), other);
+  assert.deepEqual(toolTarget("plan_query", {}, cwd, true, [fetch]), { kind: "read", paths: [] });
+});
+
 test("toolTarget resolves a path as pi does", () => {
   const paths = ["@a", "~", "~/a", "file:///x/a", "a\u00A0b"].map((path) => toolTarget("read", { path }, cwd).paths[0]);
   assert.deepEqual(paths, ["/work/repo/a", homedir(), `${homedir()}/a`, "/x/a", "/work/repo/a b"]);

@@ -4,8 +4,36 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { TARGET_CHANNEL, type TargetQuery } from "../../lib/target.ts";
 import { stubPi } from "../../test/stub-pi.ts";
 import web from "./index.ts";
+
+test("web_fetch declares fetch for a paper identifier or Wikipedia article, web_search always", async () => {
+  const stub = stubPi("/tmp");
+  await web(stub.pi);
+  const source = fileURLToPath(new URL("./index.ts", import.meta.url));
+  const declared = (toolName: string, input: Record<string, unknown>) => {
+    const query: TargetQuery = { toolName, input, cwd: "/tmp", targets: [] };
+    stub.pi.events.emit(TARGET_CHANNEL, query);
+    return query.targets;
+  };
+  const fetch = [{ source, target: { kind: "fetch", paths: [] } }];
+  const cases: [Record<string, unknown>, unknown[]][] = [
+    [{ url: "10.1038/s41586-021-03819-2" }, fetch],
+    [{ url: "https://doi.org/10.1038/s41586-021-03819-2" }, fetch],
+    [{ url: "PMID: 34265844" }, fetch],
+    [{ url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC8371605/" }, fetch],
+    [{ url: "https://en.wikipedia.org/wiki/Protein_folding" }, fetch],
+    [{ url: "10.1000/../../x" }, []],
+    [{ url: "https://example.com" }, []],
+    [{ url: "~/notes.md" }, []],
+    [{ url: "protein folding" }, []],
+    [{ url: 1 }, []],
+  ];
+  for (const [input, expected] of cases) assert.deepEqual(declared("web_fetch", input), expected, JSON.stringify(input));
+  assert.deepEqual(declared("web_search", { query: "x" }), fetch);
+});
 
 test("web_fetch rejects invalid settings", async () => {
   const cases: [object, RegExp][] = [

@@ -39,10 +39,28 @@ export interface PaperIds {
   pmcid?: string;
 }
 
-const DOI = /^10\.\d{4,9}\/\S+$/;
 const PMCID = /\bPMC\d+\b/;
 const TOOL = "pi-web";
 const VERSION_TEXT = { publishedVersion: "published version", acceptedVersion: "accepted manuscript", submittedVersion: "preprint" };
+
+/**
+ * Returns whether text is a DOI whose resolver URL stays below the DOI's
+ * prefix: `10.`, 4 to 9 digits, `/`, then a suffix with no whitespace, `?`,
+ * `#` or character outside the Basic Multilingual Plane, and no `.` or `..`
+ * path segment.
+ *
+ * @param text The DOI, without a `doi:` or URL prefix.
+ */
+export function isDoi(text: string): boolean {
+  return /^10\.\d{4,9}\/[^\s?#\uD800-\uDFFF]+$/.test(text) && !text.split("/").some((segment) => segment === "." || segment === "..");
+}
+
+/**
+ * Returns the doi.org URL of a DOI, each `/`-separated part percent-encoded.
+ *
+ * @param doi The DOI.
+ */
+export const doiUrl = (doi: string) => `https://doi.org/${doi.split("/").map(encodeURIComponent).join("/")}`;
 
 /** Returns the decoded path of a URL; the path as it is when it holds a malformed escape. */
 function decodedPath(url: URL): string {
@@ -61,6 +79,8 @@ const bareHost = (url: string) => new URL(url).hostname.replace(/^www\./, "");
  * its doi.org, PubMed, PMC or Europe PMC URL), a Wikipedia article, a local
  * file (an absolute path, a `~/` path or a `file://` URL), or a URL. A
  * supplement URL (see `isSupplementUrl`) is a URL, also at doi.org or PMC.
+ * A DOI, also the decoded path of a doi.org URL, must pass `isDoi`; else the
+ * input is a URL.
  *
  * @param input An identifier, path or URL. A URL without a scheme gets
  *              `https://`.
@@ -76,7 +96,7 @@ export function classify(input: string): Target {
   if (text.startsWith("/") || text.startsWith("~/")) return { kind: "file", path: expandHome(text) };
   if (/^file:\/\//i.test(text)) return { kind: "file", path: fileURLToPath(text) };
   const bare = text.replace(/^(doi|pmid|pmcid):\s*/i, "");
-  if (DOI.test(bare)) return { kind: "doi", doi: bare };
+  if (isDoi(bare)) return { kind: "doi", doi: bare };
   if (/^\d{1,9}$/.test(bare)) return { kind: "pmid", pmid: bare };
   if (/^PMC\d+$/i.test(bare)) return { kind: "pmcid", pmcid: bare.toUpperCase() };
   let url: URL;
@@ -89,7 +109,7 @@ export function classify(input: string): Target {
   if (isSupplementUrl(url.href)) return { kind: "url", url: url.href };
   const host = bareHost(url.href);
   const path = decodedPath(url);
-  if (host === "doi.org" || host === "dx.doi.org") return { kind: "doi", doi: path.slice(1) };
+  if ((host === "doi.org" || host === "dx.doi.org") && isDoi(path.slice(1))) return { kind: "doi", doi: path.slice(1) };
   const pubmed = host === "pubmed.ncbi.nlm.nih.gov" && path.match(/^\/(\d+)\/?$/);
   if (pubmed) return { kind: "pmid", pmid: pubmed[1] };
   const pmc = ["pmc.ncbi.nlm.nih.gov", "ncbi.nlm.nih.gov", "europepmc.org"].includes(host) && path.match(PMCID);
@@ -221,7 +241,7 @@ export function urlDoi(url: string): string | undefined {
   if (!URL.canParse(url)) return undefined;
   const parsed = new URL(url);
   const fromPath = decodedPath(parsed).match(/10\.\d{4,9}\/[^\s?#]+/)?.[0].replace(DOI_URL_SUFFIX, "");
-  return fromPath ?? ["doi", "id"].map((name) => parsed.searchParams.get(name)?.trim()).find((value) => value && DOI.test(value));
+  return fromPath ?? ["doi", "id"].map((name) => parsed.searchParams.get(name)?.trim()).find((value) => value && isDoi(value));
 }
 
 /**

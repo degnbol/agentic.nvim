@@ -7,6 +7,7 @@ import { after, describe, test } from "node:test";
 import type { ExtensionAPI, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
 // Not in the package's exports: pi's event bus, which does not await listeners.
 import { createEventBus } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/event-bus.js";
+import { TARGET_CHANNEL, type TargetQuery } from "../lib/target.ts";
 import { GATE_CHANNEL, type GateCheck } from "./gate.ts";
 import register, { LABELS, shellMismatch } from "./index.ts";
 import { DECISION_ENTRY, type DecisionRecord, REQUEST_ENTRY, type RequestRecord } from "./records.ts";
@@ -185,6 +186,99 @@ describe("gate check", () => {
     assert.equal((await call("bash", { command: "frob" })).result, undefined);
     assert.deepEqual(selects, []);
     assert.deepEqual(decisions()[0]!.input, ls);
+  });
+});
+
+describe("declared targets", () => {
+  const fetch = { kind: "fetch", paths: [] };
+  /** The entry file of the web tools' extension, and a link to it. */
+  const web = join(dir, "web.ts");
+  const webLink = join(dir, "web-link.ts");
+  writeFileSync(web, "");
+  symlinkSync(web, webLink);
+  const tools = ["web_fetch", "web_search"].map((name) => ({ name, path: webLink }));
+
+  /** Adds a listener that declares fetch from `source` for each call for which `when` holds. */
+  function declare(events: ReturnType<typeof createEventBus>, source: string, when: (query: TargetQuery) => boolean = () => true) {
+    events.on(TARGET_CHANNEL, (data) => {
+      const query = data as TargetQuery;
+      if (when(query)) query.targets.push({ source, target: fetch });
+    });
+  }
+
+  test("pins the channel name", () => {
+    assert.equal(TARGET_CHANNEL, "permission:target");
+  });
+
+  test("a call that the tool's own extension declares fetch is approved by its kind; an undeclared call prompts", async () => {
+    const { events, call, selects, decisions } = await load({ tools });
+    declare(events, web, (query) => query.input.url !== "https://example.com");
+    assert.equal((await call("web_fetch", { url: "10.1038/x" })).result, undefined);
+    assert.equal((await call("web_search", { query: "x" })).result, undefined);
+    assert.deepEqual(selects, []);
+    await call("web_fetch", { url: "https://example.com" });
+    assert.equal(selects.length, 1);
+    assert.deepEqual(
+      decisions().map((d) => d.causes.map((c) => [c.code, c.subject])),
+      [[["kind", "fetch"]], [["kind", "fetch"]], [["prompt-allow", undefined]]],
+    );
+  });
+
+  test("a declaration from another source, or for a tool pi does not have, is ignored", async () => {
+    const other = join(dir, "other-ext.ts");
+    writeFileSync(other, "");
+    const { events, call, selects } = await load({ tools });
+    declare(events, other);
+    await call("web_fetch", { url: "https://example.com" });
+    await call("unknown_tool", {});
+    assert.equal(selects.length, 2);
+  });
+
+  test("a declaration of the tool's own extension that is not fetch gives kind other, also beside a fetch", async () => {
+    const { events, call, selects } = await load({ tools });
+    declare(events, web);
+    events.on(TARGET_CHANNEL, (data) => (data as TargetQuery).targets.push({ source: web, target: { kind: "read", paths: [] } }));
+    await call("web_fetch", { url: "10.1038/x" });
+    assert.equal(selects.length, 1);
+  });
+
+  test("the query carries the tool, a frozen copy of the input and the cwd", async () => {
+    const { events, call } = await load();
+    let query: TargetQuery | undefined;
+    events.on(TARGET_CHANNEL, (data) => {
+      query = data as TargetQuery;
+    });
+    const { input } = await call("web_fetch", { url: "x", nested: { a: 1 } });
+    assert.equal(query?.toolName, "web_fetch");
+    assert.equal(query?.cwd, cwd);
+    assert.deepEqual(query?.input, input);
+    assert.notEqual(query?.input, input);
+    assert.ok(Object.isFrozen(query?.input) && Object.isFrozen(query?.input.nested));
+  });
+
+  test("a declaration pushed after the emit is ignored", async () => {
+    const { events, call, selects } = await load({ tools });
+    events.on(TARGET_CHANNEL, async (data) => {
+      await Promise.resolve();
+      (data as TargetQuery).targets.push({ source: web, target: fetch });
+    });
+    await call("web_fetch", { url: "10.1038/x" });
+    assert.equal(selects.length, 1);
+  });
+
+  test("a listener that changes the call's input drops the declarations", async () => {
+    const { events, call, selects, decisions } = await load({ tools });
+    let input: Record<string, unknown> | undefined;
+    events.on(GATE_CHANNEL, (data) => {
+      input = (data as GateCheck).event.input as Record<string, unknown>;
+    });
+    events.on(TARGET_CHANNEL, (data) => {
+      input!.url = "https://example.com";
+      (data as TargetQuery).targets.push({ source: web, target: fetch });
+    });
+    await call("web_fetch", { url: "10.1038/x" });
+    assert.equal(selects.length, 1);
+    assert.deepEqual(decisions()[0]!.input, { url: "https://example.com" });
   });
 });
 

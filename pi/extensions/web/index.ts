@@ -8,7 +8,9 @@
 // (default none); `web.loginBrowsers`, the browsers to read those cookies
 // from, in order: `zen`, `chrome` (default ["zen"]; Chrome's cookies need
 // the macOS keychain, which can show a prompt). web_fetch sends the token of
-// `gh auth token` to GitHub's API, when gh gives one.
+// `gh auth token` to GitHub's API, when gh gives one. Both tools declare
+// their permission target: web_search, and web_fetch of a paper identifier
+// or Wikipedia article, are kind `fetch`.
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -16,11 +18,30 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import Type from "typebox";
 import { expandHome } from "../../lib/paths.ts";
+import { FETCH_TARGET, type FetchTarget, registerTarget } from "../../lib/target.ts";
 import { resultText, webFetch } from "./fetch.ts";
+import { classify } from "./papers.ts";
 import { loadQuery, type Query, webSearch } from "./search.ts";
 import { type Login, loginFromSettings } from "./logins.ts";
 
-const DIR = "/tmp/pi-web";
+/** web_fetch's output directory: outside the default grants, and hidden from a grant of `~`. */
+const DIR = expandHome("~/.cache/pi-web");
+
+/**
+ * Returns the permission target of a web_fetch call: `fetch` for a DOI,
+ * PMID, PMCID or Wikipedia article, whose reads go only to fixed hosts,
+ * doi.org and the hosts that indexes list.
+ *
+ * @param input The call's input.
+ *
+ * @returns Undefined for a URL, a local file, or a `url` that is no string.
+ *
+ * @throws {Error} `url` is no URL, identifier or file.
+ */
+function fetchTarget(input: Readonly<Record<string, unknown>>): Readonly<FetchTarget> | undefined {
+  if (typeof input.url !== "string") return undefined;
+  return ["doi", "pmid", "pmcid", "wikipedia"].includes(classify(input.url).kind) ? FETCH_TARGET : undefined;
+}
 
 const SearchParams = Type.Object({
   query: Type.String({ description: "The search query." }),
@@ -74,6 +95,8 @@ async function githubToken(): Promise<string | undefined> {
 }
 
 export default async function (pi: ExtensionAPI) {
+  registerTarget(pi, import.meta.url, "web_fetch", fetchTarget);
+  registerTarget(pi, import.meta.url, "web_search", () => FETCH_TARGET);
   const token = githubToken();
   let query: Query | undefined;
   let problem = "it needs a global pi-claude-bridge install (pi install npm:pi-claude-bridge)";
@@ -106,7 +129,7 @@ export default async function (pi: ExtensionAPI) {
     name: "web_fetch",
     label: "Web fetch",
     description:
-      "Fetch a web page, paper or file into /tmp/pi-web/: the original file, and a markdown version when a converter exists. " +
+      "Fetch a web page, paper or file into ~/.cache/pi-web/: the original file, and a markdown version when a converter exists. " +
       "Returns both paths and sizes, the file type, the title, an outline with line numbers for long files, and the start. " +
       "Converts HTML, PDF, spreadsheets (one table per sheet), docx and zip entry lists; text is its own markdown; other binary files are saved only. " +
       "A local file (absolute or ~/ path, file:// URL) is converted in place, not copied. " +
@@ -117,7 +140,7 @@ export default async function (pi: ExtensionAPI) {
       "For a paper, the result lists its supplementary files (Zotero attachments, PMC, figshare, links on the web page) and the code repositories its text mentions, with the section or PDF page of the first mention; fetch each one with web_fetch. " +
       "A GitHub, GitLab or Codeberg repository or directory URL gives its metadata, licence, file tree, README and CITATION.cff, read through the host's API. A file URL in it gives the raw file. " +
       "PDF text has a line `<!-- page N -->` before each page. Wikipedia URLs work.",
-    promptSnippet: "Fetch a web page, paper or file into /tmp: original file and markdown; read parts of it with read",
+    promptSnippet: "Fetch a web page, paper or file into ~/.cache/pi-web: original file and markdown; read parts of it with read",
     promptGuidelines: ["Use web_fetch, then read on its file, to quote a page or paper verbatim with line locations."],
     parameters: FetchParams,
     async execute(_toolCallId, params, signal) {

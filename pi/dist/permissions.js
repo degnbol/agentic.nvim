@@ -9,10 +9,23 @@ var __export = (target, all) => {
 import { readFileSync as readFileSync3, realpathSync as realpathSync4 } from "node:fs";
 import { basename as basename2, isAbsolute as isAbsolute3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { isDeepStrictEqual } from "node:util";
+import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
 import {
   getAgentDir
 } from "@earendil-works/pi-coding-agent";
+
+// ../pi/lib/object.ts
+function deepFreeze(value) {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const item of Object.values(value)) deepFreeze(item);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+// ../pi/lib/target.ts
+var TARGET_CHANNEL = "permission:target";
+var FETCH_TARGET = Object.freeze({ kind: "fetch", paths: Object.freeze([]) });
 
 // ../pi/permissions/cause.ts
 var CAUSE_TEXT = {
@@ -8727,7 +8740,7 @@ var Options = build_default.Object(
       })
     ),
     approvedKinds: build_default.Optional(
-      build_default.Array(build_default.Union([build_default.Literal("read"), build_default.Literal("search"), build_default.Literal("edit"), build_default.Literal("write"), build_default.Literal("execute"), build_default.Literal("plan")]), {
+      build_default.Array(build_default.Union([build_default.Literal("read"), build_default.Literal("search"), build_default.Literal("edit"), build_default.Literal("write"), build_default.Literal("execute"), build_default.Literal("plan"), build_default.Literal("fetch")]), {
         description: "Tool kinds that are approved whatever their paths."
       })
     ),
@@ -8746,7 +8759,7 @@ var Options = build_default.Object(
 var ConfigFile = build_default.Object({ rules: build_default.Optional(build_default.Unknown()), options: build_default.Optional(Options) }, { additionalProperties: false });
 var DEFAULT_OPTIONS = {
   tier: "safe_write",
-  approvedKinds: ["read", "search", "plan"],
+  approvedKinds: ["read", "search", "plan", "fetch"],
   defaultGrant: ["/tmp", "$TMPDIR", ".", "root"],
   tmpCleanup: true,
   autoMode: true
@@ -8828,6 +8841,13 @@ function gitRoot(dir) {
 }
 function isUnder(path, dir) {
   return path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
+}
+function sameFile(a, b) {
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
 }
 
 // ../pi/permissions/util/git.ts
@@ -17161,6 +17181,7 @@ function updateEnv(scope, node, shadowed) {
 import { homedir as homedir4 } from "node:os";
 import { isAbsolute as isAbsolute2, join as join4, resolve as resolve2 } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 var OTHER = { kind: "other", paths: [] };
 var PATH_TOOLS = {
   read: { kind: "read", optional: false },
@@ -17175,13 +17196,13 @@ var BUNDLED_TOOLS = {
   plan_edit: "plan",
   usage_info: "read"
 };
-function toolTarget(toolName, input, cwd, bundled = false) {
+function toolTarget(toolName, input, cwd, bundled = false, declared = []) {
   if (bundled && Object.hasOwn(BUNDLED_TOOLS, toolName)) return { kind: BUNDLED_TOOLS[toolName], paths: [] };
   if (toolName === "bash") {
     return typeof input.command === "string" ? { kind: "execute", command: input.command, paths: [] } : OTHER;
   }
   const tool = Object.hasOwn(PATH_TOOLS, toolName) ? PATH_TOOLS[toolName] : void 0;
-  if (!tool) return OTHER;
+  if (!tool) return declared.length > 0 && declared.every((d) => isDeepStrictEqual(d, FETCH_TARGET)) ? { kind: "fetch", paths: [] } : OTHER;
   const path = input.path;
   if (typeof path === "string") return { kind: tool.kind, paths: [resolveToolPath(path, cwd)] };
   return path === void 0 && tool.optional ? { kind: tool.kind, paths: [cwd] } : OTHER;
@@ -17226,7 +17247,7 @@ async function decide(toolName, input, state, ctx) {
   const done = (verdict2) => ({ verdict: verdict2, key, analysis, flags: state.flags });
   let verdict;
   try {
-    const target = toolTarget(toolName, input, ctx.cwd, ctx.bundled);
+    const target = toolTarget(toolName, input, ctx.cwd, ctx.bundled, ctx.declared);
     key = callKey(toolName, target, input);
     if (target.kind === "execute") {
       if (ctx.shellMismatch !== void 0) return done(undecided([cause("structure", { subject: target.command, detail: ctx.shellMismatch })]));
@@ -21643,6 +21664,20 @@ function promptTitle(toolName, input) {
   const target = typeof input.command === "string" ? input.command : typeof input.path === "string" ? input.path : JSON.stringify(input);
   return `Allow ${toolName}: ${target}`;
 }
+function declaredTargets(pi, event, ctx, toolSource) {
+  const input = deepFreeze(structuredClone(event.input));
+  const query = { toolName: event.toolName, input, cwd: ctx.cwd, targets: [] };
+  pi.events.emit(TARGET_CHANNEL, query);
+  const own2 = query.targets.filter((d) => toolSource !== void 0 && typeof d?.source === "string" && sameFile(d.source, toolSource));
+  const targets = own2.map((d) => {
+    try {
+      return structuredClone(d.target);
+    } catch {
+      return null;
+    }
+  });
+  return isDeepStrictEqual2(input, event.input) ? targets : [];
+}
 function pendingEditRecords(input, cwd) {
   const target = toolTarget("edit", input, cwd);
   const path = target.kind === "edit" ? resolvePath(target.paths[0]) : void 0;
@@ -21702,7 +21737,8 @@ function index_default(pi) {
         tmpRoots: roots,
         protectedPaths: [agentDir, settingsPath],
         safeguard,
-        bundled: tool !== void 0 && isBundled(tool.sourceInfo.path)
+        bundled: tool !== void 0 && isBundled(tool.sourceInfo.path),
+        declared: declaredTargets(pi, event, ctx, tool?.sourceInfo.path)
       });
       state.flags = decision.flags;
       verdict = decision.verdict;
@@ -21741,7 +21777,7 @@ function index_default(pi) {
     state.endEdit(id, ran && !event.isError);
     const entry = approved.get(id);
     approved.delete(id);
-    if (!ran || entry && isDeepStrictEqual(entry.copy, approvedInput(entry.toolName, entry.live))) return;
+    if (!ran || entry && isDeepStrictEqual2(entry.copy, approvedInput(entry.toolName, entry.live))) return;
     const what = entry ? "ran with input that differs from the approved input" : "ran with no permission decision";
     ctx.ui.notify(`Tool call ${id} (${event.toolName}) ${what}`, "error");
   });
@@ -21787,6 +21823,7 @@ function index_default(pi) {
 }
 export {
   LABELS,
+  declaredTargets,
   index_default as default,
   isBundled,
   shellMismatch

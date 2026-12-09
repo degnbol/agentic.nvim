@@ -20,7 +20,7 @@ const Options = Type.Object(
       }),
     ),
     approvedKinds: Type.Optional(
-      Type.Array(Type.Union([Type.Literal("read"), Type.Literal("search"), Type.Literal("edit"), Type.Literal("write"), Type.Literal("execute"), Type.Literal("plan")]), {
+      Type.Array(Type.Union([Type.Literal("read"), Type.Literal("search"), Type.Literal("edit"), Type.Literal("write"), Type.Literal("execute"), Type.Literal("plan"), Type.Literal("fetch")]), {
         description: "Tool kinds that are approved whatever their paths.",
       }),
     ),
@@ -49,7 +49,7 @@ export type PermissionOptions = DecideOptions & {
 /** The options of a config file with no `options`. */
 export const DEFAULT_OPTIONS: PermissionOptions = {
   tier: "safe_write",
-  approvedKinds: ["read", "search", "plan"],
+  approvedKinds: ["read", "search", "plan", "fetch"],
   defaultGrant: ["/tmp", "$TMPDIR", ".", "root"],
   tmpCleanup: true,
   autoMode: true,

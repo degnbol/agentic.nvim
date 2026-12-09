@@ -1,14 +1,34 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { homedir } from "node:os";
-import { classify, copiesFromOpenAlex, copiesFromUnpaywall, copyLabel, isSupplementUrl, pageCopy, pageDoi, rankCopies, urlDoi } from "./papers.ts";
+import { classify, copiesFromOpenAlex, copiesFromUnpaywall, copyLabel, doiUrl, isDoi, isSupplementUrl, pageCopy, pageDoi, rankCopies, urlDoi } from "./papers.ts";
+
+describe("isDoi", () => {
+  const cases: [string, boolean][] = [
+    ["10.1038/s41586-021-03819-2", true],
+    ["10.1002/(SICI)1097-0258(19980430)17:8", true],
+    ["10.1000/x.y/..z", true],
+    ["10.1000/x?urlappend=y", false],
+    ["10.1000/x#y", false],
+    ["10.1000/../../x", false],
+    ["10.1000/x/.", false],
+    ["10.1000/x y", false],
+    ["10.1000/x\uD800", false],
+    ["11.1/x", false],
+  ];
+  for (const [text, expected] of cases) test(text, () => assert.equal(isDoi(text), expected));
+});
+
+test("doiUrl encodes each segment of the DOI", () => {
+  assert.equal(doiUrl("10.1002/(SICI)1097:8<1>%2e"), "https://doi.org/10.1002/(SICI)1097%3A8%3C1%3E%252e");
+});
 
 describe("classify", () => {
   const cases: [string, ReturnType<typeof classify>][] = [
     ["10.1038/s41586-021-03819-2", { kind: "doi", doi: "10.1038/s41586-021-03819-2" }],
     ["doi:10.1126/science.abj8754", { kind: "doi", doi: "10.1126/science.abj8754" }],
     ["https://doi.org/10.1002/(SICI)1097-0258%2819980430%2917:8", { kind: "doi", doi: "10.1002/(SICI)1097-0258(19980430)17:8" }],
-    ["https://dx.doi.org/10.1/x", { kind: "doi", doi: "10.1/x" }],
+    ["https://dx.doi.org/10.1000/x", { kind: "doi", doi: "10.1000/x" }],
     ["34265844", { kind: "pmid", pmid: "34265844" }],
     ["PMID: 34265844", { kind: "pmid", pmid: "34265844" }],
     ["https://pubmed.ncbi.nlm.nih.gov/34265844/", { kind: "pmid", pmid: "34265844" }],
@@ -28,6 +48,9 @@ describe("classify", () => {
     ["https://doi.org/10.1021/acs.jcim.1c00201/suppl_file/ci1c00201_si_002.xlsx", { kind: "url", url: "https://doi.org/10.1021/acs.jcim.1c00201/suppl_file/ci1c00201_si_002.xlsx" }],
   ];
   for (const [input, expected] of cases) test(input, () => assert.deepEqual(classify(input), expected));
+
+  for (const input of ["10.1000/x?urlappend=y", "https://doi.org/10.1000/x%3Fa", "10.1000/../../x", "https://doi.org/10.1000/%2e%2e/x"])
+    test(`${input} is no DOI`, () => assert.equal(classify(input).kind, "url"));
 
   test("text that is no identifier or URL is an error", () => assert.throws(() => classify("protein folding"), /URL/));
 });

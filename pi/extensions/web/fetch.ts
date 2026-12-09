@@ -9,17 +9,19 @@
 // repositories its text mentions. A blocked supplement URL is read from
 // another source of the same file.
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { decodeText, type FileKind, saveExtension } from "../documents/files.ts";
 import { jatsToMarkdown } from "../documents/markdown.ts";
 import { fileToMarkdown } from "../documents/convert.ts";
 import { landmark, linesOutsideCode } from "../../lib/markdown-lines.ts";
+import { makePrivateDir } from "../../lib/private-dir.ts";
+import { writeAtomic } from "../../lib/write-atomic.ts";
 import { HttpError } from "./http.ts";
 import { BlockedError, climb } from "./ladder.ts";
 import type { Login } from "./logins.ts";
-import { classify, convertIds, type Copy, copyLabel, isSupplementUrl, openCopies, type PaperIds, pageCopy, pageDoi, pmcXml, rankCopies, urlDoi } from "./papers.ts";
+import { classify, convertIds, type Copy, copyLabel, doiUrl, isDoi, isSupplementUrl, openCopies, type PaperIds, pageCopy, pageDoi, pmcXml, rankCopies, urlDoi } from "./papers.ts";
 import { NoRepositoryError, NotFoundError, parseRepositoryUrl, type RepositoryMention, type RepositoryRead, type RepositoryUrl, readRepository, repositoryMentions } from "./repositories.ts";
 import { listSupplements, type Supplement, supplementName } from "./supplements.ts";
 import { annotationsMarkdown, findItem, type LibraryFile, type LibraryItem } from "./zotero.ts";
@@ -235,7 +237,7 @@ async function readFromLibrary(keys: { doi?: string; url?: string }, options: Re
 async function readLibraryItem(item: LibraryItem, options: ReadOptions): Promise<Doc> {
   if (!item.file) throw new Error("it has no PDF or HTML file on disk");
   const { path, contentType } = item.file;
-  const url = item.url ?? (item.doi ? `https://doi.org/${item.doi}` : pathToFileURL(path).href);
+  const url = item.url ?? (item.doi ? doiUrl(item.doi) : pathToFileURL(path).href);
   const read = await convertOriginal({ contentType, body: await readFile(path), name: basename(path), path }, url, options);
   if (read.markdown === undefined) throw new Error(read.notes.join(" "));
   const markdown = [read.markdown, annotationsMarkdown(item.annotations)].filter(Boolean).join("\n\n");
@@ -249,8 +251,13 @@ async function readPmcArticle(pmcid: string, doi: string | undefined, options: R
   return withPaper(withNotes(library.doc ?? (await readPmc(pmcid, options)), library.notes), { pmcid, doi });
 }
 
-/** Reads a paper by DOI: its Zotero library item, else its PMC copy, else another open-access copy, else the publisher page. */
+/**
+ * Reads a paper by DOI: its Zotero library item, else its PMC copy, else another open-access copy, else the publisher page.
+ *
+ * @throws {Error} The DOI fails `isDoi`.
+ */
 async function readDoi(doi: string, options: ReadOptions): Promise<Doc> {
+  if (!isDoi(doi)) throw new Error(`Not a DOI that web_fetch reads: ${doi}`);
   const { email, signal } = options;
   const library = await readFromLibrary({ doi }, options);
   if (library.doc) return withPaper(withNotes(library.doc, library.notes), { doi });
@@ -265,7 +272,7 @@ async function readDoi(doi: string, options: ReadOptions): Promise<Doc> {
   const { doc, notes: copyNotes } = await readCopies([...pmc, ...found.copies], found.index, options);
   notes.push(...copyNotes);
   if (doc) return withPaper(withNotes(doc, notes), { doi, pmcid });
-  const page = await readUrl(`https://doi.org/${doi}`, options);
+  const page = await readUrl(doiUrl(doi), options);
   const none = found.copies.length || pmc.length ? "No open-access copy could be read" : "No open-access copy found";
   return { ...page, copy: "publisher page", paper: { doi, ...(pmcid ? { pmcid } : {}) }, notes: [...notes, `${none} (${found.index}); the publisher page can hold only the abstract.`] };
 }
@@ -550,7 +557,9 @@ export const slug = (text: string) =>
  * original file, unless it is a local file, and its markdown, which starts
  * with a `Source:` line. UTF-8 text is its own
  * markdown: no second file is written. The files are named by the title,
- * else the file name, else the host name, and a hash of the input.
+ * else the file name, else the host name, and a hash of the input. `dir` gets
+ * mode 0700. Each file gets mode 0600 and replaces a file, symlink or hard
+ * link of its name, never writing through one.
  *
  * @param input A URL, DOI, PMID, PMCID, absolute or `~/` path, or `file://`
  *              URL.
@@ -561,22 +570,23 @@ export const slug = (text: string) =>
  *          there is no markdown) and how the document was read.
  *
  * @throws {Error} The input is no URL, identifier or file, every ladder step was
- *                 blocked, or the page has an HTTP error status.
+ *                 blocked, the page has an HTTP error status, or `dir` is a
+ *                 symlink, no directory, or owned by another user.
  */
 export async function webFetch(input: string, options: ReadOptions & { dir: string }): Promise<FetchResult> {
   const { dir, ...readOptions } = options;
   const { markdown, original, ...doc } = await read(input, readOptions);
   const stem = original.name?.replace(/\.[^.]*$/, "") ?? "";
   const base = join(dir, `${slug(doc.title) || slug(stem) || slug(new URL(doc.url).hostname) || "page"}-${createHash("sha256").update(input).digest("hex").slice(0, 8)}`);
-  await mkdir(dir, { recursive: true });
+  await makePrivateDir(dir);
   const originalPath = original.path ?? `${base}${saveExtension(original.kind, original)}`;
-  if (!original.path) await writeFile(originalPath, original.body);
+  if (!original.path) await writeAtomic(originalPath, original.body, 0o600);
   const result = { input, original: { path: originalPath, kind: original.kind, size: original.body.length }, doc };
   if (markdown === undefined) return result;
   if (Buffer.from(markdown).equals(original.body)) return { ...result, text: { path: originalPath, content: markdown } };
   const path = originalPath === `${base}.md` ? `${base}-markdown.md` : `${base}.md`;
   const content = `Source: ${doc.url}\n\n${markdown}\n`;
-  await writeFile(path, content);
+  await writeAtomic(path, content, 0o600);
   return { ...result, text: { path, content } };
 }
 

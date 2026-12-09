@@ -7,7 +7,10 @@
 // and loads `--extension` paths before the extensions of the settings
 // (`DefaultResourceLoader`, `mergePaths(cli, enabled)`), so this handler runs
 // before the `tool_call` handlers of other extensions. Those that must act
-// before the decision listen to `GATE_CHANNEL` (`gate.ts`). The others run after it, and
+// before the decision listen to `GATE_CHANNEL` (`gate.ts`). After the gates,
+// the extension that registers a tool pi does not know can declare the
+// call's target on `TARGET_CHANNEL` (`lib/target.ts`, `declaredTargets`).
+// The other `tool_call` handlers run after the decision, and
 // can change the input after it was approved: the `tool_execution_end` check
 // reports that.
 //
@@ -19,13 +22,17 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import {
   type ExtensionAPI,
+  type ExtensionContext,
   getAgentDir,
+  type ToolCallEvent,
 } from "@earendil-works/pi-coding-agent";
+import { deepFreeze } from "../lib/object.ts";
+import { TARGET_CHANNEL, type TargetQuery } from "../lib/target.ts";
 import type { Safeguard } from "./automode.ts";
 import { type Cause, cause, type Verdict } from "./cause.ts";
 import { type Config, configPath, loadConfig } from "./config.ts";
 import { type Decision, decide, withoutPrompt } from "./decide.ts";
-import { isUnder } from "../lib/paths.ts";
+import { isUnder, sameFile } from "../lib/paths.ts";
 import { gateBlock } from "./gate.ts";
 import { addGrant, addGrantsQuietly, grantToggles } from "./grants/command.ts";
 import { type EditRecord, editableText, editRecords, type Replacement } from "./grants/edits.ts";
@@ -90,6 +97,35 @@ export function shellMismatch(shellPath: string | undefined): string | undefined
 function promptTitle(toolName: string, input: Record<string, unknown>): string {
   const target = typeof input.command === "string" ? input.command : typeof input.path === "string" ? input.path : JSON.stringify(input);
   return `Allow ${toolName}: ${target}`;
+}
+
+/**
+ * Asks the extensions that listen to `TARGET_CHANNEL` for a tool call's
+ * target (`TargetQuery`).
+ *
+ * @param pi The extension API.
+ * @param event The tool call.
+ * @param ctx The handler context.
+ * @param toolSource The `sourceInfo.path` of the tool that pi runs under the
+ *                   call's name; undefined when pi has none.
+ *
+ * @returns A copy of each target that the tool's own extension pushed while
+ *          the emit ran, taken when it returns; a target that cannot be
+ *          copied gives null. None when the call's input changed meanwhile.
+ */
+export function declaredTargets(pi: ExtensionAPI, event: ToolCallEvent, ctx: ExtensionContext, toolSource: string | undefined): unknown[] {
+  const input = deepFreeze(structuredClone(event.input as Record<string, unknown>));
+  const query: TargetQuery = { toolName: event.toolName, input, cwd: ctx.cwd, targets: [] };
+  pi.events.emit(TARGET_CHANNEL, query);
+  const own = query.targets.filter((d) => toolSource !== undefined && typeof d?.source === "string" && sameFile(d.source, toolSource));
+  const targets = own.map((d) => {
+    try {
+      return structuredClone(d.target);
+    } catch {
+      return null;
+    }
+  });
+  return isDeepStrictEqual(input, event.input) ? targets : [];
 }
 
 /**
@@ -176,6 +212,7 @@ export default function (pi: ExtensionAPI) {
         protectedPaths: [agentDir, settingsPath],
         safeguard,
         bundled: tool !== undefined && isBundled(tool.sourceInfo.path),
+        declared: declaredTargets(pi, event, ctx, tool?.sourceInfo.path),
       });
       state.flags = decision.flags;
       verdict = decision.verdict;

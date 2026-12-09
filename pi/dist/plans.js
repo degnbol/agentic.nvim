@@ -7470,7 +7470,7 @@ var require_format = __commonJS({
 // ../pi/node_modules/graceful-fs/polyfills.js
 var require_polyfills = __commonJS({
   "../pi/node_modules/graceful-fs/polyfills.js"(exports, module2) {
-    var constants = __require("constants");
+    var constants2 = __require("constants");
     var origCwd = process.cwd;
     var cwd = null;
     var platform = process.env.GRACEFUL_FS_PLATFORM || process.platform;
@@ -7494,7 +7494,7 @@ var require_polyfills = __commonJS({
     var chdir;
     module2.exports = patch;
     function patch(fs2) {
-      if (constants.hasOwnProperty("O_SYMLINK") && process.version.match(/^v0\.6\.[0-2]|^v0\.5\./)) {
+      if (constants2.hasOwnProperty("O_SYMLINK") && process.version.match(/^v0\.6\.[0-2]|^v0\.5\./)) {
         patchLchmod(fs2);
       }
       if (!fs2.lutimes) {
@@ -7596,7 +7596,7 @@ var require_polyfills = __commonJS({
         fs3.lchmod = function(path, mode, callback) {
           fs3.open(
             path,
-            constants.O_WRONLY | constants.O_SYMLINK,
+            constants2.O_WRONLY | constants2.O_SYMLINK,
             mode,
             function(err2, fd) {
               if (err2) {
@@ -7612,7 +7612,7 @@ var require_polyfills = __commonJS({
           );
         };
         fs3.lchmodSync = function(path, mode) {
-          var fd = fs3.openSync(path, constants.O_WRONLY | constants.O_SYMLINK, mode);
+          var fd = fs3.openSync(path, constants2.O_WRONLY | constants2.O_SYMLINK, mode);
           var threw = true;
           var ret;
           try {
@@ -7632,9 +7632,9 @@ var require_polyfills = __commonJS({
         };
       }
       function patchLutimes(fs3) {
-        if (constants.hasOwnProperty("O_SYMLINK") && fs3.futimes) {
+        if (constants2.hasOwnProperty("O_SYMLINK") && fs3.futimes) {
           fs3.lutimes = function(path, at, mt, cb) {
-            fs3.open(path, constants.O_SYMLINK, function(er, fd) {
+            fs3.open(path, constants2.O_SYMLINK, function(er, fd) {
               if (er) {
                 if (cb) cb(er);
                 return;
@@ -7647,7 +7647,7 @@ var require_polyfills = __commonJS({
             });
           };
           fs3.lutimesSync = function(path, at, mt) {
-            var fd = fs3.openSync(path, constants.O_SYMLINK);
+            var fd = fs3.openSync(path, constants2.O_SYMLINK);
             var ret;
             var threw = true;
             try {
@@ -7976,8 +7976,8 @@ var require_graceful_fs = __commonJS({
         }
       }
       var fs$writeFile = fs3.writeFile;
-      fs3.writeFile = writeFile3;
-      function writeFile3(path, data, options, cb) {
+      fs3.writeFile = writeFile2;
+      function writeFile2(path, data, options, cb) {
         if (typeof options === "function")
           cb = options, options = null;
         return go$writeFile(path, data, options, cb);
@@ -8136,7 +8136,7 @@ var require_graceful_fs = __commonJS({
       }
       function ReadStream$open() {
         var that = this;
-        open2(that.path, that.flags, that.mode, function(err2, fd) {
+        open3(that.path, that.flags, that.mode, function(err2, fd) {
           if (err2) {
             if (that.autoClose)
               that.destroy();
@@ -8156,7 +8156,7 @@ var require_graceful_fs = __commonJS({
       }
       function WriteStream$open() {
         var that = this;
-        open2(that.path, that.flags, that.mode, function(err2, fd) {
+        open3(that.path, that.flags, that.mode, function(err2, fd) {
           if (err2) {
             that.destroy();
             that.emit("error", err2);
@@ -8173,8 +8173,8 @@ var require_graceful_fs = __commonJS({
         return new fs3.WriteStream(path, options);
       }
       var fs$open = fs3.open;
-      fs3.open = open2;
-      function open2(path, flags2, mode, cb) {
+      fs3.open = open3;
+      function open3(path, flags2, mode, cb) {
         if (typeof mode === "function")
           cb = mode, mode = null;
         return go$open(path, flags2, mode, cb);
@@ -17882,13 +17882,19 @@ import { homedir as homedir2 } from "node:os";
 import { dirname as dirname3, join as join2, relative } from "node:path";
 
 // ../pi/lib/write-atomic.ts
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdir, open, rename, rm } from "node:fs/promises";
 import { dirname as dirname2 } from "node:path";
-async function writeAtomic(file, text4) {
+async function writeAtomic(file, data, mode = 438) {
   await mkdir(dirname2(file), { recursive: true });
   const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
-    await writeFile(temp, text4);
+    const handle2 = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode);
+    try {
+      await handle2.writeFile(data);
+    } finally {
+      await handle2.close();
+    }
     await rename(temp, file);
   } catch (error) {
     await rm(temp, { force: true });
@@ -20745,16 +20751,16 @@ function resolveAllAttention(events, context) {
   let nextEvents;
   while (++index2 < events.length) {
     if (events[index2][0] === "enter" && events[index2][1].type === "attentionSequence" && events[index2][1]._close) {
-      let open2 = index2;
-      while (open2--) {
-        if (events[open2][0] === "exit" && events[open2][1].type === "attentionSequence" && events[open2][1]._open && // If the markers are the same:
-        context.sliceSerialize(events[open2][1]).charCodeAt(0) === context.sliceSerialize(events[index2][1]).charCodeAt(0)) {
-          if ((events[open2][1]._close || events[index2][1]._open) && (events[index2][1].end.offset - events[index2][1].start.offset) % 3 && !((events[open2][1].end.offset - events[open2][1].start.offset + events[index2][1].end.offset - events[index2][1].start.offset) % 3)) {
+      let open3 = index2;
+      while (open3--) {
+        if (events[open3][0] === "exit" && events[open3][1].type === "attentionSequence" && events[open3][1]._open && // If the markers are the same:
+        context.sliceSerialize(events[open3][1]).charCodeAt(0) === context.sliceSerialize(events[index2][1]).charCodeAt(0)) {
+          if ((events[open3][1]._close || events[index2][1]._open) && (events[index2][1].end.offset - events[index2][1].start.offset) % 3 && !((events[open3][1].end.offset - events[open3][1].start.offset + events[index2][1].end.offset - events[index2][1].start.offset) % 3)) {
             continue;
           }
-          const use = events[open2][1].end.offset - events[open2][1].start.offset > 1 && events[index2][1].end.offset - events[index2][1].start.offset > 1 ? 2 : 1;
+          const use = events[open3][1].end.offset - events[open3][1].start.offset > 1 && events[index2][1].end.offset - events[index2][1].start.offset > 1 ? 2 : 1;
           const start2 = {
-            ...events[open2][1].end
+            ...events[open3][1].end
           };
           const end = {
             ...events[index2][1].start
@@ -20765,7 +20771,7 @@ function resolveAllAttention(events, context) {
             type: use > 1 ? "strongSequence" : "emphasisSequence",
             start: start2,
             end: {
-              ...events[open2][1].end
+              ...events[open3][1].end
             }
           };
           const closingSequence = {
@@ -20778,7 +20784,7 @@ function resolveAllAttention(events, context) {
           const text4 = {
             type: use > 1 ? "strongText" : "emphasisText",
             start: {
-              ...events[open2][1].end
+              ...events[open3][1].end
             },
             end: {
               ...events[index2][1].start
@@ -20793,26 +20799,26 @@ function resolveAllAttention(events, context) {
               ...closingSequence.end
             }
           };
-          events[open2][1].end = {
+          events[open3][1].end = {
             ...openingSequence.start
           };
           events[index2][1].start = {
             ...closingSequence.end
           };
           nextEvents = [];
-          if (events[open2][1].end.offset - events[open2][1].start.offset) {
-            nextEvents = push(nextEvents, [["enter", events[open2][1], context], ["exit", events[open2][1], context]]);
+          if (events[open3][1].end.offset - events[open3][1].start.offset) {
+            nextEvents = push(nextEvents, [["enter", events[open3][1], context], ["exit", events[open3][1], context]]);
           }
           nextEvents = push(nextEvents, [["enter", group, context], ["enter", openingSequence, context], ["exit", openingSequence, context], ["enter", text4, context]]);
-          nextEvents = push(nextEvents, resolveAll(context.parser.constructs.insideSpan.null, events.slice(open2 + 1, index2), context));
+          nextEvents = push(nextEvents, resolveAll(context.parser.constructs.insideSpan.null, events.slice(open3 + 1, index2), context));
           nextEvents = push(nextEvents, [["exit", text4, context], ["enter", closingSequence, context], ["exit", closingSequence, context], ["exit", group, context]]);
           let offset = 0;
           if (events[index2][1].end.offset - events[index2][1].start.offset) {
             offset = 2;
             nextEvents = push(nextEvents, [["enter", events[index2][1], context], ["exit", events[index2][1], context]]);
           }
-          splice(events, open2 - 1, index2 - open2 + 3, nextEvents);
-          index2 = open2 + nextEvents.length - offset - 2;
+          splice(events, open3 - 1, index2 - open3 + 3, nextEvents);
+          index2 = open3 + nextEvents.length - offset - 2;
           break;
         }
       }
@@ -20844,10 +20850,10 @@ function tokenizeAttention(effects2, ok2) {
     }
     const token = effects2.exit("attentionSequence");
     const after = classifyCharacter(code);
-    const open2 = !after || after === 2 && before || attentionMarkers2.includes(code) && code !== 42 && code !== 95;
+    const open3 = !after || after === 2 && before || attentionMarkers2.includes(code) && code !== 42 && code !== 95;
     const close2 = !before || before === 2 && after || attentionMarkers2.includes(previous2) && previous2 !== 42 && previous2 !== 95;
-    token._open = Boolean(marker === 42 ? open2 : open2 && (before || !close2));
-    token._close = Boolean(marker === 42 ? close2 : close2 && (after || !open2));
+    token._open = Boolean(marker === 42 ? open3 : open3 && (before || !close2));
+    token._close = Boolean(marker === 42 ? close2 : close2 && (after || !open3));
     return ok2(code);
   }
 }
@@ -20871,9 +20877,9 @@ function tokenizeAutolink(effects2, ok2, nok) {
     effects2.consume(code);
     effects2.exit("autolinkMarker");
     effects2.enter("autolinkProtocol");
-    return open2;
+    return open3;
   }
-  function open2(code) {
+  function open3(code) {
     if (asciiAlpha(code)) {
       effects2.consume(code);
       return schemeOrEmailAtext;
@@ -21073,9 +21079,9 @@ function tokenizeCharacterReference(effects2, ok2, nok) {
     effects2.enter("characterReferenceMarker");
     effects2.consume(code);
     effects2.exit("characterReferenceMarker");
-    return open2;
+    return open3;
   }
-  function open2(code) {
+  function open3(code) {
     if (code === 35) {
       effects2.enter("characterReferenceMarkerNumeric");
       effects2.consume(code);
@@ -22434,9 +22440,9 @@ function tokenizeHtmlFlow(effects2, ok2, nok) {
     effects2.enter("htmlFlow");
     effects2.enter("htmlFlowData");
     effects2.consume(code);
-    return open2;
+    return open3;
   }
-  function open2(code) {
+  function open3(code) {
     if (code === 33) {
       effects2.consume(code);
       return declarationOpen;
@@ -22768,9 +22774,9 @@ function tokenizeHtmlText(effects2, ok2, nok) {
     effects2.enter("htmlText");
     effects2.enter("htmlTextData");
     effects2.consume(code);
-    return open2;
+    return open3;
   }
-  function open2(code) {
+  function open3(code) {
     if (code === 33) {
       effects2.consume(code);
       return declarationOpen;
@@ -23095,12 +23101,12 @@ function resolveAllLabelEnd(events) {
 function resolveToLabelEnd(events, context) {
   let index2 = events.length;
   let offset = 0;
-  let open2;
+  let open3;
   let close2;
   let media;
   while (index2--) {
     const token = events[index2][1];
-    if (open2) {
+    if (open3) {
       if (token.type === "link" || token.type === "labelLink" && token._inactive) {
         break;
       }
@@ -23109,7 +23115,7 @@ function resolveToLabelEnd(events, context) {
       }
     } else if (close2) {
       if (events[index2][0] === "enter" && (token.type === "labelImage" || token.type === "labelLink") && !token._balanced) {
-        open2 = index2;
+        open3 = index2;
         if (token.type !== "labelLink") {
           offset = 2;
           break;
@@ -23120,9 +23126,9 @@ function resolveToLabelEnd(events, context) {
     }
   }
   const group = {
-    type: events[open2][1].type === "labelLink" ? "link" : "image",
+    type: events[open3][1].type === "labelLink" ? "link" : "image",
     start: {
-      ...events[open2][1].start
+      ...events[open3][1].start
     },
     end: {
       ...events[events.length - 1][1].end
@@ -23131,7 +23137,7 @@ function resolveToLabelEnd(events, context) {
   const label = {
     type: "label",
     start: {
-      ...events[open2][1].start
+      ...events[open3][1].start
     },
     end: {
       ...events[close2][1].end
@@ -23140,20 +23146,20 @@ function resolveToLabelEnd(events, context) {
   const text4 = {
     type: "labelText",
     start: {
-      ...events[open2 + offset + 2][1].end
+      ...events[open3 + offset + 2][1].end
     },
     end: {
       ...events[close2 - 2][1].start
     }
   };
   media = [["enter", group, context], ["enter", label, context]];
-  media = push(media, events.slice(open2 + 1, open2 + offset + 3));
+  media = push(media, events.slice(open3 + 1, open3 + offset + 3));
   media = push(media, [["enter", text4, context]]);
-  media = push(media, resolveAll(context.parser.constructs.insideSpan.null, events.slice(open2 + offset + 4, close2 - 3), context));
+  media = push(media, resolveAll(context.parser.constructs.insideSpan.null, events.slice(open3 + offset + 4, close2 - 3), context));
   media = push(media, [["exit", text4, context], events[close2 - 2], events[close2 - 1], ["exit", label, context]]);
   media = push(media, events.slice(close2 + 1));
   media = push(media, [["exit", group, context]]);
-  splice(events, open2, events.length, media);
+  splice(events, open3, events.length, media);
   return events;
 }
 function tokenizeLabelEnd(effects2, ok2, nok) {
@@ -23300,9 +23306,9 @@ function tokenizeLabelStartImage(effects2, ok2, nok) {
     effects2.enter("labelImageMarker");
     effects2.consume(code);
     effects2.exit("labelImageMarker");
-    return open2;
+    return open3;
   }
-  function open2(code) {
+  function open3(code) {
     if (code === 91) {
       effects2.enter("labelMarker");
       effects2.consume(code);
@@ -24663,8 +24669,8 @@ function compiler(options) {
     events[start2][1]._spread = listSpread;
   }
   function opener2(create3, and) {
-    return open2;
-    function open2(token) {
+    return open3;
+    function open3(token) {
       enter.call(this, create3(token), token);
       if (and) and.call(this, token);
     }
@@ -24696,19 +24702,19 @@ function compiler(options) {
   }
   function exit2(token, onExitError) {
     const node2 = this.stack.pop();
-    const open2 = this.tokenStack.pop();
-    if (!open2) {
+    const open3 = this.tokenStack.pop();
+    if (!open3) {
       throw new Error("Cannot close `" + token.type + "` (" + stringifyPosition({
         start: token.start,
         end: token.end
       }) + "): it\u2019s not open");
     }
-    if (open2[0].type !== token.type) {
+    if (open3[0].type !== token.type) {
       if (onExitError) {
-        onExitError.call(this, token, open2[0]);
+        onExitError.call(this, token, open3[0]);
       } else {
-        const handler = open2[1] || defaultOnError;
-        handler.call(this, token, open2[0]);
+        const handler = open3[1] || defaultOnError;
+        handler.call(this, token, open3[0]);
       }
     }
     node2.position.end = point2(token.end);
@@ -25397,8 +25403,8 @@ function frontmatterFromMarkdown(options) {
   return { enter, exit: exit2 };
 }
 function opener(matter2) {
-  return open2;
-  function open2(token) {
+  return open3;
+  function open3(token) {
     this.enter({ type: matter2.type, value: "" }, token);
     this.buffer();
   }
@@ -25538,7 +25544,7 @@ function size(plan) {
   };
 }
 function blocked(plan) {
-  const open2 = new Set(openDecisions(plan).map((d) => d.id));
+  const open3 = new Set(openDecisions(plan).map((d) => d.id));
   const needs = new Map(changes(plan).map(({ change }) => [change.id, change.needs ?? []]));
   const found = /* @__PURE__ */ new Map();
   for (const id of needs.keys()) {
@@ -25547,7 +25553,7 @@ function blocked(plan) {
     const stack = [id];
     while (stack.length)
       for (const target of needs.get(stack.pop()) ?? []) {
-        if (open2.has(target)) waits.add(target);
+        if (open3.has(target)) waits.add(target);
         else if (needs.has(target) && !seen.has(target)) {
           seen.add(target);
           stack.push(target);
@@ -29939,7 +29945,7 @@ if (import.meta.main) {
 var import_proper_lockfile = __toESM(require_proper_lockfile(), 1);
 var import_yaml4 = __toESM(require_dist(), 1);
 import { existsSync as existsSync5 } from "node:fs";
-import { mkdir as mkdir2, rm as rm2, writeFile as writeFile2 } from "node:fs/promises";
+import { mkdir as mkdir2, rm as rm2, writeFile } from "node:fs/promises";
 import { join as join4, resolve as resolve3 } from "node:path";
 var Refusal = class extends Error {
   issues;
@@ -29971,7 +29977,7 @@ function draft(edits, stored) {
   if (!edits.has(stored.key)) edits.set(stored.key, { file: stored.file, doc: stored.doc, plan: structuredClone(stored.plan), changed: /* @__PURE__ */ new Set() });
   return edits.get(stored.key);
 }
-function open(state, edits, id) {
+function open2(state, edits, id) {
   const stored = parsed(resolvePlan(state, id));
   const edit = draft(edits, stored);
   return { stored, plan: edit.plan, changed: edit.changed };
@@ -30032,7 +30038,7 @@ function issuesOf(plans, state, changed, definitions2) {
 async function lockStores(onCompromised) {
   const file = join4(stateDir(), "plans.lock");
   await mkdir2(stateDir(), { recursive: true });
-  await writeFile2(file, "", { flag: "a" });
+  await writeFile(file, "", { flag: "a" });
   return import_proper_lockfile.default.lock(file, { retries: { retries: 200, factor: 1.2, minTimeout: 10, maxTimeout: 200 }, onCompromised });
 }
 async function write(cwd, apply) {
@@ -30085,7 +30091,7 @@ function create2(cwd, id, fields, opts = {}) {
 }
 function set(cwd, id, fields) {
   return write(cwd, (state, edits) => {
-    const { plan, changed } = open(state, edits, id);
+    const { plan, changed } = open2(state, edits, id);
     applyFields(plan, fields);
     for (const field of Object.keys(fields)) changed.add(`/${field}`);
   });
@@ -30095,7 +30101,7 @@ function changedPointers(list3, pointer, id) {
 }
 function add(cwd, id, list3, item, parent, itemId) {
   return write(cwd, async (state, edits) => {
-    const { stored, plan, changed } = open(state, edits, id);
+    const { stored, plan, changed } = open2(state, edits, id);
     const nested = NESTED.some((name2) => name2 === list3);
     if (nested && parent === void 0) refuse(`An item of ${list3} needs parent: the id of its decision`, stored.key);
     if (!nested && parent !== void 0) refuse(`An item of ${list3} takes no parent`, stored.key);
@@ -30110,7 +30116,7 @@ function add(cwd, id, list3, item, parent, itemId) {
 }
 function update(cwd, id, itemId, item) {
   return write(cwd, async (state, edits) => {
-    const { stored, plan, changed } = open(state, edits, id);
+    const { stored, plan, changed } = open2(state, edits, id);
     const at = locate(plan, stored.key, itemId);
     const old = at.owner[at.list][at.index];
     const kept = at.list === "decisions" ? Object.fromEntries(NESTED.flatMap((field) => field in old ? [[field, old[field]]] : [])) : {};
@@ -30134,7 +30140,7 @@ function dependentChanges(plan, removed) {
 }
 function remove(cwd, id, itemId) {
   return write(cwd, (state, edits) => {
-    const { stored, plan } = open(state, edits, id);
+    const { stored, plan } = open2(state, edits, id);
     const at = locate(plan, stored.key, itemId);
     const item = at.owner[at.list][at.index];
     const removedChanges = new Set(at.list === "changes" ? [itemId] : at.list === "decisions" ? (item.changes ?? []).map((change) => change.id) : []);
@@ -30152,7 +30158,7 @@ function remove(cwd, id, itemId) {
 }
 function review(cwd, id) {
   return write(cwd, (state, edits) => {
-    const { plan } = open(state, edits, id);
+    const { plan } = open2(state, edits, id);
     plan.review = { date: (/* @__PURE__ */ new Date()).toLocaleDateString("sv-SE"), hash: planHash(plan) };
   });
 }
@@ -30231,11 +30237,11 @@ async function brief(cwd, id) {
   const stale = checkStale(plan, { key: stored.key, owner: stored.repo, registry: state.registry, changed: /* @__PURE__ */ new Set(), graph, definitions: definitions2 });
   const waiting = blocked(plan);
   const present = (items) => items?.length ? items : void 0;
-  const open2 = openDecisions(plan);
+  const open3 = openDecisions(plan);
   return (0, import_yaml4.stringify)({
     ...rowOf(stored, graph),
     relations: present(plan.relations)?.map(({ type, plan: target, reason }) => ({ type, plan: target, summary: summaryOf(target), reason })),
-    open_decisions: present(open2) && Object.fromEntries(open2.map((decision) => [decision.id, decision.issue])),
+    open_decisions: present(open3) && Object.fromEntries(open3.map((decision) => [decision.id, decision.issue])),
     stale: present(stale)?.map((issue) => `${issue.pointer}: ${issue.message}`),
     blocked: waiting.size ? Object.fromEntries(waiting) : void 0,
     order: present(order(plan))

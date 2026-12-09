@@ -29,6 +29,7 @@ nothing: it shows the extension's prompts and records.
 pi tool_call
   -> gate:check on pi.events (other extensions' gates; all run)
   -> any block: one block of all, cause "gate"; decide is skipped
+  -> permission:target on pi.events                       index.ts declaredTargets
   -> decide(toolName, event.input, state, ctx)            decide.ts
   -> undecided, with a UI: appendEntry("agentic-permission-request")
                            ctx.ui.select(title, LABELS)
@@ -69,6 +70,12 @@ no UI, undecided is rejected (`withoutPrompt`).
 A tool of `BUNDLED_TOOLS` (`tools.ts`: the plan tools) takes its kind from
 that table only when `isBundled` (`index.ts`) finds its `sourceInfo.path`
 under the plugin's `pi/`; else its kind is `other`.
+
+Another tool that is not pi's own gets kind `fetch` when its own extension
+declared it on `permission:target` (`TargetQuery` in `lib/target.ts`; the
+web extension uses `registerTarget`), and only when each declaration whose
+`source` is the tool's `sourceInfo.path` (`declaredTargets`) is
+`FETCH_TARGET` (`toolTarget`).
 
 ## Shell commands
 

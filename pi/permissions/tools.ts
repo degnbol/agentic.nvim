@@ -1,14 +1,20 @@
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+import { FETCH_TARGET } from "../lib/target.ts";
 
 /**
  * The class of operation of a tool call. `plan`: plan_edit's schema-checked
  * writes of plan stores and the repo registry, and reads of the source files
- * its changes name. `other`: an unknown tool, or
- * input that does not have the fields of the tool.
+ * its changes name. `fetch`: reads public data from hosts that the tool, a
+ * DOI resolver or an index record chooses, not the input. It can also read
+ * the user's local data, and writes only the tool's caches and the files it
+ * names, each mode 0600. Only an extension's declaration gives this kind.
+ * `other`: an unknown
+ * tool, or input that does not have the fields of the tool.
  */
-export type ToolKind = "read" | "search" | "edit" | "write" | "execute" | "plan" | "other";
+export type ToolKind = "read" | "search" | "edit" | "write" | "execute" | "plan" | "fetch" | "other";
 
 /** The kind of a tool call and the paths it names. */
 export type ToolTarget = {
@@ -45,18 +51,21 @@ const BUNDLED_TOOLS: Record<string, ToolKind> = {
  * @param input The call's input.
  * @param cwd The absolute directory relative paths resolve against.
  * @param bundled The tool is registered by an extension under the plugin's `pi/`.
+ * @param declared The targets that the tool's own extension declared for the call.
  *
- * @returns The target. Kind `other` for an unknown tool, or input that does
- *          not have the tool's fields. A known tool of the plugin's own
- *          extensions has no paths when `bundled` is true.
+ * @returns The target. A known tool of the plugin's own extensions has no
+ *          paths when `bundled` is true. Another tool that is not pi's gets
+ *          `{ kind: "fetch", paths: [] }` when `declared` is not empty and
+ *          holds only that value. Else kind `other` for an unknown tool, or input
+ *          that does not have the tool's fields.
  */
-export function toolTarget(toolName: string, input: Record<string, unknown>, cwd: string, bundled = false): ToolTarget {
+export function toolTarget(toolName: string, input: Record<string, unknown>, cwd: string, bundled = false, declared: readonly unknown[] = []): ToolTarget {
   if (bundled && Object.hasOwn(BUNDLED_TOOLS, toolName)) return { kind: BUNDLED_TOOLS[toolName]!, paths: [] };
   if (toolName === "bash") {
     return typeof input.command === "string" ? { kind: "execute", command: input.command, paths: [] } : OTHER;
   }
   const tool = Object.hasOwn(PATH_TOOLS, toolName) ? PATH_TOOLS[toolName] : undefined;
-  if (!tool) return OTHER;
+  if (!tool) return declared.length > 0 && declared.every((d) => isDeepStrictEqual(d, FETCH_TARGET)) ? { kind: "fetch", paths: [] } : OTHER;
   const path = input.path;
   if (typeof path === "string") return { kind: tool.kind, paths: [resolveToolPath(path, cwd)] };
   return path === undefined && tool.optional ? { kind: tool.kind, paths: [cwd] } : OTHER;

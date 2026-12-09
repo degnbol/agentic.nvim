@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
@@ -155,6 +155,84 @@ describe("webFetch: files by type", () => {
   test("a missing local path or a directory is an error", async () => {
     await assert.rejects(() => webFetch(join(dir, "none.xlsx"), options), /ENOENT/);
     await assert.rejects(() => webFetch(dir, options), /EISDIR/);
+  });
+});
+
+describe("webFetch: the output directory and files", () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-web-out-"));
+  const realFetch = globalThis.fetch;
+  const PAGE = "https://x.org/page.html";
+  let requests: string[];
+
+  // The network: one HTML page; NCBI's ID converter gives the DOI of the request's `ids` when it is a PMID; the indexes know no copy.
+  beforeEach(() => {
+    requests = [];
+    globalThis.fetch = async (input: string | URL | Request) => {
+      const url = String(input);
+      requests.push(url);
+      const ids = new URL(url).searchParams.get("ids");
+      const response =
+        url === PAGE
+          ? new Response("<html><head><title>Page</title></head><body><p>Text.</p></body></html>", { headers: { "content-type": "text/html" } })
+          : url.includes("/idconv/")
+            ? new Response(JSON.stringify({ records: [ids === "1" ? { doi: "10.1234/../x" } : ids === "2" ? { doi: "10.1234/a:b<c>" } : {}] }))
+            : url.startsWith("https://api.openalex.org/")
+              ? new Response(JSON.stringify({ locations: [] }))
+              : new Response("Not found", { status: 404 });
+      return Object.defineProperty(response, "url", { value: url });
+    };
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+  after(() => rmSync(root, { recursive: true, force: true }));
+
+  const options = (dir: string) => ({ dir, convertMs: 60_000 });
+  const mode = (path: string) => statSync(path).mode & 0o777;
+
+  test("a new directory is 0700, a loose one becomes 0700, and the files are 0600", async () => {
+    const fresh = join(root, "fresh", "out");
+    const result = await webFetch(PAGE, options(fresh));
+    assert.equal(mode(fresh), 0o700);
+    assert.equal(mode(result.original.path), 0o600);
+    assert.equal(mode(result.text!.path), 0o600);
+    const loose = join(root, "loose");
+    mkdirSync(loose);
+    chmodSync(loose, 0o755);
+    await webFetch(PAGE, options(loose));
+    assert.equal(mode(loose), 0o700);
+  });
+
+  test("a symlinked directory is an error, and nothing is written through it", async () => {
+    const target = join(root, "target");
+    mkdirSync(target);
+    const link = join(root, "link");
+    symlinkSync(target, link);
+    await assert.rejects(() => webFetch(PAGE, options(link)), /not a directory/);
+    assert.deepEqual(readdirSync(target), []);
+  });
+
+  test("an output file that is a symlink or a hard link is replaced, not written through", async () => {
+    const dir = join(root, "links");
+    const first = await webFetch(PAGE, options(dir));
+    const outside = join(root, "outside.txt");
+    for (const make of [symlinkSync, linkSync]) {
+      writeFileSync(outside, "keep");
+      rmSync(first.text!.path);
+      make(outside, first.text!.path);
+      const again = await webFetch(PAGE, options(dir));
+      assert.equal(again.text!.path, first.text!.path);
+      assert.equal(readFileSync(outside, "utf8"), "keep", make.name);
+      assert.ok(lstatSync(again.text!.path).isFile());
+      assert.match(readFileSync(again.text!.path, "utf8"), /Text\./);
+    }
+  });
+
+  test("a DOI that is no strict DOI is not read; the doi.org URL of a DOI is encoded", async () => {
+    await assert.rejects(() => webFetch("PMID: 1", options(join(root, "doi"))), /DOI/);
+    assert.ok(!requests.some((url) => url.startsWith("https://doi.org/")));
+    await assert.rejects(() => webFetch("PMID: 2", options(join(root, "doi"))));
+    assert.ok(requests.includes("https://doi.org/10.1234/a%3Ab%3Cc%3E"), requests.join("\n"));
   });
 });
 
