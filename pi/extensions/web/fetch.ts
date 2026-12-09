@@ -882,7 +882,8 @@ function outline(lines: string[], limit: number): string[] {
  * Returns the web_fetch result text: the input; the original file with its
  * kind and size; the text file with its line count and size; the image
  * directory with its number of files; the text file of the other format
- * with its format, line count, size and place, and its image directory;
+ * with its format, line count, size and place, its original file, and its
+ * image directory;
  * the title, URL, copy, step and notes; the supplementary files and code repositories of a
  * paper; for a long text file, its outline; then the first lines of the text
  * file.
@@ -895,6 +896,7 @@ export function resultText(result: FetchResult): string {
     text && `File: ${text.path} (${textSize(text.content)})`,
     result.images && `Images: ${result.images.dir} (${result.images.count} files)`,
     other?.text && `Other format: ${other.text.path} (${other.kind}, ${textSize(other.text.content)}, ${other.source})`,
+    other && `Other format original: ${other.original.path} (${other.original.kind}, ${kB(other.original.size)})`,
     other?.images && `Other format images: ${other.images.dir} (${other.images.count} files)`,
     doc.title && `Title: ${doc.title}`,
     `URL: ${doc.url}`,

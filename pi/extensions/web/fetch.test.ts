@@ -515,7 +515,7 @@ describe("webFetch: the other format of a paper", () => {
     assert.equal(result.other?.original.path, `${base}-pdf.pdf`);
     assert.deepEqual(result.other?.images, { dir: `${base}-pdf-images`, count: 2 });
     assert.match(result.other!.text!.content, /^Source: https:\/\/pmc-oa-opendata\.s3\.amazonaws\.com\/PMC1\.1\/PMC1\.1\.pdf\n\n<!-- page 1 -->\n/);
-    assert.match(resultText(result), new RegExp(`\nOther format images: ${base}-pdf-images \\(2 files\\)\n`));
+    assert.match(resultText(result), new RegExp(`\nOther format original: ${base}-pdf\\.pdf \\(pdf, \\d+ kB\\)\nOther format images: ${base}-pdf-images \\(2 files\\)\n`));
     assert.match(result.doc.notes.join("\n"), /^Other format: Pages without a text layer, given as page images: 2\.$/m);
   });
 
