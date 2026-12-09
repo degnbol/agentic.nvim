@@ -47,29 +47,61 @@ describe("resultText", () => {
     assert.match(text, /\nOutline \(line: heading\):\n3: # Title\n4: <!-- page 1 -->\n48: ## Methods\n\nStart of the file:\n/);
   });
 
-  test("supplementary files after the notes, one line each", () => {
+  test("one connections block after the notes: supplementary files first, then each non-empty kind", () => {
     const supplements = [
-      { name: "s1.xlsx", target: "https://d/1", type: "text/csv", size: 2048, license: "CC BY 4.0", source: "figshare" as const },
+      { name: "s1.xlsx", target: "https://d/1", type: "text/csv", size: 2048, license: "CC BY 4.0", source: "figshare" as const, figshareItem: 1 },
       { name: "s2.mp4", target: "https://pmc/bin/s2.mp4", label: "Video 1", source: "PMC" as const, mayBeBlocked: true },
     ];
-    const text = resultText({ input: "x", original: { ...original, kind: "binary" }, doc: { ...doc, supplements } });
-    assert.match(
-      text,
-      /Note: N1\nSupplementary files \(web_fetch reads each one by its URL or path\):\n- s1\.xlsx \[text\/csv, 2 kB, CC BY 4\.0, figshare\]: https:\/\/d\/1\n- s2\.mp4 \(Video 1\) \[PMC, can be blocked\]: https:\/\/pmc\/bin\/s2\.mp4\nNo markdown/,
-    );
+    const connection = { host: "", key: "", paths: [], entries: [], mentions: 1, evidence: [] };
+    const connections = [
+      {
+        ...connection,
+        kind: "code" as const,
+        url: "https://github.com/a/b",
+        paths: ["src/x.py", "data"],
+        where: "Code availability",
+        mentions: 2,
+        evidence: [
+          { kind: "section" as const, heading: "Code availability" },
+          { kind: "citation" as const, source: "CITATION.cff" },
+        ],
+      },
+      { ...connection, kind: "code" as const, url: "https://gitlab.com/c/d" },
+      { ...connection, kind: "data" as const, url: "https://zenodo.org/records/5", mentions: 0, evidence: [{ kind: "registry" as const, source: "Crossref" as const, record: "10.5281/zenodo.5" }] },
+      {
+        ...connection,
+        kind: "entry" as const,
+        host: "PDB",
+        url: "https://www.rcsb.org/structure/<ID>",
+        where: "Methods",
+        mentions: 3,
+        entries: ["1ABC", "2XYZ"],
+      },
+    ];
+    const depositEvidence = { "1": [{ kind: "registry" as const, source: "DataCite" as const, record: "10.6084/m9.figshare.1" }] };
+    const text = resultText({ input: "x", original: { ...original, kind: "binary" }, doc: { ...doc, supplements, connections, depositEvidence } });
+    const block = [
+      "Note: N1",
+      "Connections of the paper (web_fetch reads each one by its URL or path):",
+      "Supplementary files:",
+      "- s1.xlsx [text/csv, 2 kB, CC BY 4.0, figshare]: https://d/1",
+      "  Evidence of this deposit: DataCite: 10.6084/m9.figshare.1 IsSupplementTo the paper",
+      "- s2.mp4 (Video 1) [PMC, can be blocked]: https://pmc/bin/s2.mp4",
+      "Code:",
+      '- https://github.com/a/b [paths: src/x.py, data; first in: Code availability; mentions: 2; evidence: under heading "Code availability", CITATION.cff cites the paper]',
+      "- https://gitlab.com/c/d [mentions: 1]",
+      "Data:",
+      "- https://zenodo.org/records/5 [evidence: Crossref: the paper is-supplemented-by 10.5281/zenodo.5]",
+      "Database entries:",
+      "- PDB (https://www.rcsb.org/structure/<ID>): 1ABC, 2XYZ [first in: Methods; mentions: 3]",
+      "No markdown",
+    ].join("\n");
+    assert.ok(text.includes(block), text);
   });
 
-  test("code repositories after the supplementary files, one line each", () => {
-    const supplements = [{ name: "s1.csv", target: "https://d/1", source: "figshare" as const }];
-    const repositories = [
-      { url: "https://github.com/a/b", paths: ["src/x.py", "data"], where: "Code availability", mentions: 2 },
-      { url: "https://gitlab.com/c/d", paths: [], mentions: 1 },
-    ];
-    const text = resultText({ input: "x", original: { ...original, kind: "binary" }, doc: { ...doc, supplements, repositories } });
-    assert.match(
-      text,
-      /\]: https:\/\/d\/1\nCode repositories mentioned \(web_fetch reads each one by its URL\):\n- https:\/\/github\.com\/a\/b \[paths: src\/x\.py, data; first in: Code availability; mentions: 2\]\n- https:\/\/gitlab\.com\/c\/d \[mentions: 1\]\nNo markdown/,
-    );
+  test("a document that is no paper has no connections block", () => {
+    const text = resultText({ input: "x", original: { ...original, kind: "binary" }, doc });
+    assert.doesNotMatch(text, /Connections/);
   });
 
   test("without a text file, no start of the file", () => {
@@ -286,6 +318,8 @@ describe("webFetch: the Zotero library before the web", () => {
       if (url.includes("/idconv/") && !url.includes("nofile")) return new Response(JSON.stringify({ records: [{ pmid: 12345, pmcid: "PMC99", doi: "10.1234/lib" }] }));
       if (url.startsWith("https://eutils.ncbi.nlm.nih.gov/")) return new Response("<pmc-articleset><article/></pmc-articleset>");
       if (url.startsWith("https://api.figshare.com/")) return new Response("[]");
+      if (url.startsWith("https://api.datacite.org/")) return new Response(JSON.stringify({ data: [], meta: { total: 0 } }));
+      if (url.startsWith("https://api.crossref.org/")) return new Response(JSON.stringify({ message: {} }));
       if (url === "https://mirror.org/lib") {
         const page = new Response('<html><head><meta name="citation_doi" content="10.1234/lib"></head><body>Abstract.</body></html>', { headers: { "content-type": "text/html" } });
         return Object.defineProperty(page, "url", { value: url });
@@ -304,14 +338,14 @@ describe("webFetch: the Zotero library before the web", () => {
 
   const fetchOptions = () => ({ dir, zoteroDir: lib.dir, convertMs: 60_000, signal: controller.signal });
 
-  // The requests of the read, then of the supplement lookups: the ID converter when the PMCID is unknown, PMC, figshare.
-  const lookups = ["eutils", "figshare"];
+  // The requests of the read (each input's first), then of the supplement and registry lookups, in parallel: the ID converter when the PMCID is unknown, PMC, figshare, DataCite and Crossref.
+  const lookups = ["idconv", "eutils", "figshare", "datacite", "crossref"];
   const hits: [string, string, string[]][] = [
-    ["DOI", "10.1234/LIB", ["idconv", ...lookups]],
-    ["URL", "http://journal.org/article/lib/", ["idconv", ...lookups]],
-    ["PMID", "12345", ["idconv", ...lookups]],
-    ["PMCID", "PMC99", ["idconv", ...lookups]],
-    ["URL of a page with the DOI in its meta tags", "https://mirror.org/lib", ["mirror.org", "idconv", ...lookups]],
+    ["DOI", "10.1234/LIB", lookups],
+    ["URL", "http://journal.org/article/lib/", lookups],
+    ["PMID", "12345", ["idconv", ...lookups.slice(1)]],
+    ["PMCID", "PMC99", ["idconv", ...lookups.slice(1)]],
+    ["URL of a page with the DOI in its meta tags", "https://mirror.org/lib", ["mirror.org", ...lookups]],
   ];
   for (const [kind, input, apis] of hits)
     test(`a ${kind} of a library item reads the item, with its annotations and its other files as supplements`, async () => {
@@ -320,13 +354,12 @@ describe("webFetch: the Zotero library before the web", () => {
       assert.equal(result.doc.step, "Zotero library");
       assert.equal(result.doc.url, "https://journal.org/article/lib");
       assert.match(result.text?.content ?? "", /Library text\.\n\n## Zotero annotations\n\n- p\. 1, highlight: “Marked”\n$/);
-      assert.deepEqual(
-        requests.map((url) => apis.find((api) => url.includes(api))),
-        apis,
-      );
+      const found = requests.map((url) => apis.find((api) => url.includes(api)));
+      assert.equal(found[0], apis[0]);
+      assert.deepEqual(found.slice(1).toSorted(), apis.slice(1).toSorted());
       const path = join(lib.dir, "storage", lib.key(data), "Data S1.csv");
       assert.deepEqual(result.doc.supplements, [{ name: "Data S1.csv", target: path, label: "Table S1", type: "text/csv", source: "Zotero attachment" }]);
-      assert.match(resultText(result), new RegExp(`\nSupplementary files \\(web_fetch reads each one by its URL or path\\):\n- Data S1\\.csv \\(Table S1\\) \\[text/csv, Zotero attachment\\]: ${path}\n`));
+      assert.match(resultText(result), new RegExp(`\nSupplementary files:\n- Data S1\\.csv \\(Table S1\\) \\[text/csv, Zotero attachment\\]: ${path}\n`));
     });
 
   const misses: [string, string, RegExp][] = [
@@ -558,5 +591,61 @@ describe("webFetch: the other format of a paper", () => {
     const result = await webFetch(PAGE, options);
     assert.equal(result.other, undefined);
     assert.match(result.doc.notes.join("\n"), /^Other format: https:\/\/pub\.org\/login \(citation_pdf_url\) is html, not pdf\.$/m);
+  });
+});
+
+describe("webFetch: the connections of a paper", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-web-connections-"));
+  const lib = zoteroLibrary();
+  const realFetch = globalThis.fetch;
+  const DOI = "10.1234/conn";
+  const json = (value: unknown) => new Response(JSON.stringify(value));
+  const dataciteRecord = (doi: string) => ({ id: doi, attributes: { relatedIdentifiers: [{ relationType: "IsSupplementTo", relatedIdentifier: DOI }] } });
+
+  /** Replaces `fetch`: the ID converter knows no PMCID; figshare lists article 222 for the DOI, with one file; DataCite gives `records`; other URLs give HTTP 404. */
+  const serve = (records: unknown[]) => {
+    globalThis.fetch = async (input: string | URL | Request) => {
+      const url = String(input);
+      const response = url.includes("/idconv/")
+        ? json({ records: [{}] })
+        : url === "https://api.figshare.com/v2/articles/search"
+          ? json([{ id: 222, resource_doi: DOI }])
+          : url === "https://api.figshare.com/v2/articles/222"
+            ? json({ files: [{ name: "d.csv", download_url: "https://d/1" }] })
+            : url.startsWith("https://api.datacite.org/")
+              ? json({ data: records, meta: { total: records.length } })
+              : url.startsWith("https://api.openalex.org/")
+                ? json({ locations: [] })
+                : new Response("Not found", { status: 404 });
+      return Object.defineProperty(response, "url", { value: url });
+    };
+  };
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+  after(() => {
+    lib.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a figshare deposit found by the figshare search and DataCite is listed once, as its files; another deposit in the text stays under Data", async () => {
+    const id = lib.item({ title: "Connected paper", DOI });
+    lib.attachment(id, { contentType: "text/html", file: "paper.html", content: "<html><body><h2>Data availability</h2><p>Also see 10.6084/m9.figshare.111.</p></body></html>" });
+    serve([dataciteRecord("10.6084/m9.figshare.222")]);
+    const result = await webFetch(DOI, { dir, zoteroDir: lib.dir, convertMs: 60_000 });
+    assert.deepEqual(
+      result.doc.connections?.map((connection) => connection.key),
+      ["figshare:111"],
+    );
+    assert.deepEqual(result.doc.depositEvidence, { "222": [{ kind: "registry", source: "DataCite", record: "10.6084/m9.figshare.222" }] });
+    assert.match(resultText(result), /\n- d\.csv \[figshare\]: https:\/\/d\/1\n {2}Evidence of this deposit: DataCite: 10\.6084\/m9\.figshare\.222 IsSupplementTo the paper\nData:\n- https:\/\/doi\.org\/10\.6084\/m9\.figshare\.111 \[/);
+  });
+
+  test("a failed read of a paper with a DOI lists its registry connections and supplementary files in the error", async () => {
+    serve([dataciteRecord("10.5281/zenodo.5")]);
+    await assert.rejects(
+      () => webFetch("10.1234/conn", { dir, convertMs: 60_000 }),
+      /\nConnections of the paper 10\.1234\/conn \(web_fetch reads each one by its URL or path\):\nSupplementary files:\n- d\.csv \[figshare\]: https:\/\/d\/1\nData:\n- https:\/\/zenodo\.org\/records\/5 \[evidence: DataCite: 10\.5281\/zenodo\.5 IsSupplementTo the paper\]/,
+    );
   });
 });

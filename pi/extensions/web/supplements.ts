@@ -30,6 +30,8 @@ export interface Supplement {
   source: "Zotero attachment" | "PMC" | "figshare" | "web page";
   /** Set when `target` often gives a bot challenge instead of the file. */
   mayBeBlocked?: boolean;
+  /** For a file on figshare: the ID of its figshare item. */
+  figshareItem?: number;
 }
 
 const FIGSHARE = "https://api.figshare.com/v2";
@@ -40,7 +42,8 @@ const squash = (text: string | null | undefined) => (text ?? "").replace(/\s+/g,
 
 /**
  * Returns the supplementary files of a paper on figshare: the files of the
- * figshare items whose `resource_doi` is the DOI, without link-only files.
+ * figshare items whose `resource_doi` is the DOI, without link-only files,
+ * each with the ID of its item as `figshareItem`.
  *
  * @param doi The DOI of the paper.
  * @param signal Aborts the requests.
@@ -54,7 +57,7 @@ export async function figshareSupplements(doi: string, signal?: AbortSignal): Pr
   const results = ((await fetchJson(`${FIGSHARE}/articles/search`, { signal, body: { resource_doi: doi, page_size: 100 } })) ?? []) as Result[];
   const ids = results.filter((result) => result.resource_doi?.toLowerCase() === doi.toLowerCase()).map((result) => result.id);
   const articles = (await Promise.all(ids.map((id) => fetchJson(`${FIGSHARE}/articles/${id}`, { signal })))) as (Article | undefined)[];
-  return articles.flatMap((article) =>
+  return articles.flatMap((article, i) =>
     (article?.files ?? [])
       .filter((file) => !file.is_link_only)
       .map((file) => ({
@@ -64,6 +67,7 @@ export async function figshareSupplements(doi: string, signal?: AbortSignal): Pr
         ...(file.size !== undefined ? { size: file.size } : {}),
         ...(article?.license?.name ? { license: article.license.name } : {}),
         source: "figshare" as const,
+        figshareItem: ids[i],
       })),
   );
 }

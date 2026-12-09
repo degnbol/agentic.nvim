@@ -48,8 +48,17 @@ const ACS_FILES = [
     size: 232753,
     license: "CC BY-NC 4.0",
     source: "figshare",
+    figshareItem: 14410457,
   },
-  { name: "ci1c00201_si_001.pdf", target: "https://ndownloader.figshare.com/files/27546857", type: "application/pdf", size: 1137436, license: "CC BY-NC 4.0", source: "figshare" },
+  {
+    name: "ci1c00201_si_001.pdf",
+    target: "https://ndownloader.figshare.com/files/27546857",
+    type: "application/pdf",
+    size: 1137436,
+    license: "CC BY-NC 4.0",
+    source: "figshare",
+    figshareItem: 14410454,
+  },
 ];
 
 afterEach(() => {
@@ -69,7 +78,7 @@ describe("figshareSupplements", () => {
         return new Response(JSON.stringify({ files: [{ name: "a.csv", download_url: "https://d/1" }, { name: "link", download_url: "https://d/2", is_link_only: true }] }));
       return new Response("{}", { status: 500 });
     });
-    assert.deepEqual(await figshareSupplements("10.1/a"), [{ name: "a.csv", target: "https://d/1", source: "figshare" }]);
+    assert.deepEqual(await figshareSupplements("10.1/a"), [{ name: "a.csv", target: "https://d/1", source: "figshare", figshareItem: 1 }]);
   });
 });
 
