@@ -4,13 +4,14 @@
  * and `options`. There is no project config: a cloned repository cannot add
  * rules.
  */
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import Type, { type Static } from "typebox";
 import Value from "typebox/value";
 import type { DecideOptions } from "./decide.ts";
 import { rulesFrom } from "./rules/load.ts";
 import type { Rules } from "./rules/schema.ts";
+import { fileVersion } from "../lib/file-version.ts";
 
 const Options = Type.Object(
   {
@@ -69,12 +70,6 @@ export function configPath(agentDir: string): string {
   return join(agentDir, "agentic", "permissions.json");
 }
 
-/** A file's version: mtime and size, or `missing`. */
-function versionOf(path: string): string {
-  const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
-  return stat ? `${stat.mtimeNs}:${stat.size}` : "missing";
-}
-
 /** The parsed JSON of a file, or undefined when it does not exist. */
 function readJson(path: string): unknown {
   let text: string;
@@ -113,7 +108,7 @@ let cache: { bundled: unknown; key: string; config: Config } | undefined;
  * @throws When the file cannot be read or parsed, or holds invalid rules or options.
  */
 export function loadConfig(bundled: unknown, path: string): Config {
-  const key = `${path}:${versionOf(path)}`;
+  const key = `${path}:${fileVersion(path)}`;
   if (cache?.bundled === bundled && cache?.key === key) return cache.config;
   const file = readJson(path) ?? {};
   if (!Value.Check(ConfigFile, file)) {

@@ -65,7 +65,7 @@ function utf8Range(text, start3, end) {
 }
 
 // ../pi/permissions/config.ts
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // ../pi/node_modules/typebox/build/system/memory/memory.mjs
@@ -8731,6 +8731,13 @@ function rulesFrom(bundled, user = {}, sources = { bundled: "bundled rules", use
   return rules;
 }
 
+// ../pi/lib/file-version.ts
+import { lstatSync, statSync } from "node:fs";
+function fileVersion(path, { follow = true } = {}) {
+  const stat = (follow ? statSync : lstatSync)(path, { bigint: true, throwIfNoEntry: false });
+  return stat ? `${stat.mtimeNs}:${stat.size}:${stat.ino}` : "missing";
+}
+
 // ../pi/permissions/config.ts
 var Options = build_default.Object(
   {
@@ -8767,10 +8774,6 @@ var DEFAULT_OPTIONS = {
 function configPath(agentDir) {
   return join(agentDir, "agentic", "permissions.json");
 }
-function versionOf(path) {
-  const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
-  return stat ? `${stat.mtimeNs}:${stat.size}` : "missing";
-}
 function readJson(path) {
   let text;
   try {
@@ -8791,7 +8794,7 @@ function withDefaults(options) {
 }
 var cache;
 function loadConfig(bundled, path) {
-  const key = `${path}:${versionOf(path)}`;
+  const key = `${path}:${fileVersion(path)}`;
   if (cache?.bundled === bundled && cache?.key === key) return cache.config;
   const file = readJson(path) ?? {};
   if (!value_default.Check(ConfigFile, file)) {
@@ -8824,7 +8827,7 @@ function autoModeVerdict(safeguard, counts) {
 }
 
 // ../pi/permissions/grants/check.ts
-import { lstatSync as lstatSync2, readFileSync as readFileSync2 } from "node:fs";
+import { lstatSync as lstatSync3, readFileSync as readFileSync2 } from "node:fs";
 import { posix as posix2 } from "node:path";
 
 // ../pi/lib/paths.ts
@@ -8852,7 +8855,6 @@ function sameFile(a, b) {
 
 // ../pi/permissions/util/git.ts
 import { execFile as execFile2 } from "node:child_process";
-import { statSync as statSync2 } from "node:fs";
 import { isAbsolute, join as join3 } from "node:path";
 import { promisify as promisify2 } from "node:util";
 var execFileAsync2 = promisify2(execFile2);
@@ -8861,16 +8863,12 @@ function git(args2, options = {}) {
   return execFileAsync2("git", args2, { ...options, env });
 }
 var caches = /* @__PURE__ */ new Map();
-function versionKey(path) {
-  const stat = statSync2(path, { bigint: true, throwIfNoEntry: false });
-  return stat ? `${stat.mtimeNs}:${stat.size}:${stat.ino}` : "";
-}
 async function trackedPaths(gitRoot2) {
   try {
     let cache2 = caches.get(gitRoot2);
     const indexPath = cache2?.indexPath ?? (await git(["-C", gitRoot2, "rev-parse", "--git-path", "index"])).stdout.trim();
     const absoluteIndex = isAbsolute(indexPath) ? indexPath : join3(gitRoot2, indexPath);
-    const indexKey = versionKey(absoluteIndex);
+    const indexKey = fileVersion(absoluteIndex);
     if (cache2?.indexKey === indexKey) return cache2.tracked;
     const { stdout } = await git(["-C", gitRoot2, "ls-files", "-z", "--full-name"], { maxBuffer: 1 << 28 });
     const tracked = new Set(stdout.split("\0").filter(Boolean).map((entry) => join3(gitRoot2, entry)));
@@ -8974,7 +8972,7 @@ function unrecoverableReason(kind, s, parts2 = []) {
 }
 
 // ../pi/permissions/grants/scope.ts
-import { lstatSync, realpathSync as realpathSync2 } from "node:fs";
+import { lstatSync as lstatSync2, realpathSync as realpathSync2 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { posix } from "node:path";
 var WIDE_TOPLEVEL = ["/", "/var", "/usr", "/etc", "/home", "/Users", "/opt"];
@@ -8997,7 +8995,7 @@ function resolvePath(path) {
     const real = realpath(dir);
     if (real) return posix.join(real, ...tail);
     try {
-      if (lstatSync(dir, { throwIfNoEntry: false })) return void 0;
+      if (lstatSync2(dir, { throwIfNoEntry: false })) return void 0;
     } catch {
       return void 0;
     }
@@ -9054,10 +9052,6 @@ function resolveScopeInput(input, cwd) {
 }
 
 // ../pi/permissions/grants/check.ts
-function versionKey2(path) {
-  const st = lstatSync2(path, { bigint: true, throwIfNoEntry: false });
-  return st ? `${st.mtimeNs}:${st.size}:${st.ino}` : "missing";
-}
 function isProtectedPath(path, protectedPaths) {
   const roots = protectedPaths.flatMap((r) => [posix2.normalize(r), resolvePath(r)]).filter((r) => r !== void 0);
   const forms = [posix2.normalize(path), resolvePath(path)].filter((p) => p !== void 0);
@@ -9069,7 +9063,7 @@ function changeTarget(kind, path, real) {
   return dir === void 0 ? void 0 : posix2.join(dir, posix2.basename(path));
 }
 async function fileState(target, tmp, records, edits) {
-  const st = lstatSync2(target, { throwIfNoEntry: false });
+  const st = lstatSync3(target, { throwIfNoEntry: false });
   const exists = st !== void 0;
   const root = gitRoot(posix2.dirname(target));
   const tracked = root ? await isTracked(root, target) : false;
@@ -9102,7 +9096,7 @@ async function checkChanges(changes, env) {
     const real = resolvePath(path);
     const target = real === void 0 ? void 0 : changeTarget(change.kind, path, real);
     if (real === void 0 || target === void 0) return refuse("the path does not resolve");
-    const version = versionKey2(target);
+    const version = fileVersion(target, { follow: false });
     const forms = [path, real, target];
     if (forms.some((p) => isProtectedPath(p, env.protectedPaths))) return refuse("a protected path");
     if (!forms.every((p) => scopes.some((s) => scopeContains(s, p)))) return refuse("not in a grant scope");
@@ -9135,7 +9129,7 @@ function changedSnapshot(snapshots) {
   for (const s of snapshots) {
     const real = resolvePath(s.path);
     const target = real === void 0 ? void 0 : changeTarget(s.kind, s.path, real);
-    if (real !== s.real || target !== s.target || versionKey2(s.target) !== s.version) {
+    if (real !== s.real || target !== s.target || fileVersion(s.target, { follow: false }) !== s.version) {
       return cause("grant", { subject: s.path, detail: "the file changed during the check" });
     }
   }
@@ -9620,7 +9614,7 @@ function allowKind(c, tier) {
 
 // ../pi/permissions/shell/readers/index.ts
 import { spawnSync } from "node:child_process";
-import { closeSync, fstatSync, openSync, readdirSync, readSync, realpathSync as realpathSync3, statSync as statSync3 } from "node:fs";
+import { closeSync, fstatSync, openSync, readdirSync, readSync, realpathSync as realpathSync3, statSync as statSync2 } from "node:fs";
 import { posix as posix4 } from "node:path";
 
 // ../pi/permissions/shell/commands.ts
@@ -11569,9 +11563,9 @@ var nodeFileAccess = {
       return void 0;
     }
   },
-  exists: (path) => statSync3(path, { throwIfNoEntry: false }) !== void 0,
+  exists: (path) => statSync2(path, { throwIfNoEntry: false }) !== void 0,
   readFile: readRegularFile,
-  isDirectory: (path) => statSync3(path, { throwIfNoEntry: false })?.isDirectory() ?? false
+  isDirectory: (path) => statSync2(path, { throwIfNoEntry: false })?.isDirectory() ?? false
 };
 function run2(cmd, args2, cwd) {
   const result = spawnSync(cmd, args2, { cwd, encoding: "utf8", timeout: SUBPROCESS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });

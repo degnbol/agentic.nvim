@@ -1,6 +1,7 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { type Cause, cause } from "../cause.ts";
+import { fileVersion } from "../../lib/file-version.ts";
 import { gitRoot } from "../../lib/paths.ts";
 import { diffHunks, isTracked } from "../util/git.ts";
 import { type EditRecord, editableText, editParts, ownedRanges, type Replacement } from "./edits.ts";
@@ -28,12 +29,6 @@ export type GrantEnv = {
   /** A delete of a scratch file clears when an earlier change of the same list wrote it. */
   tmpCleanup: boolean;
 };
-
-/** The identity of a file's version: mtime, size and inode, or `missing`. */
-function versionKey(path: string): string {
-  const st = lstatSync(path, { bigint: true, throwIfNoEntry: false });
-  return st ? `${st.mtimeNs}:${st.size}:${st.ino}` : "missing";
-}
 
 /**
  * Whether a path is a protected path or below one, compared in literal and
@@ -130,7 +125,7 @@ export async function checkChanges(changes: readonly Change[], env: GrantEnv): P
     const real = resolvePath(path);
     const target = real === undefined ? undefined : changeTarget(change.kind, path, real);
     if (real === undefined || target === undefined) return refuse("the path does not resolve");
-    const version = versionKey(target);
+    const version = fileVersion(target, { follow: false });
     const forms = [path, real, target];
     if (forms.some((p) => isProtectedPath(p, env.protectedPaths))) return refuse("a protected path");
     if (!forms.every((p) => scopes.some((s) => scopeContains(s, p)))) return refuse("not in a grant scope");
@@ -172,7 +167,7 @@ export function changedSnapshot(snapshots: readonly Snapshot[]): Cause | undefin
   for (const s of snapshots) {
     const real = resolvePath(s.path);
     const target = real === undefined ? undefined : changeTarget(s.kind, s.path, real);
-    if (real !== s.real || target !== s.target || versionKey(s.target) !== s.version) {
+    if (real !== s.real || target !== s.target || fileVersion(s.target, { follow: false }) !== s.version) {
       return cause("grant", { subject: s.path, detail: "the file changed during the check" });
     }
   }

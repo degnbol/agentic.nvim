@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
+import { fileVersion } from "../../lib/file-version.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -26,12 +26,6 @@ type IndexCache = { indexPath: string; indexKey: string; tracked: Set<string> };
 /** The tracked paths per git root, with the version of the index they were read from. */
 const caches = new Map<string, IndexCache>();
 
-/** The identity of a file's version: mtime, size and inode. The inode detects a rename over the file: git writes `index.lock` and renames it over the index, which can keep mtime and size. */
-function versionKey(path: string): string {
-  const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
-  return stat ? `${stat.mtimeNs}:${stat.size}:${stat.ino}` : "";
-}
-
 /** The tracked paths of a git root, read again when its index changes; undefined when git fails. */
 async function trackedPaths(gitRoot: string): Promise<Set<string> | undefined> {
   try {
@@ -39,7 +33,7 @@ async function trackedPaths(gitRoot: string): Promise<Set<string> | undefined> {
     const indexPath =
       cache?.indexPath ?? (await git(["-C", gitRoot, "rev-parse", "--git-path", "index"])).stdout.trim();
     const absoluteIndex = isAbsolute(indexPath) ? indexPath : join(gitRoot, indexPath);
-    const indexKey = versionKey(absoluteIndex);
+    const indexKey = fileVersion(absoluteIndex);
     if (cache?.indexKey === indexKey) return cache.tracked;
     const { stdout } = await git(["-C", gitRoot, "ls-files", "-z", "--full-name"], { maxBuffer: 1 << 28 });
     const tracked = new Set(stdout.split("\0").filter(Boolean).map((entry) => join(gitRoot, entry)));
