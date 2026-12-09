@@ -11,7 +11,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
  */
 export const TARGET_CHANNEL = "permission:target";
 
-/** The target of a call that reads public data from hosts its input does not choose. */
+/** The target of a call that reads public data over GET and writes only its tool's files. */
 export type FetchTarget = { kind: "fetch"; paths: [] };
 
 /** The one `FetchTarget`. */

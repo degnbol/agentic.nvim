@@ -983,18 +983,6 @@ scope replaces the bundled one, `runs` items add to the bundled ones, and
         reads of the source files its changes name. `plan_query` is
         `read`. The plan tools get these kinds only when they come from
         the plugin's `pi/` directory; else their kind is `other`.
-        `fetch` is the kind of a call that reads public data from hosts
-        that its input does not choose and writes only its tool's files,
-        each 0600: `web_search`, and `web_fetch` of a DOI, PMID, PMCID or
-        Wikipedia article (not of another URL or a local file). Their
-        extension declares this kind for each call; another extension can
-        declare it for its own tool on the `pi.events` channel
-        `permission:target` (contract: `pi/lib/target.ts`, helper
-        `registerTarget`). A declaration counts only when it comes from
-        the extension that registered the tool, only for a tool with no
-        kind of its own (pi's tools, the plugin's plan tools and
-        `usage_info` have one), and only when every such declaration is
-        `fetch`.
     `defaultGrant`   string list (default: ["/tmp", "$TMPDIR", ".", "root"])
         Granted at session start. An entry that does not resolve is
         skipped.

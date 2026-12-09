@@ -38,7 +38,7 @@ function writeAged(file: string, days: number): void {
   utimesSync(file, time, time);
 }
 
-test("web_fetch declares fetch for a paper identifier or Wikipedia article, web_search always", async () => {
+test("web_fetch declares fetch for a paper identifier, Wikipedia article or plain public URL, web_search always", async () => {
   const stub = stubPi("/tmp");
   await web(stub.pi);
   const source = fileURLToPath(new URL("./index.ts", import.meta.url));
@@ -55,7 +55,20 @@ test("web_fetch declares fetch for a paper identifier or Wikipedia article, web_
     [{ url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC8371605/" }, fetch],
     [{ url: "https://en.wikipedia.org/wiki/Protein_folding" }, fetch],
     [{ url: "10.1000/../../x" }, []],
-    [{ url: "https://example.com" }, []],
+    [{ url: "https://www.sciencedirect.com/science/article/pii/S0022283620303648" }, fetch],
+    [{ url: "https://example.com" }, fetch],
+    [{ url: "x.com/a?" }, fetch],
+    [{ url: "http://example.com:8080/a#b" }, fetch],
+    [{ url: "https://example.com/a?q=1" }, []],
+    [{ url: "https://user:pw@example.com/" }, []],
+    [{ url: "https://localhost./" }, []],
+    [{ url: "https://foo.local./" }, []],
+    [{ url: "http://printer./" }, []],
+    [{ url: "http://[::1]/" }, []],
+    [{ url: "http://2130706433/" }, []],
+    [{ url: "http://10.0.0.1/" }, []],
+    [{ url: "ftp://example.com/a" }, []],
+    [{ url: "file:///etc/hosts" }, []],
     [{ url: "~/notes.md" }, []],
     [{ url: "protein folding" }, []],
     [{ url: 1 }, []],

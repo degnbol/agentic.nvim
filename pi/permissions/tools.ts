@@ -7,10 +7,10 @@ import { FETCH_TARGET } from "../lib/target.ts";
 /**
  * The class of operation of a tool call. `plan`: plan_edit's schema-checked
  * writes of plan stores and the repo registry, and reads of the source files
- * its changes name. `fetch`: reads public data from hosts that the tool, a
- * DOI resolver or an index record chooses, not the input. It can also read
- * the user's local data, and writes only the tool's caches and the files it
- * names, each mode 0600. Only an extension's declaration gives this kind.
+ * its changes name. `fetch`: reads public data over GET; the input may
+ * choose a public host, as web_fetch of a plain public URL does. It can also
+ * read the user's local data, and writes only the tool's caches and the files
+ * it names, each mode 0600. Only an extension's declaration gives this kind.
  * `other`: an unknown
  * tool, or input that does not have the fields of the tool.
  */

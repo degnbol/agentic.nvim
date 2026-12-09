@@ -45,6 +45,13 @@ See `:help agentic-vs-tui` for a comparison to e.g. Claude TUI.
 - "Allow always" / "Reject always" for the session: per file for edits, per simple command for shell commands
 - Configured in `<pi agent dir>/agentic/permissions.json` (`:help agentic-permissions-config`)
 
+### Web
+
+- `web_fetch` gives HTML, PDF, spreadsheets and docx as markdown
+- A paper by DOI, PMID or PMCID is read from your Zotero library, else from a legal open-access copy
+- The result for a paper lists its supplementary files, code and data
+- Code repositories (GitHub, GitLab, Codeberg) are read through the host's API
+
 ## Requirements
 
 - A recent Neovim and [pi](https://pi.dev) on PATH. For the Neovim version and
