@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { homedir } from "node:os";
-import { classify, copiesFromOpenAlex, copiesFromUnpaywall, copyLabel, doiUrl, isDoi, isSupplementUrl, pageCopy, pageDoi, rankCopies, urlDoi } from "./papers.ts";
+import { arxivHtml, classify, copiesFromOpenAlex, copiesFromUnpaywall, copyLabel, doiUrl, isDoi, isSupplementUrl, pageCopy, pageDoi, pdfLink, rankCopies, urlDoi } from "./papers.ts";
 
 describe("isDoi", () => {
   const cases: [string, boolean][] = [
@@ -109,6 +109,22 @@ describe("DOI of a page", () => {
   test("dc.identifier meta", () => assert.equal(pageDoi('<meta name="DC.Identifier" content="https://doi.org/10.2000/xyz">', "https://x.org/a"), "10.2000/xyz"));
   test("else the DOI of the URL", () => assert.equal(pageDoi("<p>text</p>", "https://www.science.org/doi/10.1126/science.abj8754?x=1"), "10.1126/science.abj8754"));
   test("none", () => assert.equal(pageDoi("<p>text</p>", "https://x.org/a"), undefined));
+});
+
+describe("pdfLink", () => {
+  test("citation_pdf_url, resolved against the URL", () => assert.equal(pdfLink('<html><head><meta name="citation_pdf_url" content="/doi/pdf/10.1/x"></head></html>', "https://pub.org/doi/10.1/x"), "https://pub.org/doi/pdf/10.1/x"));
+  test("none", () => assert.equal(pdfLink('<meta name="citation_doi" content="10.1/x">', "https://pub.org/a"), undefined));
+});
+
+describe("arxivHtml", () => {
+  const cases: [string, string | undefined][] = [
+    ["https://arxiv.org/abs/2401.01234v2", "https://arxiv.org/html/2401.01234v2"],
+    ["https://arxiv.org/pdf/2401.01234.pdf", "https://arxiv.org/html/2401.01234"],
+    ["http://www.arxiv.org/pdf/2401.01234v1", "https://arxiv.org/html/2401.01234v1"],
+    ["https://arxiv.org/abs/hep-th/9901001", undefined],
+    ["https://biorxiv.org/abs/2401.01234", undefined],
+  ];
+  for (const [url, expected] of cases) test(url, () => assert.equal(arxivHtml(url), expected));
 });
 
 describe("urlDoi", () => {

@@ -63,6 +63,13 @@ describe("mainContentToMarkdown", () => {
   test("tables as GFM tables", () => assert.match(markdown, /\| A \| B \|\n\| --- \| --- \|\n\| 1 \| 2 \|/));
   test("navigation and footer dropped", () => assert.doesNotMatch(markdown, /About|Copyright/));
 
+  test("an image with a data: URL gives its alt text, else [image]", () => {
+    const page = `<html><body><article><p>${"Text of the article. ".repeat(30)}<img src="data:image/png;base64,${"A".repeat(5000)}" alt="E = mc2"> and <img src="data:image/gif;base64,R0lG"> and <img src="/fig.png" alt="Figure"></p></article></body></html>`;
+    const read = mainContentToMarkdown(page, "https://example.com/").markdown;
+    assert.match(read, /E = mc2 and \\\[image\\\] and !\[Figure\]\(https:\/\/example\.com\/fig\.png\)$/);
+    assert.doesNotMatch(read, /data:/);
+  });
+
   test("a <base> element sets the base of relative links", () => {
     const page = `<html><head><base href="//en.wikipedia.org/wiki/"></head><body><p><a href="./Protein">Protein</a></p></body></html>`;
     assert.match(mainContentToMarkdown(page, "https://en.wikipedia.org/api/rest_v1/page/html/X").markdown, /\(https:\/\/en\.wikipedia\.org\/wiki\/Protein\)/);

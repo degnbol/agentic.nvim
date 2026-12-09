@@ -64,7 +64,7 @@ export function zoteroLibrary() {
      * 1) named `file` is written to storage unless `missing`. Defaults:
      * link mode 1, content type application/pdf, file paper.pdf, no title.
      */
-    attachment(parent: number, options: { contentType?: string; linkMode?: number; file?: string; content?: string; missing?: boolean; title?: string } = {}) {
+    attachment(parent: number, options: { contentType?: string; linkMode?: number; file?: string; content?: string | Uint8Array; missing?: boolean; title?: string } = {}) {
       const id = addItem(3);
       if (options.title) setFields(id, { title: options.title });
       const linkMode = options.linkMode ?? 1;

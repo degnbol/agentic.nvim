@@ -255,11 +255,44 @@ export function urlDoi(url: string): string | undefined {
  *          when there is none.
  */
 export function pageDoi(html: string, url: string): string | undefined {
+  return metaContent(html, /^(citation_doi|dc\.identifier)$/i)?.match(/10\.\d{4,9}\/\S+/)?.[0] ?? urlDoi(url);
+}
+
+/** Returns the content of the first `<meta>` tag of an HTML page whose name matches `name`, trimmed; undefined when there is none. */
+function metaContent(html: string, name: RegExp): string | undefined {
   const { document } = parseHTML(html || "<html></html>");
-  const metas = [...document.querySelectorAll("meta[name][content]")];
-  const meta = metas.find((m) => /^(citation_doi|dc\.identifier)$/i.test(m.getAttribute("name") ?? ""));
-  const fromMeta = meta?.getAttribute("content")?.match(/10\.\d{4,9}\/\S+/)?.[0];
-  return fromMeta ?? urlDoi(url);
+  return [...document.querySelectorAll("meta[name][content]")].find((meta) => name.test(meta.getAttribute("name")!))?.getAttribute("content")?.trim();
+}
+
+/**
+ * Returns the PDF of a paper's web page: its `citation_pdf_url` meta tag
+ * (Google Scholar inclusion guidelines), resolved against the page URL.
+ *
+ * @param html The page HTML.
+ * @param url The URL of the page.
+ *
+ * @returns The URL, or undefined when the page has no such tag or its value
+ *          is no URL.
+ */
+export function pdfLink(html: string, url: string): string | undefined {
+  const content = metaContent(html, /^citation_pdf_url$/i);
+  return content && URL.canParse(content, url) ? new URL(content, url).href : undefined;
+}
+
+/**
+ * Returns the arXiv HTML page of an arXiv abstract or PDF URL with a
+ * new-style identifier (`YYMM.NNNNN`), with its version when the URL has
+ * one. arXiv makes HTML of papers with LaTeX source only, so the page can
+ * be missing.
+ *
+ * @param url A URL.
+ *
+ * @returns `https://arxiv.org/html/<id>`, or undefined for another URL.
+ */
+export function arxivHtml(url: string): string | undefined {
+  if (!URL.canParse(url) || bareHost(url) !== "arxiv.org") return undefined;
+  const id = new URL(url).pathname.match(/^\/(?:abs|pdf)\/(\d{4}\.\d{4,5}(?:v\d+)?)(?:\.pdf)?$/)?.[1];
+  return id && `https://arxiv.org/html/${id}`;
 }
 
 /**

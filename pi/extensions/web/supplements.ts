@@ -1,7 +1,8 @@
 // The supplementary files of a paper, from its Zotero attachments, PMC (the
 // JATS XML and the PMC Cloud bucket pmc-oa-opendata), figshare (where ACS,
 // Taylor & Francis and other publishers deposit them) and the links of a
-// fetched web page. They are listed, not read.
+// fetched web page. They are listed, not read. The PDF of a PMC article is
+// found in the same bucket.
 import { basename } from "node:path";
 import { DOMParser, parseHTML } from "linkedom";
 import { withTimeout } from "../../lib/signals.ts";
@@ -105,6 +106,45 @@ async function bucketObjects(pmcid: string, signal?: AbortSignal): Promise<Map<s
 }
 
 /**
+ * Returns the version of a PMC article in the PMC Cloud bucket: the version
+ * of its JATS XML (`pmcid-ver`) when the bucket holds it, else the highest
+ * version there.
+ *
+ * @param jats The JATS XML of the article.
+ * @param keys The keys of the bucket objects of the article
+ *             (`<PMCID>.<version>/<file>`).
+ *
+ * @returns `<PMCID>.<version>`, or undefined when `keys` is empty.
+ */
+export function bucketVersion(jats: string, keys: string[]): string | undefined {
+  const versioned = squash(new DOMParser().parseFromString(jats, "text/xml").querySelector('article-meta article-id[pub-id-type="pmcid-ver"]')?.textContent);
+  const versions = [...new Set(keys.map((key) => key.split("/")[0]))];
+  if (versions.includes(versioned)) return versioned;
+  return versions.toSorted((a, b) => Number(b.split(".")[1]) - Number(a.split(".")[1]))[0];
+}
+
+/**
+ * Returns the PDF of a PMC article in the PMC Cloud bucket
+ * (`<version>/<version>.pdf`, where the version is that of the JATS XML
+ * when the bucket holds it, else the highest in the bucket).
+ *
+ * @param pmcid The PMCID, `PMC` and digits.
+ * @param jats The JATS XML of the article.
+ * @param options The abort signal.
+ * @param options.signal Aborts the listing.
+ *
+ * @returns The URL, or undefined when the bucket has no PDF of the version.
+ *
+ * @throws {Error} An HTTP error status of the listing.
+ */
+export async function bucketPdf(pmcid: string, jats: string, options: { signal?: AbortSignal }): Promise<string | undefined> {
+  const keys = [...(await bucketObjects(pmcid, options.signal)).keys()];
+  const version = bucketVersion(jats, keys);
+  const key = `${version}/${version}.pdf`;
+  return version && keys.includes(key) ? `${PMC_BUCKET}/${key}` : undefined;
+}
+
+/**
  * Returns the supplementary files of a PMC article: the supplementary
  * material of its JATS XML, at the PMC Cloud bucket (pmc-oa-opendata) under
  * the version of the XML (`pmcid-ver`), else under the highest version
@@ -139,10 +179,7 @@ export async function pmcSupplements(
     notes.push(`PMC Cloud bucket listing failed, so the PMC supplements have their PMC site URLs: ${error.message}`);
     return new Map<string, number>();
   });
-  const versioned = squash(new DOMParser().parseFromString(xml, "text/xml").querySelector('article-meta article-id[pub-id-type="pmcid-ver"]')?.textContent);
-  const versions = [...new Set([...objects.keys()].map((key) => key.split("/")[0]))];
-  const highest = versions.toSorted((a, b) => Number(b.split(".")[1]) - Number(a.split(".")[1]))[0];
-  const version = versions.includes(versioned) ? versioned : highest;
+  const version = bucketVersion(xml, [...objects.keys()]);
   const supplements = entries.map(({ href, label, caption }) => {
     const key = `${version}/${href}`;
     const size = version ? objects.get(key) : undefined;

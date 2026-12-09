@@ -394,3 +394,169 @@ describe("webFetch: repository URLs", () => {
     await assert.rejects(() => webFetch(PAGE, { dir, convertMs: 60_000 }), /or it is private: no token was sent/);
   });
 });
+
+describe("webFetch: the other format of a paper", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-web-formats-"));
+  const lib = zoteroLibrary();
+  const realFetch = globalThis.fetch;
+  const pdf = readFileSync(join(import.meta.dirname, "..", "documents", "fixtures", "paper.pdf"));
+  // A PDF of one empty page: no text layer, no image.
+  const blankPdf = Buffer.from(
+    "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
+  );
+  const filler = "Text of the paper. ".repeat(40);
+  // The body sections "Rate constants" and "Arrhenius equation" occur in the text of paper.pdf.
+  const fullPage = (head = "") =>
+    `<html><head><title>Rate constants of two variants</title>${head}</head><body><article><h1>Rate constants of two variants</h1><h2>Rate constants</h2><p>${filler}</p><h2>Arrhenius equation</h2><p>${filler}</p></article></body></html>`;
+  const abstractPage = (head = "") => `<html><head><title>Rate constants of two variants</title>${head}</head><body><article><h1>Rate constants of two variants</h1><h2>Abstract</h2><p>${filler}</p></article></body></html>`;
+  const jats = (manuscript = false, sections = ["Rate constants", "Arrhenius equation"]) =>
+    `<pmc-articleset><article><front><article-meta>${manuscript ? '<article-id pub-id-type="manuscript-id">M1</article-id>' : ""}<title-group><article-title>Rate constants of two variants</article-title></title-group></article-meta></front><body>${sections.map((title) => `<sec><title>${title}</title><p>Text.</p></sec>`).join("")}</body></article></pmc-articleset>`;
+  const PAGE = "https://pub.org/a";
+  const PDF = "https://pub.org/a.pdf";
+  const meta = (pdfUrl = PDF) => `<meta name="citation_doi" content="10.1234/fmt"><meta name="citation_pdf_url" content="${pdfUrl}">`;
+  const BUCKET = "https://pmc-oa-opendata.s3.amazonaws.com";
+  let requests: string[];
+
+  /** Replaces `fetch`: `routes` by URL, or by URL prefix for a key that ends in `/` or `?`; the ID converter with `pmcid`, OpenAlex with the publisher copy at PAGE, figshare with no files, else HTTP 404. */
+  const serve = (routes: Record<string, () => Response>, pmcid?: string) => {
+    requests = [];
+    globalThis.fetch = async (input: string | URL | Request) => {
+      const url = String(input);
+      requests.push(url);
+      const route = routes[url] ?? Object.entries(routes).find(([prefix]) => /[/?]$/.test(prefix) && url.startsWith(prefix))?.[1];
+      const response = route
+        ? route()
+        : url.includes("/idconv/")
+          ? new Response(JSON.stringify({ records: [pmcid ? { pmcid } : {}] }))
+          : url.startsWith("https://api.openalex.org/")
+            ? new Response(JSON.stringify({ locations: [{ is_oa: true, landing_page_url: PAGE, version: "publishedVersion", source: { type: "journal" } }] }))
+            : url.startsWith("https://api.figshare.com/")
+              ? new Response("[]")
+              : new Response("Not found", { status: 404 });
+      return Object.defineProperty(response, "url", { value: url });
+    };
+  };
+  const html = (body: string) => () => new Response(body, { headers: { "content-type": "text/html" } });
+  const pdfResponse = (body: Buffer<ArrayBuffer>) => () => new Response(body, { headers: { "content-type": "application/pdf" } });
+  const xml = (body: string) => () => new Response(body);
+  const options = { dir, convertMs: 60_000 };
+  const libraryOptions = { ...options, zoteroDir: lib.dir };
+  const storage = (id: number, file: string) => join(lib.dir, "storage", lib.key(id), file);
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+  after(() => {
+    lib.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a Zotero PDF gets its full-text snapshot, which is no longer a supplement", async () => {
+    const id = lib.item({ title: "Snapshot paper", DOI: "10.1234/snap" });
+    const main = lib.attachment(id, { content: pdf });
+    lib.annotation(main, { pageIndex: 0, text: "Marked" });
+    const snapshot = lib.attachment(id, { contentType: "text/html", file: "snapshot.html", content: fullPage() });
+    lib.attachment(id, { contentType: "text/csv", file: "data.csv", content: "x\n1\n" });
+    serve({});
+    const result = await webFetch("10.1234/snap", libraryOptions);
+    assert.equal(result.original.kind, "pdf");
+    const base = result.text!.path.replace(/\.md$/, "");
+    assert.deepEqual({ ...result.other, text: undefined }, {
+      kind: "html",
+      source: "Zotero attachment",
+      original: { path: storage(snapshot, "snapshot.html"), kind: "html", size: Buffer.byteLength(fullPage()) },
+      text: undefined,
+    });
+    assert.equal(result.other?.text?.path, `${base}-html.md`);
+    assert.match(readFileSync(`${base}-html.md`, "utf8"), /## Arrhenius equation/);
+    assert.match(result.text!.content, /\n\n## Zotero annotations\n\n- p\. 1, highlight: “Marked”\n$/);
+    assert.deepEqual(
+      result.doc.supplements?.map((supplement) => supplement.name),
+      ["data.csv"],
+    );
+    assert.match(resultText(result), new RegExp(`\nOther format: ${base}-html\\.md \\(html, \\d+ lines, \\d+ kB, Zotero attachment\\)\n`));
+  });
+
+  test("an abstract-only snapshot gives a note with its path; each other source tried gives a note", async () => {
+    const id = lib.item({ title: "Abstract paper", DOI: "10.1234/abs" });
+    lib.attachment(id, { content: pdf });
+    const snapshot = lib.attachment(id, { contentType: "text/html", file: "snapshot.html", content: abstractPage() });
+    serve({});
+    const result = await webFetch("10.1234/abs", libraryOptions);
+    assert.equal(result.other, undefined);
+    const notes = result.doc.notes.join("\n");
+    assert.match(notes, new RegExp(`^Other format: ${storage(snapshot, "snapshot.html")} \\(Zotero attachment\\) holds no body sections beyond the abstract\\.$`, "m"));
+    assert.match(notes, /^Other format: PMC XML of DOI 10\.1234\/abs \(PMC\) failed: NCBI knows no PMC article of DOI 10\.1234\/abs\.$/m);
+    assert.match(notes, /^Other format: https:\/\/doi\.org\/10\.1234\/abs \(doi\.org page\) failed: HTTP 404 /m);
+    assert.ok(result.doc.supplements?.some((supplement) => supplement.target === storage(snapshot, "snapshot.html")));
+  });
+
+  test("a Zotero PDF of a paper in PMC gets the PMC XML; an author manuscript is no other format", async () => {
+    const id = lib.item({ title: "PMC paper", DOI: "10.1234/pmc" });
+    lib.attachment(id, { content: pdf });
+    serve({ "https://eutils.ncbi.nlm.nih.gov/": xml(jats()) }, "PMC5");
+    const result = await webFetch("10.1234/pmc", libraryOptions);
+    assert.equal(result.other?.kind, "jats");
+    assert.equal(result.other?.source, "PMC");
+    assert.match(readFileSync(result.other!.text!.path, "utf8"), /## Rate constants/);
+    serve({ "https://eutils.ncbi.nlm.nih.gov/": xml(jats(true)) }, "PMC5");
+    const manuscript = await webFetch("10.1234/pmc", libraryOptions);
+    assert.equal(manuscript.other, undefined);
+    assert.match(manuscript.doc.notes.join("\n"), /^Other format: PMC XML of DOI 10\.1234\/pmc \(PMC\) is an author manuscript, not the copy read\.$/m);
+  });
+
+  test("a PMC article read as XML gets the PDF of the PMC Cloud bucket, with its images", async () => {
+    const listing = `<ListBucketResult><Contents><Key>PMC1.1/PMC1.1.pdf</Key><Size>7</Size></Contents></ListBucketResult>`;
+    serve({ "https://eutils.ncbi.nlm.nih.gov/": xml(jats()), [`${BUCKET}/?`]: xml(listing), [`${BUCKET}/PMC1.1/PMC1.1.pdf`]: pdfResponse(pdf) });
+    const result = await webFetch("PMC1", options);
+    const base = result.text!.path.replace(/\.md$/, "");
+    assert.equal(result.other?.kind, "pdf");
+    assert.equal(result.other?.source, "PMC Cloud bucket");
+    assert.equal(result.other?.original.path, `${base}-pdf.pdf`);
+    assert.deepEqual(result.other?.images, { dir: `${base}-pdf-images`, count: 2 });
+    assert.match(result.other!.text!.content, /^Source: https:\/\/pmc-oa-opendata\.s3\.amazonaws\.com\/PMC1\.1\/PMC1\.1\.pdf\n\n<!-- page 1 -->\n/);
+    assert.match(resultText(result), new RegExp(`\nOther format images: ${base}-pdf-images \\(2 files\\)\n`));
+    assert.match(result.doc.notes.join("\n"), /^Other format: Pages without a text layer, given as page images: 2\.$/m);
+  });
+
+  test("a PMC article with a body keeps it as the main document when the bucket PDF shares too few sections", async () => {
+    const listing = `<ListBucketResult><Contents><Key>PMC2.1/PMC2.1.pdf</Key><Size>7</Size></Contents></ListBucketResult>`;
+    serve({ "https://eutils.ncbi.nlm.nih.gov/": xml(jats(false, ["Results", "Discussion"])), [`${BUCKET}/?`]: xml(listing), [`${BUCKET}/PMC2.1/PMC2.1.pdf`]: pdfResponse(pdf) });
+    const result = await webFetch("PMC2", options);
+    assert.equal(result.doc.step, "E-utilities (PMC XML)");
+    assert.equal(result.other, undefined);
+    assert.match(result.doc.notes.join("\n"), /^Other format: PDF of PMC2 \(PMC Cloud bucket\) shares fewer than 2 body-section headings with the main document\.$/m);
+  });
+
+  test("a full-text page gets its citation_pdf_url", async () => {
+    serve({ [PAGE]: html(fullPage(meta())), [PDF]: pdfResponse(pdf) });
+    const result = await webFetch(PAGE, options);
+    assert.equal(result.original.kind, "html");
+    assert.equal(result.other?.kind, "pdf");
+    assert.equal(result.other?.source, "citation_pdf_url");
+  });
+
+  test("an abstract-only page with a full PDF gives the PDF as the main document", async () => {
+    serve({ [PAGE]: html(abstractPage(meta())), [PDF]: pdfResponse(pdf) });
+    const result = await webFetch(PAGE, options);
+    assert.equal(result.original.kind, "pdf");
+    assert.equal(result.doc.url, PDF);
+    assert.equal(result.doc.title, "Rate constants of two variants");
+    assert.equal(result.other, undefined);
+    assert.match(result.doc.notes.join("\n"), /^https:\/\/pub\.org\/a holds no body sections beyond the abstract; the main document is its PDF, https:\/\/pub\.org\/a\.pdf \(citation_pdf_url\)\.$/m);
+  });
+
+  test("a PDF without letters skips the check", async () => {
+    serve({ [PAGE]: html(abstractPage(meta())), [PDF]: pdfResponse(blankPdf) });
+    const result = await webFetch(PAGE, options);
+    assert.equal(result.original.kind, "html");
+    assert.equal(result.other?.kind, "pdf");
+  });
+
+  test("a citation_pdf_url that gives HTML is no other format", async () => {
+    serve({ [PAGE]: html(fullPage(meta("https://pub.org/login"))), "https://pub.org/login": html("<html><body><p>Log in.</p></body></html>") });
+    const result = await webFetch(PAGE, options);
+    assert.equal(result.other, undefined);
+    assert.match(result.doc.notes.join("\n"), /^Other format: https:\/\/pub\.org\/login \(citation_pdf_url\) is html, not pdf\.$/m);
+  });
+});

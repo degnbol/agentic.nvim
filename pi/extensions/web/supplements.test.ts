@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { figshareSupplements, jatsSupplements, listSupplements, pageSupplements, pmcSupplements, supplementName } from "./supplements.ts";
+import { bucketPdf, figshareSupplements, jatsSupplements, listSupplements, pageSupplements, pmcSupplements, supplementName } from "./supplements.ts";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", "supplements", name), "utf8");
 const jats = fixture("PMC8371605.xml");
@@ -136,6 +136,18 @@ describe("pmcSupplements", () => {
       supplements: [binUrl("a.pdf"), binUrl("b.pdf")],
       notes: ["PMC Cloud bucket listing failed, so the PMC supplements have their PMC site URLs: PMC Cloud bucket: HTTP 503"],
     });
+  });
+});
+
+describe("bucketPdf", () => {
+  test("the PDF of the version of the XML", async () => {
+    serve(pmc);
+    assert.equal(await bucketPdf("PMC8371605", jats, {}), `${BUCKET}/PMC8371605.2/PMC8371605.2.pdf`);
+  });
+
+  test("none when the bucket has no PDF of the version", async () => {
+    serve((url) => (url.startsWith(BUCKET) ? new Response("<ListBucketResult><Contents><Key>PMC1.1/a.jpg</Key><Size>7</Size></Contents></ListBucketResult>") : undefined));
+    assert.equal(await bucketPdf("PMC1", "<article/>", {}), undefined);
   });
 });
 
