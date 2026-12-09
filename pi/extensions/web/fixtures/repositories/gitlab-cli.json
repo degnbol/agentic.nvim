@@ -1,0 +1,17 @@
+{
+  "path_with_namespace": "gitlab-org/cli",
+  "web_url": "https://gitlab.com/gitlab-org/cli",
+  "description": "A GitLab CLI tool bringing GitLab to your command line",
+  "default_branch": "main",
+  "license": {
+    "key": "mit",
+    "name": "MIT License",
+    "nickname": null,
+    "html_url": "https://opensource.org/licenses/MIT",
+    "source_url": null
+  },
+  "star_count": 1162,
+  "last_activity_at": "2026-12-09T09:32:30.370Z",
+  "topics": [],
+  "archived": null
+}

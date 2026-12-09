@@ -1,0 +1,462 @@
+{
+  "total_count": 114,
+  "truncated": false,
+  "tree": [
+    {
+      "path": ".ecrc",
+      "type": "blob"
+    },
+    {
+      "path": ".editorconfig",
+      "type": "blob"
+    },
+    {
+      "path": ".env-dev",
+      "type": "blob"
+    },
+    {
+      "path": ".envrc",
+      "type": "blob"
+    },
+    {
+      "path": ".gitea",
+      "type": "tree"
+    },
+    {
+      "path": ".gitea/ISSUE_TEMPLATE",
+      "type": "tree"
+    },
+    {
+      "path": ".gitea/ISSUE_TEMPLATE/config.yml",
+      "type": "blob"
+    },
+    {
+      "path": ".gitignore",
+      "type": "blob"
+    },
+    {
+      "path": ".golangci.yml",
+      "type": "blob"
+    },
+    {
+      "path": ".helix",
+      "type": "tree"
+    },
+    {
+      "path": ".helix/languages.toml",
+      "type": "blob"
+    },
+    {
+      "path": ".prettierrc.json",
+      "type": "blob"
+    },
+    {
+      "path": ".vscode",
+      "type": "tree"
+    },
+    {
+      "path": ".vscode/launch.json",
+      "type": "blob"
+    },
+    {
+      "path": ".woodpecker",
+      "type": "tree"
+    },
+    {
+      "path": ".woodpecker/build.yml",
+      "type": "blob"
+    },
+    {
+      "path": ".woodpecker/lint.yml",
+      "type": "blob"
+    },
+    {
+      "path": ".yamllint.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "Dockerfile",
+      "type": "blob"
+    },
+    {
+      "path": "FEATURES.md",
+      "type": "blob"
+    },
+    {
+      "path": "Justfile",
+      "type": "blob"
+    },
+    {
+      "path": "LICENSE",
+      "type": "blob"
+    },
+    {
+      "path": "README.md",
+      "type": "blob"
+    },
+    {
+      "path": "cli",
+      "type": "tree"
+    },
+    {
+      "path": "cli/certs.go",
+      "type": "blob"
+    },
+    {
+      "path": "cli/flags.go",
+      "type": "blob"
+    },
+    {
+      "path": "cli/setup.go",
+      "type": "blob"
+    },
+    {
+      "path": "config",
+      "type": "tree"
+    },
+    {
+      "path": "config/assets",
+      "type": "tree"
+    },
+    {
+      "path": "config/assets/test_config.toml",
+      "type": "blob"
+    },
+    {
+      "path": "config/config.go",
+      "type": "blob"
+    },
+    {
+      "path": "config/setup.go",
+      "type": "blob"
+    },
+    {
+      "path": "config/setup_test.go",
+      "type": "blob"
+    },
+    {
+      "path": "example_config.toml",
+      "type": "blob"
+    },
+    {
+      "path": "examples",
+      "type": "tree"
+    },
+    {
+      "path": "examples/haproxy-sni",
+      "type": "tree"
+    },
+    {
+      "path": "examples/haproxy-sni/.gitignore",
+      "type": "blob"
+    },
+    {
+      "path": "examples/haproxy-sni/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/haproxy-sni/dhparam.pem",
+      "type": "blob"
+    },
+    {
+      "path": "examples/haproxy-sni/docker-compose.yml",
+      "type": "blob"
+    },
+    {
+      "path": "examples/haproxy-sni/gitea-www",
+      "type": "tree"
+    },
+    {
+      "path": "examples/haproxy-sni/gitea-www/index.html",
+      "type": "blob"
+    },
+    {
+      "path": "examples/haproxy-sni/gitea.Caddyfile",
+      "type": "blob"
+    },
+    {
+      "path": "examples/haproxy-sni/haproxy-certificates",
+      "type": "tree"
+    },
+    {
+      "path": "examples/haproxy-sni/haproxy-certificates/codeberg.org.pem",
+      "type": "blob"
+    },
+    {
+      "path": "examples/haproxy-sni/haproxy-certificates/codeberg.org.pem.key",
+      "type": "blob"
+    },
+    {
+      "path": "examples/haproxy-sni/haproxy.cfg",
+      "type": "blob"
+    },
+    {
+      "path": "examples/haproxy-sni/pages-www",
+      "type": "tree"
+    },
+    {
+      "path": "examples/haproxy-sni/pages-www/index.html",
+      "type": "blob"
+    },
+    {
+      "path": "examples/haproxy-sni/pages.Caddyfile",
+      "type": "blob"
+    },
+    {
+      "path": "examples/haproxy-sni/test.sh",
+      "type": "blob"
+    },
+    {
+      "path": "flake.lock",
+      "type": "blob"
+    },
+    {
+      "path": "flake.nix",
+      "type": "blob"
+    },
+    {
+      "path": "go.mod",
+      "type": "blob"
+    },
+    {
+      "path": "go.sum",
+      "type": "blob"
+    },
+    {
+      "path": "html",
+      "type": "tree"
+    },
+    {
+      "path": "html/html.go",
+      "type": "blob"
+    },
+    {
+      "path": "html/html_test.go",
+      "type": "blob"
+    },
+    {
+      "path": "html/templates",
+      "type": "tree"
+    },
+    {
+      "path": "html/templates/error.html",
+      "type": "blob"
+    },
+    {
+      "path": "integration",
+      "type": "tree"
+    },
+    {
+      "path": "integration/get_test.go",
+      "type": "blob"
+    },
+    {
+      "path": "integration/main_test.go",
+      "type": "blob"
+    },
+    {
+      "path": "main.go",
+      "type": "blob"
+    },
+    {
+      "path": "renovate.json",
+      "type": "blob"
+    },
+    {
+      "path": "server",
+      "type": "tree"
+    },
+    {
+      "path": "server/acme",
+      "type": "tree"
+    },
+    {
+      "path": "server/acme/client.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/cache",
+      "type": "tree"
+    },
+    {
+      "path": "server/cache/interface.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/cache/memory.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/certificates",
+      "type": "tree"
+    },
+    {
+      "path": "server/certificates/acme_account.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/certificates/acme_client.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/certificates/acme_config.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/certificates/cached_challengers.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/certificates/certificates.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/certificates/mock.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/certificates/mock_test.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/context",
+      "type": "tree"
+    },
+    {
+      "path": "server/context/context.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/database",
+      "type": "tree"
+    },
+    {
+      "path": "server/database/interface.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/database/mock.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/database/xorm.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/database/xorm_test.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/dns",
+      "type": "tree"
+    },
+    {
+      "path": "server/dns/dns.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/gitea",
+      "type": "tree"
+    },
+    {
+      "path": "server/gitea/cache.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/gitea/client.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/handler",
+      "type": "tree"
+    },
+    {
+      "path": "server/handler/handler.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/handler/handler_custom_domain.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/handler/handler_raw_domain.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/handler/handler_sub_domain.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/handler/handler_test.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/handler/hsts.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/handler/try.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/profiling.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/startup.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/upstream",
+      "type": "tree"
+    },
+    {
+      "path": "server/upstream/domains.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/upstream/header.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/upstream/helper.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/upstream/redirects.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/upstream/redirects_test.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/upstream/upstream.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/utils",
+      "type": "tree"
+    },
+    {
+      "path": "server/utils/utils.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/utils/utils_test.go",
+      "type": "blob"
+    },
+    {
+      "path": "server/version",
+      "type": "tree"
+    },
+    {
+      "path": "server/version/version.go",
+      "type": "blob"
+    },
+    {
+      "path": "treefmt.toml",
+      "type": "blob"
+    }
+  ]
+}

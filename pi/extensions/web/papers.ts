@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { parseHTML } from "linkedom";
 import { expandHome } from "../../lib/paths.ts";
 import { withTimeout } from "../../lib/signals.ts";
+import { fetchJson } from "./http.ts";
 import { REQUEST_MS } from "./ladder.ts";
 
 /** What an input names: a paper identifier, a Wikipedia article, a local file, or another URL. */
@@ -269,28 +270,6 @@ export function pageCopy(url: string, copies: Copy[]): Copy | undefined {
 export function copyLabel(copy: Copy, url: string, index: string): string {
   const version = copy.version ? VERSION_TEXT[copy.version] : "open-access copy";
   return `${version} at ${copy.host === "publisher" ? "the publisher" : new URL(url).hostname} (open access by ${index})`;
-}
-
-/**
- * Returns the JSON response of a URL: a GET, or a POST of `body` as JSON.
- *
- * @param url The URL.
- * @param options The abort signal and the request body.
- * @param options.signal Aborts the request.
- * @param options.body The JSON value to POST. Undefined sends a GET.
- *
- * @returns The JSON, or undefined on HTTP 404.
- *
- * @throws {Error} Any other HTTP error status.
- */
-export async function fetchJson(url: string, options: { signal?: AbortSignal; body?: unknown } = {}): Promise<unknown | undefined> {
-  const { signal, body } = options;
-  const post = body === undefined ? {} : { method: "POST", body: JSON.stringify(body) };
-  const headers = { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) };
-  const response = await fetch(url, { signal: withTimeout(signal, REQUEST_MS), headers, ...post });
-  if (response.status === 404) return undefined;
-  if (!response.ok) throw new Error(`${new URL(url).hostname}: HTTP ${response.status}`);
-  return response.json();
 }
 
 /**

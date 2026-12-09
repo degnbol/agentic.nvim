@@ -1,0 +1,402 @@
+[
+  {
+    "path": "internal/commands/deploy-token",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/deploy-token/create",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/deploy-token/delete",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/deploy-token/display",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/deploy-token/get",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/deploy-token/list",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/bundle",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/cargo",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/cisummary",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/dfcmd",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/gem",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/golang",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/gradle",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/jobproxy",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/jobproxy/serve",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/jobproxy/start",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/jobproxy/stop",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/maven",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/npm",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/package",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/pip",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/pipenv",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/pnpm",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/poetry",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/twine",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/uv",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/df/yarn",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/duo",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/duo/ask",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/duo/cli",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/duo/cli/update",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/audit",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/audit/sync",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/doctor",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/internal",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/internal/claudehooks",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/internal/fallbacksync",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/internal/gaig",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/internal/opencodeplugin",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/internal/policysnapshot",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/internal/redact",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/internal/setupoffer",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/internal/syncstate",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/internal/toolcallmatcher",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/internal/toolcallmatcher/testdata",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/internal/toolcallmatcher/testdata/catalog",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/policy",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/policy/fetch",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/policy/pretooluse",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/setup",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/setupprompt",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/govern/setupprompt/check",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/gpg-key",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/gpg-key/add",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/gpg-key/add/testdata",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/gpg-key/delete",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/gpg-key/get",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/gpg-key/list",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/help",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/incident",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/incident/close",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/incident/list",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/incident/note",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/incident/reopen",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/incident/subscribe",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/incident/unsubscribe",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/incident/view",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issuable",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issuable/close",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issuable/list",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issuable/list/testdata",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issuable/note",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issuable/reopen",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issuable/subscribe",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issuable/unsubscribe",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issuable/view",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue/board",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue/board/create",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue/board/view",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue/close",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue/create",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue/delete",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue/issueutils",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue/list",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue/note",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue/note/update",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue/reopen",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue/subscribe",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue/unsubscribe",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue/update",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/issue/view",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/iteration",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/iteration/list",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/job",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/job/artifact",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/label",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/label/create",
+    "type": "tree"
+  }
+]

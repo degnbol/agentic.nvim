@@ -1,0 +1,2085 @@
+{
+  "truncated": false,
+  "tree": [
+    {
+      "path": ".assets",
+      "type": "tree"
+    },
+    {
+      "path": ".assets/dna.png",
+      "type": "blob"
+    },
+    {
+      "path": ".assets/enzyme.png",
+      "type": "blob"
+    },
+    {
+      "path": ".assets/ppi.png",
+      "type": "blob"
+    },
+    {
+      "path": ".assets/sm.png",
+      "type": "blob"
+    },
+    {
+      "path": ".assets/symm.png",
+      "type": "blob"
+    },
+    {
+      "path": ".assets/trajectory.png",
+      "type": "blob"
+    },
+    {
+      "path": ".gitignore",
+      "type": "blob"
+    },
+    {
+      "path": "README.md",
+      "type": "blob"
+    },
+    {
+      "path": "configs",
+      "type": "tree"
+    },
+    {
+      "path": "configs/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "configs/callbacks",
+      "type": "tree"
+    },
+    {
+      "path": "configs/callbacks/design_callbacks.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/callbacks/metrics_logging.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/callbacks/train_logging.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/dataloader",
+      "type": "tree"
+    },
+    {
+      "path": "configs/dataloader/default.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/dataloader/fast.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets",
+      "type": "tree"
+    },
+    {
+      "path": "configs/datasets/conditions",
+      "type": "tree"
+    },
+    {
+      "path": "configs/datasets/conditions/dna_condition.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/conditions/island.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/conditions/ppi.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/conditions/sequence_design.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/conditions/tipatom.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/conditions/unconditional.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/design_base.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/train",
+      "type": "tree"
+    },
+    {
+      "path": "configs/datasets/train/pdb",
+      "type": "tree"
+    },
+    {
+      "path": "configs/datasets/train/pdb/af3_train_interface.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/train/pdb/af3_train_pn_unit.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/train/pdb/base.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/train/pdb/base_no_weights.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/train/pdb/base_transform_args.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/train/pdb/na_complex_distillation.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/train/pdb/pdb_base.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/train/pdb/rfd3_train_interface.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/train/pdb/rfd3_train_pn_unit.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/train/rfd3_monomer_distillation.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val",
+      "type": "tree"
+    },
+    {
+      "path": "configs/datasets/val/bcov_ppi_easy_medium.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/design_validation_base.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/dna_binder_design5.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/dna_binder_long.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/dna_binder_short.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/indexed.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/mcsa_41.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/mcsa_41_short_rigid.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/ppi_inference.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/sm_binder_hbonds.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/sm_binder_hbonds_short.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/unconditional.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/unconditional_deep.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/unindexed.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/val_examples",
+      "type": "tree"
+    },
+    {
+      "path": "configs/datasets/val/val_examples/bcov_ppi_easy_medium_with_ori.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/val_examples/bcov_ppi_easy_medium_with_ori_spoof_helical_bundle.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/val_examples/bcov_ppi_easy_medium_with_ori_varying_lengths.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/datasets/val/val_examples/bpem_ori_hb.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/debug",
+      "type": "tree"
+    },
+    {
+      "path": "configs/debug/default.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/debug/train_specific_examples.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/dev.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/experiment",
+      "type": "tree"
+    },
+    {
+      "path": "configs/experiment/debug.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/experiment/pretrain.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/experiment/test-uncond.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/experiment/test-unindexed.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/hydra",
+      "type": "tree"
+    },
+    {
+      "path": "configs/hydra/default.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/hydra/no_logging.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/inference.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/inference_engine",
+      "type": "tree"
+    },
+    {
+      "path": "configs/inference_engine/base.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/inference_engine/dev.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/inference_engine/rfdiffusion3.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/logger",
+      "type": "tree"
+    },
+    {
+      "path": "configs/logger/csv.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/logger/default.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/logger/wandb.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/model",
+      "type": "tree"
+    },
+    {
+      "path": "configs/model/components",
+      "type": "tree"
+    },
+    {
+      "path": "configs/model/components/ema.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/model/components/rfd3_net.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/model/optimizers",
+      "type": "tree"
+    },
+    {
+      "path": "configs/model/optimizers/adam.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/model/rfd3_base.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/model/samplers",
+      "type": "tree"
+    },
+    {
+      "path": "configs/model/samplers/edm.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/model/samplers/symmetry.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/model/schedulers",
+      "type": "tree"
+    },
+    {
+      "path": "configs/model/schedulers/af3.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/paths",
+      "type": "tree"
+    },
+    {
+      "path": "configs/paths/data",
+      "type": "tree"
+    },
+    {
+      "path": "configs/paths/data/default.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/paths/default.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/train.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/trainer",
+      "type": "tree"
+    },
+    {
+      "path": "configs/trainer/cpu.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/trainer/ddp.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/trainer/loss",
+      "type": "tree"
+    },
+    {
+      "path": "configs/trainer/loss/losses",
+      "type": "tree"
+    },
+    {
+      "path": "configs/trainer/loss/losses/diffusion_loss.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/trainer/loss/losses/sequence_loss.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/trainer/metrics",
+      "type": "tree"
+    },
+    {
+      "path": "configs/trainer/metrics/design_metrics.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/trainer/rfd3_base.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/trainer/xpu.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "configs/validate.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "docs",
+      "type": "tree"
+    },
+    {
+      "path": "docs/.assets",
+      "type": "tree"
+    },
+    {
+      "path": "docs/.assets/400bb_rfd3_inference_settings_designability.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/400bb_rfd3_inference_settings_diversity.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/400bb_rfd3_inference_settings_secondary_structure.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/adv_enzyme_design_tutorial",
+      "type": "tree"
+    },
+    {
+      "path": "docs/.assets/adv_enzyme_design_tutorial/catalytic_residues.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/adv_enzyme_design_tutorial/final_basic_structure.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/adv_enzyme_design_tutorial/hbonds.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/adv_enzyme_design_tutorial/initial_ori.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/adv_enzyme_design_tutorial/ori_1.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/adv_enzyme_design_tutorial/ori_2.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/adv_enzyme_design_tutorial/ori_action_menu.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/adv_enzyme_design_tutorial/rasa_conditioning.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/adv_enzyme_design_tutorial/reaction_mechanism.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/adv_enzyme_design_tutorial/theozyme.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/adv_enzyme_design_tutorial/y149_fixed_atoms.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/binder_tutorial",
+      "type": "tree"
+    },
+    {
+      "path": "docs/.assets/binder_tutorial/8aom_choosing_hotspots.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/binder_tutorial/8aom_cleaned_structure.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/binder_tutorial/8aom_crop_selection.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/binder_tutorial/8aom_initial_structure.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/binder_tutorial/8aom_pld1_only.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/binder_tutorial/cd28_cleaned.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/binder_tutorial/cd28_hotspots.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/binder_tutorial/pdf1_bb1_hotspots.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/binder_tutorial/pld1_hotspot_atom_label.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/conditioning.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/dna.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/enzyme.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/enzyme_tutorial",
+      "type": "tree"
+    },
+    {
+      "path": "docs/.assets/enzyme_tutorial/RASA_ligand.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/enzyme_tutorial/RASA_output.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/enzyme_tutorial/enzyme_ori_token.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/enzyme_tutorial/example_output.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/enzyme_tutorial/example_output_fixed_ori.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/enzyme_tutorial/input_structure.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/enzyme_tutorial/select_fixed_atoms.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/input_selection.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/input_selection_large.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/intermediate_enzyme_tutorial",
+      "type": "tree"
+    },
+    {
+      "path": "docs/.assets/intermediate_enzyme_tutorial/1mg5_final.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/intermediate_enzyme_tutorial/1mg5_redesign_final.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/intermediate_enzyme_tutorial/1mg5_theozyme_final.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial",
+      "type": "tree"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/example_output.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/hydrogen_bond_constraints.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/input_unfix_sequence.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/ori_token_output.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/pseudoatom.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate",
+      "type": "tree"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/aligning_dna_strands.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/aligning_dna_strands.pse.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/aligning_dna_strands.pse_1.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/aligning_dna_strands_RM.pse",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/compare_ori_tokens.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/comparing_ori_tokens.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/comparing_ori_tokens_RM.pse",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/fixed_and_unfixed_residues.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/fixed_and_unfixed_residues_RM.pse",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/ori_token_input_structure.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/ori_token_input_structure_RM.pse",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/possible_output_structure.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/possible_output_structure_0.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/possible_output_structure_0_RM.pse",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/possible_output_structure_RM.pse",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/unfix_ligands.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/unfix_ligands_RM.pse",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/unindexed_motif.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/renabindertutorialupdate/unindexed_motif_RM.pse",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/select_fixed_atoms.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/select_fixed_atoms_output.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/unfix_sequence_output.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/na_tutorial/unfixed_motif_out.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/overview.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/partial_diff.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/pdf1_hotspots.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/ppi.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/ppi_tutorial",
+      "type": "tree"
+    },
+    {
+      "path": "docs/.assets/ppi_tutorial/cropped_vs_full.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/ppi_tutorial/example_output_w_hotspots.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/ppi_tutorial/example_outputs.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/ppi_tutorial/hotspots.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/sm.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/symm.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/.assets/trajectory.png",
+      "type": "blob"
+    },
+    {
+      "path": "docs/common_issues.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/designability_vs_diversity.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/examples",
+      "type": "tree"
+    },
+    {
+      "path": "docs/examples/demo.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/examples/enzyme_design.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/examples/enzyme_design.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/examples/macrocycle_binder.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/examples/macrocycle_design.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/examples/macrocycle_monomer.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/examples/na_binder_design.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/examples/na_binder_design.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/examples/protein_binder_design.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/examples/protein_binder_design.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/examples/run_inf_tutorial.sh",
+      "type": "blob"
+    },
+    {
+      "path": "docs/examples/sm_binder_design.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/examples/sm_binder_design.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/examples/symmetry.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/examples/symmetry.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/get_na_input.sh",
+      "type": "blob"
+    },
+    {
+      "path": "docs/index.rst",
+      "type": "blob"
+    },
+    {
+      "path": "docs/inference_acceleration.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/input.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/input_pdbs",
+      "type": "tree"
+    },
+    {
+      "path": "docs/input_pdbs/1bna.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/input_pdbs/1q75.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/input_pdbs/2r5z.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/input_pdbs/4zxb_cropped.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/input_pdbs/5o45_cropped.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/input_pdbs/5o4d.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/input_pdbs/7v11.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/input_pdbs/IAI.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/input_pdbs/M0255_1mg5.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/input_pdbs/symmetry_examples",
+      "type": "tree"
+    },
+    {
+      "path": "docs/input_pdbs/symmetry_examples/1bfr_C2.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/input_pdbs/symmetry_examples/1e3v_C2.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/input_pdbs/symmetry_examples/1j79_C2.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/input_pdbs/symmetry_examples/6t8h_C3.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/intro_inference_calculations.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/output.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/readme.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/readmelink.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/RFdiffusion3_installation_tutorial.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_design_tutorial.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/1qji.cif",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/advanced_enzyme_tutorial_files.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/basic",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/basic/metalloprotease_rfd3_input_test1_1_denoised_model_0.cif.gz",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/basic/metalloprotease_rfd3_input_test1_1_model_0.cif.gz",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/basic/metalloprotease_rfd3_input_test1_1_model_0.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/basic/metalloprotease_rfd3_input_test1_1_noisy_model_0.cif.gz",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/hbond",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/hbond/metalloprotease_rfd3_input_hbond.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/hbond/metalloprotease_rfd3_input_hbond_test1_0_model_0.cif.gz",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/hbond/metalloprotease_rfd3_input_hbond_test1_0_model_0.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/hbond_rasa",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/hbond_rasa/metalloprotease_rfd3_input_hbond_rasa.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/hbond_rasa/metalloprotease_rfd3_input_hbond_rasa_test1_0_model_0.cif.gz",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/hbond_rasa/metalloprotease_rfd3_input_hbond_rasa_test1_0_model_0.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/metalloprotease_rfd3_input.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/rasa",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/rasa/metalloprotease_rfd3_input_rasa.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/rasa/metalloprotease_rfd3_input_rasa_test1_0_model_6.cif.gz",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/rasa/metalloprotease_rfd3_input_rasa_test1_0_model_6.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/advanced_enzyme_tutorial_files/theozyme.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/8AOM.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/8s1x.cif",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/8s6z.cif",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/CD28",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/CD28/cd28.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/CD28/cd28.sh",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/CD28/cd28.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/CD28/cd28_nag.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/CD28/example_outputs",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/CD28/example_outputs/cd28_test_0_denoised_model_0.cif.gz",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/CD28/example_outputs/cd28_test_0_model_0.cif.gz",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/CD28/example_outputs/cd28_test_0_model_0.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/CD28/example_outputs/cd28_test_0_noisy_model_0.cif.gz",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDF1",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDF1/example_outputs",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDF1/example_outputs/pdf1_test_0_denoised_model_0.cif.gz",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDF1/example_outputs/pdf1_test_0_model_0.cif.gz",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDF1/example_outputs/pdf1_test_0_model_0.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDF1/example_outputs/pdf1_test_0_noisy_model_0.cif.gz",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDF1/pdf1.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDF1/pdf1.sh",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDF1/pdf1.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDF1/pdf1_sm.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDL1",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDL1/example_outputs",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDL1/example_outputs/pdl1_test_0_denoised_model_0.cif.gz",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDL1/example_outputs/pdl1_test_0_model_0.cif.gz",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDL1/example_outputs/pdl1_test_0_model_0.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDL1/example_outputs/pdl1_test_0_noisy_model_0.cif.gz",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDL1/pdl1.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDL1/pdl1.sh",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDL1/pdl1.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/binder_design_tutorial_files/PDL1/pdl1_cropped.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/enzyme_design_tutorial.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/enzyme_tutorial_files",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/enzyme_tutorial_files/1euv_lig.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/enzyme_tutorial_files/outputs.zip",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/enzyme_tutorial_files/rfd3_enzyme_tutorial.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/installation_tutorial",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/installation_tutorial/inputs.zip",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/installation_tutorial/outputs.zip",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/intermediate_enzyme_design_tutorial.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/intermediate_enzyme_tutorial_files",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/intermediate_enzyme_tutorial_files/1MG5.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/intermediate_enzyme_tutorial_files/1mg5_motif.pdb",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/intermediate_enzyme_tutorial_files/outputs.zip",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/na_binder_tutorial.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/na_tutorial_files",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/na_tutorial_files/basic.zip",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/na_tutorial_files/hbond.zip",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/na_tutorial_files/rfd3_na_tutorial.json",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/na_tutorial_files/unfix.zip",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/ppi_design_tutorial.md",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/ppi_tutorial_files",
+      "type": "tree"
+    },
+    {
+      "path": "docs/tutorials/ppi_tutorial_files/basic.zip",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/ppi_tutorial_files/fixed.zip",
+      "type": "blob"
+    },
+    {
+      "path": "docs/tutorials/ppi_tutorial_files/ppi_tutorial.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "src",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/.gitignore",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/Makefile",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/_core/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/callbacks",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/_core/callbacks/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/callbacks/callback.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/callbacks/health_logging.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/callbacks/metrics_logging.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/callbacks/train_logging.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/common.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/compat.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/constants.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/datasets",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/_core/datasets/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/datasets/structure.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/hydra",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/_core/hydra/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/hydra/resolvers.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/inference_engines",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/_core/inference_engines/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/inference_engines/base.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/metrics",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/_core/metrics/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/metrics/losses.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/metrics/metric.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/model",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/_core/model/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/model/layers",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/_core/model/layers/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/model/layers/attention.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/model/layers/blocks.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/trainers",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/_core/trainers/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/trainers/fabric.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/training",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/_core/training/EMA.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/training/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/training/checkpoint.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/training/schedulers.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/_core/utils/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils/alignment.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils/components.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils/datasets.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils/ddp.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils/instantiators.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils/logging.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils/loss.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils/rigid.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils/rotation_augmentation.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils/torch.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils/weights.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils/xpu",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/_core/utils/xpu/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils/xpu/single_xpu_strategy.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils/xpu/xpu_accelerator.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/_core/utils/xpu/xpu_precision.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/callbacks.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/checkpoints.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/cli.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/constants.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/engine.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/inference",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/inference/batching.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/inference/datasets.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/inference/feature_schema.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/inference/input_parsing.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/inference/legacy_input_parsing.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/inference/loading.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/inference/parsing.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/inference/runtime.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/inference/symmetry",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/inference/symmetry/atom_array.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/inference/symmetry/checks.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/inference/symmetry/contigs.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/inference/symmetry/frames.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/inference/symmetry/symmetry_utils.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/metrics",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/metrics/design_metrics.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/metrics/hbonds_hbplus_metrics.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/metrics/hbonds_metrics.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/metrics/losses.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/metrics/metrics_utils.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/metrics/sidechain_metrics.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/model/RFD3.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/RFD3_diffusion_module.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/batched_denoiser.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/batched_sampler.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/cfg_utils.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/inference_acceleration.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/inference_sampler.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/kernel_ops.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/kernels",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/model/kernels/LICENSE",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/kernels/NOTICE",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/kernels/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/kernels/gather.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/kernels/padded_attention.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/kernels/transition.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/layers",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/model/layers/attention.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/layers/batched.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/layers/block_utils.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/layers/blocks.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/layers/chunked_pairwise.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/layers/encoders.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/layers/layer_utils.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/model/layers/pairformer_layers.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/run_inference.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/testing",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/testing/debug.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/testing/debug_utils.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/testing/testing_utils.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/train.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/trainer",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/trainer/dump_validation_structures.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/trainer/fabric_trainer.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/trainer/recycling.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/trainer/rfd3.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/trainer/trainer_utils.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/transforms",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/transforms/conditioning_base.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/transforms/conditioning_utils.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/transforms/design_transforms.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/transforms/dna_crop.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/transforms/hbonds.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/transforms/hbonds_hbplus.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/transforms/ncaa_transforms.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/transforms/pipelines.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/transforms/ppi_transforms.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/transforms/rasa.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/transforms/symmetry.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/transforms/training_conditions.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/transforms/util_transforms.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/transforms/virtual_atoms.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/utils",
+      "type": "tree"
+    },
+    {
+      "path": "src/rfd3/utils/inference.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/utils/io.py",
+      "type": "blob"
+    },
+    {
+      "path": "src/rfd3/utils/vizualize.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests",
+      "type": "tree"
+    },
+    {
+      "path": "tests/conftest.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/rfd3_batch_fixtures.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_aa_design.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_batched_pooling_precision.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_bond_preservation_cases.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_compiled_neighbor_sort.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_conditioning.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_dynamic_diffusion_batch.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_glycines.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_inference_kernels.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_inference_loading.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_inference_modes.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_inference_runtime.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_inference_sampler_syncs.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_legacy_pipeline_equivalence.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_legacy_ptm_bonds.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_metrics.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_padded_inference_kernels.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_partial_diffusion.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_backbone_metrics.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_batch_cfg.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_batch_compile.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_batch_components.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_batch_engine.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_batch_integration.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_batch_low_memory.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_batch_model.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_batch_primitives.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_batch_sampler.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_batch_symmetry.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_compile_buckets.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_cyclic_encoding.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_cyclic_inputs.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_dense_sdpa.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_docs_examples.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_engine.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_input_parsing.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_io.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_trainer_utils.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_rfd3_virtual_atom_padding.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_selections.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_subgraph_sampling.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_symmetry.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_symmetry_contigs.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_symmetry_frames.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_tokenization.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/test_unindexing.py",
+      "type": "blob"
+    },
+    {
+      "path": "tests/transforms",
+      "type": "tree"
+    },
+    {
+      "path": "tests/transforms/regression_test_data",
+      "type": "tree"
+    },
+    {
+      "path": "tests/transforms/regression_test_data/1p5d_0_inference_pretrain.pkl",
+      "type": "blob"
+    },
+    {
+      "path": "tests/transforms/regression_test_data/1p5d_0_train_pretrain.pkl",
+      "type": "blob"
+    },
+    {
+      "path": "tests/transforms/regression_test_data/1qys_0_inference_pretrain.pkl",
+      "type": "blob"
+    },
+    {
+      "path": "tests/transforms/regression_test_data/1qys_0_train_pretrain.pkl",
+      "type": "blob"
+    },
+    {
+      "path": "tests/transforms/regression_test_data/af2_122_train_test_unindexed.pkl",
+      "type": "blob"
+    },
+    {
+      "path": "tests/transforms/test_pipeline_regression.py",
+      "type": "blob"
+    }
+  ]
+}

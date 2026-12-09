@@ -1,10 +1,12 @@
 // web_fetch: reads a URL, paper identifier or local file, saves the fetched
 // file and its markdown version. A paper in the user's Zotero library is read
 // from its file there, with its annotations. Another paper identifier goes to
-// a legal open-access copy first. Another URL goes through the access ladder,
-// then to an open-access copy when the page is of a paywalled paper. For a
-// paper, the result lists its supplementary files; a blocked supplement URL
-// is read from another source of the same file.
+// a legal open-access copy first. A GitHub, GitLab or Codeberg repository URL
+// is read through the host's API: its metadata, licence, file tree, README and
+// CITATION.cff, or the file of a file URL. Another URL goes through the
+// access ladder, then to an open-access copy when the page is of a paywalled
+// paper. For a paper, the result lists its supplementary files. A blocked
+// supplement URL is read from another source of the same file.
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -12,9 +14,11 @@ import { pathToFileURL } from "node:url";
 import { decodeText, type FileKind, saveExtension } from "../documents/files.ts";
 import { jatsToMarkdown } from "../documents/markdown.ts";
 import { fileToMarkdown } from "../documents/convert.ts";
+import { HttpError } from "./http.ts";
 import { BlockedError, climb } from "./ladder.ts";
 import type { Login } from "./logins.ts";
 import { classify, convertIds, type Copy, copyLabel, isSupplementUrl, openCopies, type PaperIds, pageCopy, pageDoi, pmcXml, rankCopies, urlDoi } from "./papers.ts";
+import { NoRepositoryError, NotFoundError, parseRepositoryUrl, type RepositoryRead, type RepositoryUrl, readRepository } from "./repositories.ts";
 import { listSupplements, type Supplement, supplementName } from "./supplements.ts";
 import { annotationsMarkdown, findItem, type LibraryFile, type LibraryItem } from "./zotero.ts";
 
@@ -75,6 +79,8 @@ interface ReadOptions {
   convertMs: number;
   /** The sites that the access ladder may log in to, and the sources of their cookies. Undefined for none. */
   login?: Login;
+  /** The token sent to GitHub's API. Undefined sends none. */
+  githubToken?: string;
   /** Aborts the reads. */
   signal?: AbortSignal;
 }
@@ -472,9 +478,51 @@ async function readTarget(input: string, options: ReadOptions): Promise<Doc> {
       const read = await convertOriginal({ contentType: "", body: await readFile(path), name: basename(path), path }, url, options);
       return { ...read, url, step: "local file" };
     }
-    case "url":
-      return readPage(target.url, options);
+    case "url": {
+      const repository = parseRepositoryUrl(target.url);
+      return repository ? readRepositoryUrl(target.url, repository, options) : readPage(target.url, options);
+    }
   }
+}
+
+/**
+ * Reads a repository URL through its host's API (see `readRepository`).
+ * When the API fails other than by a missing ref, directory or file (a
+ * missing repository, which can be a page of the host that is not one, a
+ * rate limit, another HTTP error, a network error), the URL is read as a web
+ * page, without the Zotero library and without the GitHub token, with a
+ * note.
+ *
+ * @param url The URL.
+ * @param repository What the URL names.
+ * @param options How to read.
+ *
+ * @throws {NotFoundError} The host has no such ref, directory or file.
+ * @throws {BlockedError | Error} The API failed and so did the web page. For
+ *                                a missing repository, the message says so
+ *                                and whether a GitHub token was sent.
+ */
+async function readRepositoryUrl(url: string, repository: RepositoryUrl, options: ReadOptions): Promise<Doc> {
+  let read: RepositoryRead;
+  try {
+    read = await readRepository(repository, options);
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    if (error instanceof NotFoundError) throw error;
+    const missing = error instanceof NoRepositoryError;
+    // The library is not searched for repository URLs.
+    const page = await readOnlinePage(url, { ...options, zoteroDir: undefined }).catch((pageError) => {
+      options.signal?.throwIfAborted();
+      if (!missing) throw pageError;
+      const Failure = pageError instanceof BlockedError ? BlockedError : Error;
+      throw new Failure(`${message(error)}\nThe web page failed too: ${message(pageError)}`);
+    });
+    const why = missing ? message(error).replace(/\.$/, "") : `The repository API failed (${message(error)})`;
+    const login = error instanceof HttpError && error.rateLimited && repository.host === "github" && !options.githubToken ? " Without a token, GitHub's API allows 60 requests an hour; `gh auth login` gives web_fetch a token." : "";
+    return withNotes(page, [`${why}; read the web page instead.${login}`]);
+  }
+  const converted = await convertOriginal(read.file, read.url, options);
+  return { ...converted, title: read.title, url: read.url, step: read.step, notes: [...read.notes, ...converted.notes] };
 }
 
 /**

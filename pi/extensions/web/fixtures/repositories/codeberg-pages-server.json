@@ -1,0 +1,20 @@
+{
+  "full_name": "Codeberg/pages-server",
+  "html_url": "https://codeberg.org/Codeberg/pages-server",
+  "description": "This repository is in maintenance mode (in favor of git-pages, see README) · Codeberg Pages Server v2 – with custom domain support, per-repo pages using the \"pages\" branch, caching and much more!",
+  "default_branch": "main",
+  "website": "https://codeberg.page",
+  "stars_count": 390,
+  "updated_at": "2026-08-31T19:53:17+02:00",
+  "topics": [
+    "codeberg",
+    "forgejo",
+    "github-pages",
+    "golang",
+    "selfhost",
+    "server",
+    "woodpecker-ci"
+  ],
+  "archived": false,
+  "fork": false
+}

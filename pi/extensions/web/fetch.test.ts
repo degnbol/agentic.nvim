@@ -227,3 +227,51 @@ describe("webFetch: the Zotero library before the web", () => {
     assert.match(requests[0], /\/idconv\//);
   });
 });
+
+describe("webFetch: repository URLs", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-web-repos-"));
+  const realFetch = globalThis.fetch;
+  const API = "https://api.github.com/repos/o/r";
+  const PAGE = "https://github.com/o/r";
+  let requests: { url: string; headers: Headers }[];
+
+  /** Replaces `fetch`: the repository request gives `metadata`, the web page gives HTML unless `page` is false, other URLs HTTP 404. */
+  const serve = (metadata: () => Response, page = true) => {
+    requests = [];
+    globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      requests.push({ url, headers: new Headers(init?.headers) });
+      const response =
+        url === API ? metadata() : url === PAGE && page ? new Response(`<html><head><title>o/r</title></head><body><article><h1>o/r</h1><p>${"Readme text. ".repeat(50)}</p></article></body></html>`, { headers: { "content-type": "text/html" } }) : new Response("Not found", { status: 404 });
+      return Object.defineProperty(response, "url", { value: url });
+    };
+  };
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+  after(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("a rate limit on the repository request reads the web page with a note, without the token", async () => {
+    serve(() => new Response("{}", { status: 403, headers: { "x-ratelimit-remaining": "0" } }));
+    const result = await webFetch(PAGE, { dir, convertMs: 60_000, githubToken: "T" });
+    assert.match(result.text!.content, /Readme text\./);
+    assert.match(result.doc.notes.join("\n"), /^The repository API failed \(api\.github\.com: HTTP 403 \(rate limit\)\); read the web page instead\.$/m);
+    assert.equal(requests.find((r) => r.url === API)?.headers.get("authorization"), "Bearer T");
+    const page = requests.filter((r) => r.url === PAGE);
+    assert.ok(page.length > 0);
+    assert.ok(page.every((r) => !r.headers.has("authorization")));
+  });
+
+  test("a 404 on the repository request reads the web page: the URL can be a GitHub page that is no repository", async () => {
+    serve(() => new Response("{}", { status: 404 }));
+    const result = await webFetch(PAGE, { dir, convertMs: 60_000, githubToken: "T" });
+    assert.match(result.text!.content, /Readme text\./);
+    assert.match(result.doc.notes.join("\n"), /^GitHub has no repository o\/r, or it is private: .*; read the web page instead\.$/m);
+  });
+
+  test("a 404 on the repository request and a failed web page is an error that says whether a token was sent", async () => {
+    serve(() => new Response("{}", { status: 404 }), false);
+    await assert.rejects(() => webFetch(PAGE, { dir, convertMs: 60_000, githubToken: "T" }), /GitHub has no repository o\/r, or it is private: the token of `gh auth token` was sent.*\nThe web page failed too: .*HTTP 404/);
+    await assert.rejects(() => webFetch(PAGE, { dir, convertMs: 60_000 }), /or it is private: no token was sent/);
+  });
+});

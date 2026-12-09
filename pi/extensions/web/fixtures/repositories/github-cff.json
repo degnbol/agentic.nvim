@@ -1,0 +1,28 @@
+{
+  "full_name": "citation-file-format/citation-file-format",
+  "html_url": "https://github.com/citation-file-format/citation-file-format",
+  "description": "The Citation File Format lets you provide citation metadata for software or datasets in plaintext files that are easy to read by both humans and machines.",
+  "default_branch": "main",
+  "license": {
+    "key": "cc-by-4.0",
+    "name": "Creative Commons Attribution 4.0 International",
+    "spdx_id": "CC-BY-4.0",
+    "url": "https://api.github.com/licenses/cc-by-4.0",
+    "node_id": "MDc6TGljZW5zZTI1"
+  },
+  "homepage": "http://citation-file-format.github.io",
+  "stargazers_count": 568,
+  "pushed_at": "2026-12-08T08:14:42Z",
+  "topics": [
+    "attribution",
+    "citation",
+    "citation-files",
+    "credit",
+    "format",
+    "research-software-engineering",
+    "software-sustainability",
+    "wssspe"
+  ],
+  "archived": false,
+  "fork": false
+}

@@ -100,7 +100,7 @@ To install:
 
 1. Run `make pi-extensions`. It installs the npm dependencies, the Python dependencies of `web`, and Playwright's headless Chromium.
 2. Add the path of `pi/` to `packages` in pi's `settings.json`. A relative path is relative to the settings file.
-3. Install the system tools: `uv`, poppler (`pdftotext`, `pdfinfo`) for `web`, and `ast-grep` for `guards`.
+3. Install the system tools: `uv`, poppler (`pdftotext`, `pdfinfo`) for `web`, and `ast-grep` for `guards`. Optional: a logged-in `gh`, whose token `web_fetch` sends to GitHub's API (private repositories, a higher rate limit).
 
 `web_search` needs a global [pi-claude-bridge](https://github.com/elidickinson/pi-claude-bridge) install (`pi install npm:pi-claude-bridge`). Without it, `web_search` is not registered.
 

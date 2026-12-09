@@ -6,8 +6,9 @@ import { basename } from "node:path";
 import { DOMParser, parseHTML } from "linkedom";
 import { withTimeout } from "../../lib/signals.ts";
 import { urlFileName } from "./filenames.ts";
+import { fetchJson } from "./http.ts";
 import { REQUEST_MS } from "./ladder.ts";
-import { convertIds, fetchJson, isSupplementUrl, type PaperIds, pmcXml } from "./papers.ts";
+import { convertIds, isSupplementUrl, type PaperIds, pmcXml } from "./papers.ts";
 import type { LibraryFile } from "./zotero.ts";
 
 /** A supplementary file of a paper. */

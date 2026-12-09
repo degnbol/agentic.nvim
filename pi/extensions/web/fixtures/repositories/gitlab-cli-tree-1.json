@@ -1,0 +1,402 @@
+[
+  {
+    "path": ".claude",
+    "type": "tree"
+  },
+  {
+    "path": ".claude/skills",
+    "type": "tree"
+  },
+  {
+    "path": ".claude/skills/delegate-path-ownership",
+    "type": "tree"
+  },
+  {
+    "path": ".gitlab",
+    "type": "tree"
+  },
+  {
+    "path": ".gitlab/.argo",
+    "type": "tree"
+  },
+  {
+    "path": ".gitlab/ci",
+    "type": "tree"
+  },
+  {
+    "path": ".gitlab/duo",
+    "type": "tree"
+  },
+  {
+    "path": ".gitlab/issue_templates",
+    "type": "tree"
+  },
+  {
+    "path": ".gitlab/merge_request_templates",
+    "type": "tree"
+  },
+  {
+    "path": ".vscode",
+    "type": "tree"
+  },
+  {
+    "path": "cmd",
+    "type": "tree"
+  },
+  {
+    "path": "cmd/gen-docs",
+    "type": "tree"
+  },
+  {
+    "path": "cmd/gen-docs/urlwrapper",
+    "type": "tree"
+  },
+  {
+    "path": "cmd/glab",
+    "type": "tree"
+  },
+  {
+    "path": "docs",
+    "type": "tree"
+  },
+  {
+    "path": "docs/.rumdl",
+    "type": "tree"
+  },
+  {
+    "path": "docs/.vale",
+    "type": "tree"
+  },
+  {
+    "path": "docs/.vale/gitlab_base",
+    "type": "tree"
+  },
+  {
+    "path": "docs/.vale/gitlab_docs",
+    "type": "tree"
+  },
+  {
+    "path": "docs/demos",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/alias",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/api",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/artifact-registry",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/attestation",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/auth",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/changelog",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/check-update",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/ci",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/ci/cancel",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/ci/config",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/cluster",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/cluster/agent",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/cluster/agent/token",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/cluster/agent/token-cache",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/completion",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/config",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/container-registry",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/container-registry/repository",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/container-registry/tag",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/dependency-firewall",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/dependency-firewall/job-proxy",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/deploy-key",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/deploy-token",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/duo",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/duo/cli",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/gpg-key",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/img",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/incident",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/issue",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/issue/board",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/issue/note",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/iteration",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/job",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/label",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/mcp",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/milestone",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/minder",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/minder/audit",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/mr",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/mr/note",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/mr/note/draft",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/opentofu",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/opentofu/state",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/orbit",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/packages",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/release",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/repo",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/repo/members",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/repo/publish",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/repo/remote",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/runner",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/runner-controller",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/runner-controller/scope",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/runner-controller/token",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/schedule",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/search",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/securefile",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/security",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/security/config",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/service-account",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/service-account/token",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/skills",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/snippet",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/ssh-key",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/stack",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/timelog",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/todo",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/token",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/user",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/variable",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/version",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/whatsnew",
+    "type": "tree"
+  },
+  {
+    "path": "docs/source/work-items",
+    "type": "tree"
+  },
+  {
+    "path": "internal",
+    "type": "tree"
+  },
+  {
+    "path": "internal/api",
+    "type": "tree"
+  },
+  {
+    "path": "internal/api/artifactregistry",
+    "type": "tree"
+  },
+  {
+    "path": "internal/api/autoflow",
+    "type": "tree"
+  },
+  {
+    "path": "internal/api/tokenexchange",
+    "type": "tree"
+  },
+  {
+    "path": "internal/auth",
+    "type": "tree"
+  }
+]

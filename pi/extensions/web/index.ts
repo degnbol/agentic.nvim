@@ -7,10 +7,13 @@
 // fetch with the user's browser cookies when every anonymous step is blocked
 // (default none); `web.loginBrowsers`, the browsers to read those cookies
 // from, in order: `zen`, `chrome` (default ["zen"]; Chrome's cookies need
-// the macOS keychain, which can show a prompt).
+// the macOS keychain, which can show a prompt). web_fetch sends the token of
+// `gh auth token` to GitHub's API, when gh gives one.
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import Type from "typebox";
 import { expandHome } from "../../lib/paths.ts";
 import { resultText, webFetch } from "./fetch.ts";
@@ -60,7 +63,18 @@ function zoteroDir(pi: ExtensionAPI): string | undefined {
 /** Returns the login of the `web.loginSites` and `web.loginBrowsers` settings (see `loginFromSettings`). */
 const login = (pi: ExtensionAPI): Login | undefined => loginFromSettings((pi.getSettings() as { web?: { loginSites?: unknown; loginBrowsers?: unknown } }).web);
 
+/** Returns the token of `gh auth token` (the gh login, or GH_TOKEN). Undefined when gh is missing, logged out or slower than 5 s. */
+async function githubToken(): Promise<string | undefined> {
+  try {
+    const { stdout } = await promisify(execFile)("gh", ["auth", "token"], { timeout: 5000 });
+    return stdout.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export default async function (pi: ExtensionAPI) {
+  const token = githubToken();
   let query: Query | undefined;
   let problem = "it needs a global pi-claude-bridge install (pi install npm:pi-claude-bridge)";
   try {
@@ -101,12 +115,13 @@ export default async function (pi: ExtensionAPI) {
       "For another paper (DOI, PMID, PMCID or a paywalled publisher URL) it reads a legal open-access copy: PMC first (XML with PMID and DOI), else one found by Unpaywall or OpenAlex. " +
       "The result states which copy was read (published version, accepted manuscript or preprint). " +
       "For a paper, the result lists its supplementary files (Zotero attachments, PMC, figshare, links on the web page); fetch each one with web_fetch. " +
+      "A GitHub, GitLab or Codeberg repository or directory URL gives its metadata, licence, file tree, README and CITATION.cff, read through the host's API. A file URL in it gives the raw file. " +
       "PDF text has a line `<!-- page N -->` before each page. Wikipedia URLs work.",
     promptSnippet: "Fetch a web page, paper or file into /tmp: original file and markdown; read parts of it with read",
     promptGuidelines: ["Use web_fetch, then read on its file, to quote a page or paper verbatim with line locations."],
     parameters: FetchParams,
     async execute(_toolCallId, params, signal) {
-      const options = { email: contactEmail(pi), dir: DIR, zoteroDir: zoteroDir(pi), convertMs: convertTimeoutMs(pi), login: login(pi), signal };
+      const options = { email: contactEmail(pi), dir: DIR, zoteroDir: zoteroDir(pi), convertMs: convertTimeoutMs(pi), login: login(pi), githubToken: await token, signal };
       return text(resultText(await webFetch(params.url, options)));
     },
   });

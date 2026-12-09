@@ -1,0 +1,19 @@
+{
+  "full_name": "RosettaCommons/foundry",
+  "html_url": "https://github.com/RosettaCommons/foundry",
+  "description": "Central repository for biomolecular foundation models with shared trainers and pipeline components",
+  "default_branch": "production",
+  "license": {
+    "key": "other",
+    "name": "Other",
+    "spdx_id": "NOASSERTION",
+    "url": null,
+    "node_id": "MDc6TGljZW5zZTA="
+  },
+  "homepage": "https://rosettacommons.github.io/foundry/",
+  "stargazers_count": 1067,
+  "pushed_at": "2026-11-30T17:37:18Z",
+  "topics": [],
+  "archived": false,
+  "fork": false
+}

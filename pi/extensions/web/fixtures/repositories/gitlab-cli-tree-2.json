@@ -1,0 +1,402 @@
+[
+  {
+    "path": "internal/binarymgr",
+    "type": "tree"
+  },
+  {
+    "path": "internal/binarymgr/binaries",
+    "type": "tree"
+  },
+  {
+    "path": "internal/browser",
+    "type": "tree"
+  },
+  {
+    "path": "internal/cmdutils",
+    "type": "tree"
+  },
+  {
+    "path": "internal/cmdutils/tokenduration",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/alias",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/alias/delete",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/alias/expand",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/alias/list",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/alias/set",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/api",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/artifactregistry",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/artifactregistry/gettoken",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/artifactregistry/goauth",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/artifactregistry/login",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/artifactregistry/status",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/attestation",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/attestation/verify",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/attestation/verify/testdata",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/auth",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/auth/authutils",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/auth/credentialhelper",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/auth/docker",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/auth/generate",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/auth/generate/dpop",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/auth/generate/testdata",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/auth/login",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/auth/logout",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/auth/status",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/autoflow",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/autoflow/autoflowutils",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/autoflow/workflow",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/autoflow/workflow/cancel",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/autoflow/workflow/get",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/autoflow/workflow/send",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/autoflow/workflow/start",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/changelog",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/changelog/generate",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/artifact",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/artifact/testdata",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/cancel",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/cancel/job",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/cancel/pipeline",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/ciutils",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/config",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/config/compile",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/delete",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/get",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/get/testdata",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/legacyci",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/lint",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/lint/testdata",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/list",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/list/testdata",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/retry",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/run",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/run_trig",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/status",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/trace",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/trigger",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/ci/view",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/cluster",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/cluster/agent",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/cluster/agent/agentutils",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/cluster/agent/bootstrap",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/cluster/agent/check_manifest_usage",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/cluster/agent/get_token",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/cluster/agent/list",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/cluster/agent/token",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/cluster/agent/token/list",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/cluster/agent/token/revoke",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/cluster/agent/token_cache",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/cluster/agent/token_cache/clear",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/cluster/agent/token_cache/list",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/cluster/agent/update_kubeconfig",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/cluster/graph",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/completion",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/config",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/config/edit",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/config/get",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/config/path",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/config/set",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/container_registry",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/container_registry/registryutils",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/container_registry/repository",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/container_registry/repository/delete",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/container_registry/repository/list",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/container_registry/repository/view",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/container_registry/tag",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/container_registry/tag/delete",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/container_registry/tag/list",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/container_registry/tag/view",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/deploy-key",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/deploy-key/add",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/deploy-key/add/testdata",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/deploy-key/delete",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/deploy-key/get",
+    "type": "tree"
+  },
+  {
+    "path": "internal/commands/deploy-key/list",
+    "type": "tree"
+  }
+]

@@ -1,0 +1,157 @@
+[
+  {
+    "name": ".ecrc",
+    "path": ".ecrc",
+    "type": "file"
+  },
+  {
+    "name": ".editorconfig",
+    "path": ".editorconfig",
+    "type": "file"
+  },
+  {
+    "name": ".env-dev",
+    "path": ".env-dev",
+    "type": "file"
+  },
+  {
+    "name": ".envrc",
+    "path": ".envrc",
+    "type": "file"
+  },
+  {
+    "name": ".gitea",
+    "path": ".gitea",
+    "type": "dir"
+  },
+  {
+    "name": ".gitignore",
+    "path": ".gitignore",
+    "type": "file"
+  },
+  {
+    "name": ".golangci.yml",
+    "path": ".golangci.yml",
+    "type": "file"
+  },
+  {
+    "name": ".helix",
+    "path": ".helix",
+    "type": "dir"
+  },
+  {
+    "name": ".prettierrc.json",
+    "path": ".prettierrc.json",
+    "type": "file"
+  },
+  {
+    "name": ".vscode",
+    "path": ".vscode",
+    "type": "dir"
+  },
+  {
+    "name": ".woodpecker",
+    "path": ".woodpecker",
+    "type": "dir"
+  },
+  {
+    "name": ".yamllint.yaml",
+    "path": ".yamllint.yaml",
+    "type": "file"
+  },
+  {
+    "name": "Dockerfile",
+    "path": "Dockerfile",
+    "type": "file"
+  },
+  {
+    "name": "FEATURES.md",
+    "path": "FEATURES.md",
+    "type": "file"
+  },
+  {
+    "name": "Justfile",
+    "path": "Justfile",
+    "type": "file"
+  },
+  {
+    "name": "LICENSE",
+    "path": "LICENSE",
+    "type": "file"
+  },
+  {
+    "name": "README.md",
+    "path": "README.md",
+    "type": "file"
+  },
+  {
+    "name": "cli",
+    "path": "cli",
+    "type": "dir"
+  },
+  {
+    "name": "config",
+    "path": "config",
+    "type": "dir"
+  },
+  {
+    "name": "example_config.toml",
+    "path": "example_config.toml",
+    "type": "file"
+  },
+  {
+    "name": "examples",
+    "path": "examples",
+    "type": "dir"
+  },
+  {
+    "name": "flake.lock",
+    "path": "flake.lock",
+    "type": "file"
+  },
+  {
+    "name": "flake.nix",
+    "path": "flake.nix",
+    "type": "file"
+  },
+  {
+    "name": "go.mod",
+    "path": "go.mod",
+    "type": "file"
+  },
+  {
+    "name": "go.sum",
+    "path": "go.sum",
+    "type": "file"
+  },
+  {
+    "name": "html",
+    "path": "html",
+    "type": "dir"
+  },
+  {
+    "name": "integration",
+    "path": "integration",
+    "type": "dir"
+  },
+  {
+    "name": "main.go",
+    "path": "main.go",
+    "type": "file"
+  },
+  {
+    "name": "renovate.json",
+    "path": "renovate.json",
+    "type": "file"
+  },
+  {
+    "name": "server",
+    "path": "server",
+    "type": "dir"
+  },
+  {
+    "name": "treefmt.toml",
+    "path": "treefmt.toml",
+    "type": "file"
+  }
+]

@@ -1,0 +1,857 @@
+{
+  "truncated": false,
+  "tree": [
+    {
+      "path": ".bumpversion.cfg",
+      "type": "blob"
+    },
+    {
+      "path": ".codespellrc",
+      "type": "blob"
+    },
+    {
+      "path": ".github",
+      "type": "tree"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE",
+      "type": "tree"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/10_bug.md",
+      "type": "blob"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/20_feature.md",
+      "type": "blob"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/30_tooling.yml",
+      "type": "blob"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/40_validation_issue.md",
+      "type": "blob"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/99_blank.md",
+      "type": "blob"
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/config.yml",
+      "type": "blob"
+    },
+    {
+      "path": ".github/PULL_REQUEST_TEMPLATE.md",
+      "type": "blob"
+    },
+    {
+      "path": ".github/workflows",
+      "type": "tree"
+    },
+    {
+      "path": ".github/workflows/cffconvert.yml",
+      "type": "blob"
+    },
+    {
+      "path": ".github/workflows/check-links.yml",
+      "type": "blob"
+    },
+    {
+      "path": ".github/workflows/codespell.yml",
+      "type": "blob"
+    },
+    {
+      "path": ".github/workflows/linting.yml",
+      "type": "blob"
+    },
+    {
+      "path": ".github/workflows/testing.yml",
+      "type": "blob"
+    },
+    {
+      "path": ".gitignore",
+      "type": "blob"
+    },
+    {
+      "path": ".linkspector.yml",
+      "type": "blob"
+    },
+    {
+      "path": ".zenodo.json",
+      "type": "blob"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "type": "blob"
+    },
+    {
+      "path": "CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "CODE_OF_CONDUCT.md",
+      "type": "blob"
+    },
+    {
+      "path": "CONTRIBUTING.md",
+      "type": "blob"
+    },
+    {
+      "path": "LICENSE",
+      "type": "blob"
+    },
+    {
+      "path": "README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/fail-additional-key",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/fail-additional-key/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/key-complete",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/key-complete/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/reference-art",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/reference-art/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/reference-article",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/reference-article/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/reference-blog",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/reference-blog/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/reference-book",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/reference-book/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/reference-conference-paper",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/reference-conference-paper/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/reference-edited-work",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/reference-edited-work/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/reference-edited-work/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/reference-report",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/reference-report/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/reference-thesis",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/reference-thesis/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/software-container",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/software-container/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/software-executable",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/software-executable/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/software-with-a-doi-expanded",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/software-with-a-doi-expanded/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/software-with-a-doi-expanded/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/software-with-a-doi",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/software-with-a-doi/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/software-with-a-doi/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/software-with-reference",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/software-with-reference/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/software-with-reference/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/software-without-a-doi-closed-source",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/software-without-a-doi-closed-source/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/software-without-a-doi-closed-source/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/software-without-a-doi",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.0.3/software-without-a-doi/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.0.3/software-without-a-doi/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/alias-minimal",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/alias-minimal/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/doi-with-slash",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/doi-with-slash/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/fail-additional-key",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/fail-additional-key/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/fail-bad-identifier-type-in-root",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/fail-bad-identifier-type-in-root/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/identifiers-in-reference",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/identifiers-in-reference/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/identifiers-in-root",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/identifiers-in-root/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/key-complete",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/key-complete/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/reference-art",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/reference-art/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/reference-article",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/reference-article/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/reference-blog",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/reference-blog/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/reference-book",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/reference-book/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/reference-conference-paper",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/reference-conference-paper/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/reference-edited-work",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/reference-edited-work/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/reference-report",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/reference-report/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/reference-thesis",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/reference-thesis/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/software-container",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/software-container/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/software-executable",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/software-executable/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/software-with-a-doi-expanded",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/software-with-a-doi-expanded/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/software-with-a-doi",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/software-with-a-doi/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/software-with-reference",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/software-with-reference/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/software-without-a-doi-closed-source",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/software-without-a-doi-closed-source/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.1.0/software-without-a-doi",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.1.0/software-without-a-doi/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/fail",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/fail/additional-key",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/fail/additional-key/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/fail/additional-key/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/fail/ls1mardyn",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/fail/ls1mardyn/ls1-mardyn-invalid-author-array",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/fail/ls1mardyn/ls1-mardyn-invalid-author-array/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/fail/ls1mardyn/ls1-mardyn-invalid-author-array/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/fail/ls1mardyn/ls1-mardyn",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/fail/ls1mardyn/ls1-mardyn/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/fail/ls1mardyn/ls1-mardyn/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/fail/tue-excellent-buildings",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/fail/tue-excellent-buildings/bso-toolbox-invalid-date",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/fail/tue-excellent-buildings/bso-toolbox-invalid-date/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/fail/tue-excellent-buildings/bso-toolbox-invalid-date/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/bjmorgan",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/bjmorgan/bsym",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/bjmorgan/bsym/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/bjmorgan/bsym/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/esalmela",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/esalmela/haplowinder",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/esalmela/haplowinder/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/esalmela/haplowinder/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/key-complete",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/key-complete/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/ls1mardyn",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/ls1mardyn/ls1-mardyn",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/ls1mardyn/ls1-mardyn/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/ls1mardyn/ls1-mardyn/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/minimal",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/minimal/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/minimal/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/poc",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/poc/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-art",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-art/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-article",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-article/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-blog",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-blog/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-book",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-book/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-conference-paper",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-conference-paper/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-edited-work",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-edited-work/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-edited-work/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-report",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-report/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-thesis",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/reference-thesis/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/short",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/short/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/short/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/simple",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/simple/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/simple/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-container",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-container/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-executable",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-executable/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-with-a-doi-expanded",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-with-a-doi-expanded/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-with-a-doi-expanded/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-with-a-doi",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-with-a-doi/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-with-a-doi/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-with-reference",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-with-reference/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-with-reference/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-without-a-doi-closed-source",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-without-a-doi-closed-source/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-without-a-doi-closed-source/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-without-a-doi",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-without-a-doi/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/software-without-a-doi/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/tue-excellent-buildings",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/tue-excellent-buildings/bso-toolbox",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/tue-excellent-buildings/bso-toolbox/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/tue-excellent-buildings/bso-toolbox/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/xenon-middleware_xenon-adaptors-cloud",
+      "type": "tree"
+    },
+    {
+      "path": "examples/1.2.0/pass/xenon-middleware_xenon-adaptors-cloud/CITATION.cff",
+      "type": "blob"
+    },
+    {
+      "path": "examples/1.2.0/pass/xenon-middleware_xenon-adaptors-cloud/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/README.md",
+      "type": "blob"
+    },
+    {
+      "path": "examples/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "examples/conftest.py",
+      "type": "blob"
+    },
+    {
+      "path": "examples/helpers",
+      "type": "tree"
+    },
+    {
+      "path": "examples/helpers/__init__.py",
+      "type": "blob"
+    },
+    {
+      "path": "examples/helpers/load_cff.py",
+      "type": "blob"
+    },
+    {
+      "path": "examples/validate.py",
+      "type": "blob"
+    },
+    {
+      "path": "examples/validator.py",
+      "type": "blob"
+    },
+    {
+      "path": "pytest.ini",
+      "type": "blob"
+    },
+    {
+      "path": "requirements.txt",
+      "type": "blob"
+    },
+    {
+      "path": "schema-guide.md",
+      "type": "blob"
+    },
+    {
+      "path": "schema.json",
+      "type": "blob"
+    },
+    {
+      "path": "tests",
+      "type": "tree"
+    },
+    {
+      "path": "tests/validate_schema_guide.py",
+      "type": "blob"
+    },
+    {
+      "path": "tool-catalogue.md",
+      "type": "blob"
+    }
+  ]
+}
