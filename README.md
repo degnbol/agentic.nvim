@@ -4,8 +4,6 @@ An AI chat interface in neovim for the [pi](https://pi.dev) coding agent.
 
 ## Features
 
-See `:help agentic-vs-tui` for a comparison to e.g. Claude TUI.
-
 ### Session & workflow
 
 - Any number of sessions, each chat in any window of any tabpage
