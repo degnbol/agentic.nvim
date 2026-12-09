@@ -310,6 +310,12 @@ describe("agentic.ui.PermissionFloat", function()
                 )
                 saved_open_keys = vim.deepcopy(Config.keymaps.permission_open)
                 saved_float_cfg = vim.deepcopy(Config.permission_float)
+                Config.keymaps.permission_open = {
+                    edit = "<localLeader>e",
+                    split = "<localLeader>s",
+                    vsplit = "<localLeader>v",
+                    tab = "<localLeader>t",
+                }
             end)
 
             after_each(function()

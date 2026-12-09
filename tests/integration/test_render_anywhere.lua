@@ -210,21 +210,22 @@ _G.float = _G.s.permission_manager.permission_float
             function()
                 assert.equal("tab", child.lua_get("_G.float:get_host()"))
                 assert.equal(1, child.lua_get("_G.bells"))
-                assert.same(
-                    {},
-                    child.lua_get([[vim.fn.maparg("\\y", "n", false, true)]])
-                )
-                child.lua([[
+                local allow = child.configured_key("permission", "allow_once")
+                assert.same({}, child.fn.maparg(allow, "n", false, true))
+                child.lua(
+                    [[
 _G.reached_below = false
-vim.keymap.set("n", "\\y", function() _G.reached_below = true end, { buf = 0 })
-]])
+vim.keymap.set("n", ..., function() _G.reached_below = true end, { buf = 0 })
+]],
+                    { allow }
+                )
 
                 child.type_keys("<C-w>w")
                 assert.equal(
                     child.lua_get("_G.float:get_bufnr()"),
                     child.api.nvim_get_current_buf()
                 )
-                child.type_keys("\\y")
+                child.type_keys(allow)
                 child.flush()
 
                 assert.equal("allow-once", child.lua_get("_G.answer"))
@@ -238,7 +239,7 @@ vim.keymap.set("n", "\\y", function() _G.reached_below = true end, { buf = 0 })
 
         it("an open key in the float opens in the previous window", function()
             child.type_keys("<C-w>w")
-            child.type_keys("\\e")
+            child.type_keys(child.configured_key("permission_open", "edit"))
             child.flush()
 
             assert.equal(
@@ -295,7 +296,7 @@ _G.s.widget:show_in(_G.home)
                 )
             )
             child.api.nvim_set_current_win(home)
-            child.type_keys("\\y")
+            child.type_keys(child.configured_key("permission", "allow_once"))
             child.flush()
             assert.equal("allow-once", child.lua_get("_G.answer"))
         end

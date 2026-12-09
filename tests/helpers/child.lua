@@ -8,6 +8,7 @@ local MiniTest = require("mini.test")
 --- @field flush fun() Flush pending scheduled callbacks in child neovim and wait a bit to ensure they are processed
 --- @field new_session fun() Start another session with nothing added to its context, show its chat, then `flush`
 --- @field open_session fun(session_id: string) Open the chat with `:Agentic`, answer the setup of its new pi process with `session_id`, then `flush`
+--- @field configured_key fun(group: string, name: string): string The first key of `Config.keymaps[group][name]` in the child, as `keytrans` writes it (`<localLeader>` resolved), for `type_keys` and `maparg`
 
 --- @class tests.helpers.ChildModule
 local M = {}
@@ -62,6 +63,20 @@ function M.new()
             { session_id }
         )
         child.flush()
+    end
+
+    function child.configured_key(group, name)
+        return child.lua(
+            [[
+local group, name = ...
+local lhs = require("agentic.config").keymaps[group][name]
+while type(lhs) == "table" do
+    lhs = lhs[1]
+end
+return vim.fn.keytrans(vim.keycode(lhs))
+]],
+            { group, name }
+        )
     end
 
     return child

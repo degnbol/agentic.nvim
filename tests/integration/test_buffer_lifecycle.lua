@@ -326,7 +326,7 @@ vim.deep_equal(_G.other.widget.buf_nrs, _G.other_bufs)
 
             assert.is_true(child.lua_get("pcall(_G.s.render_info, _G.s)"))
             child.lua([[vim.api.nvim_set_current_win(_G.s.widget:home_win())]])
-            child.type_keys("\\i")
+            child.type_keys(child.configured_key("widget", "toggle_info"))
 
             local info = child.lua_get("_G.s.widget.buf_nrs.info")
             assert.is_not.equal(child.lua_get("_G.wiped"), info)
