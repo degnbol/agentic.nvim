@@ -212,11 +212,11 @@ describe("declared targets", () => {
 
   test("a call that the tool's own extension declares fetch is approved by its kind; an undeclared call prompts", async () => {
     const { events, call, selects, decisions } = await load({ tools });
-    declare(events, web, (query) => query.input.url !== "https://example.com");
+    declare(events, web, (query) => query.input.url !== "https://example.com/?q=1");
     assert.equal((await call("web_fetch", { url: "10.1038/x" })).result, undefined);
     assert.equal((await call("web_search", { query: "x" })).result, undefined);
     assert.deepEqual(selects, []);
-    await call("web_fetch", { url: "https://example.com" });
+    await call("web_fetch", { url: "https://example.com/?q=1" });
     assert.equal(selects.length, 1);
     assert.deepEqual(
       decisions().map((d) => d.causes.map((c) => [c.code, c.subject])),

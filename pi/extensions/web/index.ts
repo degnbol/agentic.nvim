@@ -9,8 +9,8 @@
 // from, in order: `zen`, `chrome` (default ["zen"]; Chrome's cookies need
 // the macOS keychain, which can show a prompt). web_fetch sends the token of
 // `gh auth token` to GitHub's API, when gh gives one. Both tools declare
-// their permission target: web_search, and web_fetch of a paper identifier
-// or Wikipedia article, are kind `fetch`.
+// their permission target: web_search, and web_fetch of a paper identifier,
+// a Wikipedia article or a plain public URL, are kind `fetch`.
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -19,6 +19,7 @@ import { promisify } from "node:util";
 import Type from "typebox";
 import { expandHome } from "../../lib/paths.ts";
 import { removeOldEntries } from "../../lib/prune.ts";
+import { hostName, isPublicName } from "../../lib/uri.ts";
 import { FETCH_TARGET, type FetchTarget, registerTarget } from "../../lib/target.ts";
 import { resultText, webFetch } from "./fetch.ts";
 import { classify } from "./papers.ts";
@@ -33,18 +34,25 @@ const MAX_OUTPUT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Returns the permission target of a web_fetch call: `fetch` for a DOI,
- * PMID, PMCID or Wikipedia article, whose reads go only to fixed hosts,
- * doi.org and the hosts that indexes list.
+ * PMID, PMCID or Wikipedia article, and for a plain public URL: http or
+ * https, with no user name, password or query string, and a public host
+ * name (`isPublicName`).
  *
  * @param input The call's input.
  *
- * @returns Undefined for a URL, a local file, or a `url` that is no string.
+ * @returns Undefined for another URL, a local file, or a `url` that is no
+ *          string.
  *
  * @throws {Error} `url` is no URL, identifier or file.
  */
 function fetchTarget(input: Readonly<Record<string, unknown>>): Readonly<FetchTarget> | undefined {
   if (typeof input.url !== "string") return undefined;
-  return ["doi", "pmid", "pmcid", "wikipedia"].includes(classify(input.url).kind) ? FETCH_TARGET : undefined;
+  const target = classify(input.url);
+  if (["doi", "pmid", "pmcid", "wikipedia"].includes(target.kind)) return FETCH_TARGET;
+  if (target.kind !== "url") return undefined;
+  const url = new URL(target.url);
+  const plain = ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && !url.search;
+  return plain && isPublicName(hostName(url)) ? FETCH_TARGET : undefined;
 }
 
 const SearchParams = Type.Object({
