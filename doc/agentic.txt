@@ -664,7 +664,7 @@ window. `false` disables it. As with `fork` and |CTRL-W_gf|:
     Key                       Opens the buffer in ~
     `<localLeader>p`            The current window (*)
     `<C-w><localLeader>p`       A split
-    `<C-w>g<localLeader>p`      A new last tabpage
+    `<C-w>g<localLeader>p`      A new tabpage after the current one
 
 (*) From an input or a widget panel other than the chat: the chat's window.
 From the float: the previous window.

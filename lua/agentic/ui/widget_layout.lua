@@ -331,7 +331,7 @@ function WidgetLayout.open_input_below(input_buf)
 end
 
 --- Open a buffer as the commands of the same name would, and focus its
---- window. "tab" opens a new last tabpage.
+--- window. "tab" opens a new tabpage after the current one, as |CTRL-W_gf|.
 --- @param bufnr integer
 --- @param how agentic.OpenHow
 --- @param edit_win integer|nil The window "edit" replaces; nil falls back to "split"
@@ -345,7 +345,7 @@ function WidgetLayout.open_buf(bufnr, how, edit_win)
     vim.cmd.sbuffer({
         args = { bufnr },
         mods = {
-            tab = how == "tab" and #vim.api.nvim_list_tabpages() or nil,
+            tab = how == "tab" and vim.api.nvim_tabpage_get_number(0) or nil,
         },
     })
     return vim.api.nvim_get_current_win()
