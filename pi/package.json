@@ -31,6 +31,7 @@
     "isomorphic-git": "1.44.19",
     "linkedom": "0.18.15",
     "mammoth": "1.13.0",
+    "mathml-to-latex": "1.8.0",
     "mdast-util-from-markdown": "2.1.0",
     "mdast-util-frontmatter": "2.0.1",
     "mdast-util-to-string": "4.0.0",

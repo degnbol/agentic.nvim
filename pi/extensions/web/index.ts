@@ -156,7 +156,7 @@ export default async function (pi: ExtensionAPI) {
       "For a paper, the result lists its connections: its supplementary files (Zotero attachments, PMC, figshare, links on the web page), and the code, data, models and database entries that its text mentions or DataCite and Crossref relate to it, with the section or PDF page of the first mention; fetch each one with web_fetch. " +
       "Each connection lists its evidence of being the paper's own, without a verdict: a mention under an availability heading, a registry relation, or a citation of the paper in its CITATION.cff or Hugging Face tags. " +
       "For a paper, the result can also name the same copy in its other format (PDF, or HTML or PMC XML) when that format holds the full text. The PDF replaces a page that holds only the abstract. " +
-      "HTML and PMC XML markdown keep links and reading order, and PMC XML gives equations as TeX when the XML has it. " +
+      "HTML and PMC XML markdown keep links and reading order, and give equations as LaTeX in inline code when the page or XML stores TeX or MathML. " +
       "A GitHub, GitLab or Codeberg repository or directory URL gives its metadata, licence, file tree, README and CITATION.cff, read through the host's API. A file URL in it gives the raw file. " +
       "PDF markdown has a line `<!-- page N -->` before each page, tables, headings, and links to an image file of each figure and display equation, in a directory the result names; read an image file to see an equation. " +
       "Inline math in PDF text, and the text read from an image, can have wrong symbols. Wikipedia URLs work.",
