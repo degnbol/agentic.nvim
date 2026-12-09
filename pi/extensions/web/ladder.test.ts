@@ -31,6 +31,13 @@ describe("blockReason", () => {
       [200, "text/html", '<html><body><h2>Complete the check below</h2><div class="cf-turnstile" data-sitekey="0x4A"></div></body></html>', "bot challenge"],
       [200, "text/html", `${article}<script src="/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1"></script>`, "bot challenge (Cloudflare JS challenge)"],
       [200, "text/html", article.replace("<article>", "<article><p>Incapsula incident ID: 123</p>"), "bot challenge (Imperva/Incapsula incident)"],
+      // The page of PubMed in December 2026: a hidden cookie message and a proof-of-work script.
+      [
+        200,
+        "text/html",
+        '<html><head><title>pubmed.ncbi.nlm.nih.gov</title></head><body><div id="cookie-required" hidden><h1>Cookies must be enabled</h1></div><script>const challengeId = "x"; const bits = 12; const name = `__identity_pow_cookie_check_${suffix}`;</script></body></html>',
+        "bot challenge (proof-of-work challenge)",
+      ],
       [200, "text/html", "<html><body><noscript>You need to enable JavaScript to run this app.</noscript><div id=root></div></body></html>", "page needs JavaScript"],
       [200, "text/html", '<html><body><div id="root"></div><script src="/app.js"></script></body></html>', "page needs JavaScript"],
       [200, "text/html", "<html><body><p>A short page.</p><script src=/s.js></script></body></html>", undefined],

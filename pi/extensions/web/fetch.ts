@@ -1,7 +1,8 @@
 // web_fetch: reads a URL, paper identifier or local file, saves the fetched
 // file and its markdown version. A paper in the user's Zotero library is read
 // from its file there, with its annotations. Another paper identifier goes to
-// a legal open-access copy first. A GitHub, GitLab or Codeberg repository URL
+// a legal open-access copy first; a PubMed record without PMC copy or DOI is
+// read from E-utilities as its abstract. A GitHub, GitLab or Codeberg repository URL
 // is read through the host's API: its metadata, licence, file tree, README and
 // CITATION.cff, or the file of a file URL. Another URL goes through the
 // access ladder, then to an open-access copy when the page is of a paywalled
@@ -16,7 +17,7 @@ import { mkdir, readFile, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { decodeText, type FileKind, saveExtension } from "../documents/files.ts";
-import { type ImageFile, jatsToMarkdown } from "../documents/markdown.ts";
+import { type ImageFile, jatsToMarkdown, pubmedToMarkdown } from "../documents/markdown.ts";
 import { fileToMarkdown } from "../documents/convert.ts";
 import { landmark, linesOutsideCode } from "../../lib/markdown-lines.ts";
 import { makePrivateDir } from "../../lib/private-dir.ts";
@@ -26,7 +27,7 @@ import { HttpError } from "./http.ts";
 import { type Connection, type Evidence, listConnections, parseConnection } from "./connections.ts";
 import { BlockedError, climb } from "./ladder.ts";
 import type { Login } from "./logins.ts";
-import { arxivHtml, classify, convertIds, type Copy, copyLabel, doiUrl, isDoi, isSupplementUrl, openCopies, type PaperIds, pageCopy, pageDoi, pdfLink, pmcXml, rankCopies, urlDoi } from "./papers.ts";
+import { arxivHtml, classify, convertIds, type Copy, copyLabel, doiUrl, isDoi, isSupplementUrl, openCopies, type PaperIds, pageCopy, pageDoi, pdfLink, pmcXml, pubmedXml, rankCopies, urlDoi } from "./papers.ts";
 import { NoRepositoryError, NotFoundError, parseRepositoryUrl, type RepositoryRead, type RepositoryUrl, readRepository } from "./repositories.ts";
 import { bucketPdf, listSupplements, type Supplement, supplementName } from "./supplements.ts";
 import { annotationsMarkdown, findItem, type LibraryFile, type LibraryItem } from "./zotero.ts";
@@ -189,6 +190,25 @@ function pmcDoc(pmcid: string, xml: string): { doc: Doc; manuscript: boolean; ha
   const copy = `${manuscript ? "author manuscript" : "published version"} in PMC`;
   const original: Original = { kind: "text", contentType: "application/xml", body: new TextEncoder().encode(xml), name: `${pmcid}.xml` };
   return { doc: { title, markdown, url, step: JATS_STEP, copy, notes: [], original, paper: { pmcid } }, manuscript, hasBody };
+}
+
+/**
+ * Returns a PubMed record as a document read from its PubMed XML, with the
+ * URL of its PubMed page.
+ *
+ * @param pmid The PMID.
+ * @param xml The PubMed XML of the record.
+ *
+ * @returns The document; its `paper` holds the PMID, and the PMCID and DOI
+ *          of the record when it has them.
+ *
+ * @throws {Error} The XML holds no record.
+ */
+function pubmedDoc(pmid: string, xml: string): Doc {
+  const { title, markdown, ids } = pubmedToMarkdown(xml);
+  const original: Original = { kind: "text", contentType: "application/xml", body: new TextEncoder().encode(xml), name: `${pmid}.xml` };
+  const url = `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`;
+  return { title, markdown, url, step: "E-utilities (PubMed XML)", copy: "PubMed record (abstract only)", notes: [], original, paper: { ...ids, pmid } };
 }
 
 /** Reads a PMC article from E-utilities, or its PMC page when E-utilities has no full text. */
@@ -714,8 +734,15 @@ async function readTarget(input: string, options: ReadOptions): Promise<Doc> {
       });
       if (ids.pmcid) return withNotes(await readPmcArticle(ids.pmcid, ids.doi, options), notes);
       if (ids.doi) return withNotes(await readDoi(ids.doi, options), notes);
-      const doc = await readUrl(`https://pubmed.ncbi.nlm.nih.gov/${target.pmid}/`, options);
-      return withNotes({ ...doc, copy: "PubMed record (abstract only)" }, notes);
+      const record = pubmedDoc(target.pmid, await pubmedXml(target.pmid, email, signal));
+      const { pmcid, doi } = record.paper!;
+      if (pmcid) return withNotes(await readPmcArticle(pmcid, doi, options), notes);
+      if (!doi) return withNotes(record, notes);
+      const doc = await readDoi(doi, options).catch((error: unknown) => {
+        signal?.throwIfAborted();
+        return withNotes(record, [`Reading DOI ${doi} failed, so the document is the PubMed record: ${message(error)}`]);
+      });
+      return withNotes(doc, notes);
     }
     case "wikipedia": {
       const doc = await readUrl(`https://${target.lang}.wikipedia.org/api/rest_v1/page/html/${encodeURIComponent(target.title)}`, options);

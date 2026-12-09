@@ -672,3 +672,50 @@ describe("webFetch: the connections of a paper", () => {
     );
   });
 });
+
+describe("webFetch: a PMID outside PMC", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-web-pubmed-"));
+  const realFetch = globalThis.fetch;
+  const record = (doi?: string) =>
+    `<?xml version="1.0" ?><PubmedArticleSet><PubmedArticle><MedlineCitation><PMID>777</PMID><Article><Journal><Title>J</Title></Journal><ArticleTitle>A record.</ArticleTitle><Abstract><AbstractText>The abstract.</AbstractText></Abstract></Article></MedlineCitation><PubmedData><ArticleIdList><ArticleId IdType="pubmed">777</ArticleId>${doi ? `<ArticleId IdType="doi">${doi}</ArticleId>` : ""}</ArticleIdList></PubmedData></PubmedArticle></PubmedArticleSet>`;
+  let requests: string[];
+
+  /** Replaces `fetch`: the ID converter knows no PMC article; E-utilities gives `xml` for PubMed; other URLs give HTTP 404. */
+  const serve = (xml: string) => {
+    requests = [];
+    globalThis.fetch = async (input: string | URL | Request) => {
+      const url = String(input);
+      requests.push(url);
+      const response = url.includes("/idconv/")
+        ? new Response(JSON.stringify({ records: [{}] }))
+        : url.startsWith("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&")
+          ? new Response(xml)
+          : new Response("Not found", { status: 404 });
+      return Object.defineProperty(response, "url", { value: url });
+    };
+  };
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+  after(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("a record without DOI is read from E-utilities, not the PubMed page", async () => {
+    serve(record());
+    const result = await webFetch("https://pubmed.ncbi.nlm.nih.gov/777/", { dir, convertMs: 60_000 });
+    assert.equal(result.doc.step, "E-utilities (PubMed XML)");
+    assert.equal(result.doc.copy, "PubMed record (abstract only)");
+    assert.equal(result.doc.url, "https://pubmed.ncbi.nlm.nih.gov/777/");
+    assert.match(result.text!.content, /\n## Abstract\n\nThe abstract\.\n$/);
+    assert.ok(!requests.some((url) => url.startsWith("https://pubmed.ncbi.nlm.nih.gov/")));
+  });
+
+  test("a record with a DOI is read by its DOI; when that fails, the record is the document, with a note", async () => {
+    serve(record("10.1234/rec"));
+    const result = await webFetch("PMID: 777", { dir, convertMs: 60_000 });
+    assert.ok(requests.includes("https://doi.org/10.1234/rec"));
+    assert.equal(result.doc.step, "E-utilities (PubMed XML)");
+    assert.equal(result.doc.paper?.doi, "10.1234/rec");
+    assert.match(result.doc.notes.join("\n"), /^Reading DOI 10\.1234\/rec failed, so the document is the PubMed record: HTTP 404 /m);
+  });
+});

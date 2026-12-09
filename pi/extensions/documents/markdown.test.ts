@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, describe, test } from "node:test";
-import { mainContentToMarkdown, jatsToMarkdown, pdfToMarkdown, pdfToText } from "./markdown.ts";
+import { jatsToMarkdown, mainContentToMarkdown, pdfToMarkdown, pdfToText, pubmedToMarkdown } from "./markdown.ts";
 
 /** Returns a PDF with one page of text for each item of `pages`, without a cross-reference table (poppler rebuilds it). */
 function minimalPdf(pages: string[]): Uint8Array {
@@ -157,5 +157,45 @@ describe("jatsToMarkdown", () => {
     const bare = jatsToMarkdown('<article><front><article-meta><article-id pub-id-type="pmcid">PMC1</article-id><title-group><article-title>T</article-title></title-group></article-meta></front></article>');
     assert.equal(bare.manuscript, false);
     assert.equal(bare.hasBody, false);
+  });
+});
+
+describe("pubmedToMarkdown", () => {
+  const record = (abstract: string) =>
+    `<?xml version="1.0" ?><PubmedArticleSet><PubmedArticle><MedlineCitation><PMID Version="1">32109013</PMID><Article><Journal><JournalIssue><PubDate><Year>2020</Year><Month>Apr</Month></PubDate></JournalIssue><Title>The New England journal of medicine</Title></Journal>
+      <ArticleTitle>Clinical <i>Characteristics</i> of Coronavirus Disease 2019 in China.</ArticleTitle>${abstract}
+      <AuthorList><Author><LastName>Guan</LastName><ForeName>Wei-Jie</ForeName></Author><Author><CollectiveName>China Medical Treatment Expert Group</CollectiveName></Author></AuthorList></Article></MedlineCitation>
+      <PubmedData><ArticleIdList><ArticleId IdType="pubmed">32109013</ArticleId><ArticleId IdType="pmc">PMC7092819</ArticleId><ArticleId IdType="doi">10.1056/NEJMoa2002032</ArticleId></ArticleIdList>
+      <ReferenceList><Reference><Citation>Huang C. Clinical features.</Citation><ArticleIdList><ArticleId IdType="doi">10.1016/other</ArticleId><ArticleId IdType="pmc">PMC1</ArticleId></ArticleIdList></Reference></ReferenceList></PubmedData></PubmedArticle></PubmedArticleSet>`;
+  const structured = `<Abstract><AbstractText Label="BACKGROUND" NlmCategory="BACKGROUND">Data were needed.</AbstractText><AbstractText Label="METHODS">We extracted <sup>1</sup> data.</AbstractText><CopyrightInformation>Copyright © 2020.</CopyrightInformation></Abstract>`;
+
+  test("title, authors, journal, identifiers and a structured abstract", () => {
+    const result = pubmedToMarkdown(record(structured));
+    assert.equal(result.title, "Clinical Characteristics of Coronavirus Disease 2019 in China.");
+    assert.deepEqual(result.ids, { pmid: "32109013", pmcid: "PMC7092819", doi: "10.1056/NEJMoa2002032" });
+    assert.equal(
+      result.markdown,
+      [
+        "# Clinical _Characteristics_ of Coronavirus Disease 2019 in China.",
+        "",
+        "Wei-Jie Guan, China Medical Treatment Expert Group",
+        "",
+        "The New England journal of medicine, 2020. PMID 32109013, PMCID PMC7092819, DOI 10.1056/NEJMoa2002032",
+        "",
+        "## Abstract",
+        "",
+        "**Background.** Data were needed.",
+        "",
+        "**Methods.** We extracted 1 data.",
+      ].join("\n"),
+    );
+  });
+
+  test("a record without abstract says so", () => {
+    assert.match(pubmedToMarkdown(record("")).markdown, /\n\nPubMed has no abstract of this article\.$/);
+  });
+
+  test("no record", () => {
+    assert.throws(() => pubmedToMarkdown('<?xml version="1.0" ?><PubmedArticleSet></PubmedArticleSet>'), /^Error: PubMed has no record$/);
   });
 });
