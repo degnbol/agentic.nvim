@@ -127,6 +127,17 @@ describe("climb: the logged-in step", { timeout: 300_000 }, () => {
     assert.ok(!cookies.some((cookie) => cookie?.includes("good")));
   });
 
+  test("a limit on the steps stops the ladder there, without logged-in attempts", async () => {
+    cookies.length = 0;
+    reads.length = 0;
+    const target = await url();
+    const error = await climb(target, { steps: 1, login: { sites: ["127.0.0.1"], sources: [source("zen", token("good"))] } }).catch((e: unknown) => e);
+    assert.ok(error instanceof BlockedError);
+    assert.equal(error.message, `The ladder steps up to plain fetch were blocked for ${target} (plain fetch: HTTP 403).`);
+    assert.equal(cookies.length, 1);
+    assert.deepEqual(reads, []);
+  });
+
   test("the cookies are used after every anonymous step, source by source", async () => {
     cookies.length = 0;
     reads.length = 0;

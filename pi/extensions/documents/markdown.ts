@@ -32,7 +32,8 @@ const squash = (text: string | null | undefined) => (text ?? "").replace(/\s+/g,
  * `<main>` or `role="main"` element is read as that element only, because
  * it holds the dominant content (HTML Standard, the main element); this
  * also keeps Readability from picking a banner outside it. Relative links
- * and image sources become absolute.
+ * and image sources become absolute. An image with a `data:` URL, as in a
+ * saved page, becomes its alt text, else `[image]`.
  *
  * @param html The page.
  * @param url The URL of the page, the base of relative URLs unless the page
@@ -44,6 +45,8 @@ const squash = (text: string | null | undefined) => (text ?? "").replace(/\s+/g,
 export function mainContentToMarkdown(html: string, url: string): { title: string; markdown: string } {
   const { document } = parseHTML(html);
   const base = new URL(document.querySelector("base[href]")?.getAttribute("href") ?? "", url).href;
+  for (const image of document.querySelectorAll("img[src]"))
+    if (/^\s*data:/i.test(image.getAttribute("src")!)) image.replaceWith(document.createTextNode(image.getAttribute("alt")?.trim() || "[image]"));
   for (const [selector, attribute] of [["a[href]", "href"], ["img[src]", "src"]] as const)
     for (const element of document.querySelectorAll(selector)) {
       try {

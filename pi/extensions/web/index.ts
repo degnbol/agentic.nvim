@@ -138,6 +138,8 @@ export default async function (pi: ExtensionAPI) {
       "For another paper (DOI, PMID, PMCID or a paywalled publisher URL) it reads a legal open-access copy: PMC first (XML with PMID and DOI), else one found by Unpaywall or OpenAlex. " +
       "The result states which copy was read (published version, accepted manuscript or preprint). " +
       "For a paper, the result lists its supplementary files (Zotero attachments, PMC, figshare, links on the web page) and the code repositories its text mentions, with the section or PDF page of the first mention; fetch each one with web_fetch. " +
+      "For a paper, the result can also name the same copy in its other format (PDF, or HTML or PMC XML) when that format holds the full text. The PDF replaces a page that holds only the abstract. " +
+      "HTML and PMC XML markdown keep links and reading order, and PMC XML gives equations as TeX when the XML has it. " +
       "A GitHub, GitLab or Codeberg repository or directory URL gives its metadata, licence, file tree, README and CITATION.cff, read through the host's API. A file URL in it gives the raw file. " +
       "PDF markdown has a line `<!-- page N -->` before each page, tables, headings, and links to an image file of each figure and display equation, in a directory the result names; read an image file to see an equation. " +
       "Inline math in PDF text, and the text read from an image, can have wrong symbols. Wikipedia URLs work.",

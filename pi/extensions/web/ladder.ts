@@ -303,15 +303,19 @@ const STEPS: [string, (request: Requested, signal?: AbortSignal) => Promise<Fetc
  * @param options.signal Aborts the fetch.
  * @param options.login The login sites and cookie sources. Undefined for no
  *                      logged-in attempts.
+ * @param options.steps The number of anonymous steps tried, from the first.
+ *                      Fewer than all skips the logged-in attempts.
+ *                      Undefined for all.
  *
  * @returns The response and the step that got it, with its Content-Type and
  *          file name. The status can be an error such as 404.
  *
- * @throws {BlockedError} Every step was blocked or failed. The message lists why.
+ * @throws {BlockedError} Every step tried was blocked or failed. The message lists why.
  * @throws The abort reason of `signal`, when it aborts.
  */
-export async function climb(url: string, options: { title?: string; signal?: AbortSignal; login?: Login }): Promise<Page> {
+export async function climb(url: string, options: { title?: string; signal?: AbortSignal; login?: Login; steps?: number }): Promise<Page> {
   const { title, signal, login } = options;
+  const steps = STEPS.slice(0, options.steps);
   const request = { url, title };
   const failures: string[] = [];
   let blockedUrl: string | undefined;
@@ -332,10 +336,11 @@ export async function climb(url: string, options: { title?: string; signal?: Abo
       failures.push(`${step}: ${errorLine(error)}`);
     }
   };
-  for (const [step, get] of STEPS) {
+  for (const [step, get] of steps) {
     const page = await attempt(step, () => get(request, signal));
     if (page) return page;
   }
+  if (steps.length < STEPS.length) throw new BlockedError(`The ladder steps up to ${steps.at(-1)?.[0]} were blocked for ${url} (${failures.join("; ")}).`);
   const hosts = new Set<string>();
   for (const u of [url, blockedUrl]) if (u && login && loginSite(u, login.sites)) hosts.add(new URL(u).hostname);
   for (const host of hosts) {
