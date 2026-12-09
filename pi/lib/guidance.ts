@@ -16,6 +16,9 @@ export interface Guidance {
   inject: boolean;
 }
 
+/** The last paragraph of a block reason of `requireGuidance`: what the agent does next. */
+export const NEXT_STEP = "Change the edit where it does not comply with this guidance, then send the edit again.";
+
 /** Returns the claim key of a guidance file. */
 function claimKey(file: string): string {
   return `inject:${file}`;
@@ -53,7 +56,7 @@ export function guidanceClaimed(ctx: ExtensionContext, claimType: string, file: 
  * Returns the block reason of an edit that needs the guidance files `items`,
  * and claims the injected files for the edit call. A file that the active
  * context read passes. Else, a file:
- * - without `inject` gets the pointer `<header> Read it before this edit.`
+ * - without `inject` gets a pointer: `<header>` and to read the file.
  * - with `inject` and no claim gets `<header>`, then its text, and a claim.
  * - with `inject` and a claim by a call of the same assistant message gets a
  *   pointer to the block of that call.
@@ -69,7 +72,8 @@ export function guidanceClaimed(ctx: ExtensionContext, claimType: string, file: 
  * @param opts The expansion options of the texts, and the custom entry type
  *             of the claims.
  *
- * @returns `reason`: the texts, then the pointers, in item order, or
+ * @returns `reason`: the texts, then the pointers, in item order, then
+ *          `NEXT_STEP`, or
  *          undefined when every file passes. `blocked`: the files that do
  *          not pass.
  * @throws {Error} When a text fails to build.
@@ -88,15 +92,16 @@ export async function requireGuidance(
   const pointers: string[] = [];
   for (const g of items.filter((g) => !read.has(g.file))) {
     const claimer = g.inject ? claimOf(ctx, claimType, claimKey(g.file)) : undefined;
-    if (!g.inject) pointers.push(`${g.header} Read it before this edit.`);
+    if (!g.inject) pointers.push(`${g.header} Read it.`);
     else if (claimer === undefined) injected.push(g);
     else if (sameMessage(ctx, claimer, toolCallId))
-      pointers.push(`Blocked until the guidance in the block of a sibling call is read: \`${g.file}\`.`);
+      pointers.push(`The guidance of \`${g.file}\` is in the block of a sibling call.`);
     else continue;
     blocked.push(g.file);
   }
   const texts = await Promise.all(injected.map(async (g) => `${g.header}\n${await guidanceText(g.file, expandOpts)}`));
   for (const g of injected) claim(pi, claimType, claimKey(g.file), toolCallId);
-  const reason = [...texts, pointers.join("\n")].filter(Boolean).join("\n\n");
-  return reason ? { reason, blocked } : { blocked };
+  if (blocked.length === 0) return { blocked };
+  const reason = [...texts, pointers.join("\n"), NEXT_STEP].filter(Boolean).join("\n\n");
+  return { reason, blocked };
 }

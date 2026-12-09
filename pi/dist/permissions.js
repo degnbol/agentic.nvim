@@ -17328,17 +17328,25 @@ function withoutPrompt(verdict) {
 
 // ../pi/permissions/gate.ts
 var GATE_CHANNEL = "gate:check";
+function blockedReason(toolName, reason) {
+  const line = `Not run: this ${toolName} call was blocked, so it changed nothing.`;
+  return reason ? `${line}
+${reason}` : line;
+}
+async function settled(gate) {
+  try {
+    return await gate();
+  } catch (error) {
+    return { block: true, reason: error instanceof Error ? error.message : String(error) };
+  }
+}
 async function gateBlock(events, event, ctx) {
   const check = { event, ctx, gates: [] };
   events.emit(GATE_CHANNEL, check);
   const blocks = [];
   for (const gate of check.gates) {
-    try {
-      const result = await gate();
-      if (result?.block) blocks.push(result);
-    } catch (error) {
-      blocks.push({ block: true, reason: error instanceof Error ? error.message : String(error) });
-    }
+    const result = await settled(gate);
+    if (result?.block) blocks.push(result);
   }
   if (blocks.length === 0) return void 0;
   const reason = blocks.map((b) => b.reason).filter(Boolean).join("\n\n");
@@ -21714,7 +21722,7 @@ function index_default(pi) {
     const block = await gateBlock(pi.events, event, ctx);
     if (block) {
       record(false, [cause("gate", { ...block.reason ? { detail: block.reason } : {} })]);
-      return block;
+      return { ...block, reason: blockedReason(event.toolName, block.reason) };
     }
     let decision;
     let verdict;
@@ -21760,7 +21768,7 @@ function index_default(pi) {
       if (decision && (answer === LABELS.allow_always || answer === LABELS.reject_always)) state.remember(decision, allow);
     }
     record(allow, causes, decision);
-    if (!allow) return { block: true, reason: rejectReason(causes) };
+    if (!allow) return { block: true, reason: blockedReason(event.toolName, rejectReason(causes)) };
     if (event.toolName === "edit") state.recordPendingEdit(id, pendingEditRecords(input, ctx.cwd));
     approved.set(id, { toolName: event.toolName, copy: structuredClone(approvedInput(event.toolName, input)), live: input });
     return void 0;

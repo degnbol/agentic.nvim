@@ -3,6 +3,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
+import type { ToolCallEvent } from "@earendil-works/pi-coding-agent";
+import { NEXT_STEP } from "../../lib/guidance.ts";
+import { gateBlock } from "../../permissions/gate.ts";
 import { stubPi } from "../../test/stub-pi.ts";
 import docHints from "./index.ts";
 
@@ -32,6 +35,8 @@ function load(settings: object = {}) {
 }
 
 const edit = (id: string, path: string) => ({ toolName: "edit", toolCallId: id, input: { path, edits: [] } });
+/** Returns the block of the gates on a tool call, before the not-run line of the `tool_call` handler. */
+const gate = (stub: ReturnType<typeof load>, event: object) => gateBlock(stub.pi.events, event as ToolCallEvent, stub.ctx) as Promise<Block | undefined>;
 
 describe("inject without require", () => {
   test("the hint holds the doc text and its inclusions", async () => {
@@ -52,19 +57,19 @@ describe("inject with require", () => {
   test("the first edit is blocked with the doc text, the retry passes", async () => {
     const stub = load();
     stub.assistantMessage("c1", "c2");
-    const first = (await stub.emit("tool_call", edit("c1", "y.req"))) as Block;
+    const first = (await gate(stub, edit("c1", "y.req"))) as Block;
     assert.equal(first.block, true);
-    assert.match(first.reason, /^Doc: .*req\.md \(matched path "\*\.req"\)\.\nRequired guidance/);
-    const sibling = (await stub.emit("tool_call", edit("c2", "y.req"))) as Block;
-    assert.equal(sibling.reason, `Blocked until the guidance in the block of a sibling call is read: \`${req}\`.`);
+    assert.match(first.reason, /^Doc: .*req\.md \(matched path "\*\.req"\)\.\nRequired guidance\n\nChange the edit [^\n]*$/);
+    const sibling = (await gate(stub, edit("c2", "y.req"))) as Block;
+    assert.equal(sibling.reason, `The guidance of \`${req}\` is in the block of a sibling call.\n\n${NEXT_STEP}`);
     stub.assistantMessage("c3");
-    assert.equal(await stub.emit("tool_call", edit("c3", "y.req")), undefined);
+    assert.equal(await gate(stub, edit("c3", "y.req")), undefined);
   });
   test("injected texts first, then pointers", async () => {
     const stub = load();
     stub.assistantMessage("c1");
-    const { reason } = (await stub.emit("tool_call", edit("c1", "z.both"))) as Block;
-    assert.match(reason, /^Doc: .*req\.md .*\nRequired guidance\n*Doc: .*ptr\.md \(matched path "\*\.both"\)\. Read it before this edit\.$/);
+    const { reason } = (await gate(stub, edit("c1", "z.both"))) as Block;
+    assert.match(reason, /^Doc: .*req\.md .*\nRequired guidance\n\nDoc: .*ptr\.md \(matched path "\*\.both"\)\. Read it\.\n\nChange the edit [^\n]*$/);
   });
   test("a claimed doc counts as hinted", async () => {
     const stub = load();

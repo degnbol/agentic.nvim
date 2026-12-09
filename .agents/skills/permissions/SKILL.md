@@ -28,13 +28,15 @@ nothing: it shows the extension's prompts and records.
 ```
 pi tool_call
   -> gate:check on pi.events (other extensions' gates; all run)
-  -> any block: one block of all, cause "gate"; decide is skipped
+  -> any block: one block of all, cause "gate"; decide is skipped;
+     reason blockedReason(toolName, gate reasons)          gate.ts
   -> permission:target on pi.events                       index.ts declaredTargets
   -> decide(toolName, event.input, state, ctx)            decide.ts
   -> undecided, with a UI: appendEntry("agentic-permission-request")
                            ctx.ui.select(title, LABELS)
   -> appendEntry("agentic-permission")                     one per call
-  -> allow: state.recordPendingEdit; reject: block with rejectReason(causes)
+  -> allow: state.recordPendingEdit;
+     reject: block with blockedReason(toolName, rejectReason(causes))
 pi tool_execution_end
   -> state.endEdit (an edit's lines count once it applied)
   -> its approved input (`approvedInput`: a bash call's command) changed, or
@@ -144,7 +146,7 @@ copy.
 | Neovim reader | Field |
 |---|---|
 | Footer words (`footer_note`) | `causes[].code` |
-| Rejection line (`rejection_line`) | first line of pi's block reason = `rejectReason`'s line for the first cause |
+| Rejection line (`rejection_line`) | first line of pi's block reason = the not-run line of `blockedReason` (`gate.ts`); the block's reasons follow |
 | Execute fold (`tool_call_layout`) | `shell_facts.read_only` |
 | Grep highlights (`GrepHighlights.for_command`) | `shell_facts.leaves` |
 | File activity (`_record_shell_ops`) | `shell_facts.effects` |

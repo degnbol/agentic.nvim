@@ -49,23 +49,27 @@ describe("registerGate", () => {
 
   test("the tool call alone gates", async () => {
     const { call, runs } = load(() => ({ block: true, reason: "no" }));
-    assert.deepEqual(await call("a"), { block: true, reason: "no" });
+    const result = (await call("a")) as ToolCallEventResult | undefined;
+    assert.equal(result?.block, true);
+    assert.match(result?.reason ?? "", /^Not run\b[^\n]*\bbash\b[^\n]*\nno$/);
     assert.equal(runs(), 1);
   });
 
-  test("a block reaches the check", async () => {
+  test("a block reaches the check without the not-run line", async () => {
     const { check } = load(() => ({ block: true, reason: "no" }));
     const gates = check("a");
     assert.equal(gates.length, 1);
     assert.deepEqual(await gates[0](), { block: true, reason: "no" });
   });
 
-  test("a synchronous throw rejects the thunk and does not run again", async () => {
+  test("a synchronous throw rejects the thunk, blocks the tool call with its message, and does not run again", async () => {
     const { check, call, runs } = load(() => {
       throw new Error("broken");
     });
     await assert.rejects(check("a")[0](), /broken/);
-    await assert.rejects(call("a"), /broken/);
+    const result = (await call("a")) as ToolCallEventResult | undefined;
+    assert.equal(result?.block, true);
+    assert.match(result?.reason ?? "", /^Not run\b[^\n]*\nbroken$/);
     assert.equal(runs(), 1);
   });
 
