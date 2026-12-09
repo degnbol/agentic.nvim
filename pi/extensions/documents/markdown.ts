@@ -101,6 +101,7 @@ function jatsNodeHtml(node: Node, level: number): string {
     case "sec":
     case "app":
     case "ack":
+    case "notes":
       return heading() + jatsHtml(element, level + 1);
     case "p":
       return `<p>${children()}</p>`;

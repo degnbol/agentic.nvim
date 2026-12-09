@@ -70,7 +70,7 @@ describe("jatsToMarkdown", () => {
           <fig id="F1"><label>Figure 1</label><caption><p>Fig caption.</p></caption></fig>
           <table-wrap><label>Table 1</label><caption><p>Tab caption.</p></caption><table><thead><tr><th>X</th></tr></thead><tbody><tr><td>9</td></tr></tbody></table></table-wrap>
         </body>
-        <back><ref-list><title>References</title><ref id="R1"><mixed-citation>Jumper J. AlphaFold. Nature. 2021.</mixed-citation></ref></ref-list></back></article></pmc-articleset>`;
+        <back><notes notes-type="data-availability"><title>Code availability</title><p>Code is public.</p></notes><ref-list><title>References</title><ref id="R1"><mixed-citation>Jumper J. AlphaFold. Nature. 2021.</mixed-citation></ref></ref-list></back></article></pmc-articleset>`;
   const result = jatsToMarkdown(xml);
 
   test("identifiers", () => assert.deepEqual(result.ids, { pmcid: "PMC7612213", pmid: "34282049", doi: "10.1126/science.abj8754" }));
@@ -108,6 +108,10 @@ describe("jatsToMarkdown", () => {
         "| X |",
         "| --- |",
         "| 9 |",
+        "",
+        "## Code availability",
+        "",
+        "Code is public.",
         "",
         "## References",
         "",
