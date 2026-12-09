@@ -432,18 +432,22 @@ describe("webFetch: the other format of a paper", () => {
   const dir = mkdtempSync(join(tmpdir(), "pi-web-formats-"));
   const lib = zoteroLibrary();
   const realFetch = globalThis.fetch;
-  const pdf = readFileSync(join(import.meta.dirname, "..", "documents", "fixtures", "paper.pdf"));
+  // paper.pdf, then the body sections "Rate constants" and "Arrhenius equation" with a full text.
+  const pdf = readFileSync(join(import.meta.dirname, "..", "documents", "fixtures", "full-paper.pdf"));
+  // A PDF of a section without full text.
+  const shortPdf = readFileSync(join(import.meta.dirname, "..", "documents", "fixtures", "paper.pdf"));
   // A PDF of one empty page: no text layer, no image.
   const blankPdf = Buffer.from(
     "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
   );
   const filler = "Text of the paper. ".repeat(40);
-  // The body sections "Rate constants" and "Arrhenius equation" occur in the text of paper.pdf.
+  const paragraphs = `<p>${filler}</p>`.repeat(4);
+  // The body sections "Rate constants" and "Arrhenius equation" occur in the text of the PDFs.
   const fullPage = (head = "") =>
-    `<html><head><title>Rate constants of two variants</title>${head}</head><body><article><h1>Rate constants of two variants</h1><h2>Rate constants</h2><p>${filler}</p><h2>Arrhenius equation</h2><p>${filler}</p></article></body></html>`;
+    `<html><head><title>Rate constants of two variants</title>${head}</head><body><article><h1>Rate constants of two variants</h1><h2>Rate constants</h2>${paragraphs}<h2>Arrhenius equation</h2>${paragraphs}</article></body></html>`;
   const abstractPage = (head = "") => `<html><head><title>Rate constants of two variants</title>${head}</head><body><article><h1>Rate constants of two variants</h1><h2>Abstract</h2><p>${filler}</p></article></body></html>`;
   const jats = (manuscript = false, sections = ["Rate constants", "Arrhenius equation"]) =>
-    `<pmc-articleset><article><front><article-meta>${manuscript ? '<article-id pub-id-type="manuscript-id">M1</article-id>' : ""}<title-group><article-title>Rate constants of two variants</article-title></title-group></article-meta></front><body>${sections.map((title) => `<sec><title>${title}</title><p>Text.</p></sec>`).join("")}</body></article></pmc-articleset>`;
+    `<pmc-articleset><article><front><article-meta>${manuscript ? '<article-id pub-id-type="manuscript-id">M1</article-id>' : ""}<title-group><article-title>Rate constants of two variants</article-title></title-group></article-meta></front><body>${sections.map((title) => `<sec><title>${title}</title>${paragraphs}</sec>`).join("")}</body></article></pmc-articleset>`;
   const PAGE = "https://pub.org/a";
   const PDF = "https://pub.org/a.pdf";
   const meta = (pdfUrl = PDF) => `<meta name="citation_doi" content="10.1234/fmt"><meta name="citation_pdf_url" content="${pdfUrl}">`;
@@ -518,10 +522,21 @@ describe("webFetch: the other format of a paper", () => {
     const result = await webFetch("10.1234/abs", libraryOptions);
     assert.equal(result.other, undefined);
     const notes = result.doc.notes.join("\n");
-    assert.match(notes, new RegExp(`^Other format: ${storage(snapshot, "snapshot.html")} \\(Zotero attachment\\) holds no body sections beyond the abstract\\.$`, "m"));
+    assert.match(notes, new RegExp(`^Other format: ${storage(snapshot, "snapshot.html")} \\(Zotero attachment\\) holds no full text \\(prose paragraphs: 1\\)\\.$`, "m"));
     assert.match(notes, /^Other format: PMC XML of DOI 10\.1234\/abs \(PMC\) failed: NCBI knows no PMC article of DOI 10\.1234\/abs\.$/m);
     assert.match(notes, /^Other format: https:\/\/doi\.org\/10\.1234\/abs \(doi\.org page\) failed: HTTP 404 /m);
     assert.ok(result.doc.supplements?.some((supplement) => supplement.target === storage(snapshot, "snapshot.html")));
+  });
+
+  test("a Zotero PDF without full text looks for no other format", async () => {
+    const id = lib.item({ title: "Short paper", DOI: "10.1234/short" });
+    lib.attachment(id, { content: shortPdf });
+    lib.attachment(id, { contentType: "text/html", file: "snapshot.html", content: fullPage() });
+    serve({});
+    const result = await webFetch("10.1234/short", libraryOptions);
+    assert.equal(result.other, undefined);
+    assert.match(result.doc.notes.join("\n"), /^Other format: not looked for, as the main document holds no full text \(prose paragraphs: 0\)\.$/m);
+    assert.doesNotMatch(result.doc.notes.join("\n"), /^Other format: .*\(Zotero attachment\)/m);
   });
 
   test("a Zotero PDF of a paper in PMC gets the PMC XML; an author manuscript is no other format", async () => {
@@ -576,7 +591,15 @@ describe("webFetch: the other format of a paper", () => {
     assert.equal(result.doc.url, PDF);
     assert.equal(result.doc.title, "Rate constants of two variants");
     assert.equal(result.other, undefined);
-    assert.match(result.doc.notes.join("\n"), /^https:\/\/pub\.org\/a holds no body sections beyond the abstract; the main document is its PDF, https:\/\/pub\.org\/a\.pdf \(citation_pdf_url\)\.$/m);
+    assert.match(result.doc.notes.join("\n"), /^https:\/\/pub\.org\/a holds no full text \(prose paragraphs: 1\); the main document is its PDF, https:\/\/pub\.org\/a\.pdf \(citation_pdf_url\)\.$/m);
+  });
+
+  test("an abstract-only page keeps its place when its PDF holds no full text either", async () => {
+    serve({ [PAGE]: html(abstractPage(meta())), [PDF]: pdfResponse(shortPdf) });
+    const result = await webFetch(PAGE, options);
+    assert.equal(result.original.kind, "html");
+    assert.equal(result.other, undefined);
+    assert.match(result.doc.notes.join("\n"), /^Other format: https:\/\/pub\.org\/a\.pdf \(citation_pdf_url\) holds no full text \(prose paragraphs: 0\)\.$/m);
   });
 
   test("a PDF without letters skips the check", async () => {

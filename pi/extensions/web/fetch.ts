@@ -21,7 +21,7 @@ import { fileToMarkdown } from "../documents/convert.ts";
 import { landmark, linesOutsideCode } from "../../lib/markdown-lines.ts";
 import { makePrivateDir } from "../../lib/private-dir.ts";
 import { writeAtomic } from "../../lib/write-atomic.ts";
-import { bodySections, hasLetters, sharedSections } from "./compare.ts";
+import { hasLetters, MIN_PROSE, proseParagraphs, sharedSections } from "./compare.ts";
 import { HttpError } from "./http.ts";
 import { type Connection, type Evidence, listConnections, parseConnection } from "./connections.ts";
 import { BlockedError, climb } from "./ladder.ts";
@@ -130,8 +130,6 @@ interface ReadOptions {
   signal?: AbortSignal;
 }
 
-/** Documents with less markdown than this many characters are taken to hold no full text (a landing page or an abstract). */
-const SHORT_PAGE = 5000;
 const HEAD_LINES = 40;
 const HEAD_CHARS = 4000;
 const OUTLINE_ENTRIES = 40;
@@ -203,20 +201,20 @@ async function readPmc(pmcid: string, options: ReadOptions): Promise<Doc> {
 
 /**
  * Reads the open-access copies, in the order of `rankCopies`, until one holds
- * full text (see SHORT_PAGE). A short or failed publisher landing page is
- * replaced by its PDF. The title of a copy is the expected title of its pages.
+ * full text (MIN_PROSE prose paragraphs). A publisher landing page that holds no
+ * full text, or fails, is replaced by its PDF. The title of a copy is the expected title of its pages.
  *
  * @param copies The copies of one paper.
  * @param index The name of the index that listed the copies.
  * @param options How to read.
  *
- * @returns `doc`, the first full-text document, else the first short one, else
- *          undefined; `notes`, the failed and short copies.
+ * @returns `doc`, the first full-text document, else the first other one, else
+ *          undefined; `notes`, the failed copies and those without full text.
  */
 async function readCopies(copies: Copy[], index: string, options: ReadOptions): Promise<{ doc?: Doc; notes: string[] }> {
   const { signal } = options;
   const notes: string[] = [];
-  let short: Doc | undefined;
+  let withoutFullText: Doc | undefined;
   for (const copy of rankCopies(copies)) {
     try {
       if (copy.pmcid) return { doc: await readPmc(copy.pmcid, options), notes };
@@ -227,7 +225,7 @@ async function readCopies(copies: Copy[], index: string, options: ReadOptions): 
         return undefined;
       });
       const pdf =
-        copy.pdf && (landing?.markdown ?? "").length < SHORT_PAGE
+        copy.pdf && proseParagraphs(landing?.markdown ?? "") < MIN_PROSE
           ? await readUrl(copy.pdf, options, copy.title).catch((error: unknown) => {
               signal?.throwIfAborted();
               notes.push(`PDF ${copy.pdf} failed: ${message(error)}`);
@@ -238,16 +236,17 @@ async function readCopies(copies: Copy[], index: string, options: ReadOptions): 
       const doc = pdf?.markdown === undefined ? landing : pdf;
       if (!doc) continue;
       const read = { ...doc, copy: copyLabel(copy, doc.url, index) };
-      const length = (doc.markdown ?? "").length;
-      if (length >= SHORT_PAGE) return { doc: read, notes };
-      notes.push(`Copy ${doc.url} holds no full text (${length} characters).`);
-      short ??= read;
+      const markdown = doc.markdown ?? "";
+      const prose = proseParagraphs(markdown);
+      if (prose >= MIN_PROSE) return { doc: read, notes };
+      notes.push(`Copy ${doc.url} ${hasLetters(markdown) ? noFullText(prose) : "has no text"}.`);
+      withoutFullText ??= read;
     } catch (error) {
       signal?.throwIfAborted();
       notes.push(`Copy ${copy.url} failed: ${message(error)}`);
     }
   }
-  return { doc: short, notes };
+  return { doc: withoutFullText, notes };
 }
 
 /** Returns `doc` with its `annotations` appended to its markdown, after a blank line, and no `annotations` field. */
@@ -571,6 +570,9 @@ function formatSources(doc: Doc, options: ReadOptions): FormatSource[] {
   return sources;
 }
 
+/** Returns the note phrase of a document with `prose` prose paragraphs, fewer than MIN_PROSE. */
+const noFullText = (prose: number) => `holds no full text (prose paragraphs: ${prose})`;
+
 /** Reads a local file as a document of its `file://` URL. `contentType` is the Content-Type of the file, empty when unknown (the kind is then found from the file). */
 async function readLocalFile(path: string, contentType: string, options: ReadOptions): Promise<Doc> {
   const url = pathToFileURL(path).href;
@@ -580,13 +582,15 @@ async function readLocalFile(path: string, contentType: string, options: ReadOpt
 
 /**
  * Pairs a paper's document with its other format, from the first place
- * that gives the same copy in full. The PDF and the HTML or JATS both hold
- * the full text when they share MIN_SHARED body-section headings, or when
- * the PDF has no letters (no text layer), so that they cannot be compared.
- * Else the place is rejected with a note, and the next place is tried;
- * but when `main` is HTML with fewer than MIN_SHARED body sections (an
- * abstract page), a PDF becomes the main document, with the title, copy,
- * identifiers, attachments and annotations of `main`, and a note.
+ * that gives the same copy in full: both hold a full text (MIN_PROSE prose
+ * paragraphs) and share MIN_SHARED body-section headings. A PDF without
+ * letters (no text layer) skips both checks: it cannot be measured. Else
+ * the place is rejected with a note, and the next place is tried; but when
+ * `main` is HTML without full text (an abstract page) and the place gives
+ * a PDF with full text, the PDF becomes the main document, with the title,
+ * copy, identifiers, attachments and annotations of `main`, and a note. A
+ * PDF or JATS `main` without full text is paired with nothing, as no other
+ * format replaces it.
  *
  * @param sources The places to try, in order.
  * @param main The document, with markdown.
@@ -595,14 +599,19 @@ async function readLocalFile(path: string, contentType: string, options: ReadOpt
  * @returns `main`, the main document; `other`, the other format and its
  *          place, undefined when none was read; `notes`, why each place
  *          tried gave no other format (failed, blocked, wrong file type, no
- *          body sections beyond the abstract, too few shared sections), the
- *          conversion notes of the other format, and the change of main
- *          document.
+ *          full text, too few shared sections), the conversion notes of the
+ *          other format, the change of main document, or why no place was
+ *          tried.
  *
  * @throws The abort reason of `signal`, when it aborts.
  */
 async function pairFormats(sources: FormatSource[], main: Doc, signal?: AbortSignal): Promise<{ main: Doc; other?: Doc["other"]; notes: string[] }> {
   const notes: string[] = [];
+  const mainMarkdown = main.markdown ?? "";
+  const mainFormat = docFormat(main);
+  const mainProse = proseParagraphs(mainMarkdown);
+  const mainFull = mainProse >= MIN_PROSE || (mainFormat === "pdf" && !hasLetters(mainMarkdown));
+  if (!mainFull && mainFormat !== "html") return { main, notes: [`Other format: not looked for, as the main document ${noFullText(mainProse)}.`] };
   for (const source of sources) {
     try {
       const doc = await source.read();
@@ -610,16 +619,18 @@ async function pairFormats(sources: FormatSource[], main: Doc, signal?: AbortSig
       const format = docFormat(doc) ?? doc.original.kind;
       if (format !== source.kind) throw new Rejection(`is ${format}, not ${source.kind}`);
       if (doc.markdown === undefined) throw new Error(doc.notes.join(" ") || "no markdown");
-      const conversionNotes = doc.notes.map((note) => `Other format: ${note}`);
-      const [pdf, structured] = source.kind === "pdf" ? [doc.markdown, main.markdown ?? ""] : [main.markdown ?? "", doc.markdown];
-      if (!hasLetters(pdf) || sharedSections(structured, pdf).length >= MIN_SHARED) return { main, other: { doc, kind: source.kind, source: source.source }, notes: [...notes, ...conversionNotes] };
-      const abstractOnly = bodySections(structured).length < MIN_SHARED;
-      if (source.kind === "pdf" && abstractOnly && docFormat(main) === "html") {
-        const { markdown, images, original, url, step } = doc;
-        notes.push(...doc.notes, `${main.url} holds no body sections beyond the abstract; the main document is its PDF, ${url} (${source.source}).`);
-        return { main: { ...main, markdown, images, original, url, step }, notes };
+      const [pdf, structured] = source.kind === "pdf" ? [doc.markdown, mainMarkdown] : [mainMarkdown, doc.markdown];
+      if (hasLetters(pdf)) {
+        const prose = proseParagraphs(doc.markdown);
+        if (prose < MIN_PROSE) throw new Rejection(noFullText(prose));
+        if (!mainFull) {
+          const { markdown, images, original, url, step } = doc;
+          notes.push(...doc.notes, `${main.url} ${noFullText(mainProse)}; the main document is its PDF, ${url} (${source.source}).`);
+          return { main: { ...main, markdown, images, original, url, step }, notes };
+        }
+        if (sharedSections(structured, pdf).length < MIN_SHARED) throw new Rejection(`shares fewer than ${MIN_SHARED} body-section headings with the main document`);
       }
-      throw new Rejection(source.kind !== "pdf" && abstractOnly ? "holds no body sections beyond the abstract" : `shares fewer than ${MIN_SHARED} body-section headings with the main document`);
+      return { main, other: { doc, kind: source.kind, source: source.source }, notes: [...notes, ...doc.notes.map((note) => `Other format: ${note}`)] };
     } catch (error) {
       signal?.throwIfAborted();
       const why = error instanceof Rejection ? error.message : `failed: ${message(error).split("\n")[0].replace(/\.$/, "")}`;
@@ -635,9 +646,9 @@ async function pairFormats(sources: FormatSource[], main: Doc, signal?: AbortSig
  * supplementary files and connections and adds the failed lookups to
  * `notes`.
  * For a paper with markdown, reads the same copy in its other format (PDF,
- * or HTML or JATS) into `other` when both hold the full text. A PDF
- * replaces a main document that holds no body sections beyond the
- * abstract. A Zotero attachment read as `other` is not listed as a
+ * or HTML or JATS) into `other` when both hold the full text. A PDF with
+ * a full text replaces an HTML main document that holds only the abstract.
+ * A Zotero attachment read as `other` is not listed as a
  * supplement.
  * When the input names a paper, the message of either error lists its
  * supplements, its registry connections and the failed lookups.

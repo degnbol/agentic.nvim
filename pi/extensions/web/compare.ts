@@ -1,5 +1,6 @@
 // Comparison of the texts of one paper, such as its PDF and its HTML or JATS
-// markdown: their body sections, and whether a PDF text can be compared.
+// markdown: their body sections, whether a text holds more than the abstract,
+// and whether a PDF text can be compared.
 import { landmark, linesOutsideCode } from "../../lib/markdown-lines.ts";
 
 /**
@@ -24,7 +25,7 @@ const headingText = (heading: string) => heading.replace(/\[([^\]]*)\]\([^)]*\)/
  * @returns Each heading as `landmark` gives it, and its words without
  *          section number (see `words`), in the order of `markdown`.
  */
-export function bodySections(markdown: string): { heading: string; key: string }[] {
+function bodySections(markdown: string): { heading: string; key: string }[] {
   const sections: { heading: string; key: string }[] = [];
   let skipBelow = Infinity;
   for (const [i, { text: line }] of linesOutsideCode(markdown.split("\n")).filter(({ text: line }) => /^#{1,6} /.test(line)).entries()) {
@@ -54,6 +55,37 @@ export function bodySections(markdown: string): { heading: string; key: string }
 export function sharedSections(markdown: string, text: string): string[] {
   const searched = ` ${words(text.replace(/(\p{L})-[ \t]*\n\s*(\p{L})/gu, "$1$2"))} `;
   return [...new Set(bodySections(markdown).filter(({ key }) => searched.includes(` ${key} `)).map(({ heading }) => heading))];
+}
+
+/**
+ * The minimum number of prose paragraphs of a full text. Measured on 133
+ * Zotero HTML snapshots and 12 web_fetch documents: abstract pages had 0
+ * to 5 (a structured abstract 3 to 5), full papers 12 or more.
+ */
+export const MIN_PROSE = 8;
+
+/** Matches the start of a block of markdown that is no prose: a heading, list item, table row, image or quote. */
+const NOT_PROSE = /^(#|[-*+] |\d+[.)]\s|\||!\[|>)/;
+
+/** Matches a block of markdown links only. */
+const LINKS = /^(\[[^\]]*\]\([^)]*\)\s*)+$/;
+
+/** Matches the end of a sentence at the end of a block: `.`, `!` or `?`, closing quotes or brackets, then maybe a citation (`[12,13]`, `\[4\]` or superscript digits). */
+const SENTENCE_END = /[.!?]["'”’)\]]*(\\?\[[\d,\s–-]+\\?\]|[²³¹⁰-⁹,–-]+)?$/;
+
+/**
+ * Returns the number of prose paragraphs of markdown: blocks between blank
+ * lines, outside fenced code and HTML comment lines (such as the page
+ * markers of a PDF), of at least 40 words, that end a sentence (see
+ * SENTENCE_END). Headings, lists, tables, images, quotes and blocks of
+ * links only do not count, so a reference list or a page of links counts
+ * as none.
+ */
+export function proseParagraphs(markdown: string): number {
+  const lines = linesOutsideCode(markdown.split("\n")).map(({ text }) => text).filter((line) => !/^\s*<!--.*-->\s*$/.test(line));
+  const blocks = lines.join("\n").split(/\n\s*\n/).map((block) => block.trim());
+  const prose = (block: string) => !NOT_PROSE.test(block) && !LINKS.test(block) && (block.match(/\p{L}+/gu) ?? []).length >= 40 && SENTENCE_END.test(block);
+  return blocks.filter(prose).length;
 }
 
 /**

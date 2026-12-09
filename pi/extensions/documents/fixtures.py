@@ -67,3 +67,14 @@ rect = page.rect
 pdf.new_page(width=rect.width, height=rect.height).insert_image(rect, pixmap=scan)
 pdf.set_metadata({"title": "Rate constants of two variants"})
 pdf.save(out / "paper.pdf", garbage=4, deflate=True)
+
+# A full paper: paper.pdf, then a page for each of its body sections with
+# five prose paragraphs, as one copy of a paper holds a full text.
+sentence = "The rate of the reaction depends on the temperature of the assay and on the variant of the enzyme. "
+for title in ["Rate constants", "Arrhenius equation"]:
+    page = pdf.new_page()
+    page.insert_text((72, 90), title, fontname="hebo", fontsize=18)
+    for i in range(5):
+        top = 110 + 110 * i
+        page.insert_textbox(pymupdf.Rect(72, top, 523, top + 90), (sentence * 3).strip(), fontname="helv", fontsize=11)
+pdf.save(out / "full-paper.pdf", garbage=4, deflate=True)
