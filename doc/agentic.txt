@@ -561,14 +561,14 @@ Applied to all buffers in the widget (chat, prompt, panels).
 
     Key              Field                 Mode    Description ~
     `<C-c>`            `stop_generation`       n/i     Stop generation
-    `<localLeader>R`   `resume_session`        n       Pick a saved session
-    `<localLeader>M`   `switch_model`          n       Switch model
-    `<localLeader>E`   `switch_thought_level`  n       Switch thought level (effort)
+    `<localLeader>r`   `resume_session`        n       Pick a saved session
+    `<localLeader>m`   `switch_model`          n       Switch model
+    `<localLeader>t`   `switch_thought_level`  n       Switch thought level (effort)
     `<localLeader>!`   `restart_session`       n       Restart the session's pi process
     `<localLeader>f`   `toggle_activity`       n       Toggle file activity panel (|agentic-file-activity|)
-    `<localLeader>I`   `toggle_info`           n       Toggle session info panel (|agentic-info-panel|)
-    `<localLeader>A`   `toggle_agents`         n       Toggle agents panel (|agentic-agents-panel|)
-    `<localLeader>a`   `toggle_follow`         n       Toggle follow (|agentic-follow|)
+    `<localLeader>i`   `toggle_info`           n       Toggle session info panel (|agentic-info-panel|)
+    `<localLeader>a`   `toggle_agents`         n       Toggle agents panel (|agentic-agents-panel|)
+    `<localLeader>F`   `toggle_follow`         n       Toggle follow (|agentic-follow|)
     `<localLeader>G`   `goto_bottom`           n       Scroll the chat's windows in the tabpage to the bottom, keep focus
 
 Canned prompts live in `keymaps.prompts` (|agentic-config-keymaps-prompts|).

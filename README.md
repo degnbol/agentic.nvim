@@ -11,7 +11,7 @@ See `:help agentic-vs-tui` for a comparison to e.g. Claude TUI.
 - Any number of sessions, each chat in any window of any tabpage
 - Prompts queue during a usage limit and send when it lifts
 - Attention bell/badge when chat is unfocused or no chat window follows
-- Follow toggle (default: `<localLeader>a`)
+- Follow toggle (default: `<localLeader>F`)
 - `:Agentic` shows the chat in the current window, and modifiers such as `:tab Agentic` or `:vert Agentic` place it
 - Todos / code / files / diagnostics panels below the chat, in a configurable order (`windows.stack`)
 - Changed-files panel (default: `<localLeader>f`) — one row per file the agent created or edited this session (see `:help agentic-file-activity`)
