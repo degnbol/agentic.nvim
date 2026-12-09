@@ -5,10 +5,12 @@
 // is read through the host's API: its metadata, licence, file tree, README and
 // CITATION.cff, or the file of a file URL. Another URL goes through the
 // access ladder, then to an open-access copy when the page is of a paywalled
-// paper. For a paper, the result lists its supplementary files and the code
-// repositories its text mentions, and adds the other format (PDF, or HTML or
-// JATS) of the same copy when it holds the full text. A blocked supplement
-// URL is read from another source of the same file.
+// paper. For a paper, the result lists its connections: its supplementary
+// files, and the code, data, models and database entries that its text
+// mentions or registries relate to it, with evidence of which are its own;
+// and it adds the other format (PDF, or HTML or JATS) of the same copy when
+// it holds the full text. A blocked supplement URL is read from another
+// source of the same file.
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -21,10 +23,11 @@ import { makePrivateDir } from "../../lib/private-dir.ts";
 import { writeAtomic } from "../../lib/write-atomic.ts";
 import { bodySections, hasLetters, sharedSections } from "./compare.ts";
 import { HttpError } from "./http.ts";
+import { type Connection, type Evidence, listConnections, parseConnection } from "./connections.ts";
 import { BlockedError, climb } from "./ladder.ts";
 import type { Login } from "./logins.ts";
 import { arxivHtml, classify, convertIds, type Copy, copyLabel, doiUrl, isDoi, isSupplementUrl, openCopies, type PaperIds, pageCopy, pageDoi, pdfLink, pmcXml, rankCopies, urlDoi } from "./papers.ts";
-import { NoRepositoryError, NotFoundError, parseRepositoryUrl, type RepositoryMention, type RepositoryRead, type RepositoryUrl, readRepository, repositoryMentions } from "./repositories.ts";
+import { NoRepositoryError, NotFoundError, parseRepositoryUrl, type RepositoryRead, type RepositoryUrl, readRepository } from "./repositories.ts";
 import { bucketPdf, listSupplements, type Supplement, supplementName } from "./supplements.ts";
 import { annotationsMarkdown, findItem, type LibraryFile, type LibraryItem } from "./zotero.ts";
 
@@ -63,8 +66,10 @@ export interface Doc {
   attachments?: LibraryFile[];
   /** For a paper: its supplementary files. */
   supplements?: Supplement[];
-  /** For a paper with markdown: the code repositories its text mentions. */
-  repositories?: RepositoryMention[];
+  /** For a paper: its connections, without the deposits of its supplementary files. */
+  connections?: Connection[];
+  /** For a paper: the evidence of the connections that are the figshare items of its supplementary files, by `Supplement.figshareItem`. */
+  depositEvidence?: Record<string, Evidence[]>;
   /** For a Zotero library item: its annotations, as a markdown section. `read` appends it to `markdown`. */
   annotations?: string;
   /** For a paper: the same copy in its other format, the format, and where it was read (see `FormatSource`). */
@@ -435,7 +440,37 @@ async function readFailedSupplement(url: string, paper: PaperIds, error: Error, 
     }
   }
   const Failure = error instanceof BlockedError ? BlockedError : Error;
-  throw new Failure([error.message, supplementsText(supplements, doi ?? paper.pmcid), ...notes.map((note) => `Note: ${note}`)].join("\n"));
+  const list = connectionsText({ supplements }, doi ?? paper.pmcid);
+  throw new Failure([error.message, ...(list ? [list] : []), ...notes.map((note) => `Note: ${note}`)].join("\n"));
+}
+
+/**
+ * Returns a paper's supplementary files and connections. A connection
+ * that is the figshare item of a supplementary file is left out: its
+ * evidence goes to `depositEvidence`.
+ *
+ * @param paper The identifiers of the paper.
+ * @param sources The files of the paper that are already read.
+ * @param markdown The markdown of the paper. Undefined for none.
+ * @param options How to read.
+ *
+ * @returns The lists, and the notes of both.
+ *
+ * @throws The abort reason of `signal`, when it aborts.
+ */
+async function paperConnections(
+  paper: PaperIds,
+  sources: Parameters<typeof listSupplements>[1],
+  markdown: string | undefined,
+  options: ReadOptions,
+): Promise<Required<Pick<Doc, "supplements" | "connections" | "depositEvidence">> & { notes: string[] }> {
+  const [listed, connected] = await Promise.all([listSupplements(paper, sources, options), listConnections(markdown, paper, options)]);
+  const items = listed.supplements.map((supplement) => supplement.figshareItem).filter((item) => item !== undefined);
+  const itemsByKey = new Map(items.map((item) => [parseConnection(`10.6084/m9.figshare.${item}`)?.key, item]));
+  const deposits = connected.connections.map((connection) => ({ connection, item: itemsByKey.get(connection.key) }));
+  const depositEvidence = Object.fromEntries(deposits.filter(({ connection, item }) => item !== undefined && connection.evidence.length).map(({ connection, item }) => [String(item), connection.evidence]));
+  const connections = deposits.filter(({ item }) => item === undefined).map(({ connection }) => connection);
+  return { supplements: listed.supplements, connections, depositEvidence, notes: [...listed.notes, ...connected.notes] };
 }
 
 /**
@@ -597,15 +632,15 @@ async function pairFormats(sources: FormatSource[], main: Doc, signal?: AbortSig
 
 /**
  * Reads a URL, paper identifier or local file. For a paper, lists its
- * supplementary files in `supplements`, adds the failed lookups to `notes`,
- * and lists the code repositories its markdown mentions in `repositories`.
+ * supplementary files and connections and adds the failed lookups to
+ * `notes`.
  * For a paper with markdown, reads the same copy in its other format (PDF,
  * or HTML or JATS) into `other` when both hold the full text. A PDF
  * replaces a main document that holds no body sections beyond the
  * abstract. A Zotero attachment read as `other` is not listed as a
  * supplement.
  * When the input names a paper, the message of either error lists its
- * supplements and the failed lookups.
+ * supplements, its registry connections and the failed lookups.
  *
  * @param input A URL, DOI, PMID, PMCID, absolute or `~/` path, or `file://`
  *              URL.
@@ -623,9 +658,9 @@ async function read(input: string, options: ReadOptions): Promise<Doc> {
     options.signal?.throwIfAborted();
     if (!(error instanceof Error)) throw error;
     const { paper, notes: idNotes } = await inputPaper(input, options).catch(() => ({ paper: undefined, notes: [] }));
-    const { supplements, notes } = paper ? await listSupplements(paper, {}, options) : { supplements: [], notes: [] };
-    const list = supplements.length ? [supplementsText(supplements, paper?.doi ?? paper?.pmcid)] : [];
-    const lines = [...list, ...[...idNotes, ...notes].map((note) => `Note: ${note}`)];
+    const { notes, ...lists } = paper ? await paperConnections(paper, {}, undefined, options) : { notes: [] };
+    const list = connectionsText(lists, paper?.doi ?? paper?.pmcid);
+    const lines = [...(list ? [list] : []), ...[...idNotes, ...notes].map((note) => `Note: ${note}`)];
     if (!lines.length) throw error;
     const Failure = error instanceof BlockedError ? BlockedError : Error;
     throw new Failure([error.message, ...lines].join("\n"));
@@ -639,10 +674,9 @@ async function read(input: string, options: ReadOptions): Promise<Doc> {
     ...(original.kind === "html" ? { html: decodeText(original), pageUrl: doc.url } : {}),
     ...(doc.step === JATS_STEP ? { jats: decodeText(original) } : {}),
   };
-  const { supplements, notes } = await listSupplements(paper, sources, options);
   const annotated = withAnnotations(main);
-  const repositories = annotated.markdown === undefined ? {} : { repositories: repositoryMentions(annotated.markdown) };
-  return { ...annotated, supplements, ...repositories, ...(other ? { other } : {}), notes: [...main.notes, ...paired.notes, ...notes] };
+  const { notes, ...lists } = await paperConnections(paper, sources, annotated.markdown, options);
+  return { ...annotated, ...lists, ...(other ? { other } : {}), notes: [...main.notes, ...paired.notes, ...notes] };
 }
 
 /** Reads a URL, paper identifier or local file by what it names (see `classify`). See `read`. */
@@ -834,34 +868,78 @@ const kB = (bytes: number) => `${Math.ceil(bytes / 1024)} kB`;
 /** Returns the size of a text file's content as "<lines> lines, <size> kB". A final newline ends the last line. */
 const textSize = (content: string) => `${content.split("\n").length - (content.endsWith("\n") ? 1 : 0)} lines, ${kB(Buffer.byteLength(content))}`;
 
-/**
- * Returns supplementary files as lines: a heading, then one line per file
- * with its name, label, MIME type, size, licence, source, "can be blocked"
- * for `mayBeBlocked`, and URL or path.
- *
- * @param paper The identifier of the paper, for the heading. Undefined omits it.
- */
-function supplementsText(supplements: Supplement[], paper?: string): string {
-  const lines = supplements.map((supplement) => {
-    const { name, label, type, size, license, source, mayBeBlocked, target } = supplement;
-    const facts = [type, size === undefined ? undefined : kB(size), license, source, mayBeBlocked && "can be blocked"].filter(Boolean).join(", ");
-    return `- ${name}${label ? ` (${label})` : ""} [${facts}]: ${target}`;
-  });
-  const of = paper ? ` of ${paper}` : "";
-  return [`Supplementary files${of} (web_fetch reads each one by its URL or path):`, ...lines].join("\n");
+/** Returns evidence in words. */
+function evidenceText(evidence: Evidence): string {
+  switch (evidence.kind) {
+    case "section":
+      return `under heading "${evidence.heading}"`;
+    case "registry":
+      return evidence.source === "DataCite" ? `DataCite: ${evidence.record} IsSupplementTo the paper` : `Crossref: the paper is-supplemented-by ${evidence.record}`;
+    case "citation":
+      return `${evidence.source} cites the paper`;
+  }
 }
 
 /**
- * Returns code repositories as lines: a heading, then one line per
- * repository with its root URL, the paths cited in it, where it is first
- * mentioned and the number of mentions.
+ * Returns supplementary files as lines: one line per file with its name,
+ * label, MIME type, size, licence, source, "can be blocked" for
+ * `mayBeBlocked`, and URL or path; after the last file of a deposit with
+ * evidence, an indented line with the evidence.
+ *
+ * @param supplements The files.
+ * @param depositEvidence The evidence of figshare items, by `Supplement.figshareItem`.
  */
-function repositoriesText(repositories: RepositoryMention[]): string {
-  const lines = repositories.map(({ url, paths, where, mentions }) => {
-    const facts = [paths.length && `paths: ${paths.join(", ")}`, where && `first in: ${where}`, `mentions: ${mentions}`].filter(Boolean).join("; ");
-    return `- ${url} [${facts}]`;
+function supplementLines(supplements: Supplement[], depositEvidence: Record<string, Evidence[]>): string[] {
+  return supplements.flatMap((supplement, i) => {
+    const { name, label, type, size, license, source, mayBeBlocked, target, figshareItem } = supplement;
+    const facts = [type, size === undefined ? undefined : kB(size), license, source, mayBeBlocked && "can be blocked"].filter(Boolean).join(", ");
+    const line = `- ${name}${label ? ` (${label})` : ""} [${facts}]: ${target}`;
+    const evidence = figshareItem !== undefined && supplements[i + 1]?.figshareItem !== figshareItem ? depositEvidence[String(figshareItem)] : undefined;
+    return evidence ? [line, `  Evidence of this deposit: ${evidence.map(evidenceText).join(", ")}`] : [line];
   });
-  return ["Code repositories mentioned (web_fetch reads each one by its URL):", ...lines].join("\n");
+}
+
+/**
+ * Returns a connection as a line: its URL, the paths in it, where it is
+ * first mentioned, the number of mentions, and the evidence, each when
+ * present. Database entries give the database, the URL of an entry with
+ * `<ID>` for its ID, and the IDs.
+ */
+function connectionLine(connection: Connection): string {
+  const { kind, host, url, paths, entries, where, mentions, evidence } = connection;
+  const facts = [
+    paths.length && `paths: ${paths.join(", ")}`,
+    where && `first in: ${where}`,
+    mentions && `mentions: ${mentions}`,
+    evidence.length && `evidence: ${evidence.map(evidenceText).join(", ")}`,
+  ].filter(Boolean);
+  const name = kind === "entry" ? `${host} (${url}): ${entries.join(", ")}` : url;
+  return `- ${name}${facts.length ? ` [${facts.join("; ")}]` : ""}`;
+}
+
+/** The sub-list headings of the connections of each kind, in order. */
+const KIND_HEADINGS = { code: "Code", data: "Data", model: "Models", entry: "Database entries" } as const;
+
+/**
+ * Returns the connections of a paper as lines: a heading, then a sub-list
+ * of the supplementary files, then one sub-list of the connections of each
+ * kind. Empty sub-lists are left out.
+ *
+ * @param lists The supplementary files, the connections, and the evidence of
+ *              the deposits of the files.
+ * @param paper The identifier of the paper, for the heading. Undefined omits it.
+ *
+ * @returns The lines, or undefined when every sub-list is empty.
+ */
+function connectionsText(lists: Pick<Doc, "supplements" | "connections" | "depositEvidence">, paper?: string): string | undefined {
+  const { supplements = [], connections = [], depositEvidence = {} } = lists;
+  const groups = [
+    { heading: "Supplementary files", lines: supplementLines(supplements, depositEvidence) },
+    ...Object.entries(KIND_HEADINGS).map(([kind, heading]) => ({ heading, lines: connections.filter((connection) => connection.kind === kind).map(connectionLine) })),
+  ].filter((group) => group.lines.length);
+  if (!groups.length) return undefined;
+  const of = paper ? ` ${paper}` : "";
+  return [`Connections of the paper${of} (web_fetch reads each one by its URL or path):`, ...groups.flatMap(({ heading, lines }) => [`${heading}:`, ...lines])].join("\n");
 }
 
 /**
@@ -883,9 +961,9 @@ function outline(lines: string[], limit: number): string[] {
  * kind and size; the text file with its line count and size; the image
  * directory with its number of files; the text file of the other format
  * with its format, line count, size and place, and its image directory;
- * the title, URL, copy, step and notes; the supplementary files and code repositories of a
- * paper; for a long text file, its outline; then the first lines of the text
- * file.
+ * the title, URL, copy, step and notes; the connections of a paper; for a
+ * long text file, its outline; then the first
+ * lines of the text file.
  */
 export function resultText(result: FetchResult): string {
   const { doc, original, text, other } = result;
@@ -901,8 +979,7 @@ export function resultText(result: FetchResult): string {
     doc.copy && `Copy: ${doc.copy}`,
     `Step: ${doc.step}`,
     ...doc.notes.map((note) => `Note: ${note}`),
-    doc.supplements?.length && supplementsText(doc.supplements),
-    doc.repositories?.length && repositoriesText(doc.repositories),
+    connectionsText(doc),
   ].filter(Boolean);
   if (!text) return [...meta, "No markdown file: see the notes."].join("\n");
   const lines = text.content.split("\n");

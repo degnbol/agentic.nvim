@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { parseHTML } from "linkedom";
 import { expandHome } from "../../lib/paths.ts";
 import { withTimeout } from "../../lib/signals.ts";
+import { safeDecode } from "../../lib/uri.ts";
 import { fetchJson } from "./http.ts";
 import { REQUEST_MS } from "./ladder.ts";
 
@@ -62,15 +63,6 @@ export function isDoi(text: string): boolean {
  */
 export const doiUrl = (doi: string) => `https://doi.org/${doi.split("/").map(encodeURIComponent).join("/")}`;
 
-/** Returns the decoded path of a URL; the path as it is when it holds a malformed escape. */
-function decodedPath(url: URL): string {
-  try {
-    return decodeURIComponent(url.pathname);
-  } catch {
-    return url.pathname;
-  }
-}
-
 /** Returns the host name of a URL without a leading `www.`. */
 const bareHost = (url: string) => new URL(url).hostname.replace(/^www\./, "");
 
@@ -108,7 +100,7 @@ export function classify(input: string): Target {
   }
   if (isSupplementUrl(url.href)) return { kind: "url", url: url.href };
   const host = bareHost(url.href);
-  const path = decodedPath(url);
+  const path = safeDecode(url.pathname);
   if ((host === "doi.org" || host === "dx.doi.org") && isDoi(path.slice(1))) return { kind: "doi", doi: path.slice(1) };
   const pubmed = host === "pubmed.ncbi.nlm.nih.gov" && path.match(/^\/(\d+)\/?$/);
   if (pubmed) return { kind: "pmid", pmid: pubmed[1] };
@@ -240,7 +232,7 @@ export function isSupplementUrl(url: string): boolean {
 export function urlDoi(url: string): string | undefined {
   if (!URL.canParse(url)) return undefined;
   const parsed = new URL(url);
-  const fromPath = decodedPath(parsed).match(/10\.\d{4,9}\/[^\s?#]+/)?.[0].replace(DOI_URL_SUFFIX, "");
+  const fromPath = safeDecode(parsed.pathname).match(/10\.\d{4,9}\/[^\s?#]+/)?.[0].replace(DOI_URL_SUFFIX, "");
   return fromPath ?? ["doi", "id"].map((name) => parsed.searchParams.get(name)?.trim()).find((value) => value && isDoi(value));
 }
 

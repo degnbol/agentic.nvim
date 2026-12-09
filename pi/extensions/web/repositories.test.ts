@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, test } from "node:test";
-import { headerMarkdown, type Licence, licenceText, NoRepositoryError, NotFoundError, parseRepositoryUrl, type RepositoryMetadata, readRepository, repositoryMentions, treeMarkdown } from "./repositories.ts";
+import { headerMarkdown, type Licence, licenceText, NoRepositoryError, NotFoundError, parseRepositoryUrl, type RepositoryMetadata, readRepository, treeMarkdown } from "./repositories.ts";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", "repositories", name), "utf8");
 const realFetch = globalThis.fetch;
@@ -82,58 +82,6 @@ describe("parseRepositoryUrl", () => {
       "https://example.com/o/r",
     ];
     for (const url of urls) assert.equal(parseRepositoryUrl(url), undefined, url);
-  });
-});
-
-describe("repositoryMentions", () => {
-  test("groups the forms of one repository, in order of first appearance, with the heading above it", () => {
-    const markdown = [
-      "# Abstract",
-      "Code: github.com/Lab/Tool.",
-      "## Methods",
-      "We compare with https://gitlab.com/g/sub/base (see [https://github.com/lab/tool](https://github.com/lab/tool)).",
-      "Scripts: <https://www.github.com/LAB/tool.git>, http://github.com/lab/tool/tree/main/scripts and https://github.com/lab/tool/blob/v1/src/model.py;",
-      "```",
-      "git clone https://github.com/other/repo",
-      "```",
-      "Docs at https://lab.github.io/tool and https://github.com/lab/tool/issues/3, api.github.com/repos/x/y.",
-    ].join("\n");
-    assert.deepEqual(repositoryMentions(markdown), [
-      { url: "https://github.com/Lab/Tool", paths: ["scripts", "src/model.py"], where: "Abstract", mentions: 5 },
-      { url: "https://gitlab.com/g/sub/base", paths: [], where: "Methods", mentions: 1 },
-    ]);
-  });
-
-  test("a link is one mention of each repository in its text and URL; PDF text gives the page", () => {
-    const markdown = [
-      "<!-- page 1 -->",
-      "text",
-      "<!-- page 12 -->",
-      "[our code](https://codeberg.org/a/b) and [**gitlab.com/c/d**](https://gitlab.com/c/d/)",
-      "[see github.com/e/f](https://github.com/e/f/tree/main/x) *https://github.com/e/f* [github.com/g/h](https://github.com/g/h.git)",
-    ].join("\n");
-    assert.deepEqual(repositoryMentions(markdown), [
-      { url: "https://codeberg.org/a/b", paths: [], where: "page 12", mentions: 1 },
-      { url: "https://gitlab.com/c/d", paths: [], where: "page 12", mentions: 1 },
-      { url: "https://github.com/e/f", paths: ["x"], where: "page 12", mentions: 2 },
-      { url: "https://github.com/g/h", paths: [], where: "page 12", mentions: 1 },
-    ]);
-  });
-
-  test("markdown escapes, quotes and braces are not part of a URL; any host ignores case", () => {
-    const markdown = [
-      "## **Code availability**",
-      "Code: https://github.com/a/my\\_tool and “https://gitlab.com/Grp/Proj”, see 'codeberg.org/c/d' {https://gitlab.com/grp/proj}.",
-    ].join("\n");
-    assert.deepEqual(repositoryMentions(markdown), [
-      { url: "https://github.com/a/my_tool", paths: [], where: "Code availability", mentions: 1 },
-      { url: "https://gitlab.com/Grp/Proj", paths: [], where: "Code availability", mentions: 2 },
-      { url: "https://codeberg.org/c/d", paths: [], where: "Code availability", mentions: 1 },
-    ]);
-  });
-
-  test("before any heading or page, no place", () => {
-    assert.deepEqual(repositoryMentions("See https://github.com/a/b"), [{ url: "https://github.com/a/b", paths: [], mentions: 1 }]);
   });
 });
 

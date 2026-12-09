@@ -4,7 +4,7 @@
 // URL gives the file.
 import { decodeText } from "../documents/files.ts";
 import { numericHeader } from "../../lib/headers.ts";
-import { landmark, linesOutsideCode } from "../../lib/markdown-lines.ts";
+import { safeDecode } from "../../lib/uri.ts";
 import { fetchBytes, fetchJson, request } from "./http.ts";
 
 /** The repository of a repository URL. */
@@ -129,15 +129,6 @@ const GITLAB_RESERVED = new Set(["-", "admin", "dashboard", "explore", "groups",
 /** First path segments of codeberg.org that are not users or organisations. */
 const CODEBERG_RESERVED = new Set(["-", "admin", "api", "assets", "explore", "notifications", "org", "repo", "user"]);
 
-/** Returns a URL path segment decoded; as it is when it holds a malformed escape. */
-function decoded(segment: string): string {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return segment;
-  }
-}
-
 /** Returns path segments joined by `/`, undefined when there are none. */
 const joined = (segments: string[]) => (segments.length ? segments.join("/") : undefined);
 
@@ -172,7 +163,7 @@ export function parseRepositoryUrl(url: string): RepositoryUrl | undefined {
   if (!URL.canParse(url)) return undefined;
   const parsed = new URL(url);
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return undefined;
-  const segments = parsed.pathname.split("/").filter(Boolean).map(decoded);
+  const segments = parsed.pathname.split("/").filter(Boolean).map(safeDecode);
   const href = `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
   const host = parsed.hostname.replace(/^www\./, "");
   const [owner, name, ...rest] = segments;
@@ -214,86 +205,11 @@ export function parseRepositoryUrl(url: string): RepositoryUrl | undefined {
 /** The web host of each repository host. */
 const HOST_DOMAINS = { github: "github.com", gitlab: "gitlab.com", codeberg: "codeberg.org" } as const;
 
+/** The name of each repository host. */
+export const HOST_NAMES = { github: "GitHub", gitlab: "GitLab", codeberg: "Codeberg" } as const;
+
 /** Returns the web page of a repository. */
-const rootUrl = ({ host, path }: RepositoryLocation) => `https://${HOST_DOMAINS[host]}/${path}`;
-
-/**
- * A URL with a scheme, or a repository host name without one that no word
- * character, `.`, `/` or `-` comes before. It ends at whitespace, `)`, `]`,
- * `>`, `<`, `*`, `}`, or a straight or curly quote.
- */
-const URL_PATTERN = /(?:https?:\/\/|(?<![\w./-])(?=(?:www\.)?(?:github\.com|gitlab\.com|codeberg\.org)\/))[^\s)\]><*}"'‘’“”]+/gi;
-
-/** A markdown link: its text and its URL. */
-const LINK_PATTERN = /\[([^\]]*)\]\(([^)\s]+)\)/g;
-
-/** Returns the URLs that a text holds, as `URL_PATTERN` matches them, without trailing `.,;:`. */
-const urlsIn = (text: string) => [...text.matchAll(URL_PATTERN)].map(([url]) => url.replace(/[.,;:]+$/, ""));
-
-/**
- * Returns the URLs of a line of markdown, grouped by mention: a markdown
- * link is one mention, of the URLs in its text and its URL; every other URL
- * is a mention on its own. In order of appearance.
- */
-function mentionsIn(line: string): string[][] {
-  const mentions: string[][] = [];
-  let end = 0;
-  for (const link of line.matchAll(LINK_PATTERN)) {
-    mentions.push(...urlsIn(line.slice(end, link.index)).map((url) => [url]), [...urlsIn(link[1]), link[2]]);
-    end = link.index + link[0].length;
-  }
-  mentions.push(...urlsIn(line.slice(end)).map((url) => [url]));
-  return mentions;
-}
-
-/** A code repository that a text mentions. */
-export interface RepositoryMention {
-  /** The root URL on the host's web domain, with the repository path spelled as at its first mention. */
-  url: string;
-  /** The paths in the repository that the mentions name, in order of first mention. */
-  paths: string[];
-  /** The heading above the first mention, else `page N` of the PDF page marker above it. Undefined when there is neither. */
-  where?: string;
-  /** The number of mentions. */
-  mentions: number;
-}
-
-/**
- * Returns the code repositories that markdown mentions by URL, in order of
- * first mention. Backslash escapes are removed first. A URL without scheme
- * gets `https://`; trailing `.,;:` is not part of a URL. URLs that differ
- * only in scheme, `www.`, `.git`, a path in the repository, or case name
- * one repository. A markdown link mentions each repository in its text and
- * URL once. Fenced code is skipped. A URL that a line break cuts is matched
- * up to the break.
- *
- * @param markdown The markdown. PDF text marks each page with a line
- *                 `<!-- page N -->`.
- */
-export function repositoryMentions(markdown: string): RepositoryMention[] {
-  const found = new Map<string, RepositoryMention>();
-  let where: string | undefined;
-  for (const { text } of linesOutsideCode(markdown.split("\n"))) {
-    const place = landmark(text);
-    if (place) {
-      where = place;
-      continue;
-    }
-    for (const urls of mentionsIn(text.replace(/\\([!-/:-@[-`{-~])/g, "$1"))) {
-      const repositories = urls.map((url) => parseRepositoryUrl(/^https?:/i.test(url) ? url : `https://${url}`)).filter((repository) => repository !== undefined);
-      const counted = new Set<string>();
-      for (const repository of repositories) {
-        const key = `${repository.host}:${repository.path.toLowerCase()}`;
-        const mention = found.get(key) ?? { url: rootUrl(repository), paths: [], ...(where ? { where } : {}), mentions: 0 };
-        found.set(key, mention);
-        if (!counted.has(key)) mention.mentions += 1;
-        counted.add(key);
-        if (repository.kind !== "root" && !mention.paths.includes(repository.subpath)) mention.paths.push(repository.subpath);
-      }
-    }
-  }
-  return [...found.values()];
-}
+export const rootUrl = ({ host, path }: RepositoryLocation) => `https://${HOST_DOMAINS[host]}/${path}`;
 
 /** Returns a path with each segment URL-encoded. */
 const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
@@ -321,7 +237,7 @@ function github(repository: RepositoryUrl, token: string | undefined, signal?: A
   const json = (url: string) => fetchJson(url, { signal, headers });
   const sent = token ? "the token of `gh auth token` was sent and has no access to it" : "no token was sent (`gh auth token` gives none)";
   return {
-    name: "GitHub",
+    name: HOST_NAMES.github,
     missing: `GitHub has no repository ${repository.path}, or it is private: ${sent}.`,
     async metadata() {
       type Json = Record<string, unknown> & { license?: { spdx_id?: string | null; name?: string } | null; topics?: string[] };
@@ -362,7 +278,7 @@ function github(repository: RepositoryUrl, token: string | undefined, signal?: A
 function gitlab(repository: RepositoryUrl, signal?: AbortSignal): Adapter {
   const api = `https://gitlab.com/api/v4/projects/${encodeURIComponent(repository.path)}`;
   return {
-    name: "GitLab",
+    name: HOST_NAMES.gitlab,
     missing: `GitLab has no public project ${repository.path} (no token is sent to GitLab).`,
     async metadata() {
       type Json = Record<string, unknown> & { license?: { key: string; name?: string } | null; topics?: string[] };
@@ -413,7 +329,7 @@ function codeberg(repository: RepositoryUrl, signal?: AbortSignal): Adapter {
       | { type: string }
       | undefined;
   return {
-    name: "Codeberg",
+    name: HOST_NAMES.codeberg,
     missing: `Codeberg has no public repository ${repository.path} (no token is sent to Codeberg).`,
     async metadata() {
       type Json = Record<string, unknown> & { topics?: string[] };
@@ -708,4 +624,20 @@ export async function readRepository(repository: RepositoryUrl, options: { githu
   const title = `${metadata.path}${directory ? `: ${directory}` : ""}`;
   const name = `${[metadata.path, directory].filter(Boolean).join("/").replaceAll("/", "-")}.md`;
   return { title, url: repository.url, step, notes, file: { body: new TextEncoder().encode(markdown), contentType: "text/markdown", name } };
+}
+
+/**
+ * Returns the CITATION.cff at the root of a repository's default branch
+ * (ref `HEAD`), in one request.
+ *
+ * @param repository A repository URL. Only its host and path are used.
+ * @param options The GitHub token (sent to api.github.com only) and the abort signal.
+ *
+ * @returns The text, or undefined when the repository or the file is missing.
+ *
+ * @throws {HttpError} An HTTP error status other than 404.
+ */
+export async function readCitationFile(repository: RepositoryUrl, options: { githubToken?: string; signal?: AbortSignal }): Promise<string | undefined> {
+  const file = await adapterOf(repository, options).file("HEAD", "CITATION.cff");
+  return file && decodeText(file);
 }

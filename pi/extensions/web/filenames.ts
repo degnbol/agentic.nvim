@@ -1,5 +1,6 @@
 // The file names of fetched responses.
 import { parse as parseDisposition } from "content-disposition";
+import { safeDecode } from "../../lib/uri.ts";
 import { extensionOf } from "../documents/files.ts";
 
 /** Returns the last segment of a path (`/` or `\` separated) without control characters; undefined when that is empty, `.` or `..`. */
@@ -36,12 +37,7 @@ export function dispositionFileName(header: string): string | undefined {
  */
 export function urlFileName(url: string): string | undefined {
   const segment = new URL(url).pathname.split("/").pop() ?? "";
-  let name: string | undefined;
-  try {
-    name = baseName(decodeURIComponent(segment));
-  } catch {
-    name = baseName(segment);
-  }
+  const name = baseName(safeDecode(segment));
   return extensionOf(name) ? name : undefined;
 }
 
