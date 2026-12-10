@@ -1,4 +1,4 @@
-// The supplementary files of a paper, from its Zotero attachments, PMC (the
+// The supplementary files of a paper, from its library attachments, PMC (the
 // JATS XML and the PMC Cloud bucket pmc-oa-opendata), figshare (where ACS,
 // Taylor & Francis and other publishers deposit them) and the links of a
 // fetched web page. They are listed, not read. The PDF of a PMC article is
@@ -10,7 +10,7 @@ import { urlFileName } from "./filenames.ts";
 import { fetchJson } from "./http.ts";
 import { REQUEST_MS } from "./ladder.ts";
 import { convertIds, isSupplementUrl, type PaperIds, pmcXml } from "./papers.ts";
-import type { LibraryFile } from "./zotero.ts";
+import type { LibraryFile } from "./libraries.ts";
 
 /** A supplementary file of a paper. */
 export interface Supplement {
@@ -26,8 +26,8 @@ export interface Supplement {
   size?: number;
   /** The name of the licence. */
   license?: string;
-  /** Where the file was listed. */
-  source: "Zotero attachment" | "PMC" | "figshare" | "web page";
+  /** Where the file was listed: `<library name> attachment` for a file of a paper library. */
+  source: `${string} attachment` | "PMC" | "figshare" | "web page";
   /** Set when `target` often gives a bot challenge instead of the file. */
   mayBeBlocked?: boolean;
   /** For a file on figshare: the ID of its figshare item. */
@@ -228,18 +228,18 @@ export function pageSupplements(html: string, url: string): Supplement[] {
   return [...supplements.values()];
 }
 
-/** Returns a Zotero attachment as a supplement. */
-const zoteroSupplement = (file: LibraryFile): Supplement => ({
+/** Returns an attachment of the paper library named `library` as a supplement. */
+const attachmentSupplement = (library: string, file: LibraryFile): Supplement => ({
   name: basename(file.path),
   target: file.path,
   ...(file.title ? { label: file.title } : {}),
   ...(file.contentType ? { type: file.contentType } : {}),
-  source: "Zotero attachment",
+  source: `${library} attachment`,
 });
 
 /**
  * Returns the supplementary files of a paper from, in this order, its
- * Zotero attachments, PMC, figshare and the links of a fetched web page.
+ * library attachments, PMC, figshare and the links of a fetched web page.
  * A file name (ignoring case) listed by an
  * earlier source is left out of later ones. Without a PMCID but with a DOI,
  * NCBI's ID converter gives the PMCID.
@@ -249,8 +249,8 @@ const zoteroSupplement = (file: LibraryFile): Supplement => ({
  * @param sources The files of the paper that are already read. Without
  *                `jats`, the JATS XML is fetched. Without `html` and
  *                `pageUrl`, no page links are read.
- * @param sources.attachments The stored attachments of the paper's Zotero
- *                            item.
+ * @param sources.attachments The attachments of the paper in paper
+ *                            libraries, by library name, in order.
  * @param sources.html A web page of the paper.
  * @param sources.pageUrl The URL of `sources.html`.
  * @param sources.jats The JATS XML of the paper's PMC article.
@@ -264,7 +264,7 @@ const zoteroSupplement = (file: LibraryFile): Supplement => ({
  */
 export async function listSupplements(
   ids: PaperIds,
-  sources: { attachments?: LibraryFile[]; html?: string; pageUrl?: string; jats?: string },
+  sources: { attachments?: { library: string; files: LibraryFile[] }[]; html?: string; pageUrl?: string; jats?: string },
   options: { email?: string; signal?: AbortSignal },
 ): Promise<{ supplements: Supplement[]; notes: string[] }> {
   const { email, signal } = options;
@@ -283,7 +283,7 @@ export async function listSupplements(
       : undefined);
   const { attachments, html, pageUrl, jats } = sources;
   const lookups: [string, () => Supplement[] | Promise<Supplement[]>][] = [
-    ["Zotero", () => (attachments ?? []).map(zoteroSupplement)],
+    ["Library", () => (attachments ?? []).flatMap(({ library, files }) => files.map((file) => attachmentSupplement(library, file)))],
     [
       "PMC",
       async () => {

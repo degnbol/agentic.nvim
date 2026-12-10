@@ -1,14 +1,16 @@
 // web_fetch: reads a URL, paper identifier or local file, saves the fetched
-// file and its markdown version. A paper in the user's Zotero library is read
-// from its file there, with its annotations. Another paper identifier goes to
-// a legal open-access copy first. A PMID without PMC copy or readable DOI is
-// read as its PubMed record from E-utilities: the abstract and metadata. A
-// GitHub, GitLab or Codeberg repository URL is read through the host's API:
-// its metadata, licence, file tree, README and CITATION.cff, or the file of a
-// file URL. Another URL goes through the
-// access ladder, then to an open-access copy when the page is of a paywalled
-// paper. For a paper, the result lists its connections: its supplementary
-// files, and the code, data, models and database entries that its text
+// file and its markdown version. A paper in a first paper library (such as
+// the user's Zotero library) is read from its file there. Another paper
+// identifier goes to a legal open-access copy first, then to a fallback
+// paper library when no copy holds the full text. Every library that has
+// the paper adds its section (see `libraries.ts`). A PMID without PMC copy
+// or readable DOI is read as its PubMed record from E-utilities: the
+// abstract and metadata. A GitHub, GitLab or Codeberg repository URL is
+// read through the host's API: its metadata, licence, file tree, README and
+// CITATION.cff, or the file of a file URL. Another URL goes through the
+// access ladder, then to an open-access copy or a fallback library when the
+// page is of a paywalled paper. For a paper, the result lists its
+// connections: its supplementary files, and the code, data, models and database entries that its text
 // mentions or registries relate to it, with evidence of which are its own;
 // and it adds the other format (PDF, or HTML or JATS) of the same copy when
 // it holds the full text. A blocked supplement URL is read from another
@@ -28,10 +30,10 @@ import { HttpError } from "./http.ts";
 import { type Connection, type Evidence, listConnections, parseConnection } from "./connections.ts";
 import { BlockedError, climb } from "./ladder.ts";
 import type { Login } from "./logins.ts";
-import { arxivHtml, classify, convertIds, type Copy, copyLabel, doiUrl, isDoi, isSupplementUrl, openCopies, type PaperIds, pageCopy, pageDoi, pdfLink, pmcXml, pubmedXml, rankCopies, urlDoi } from "./papers.ts";
+import { type ConfiguredLibrary, findInLibraries, type LibraryHit, type LibraryKeys, type LibraryPosition, type LibraryResult, type PaperLibrary } from "./libraries.ts";
+import { arxivHtml, arxivId, classify, convertIds, type Copy, copyLabel, doiUrl, isDoi, isSupplementUrl, openCopies, type PaperIds, pageCopy, pageDoi, pdfLink, pmcXml, pubmedXml, rankCopies, urlDoi } from "./papers.ts";
 import { NoRepositoryError, NotFoundError, parseRepositoryUrl, type RepositoryRead, type RepositoryUrl, readRepository } from "./repositories.ts";
 import { bucketPdf, listSupplements, type Supplement, supplementName } from "./supplements.ts";
-import { annotationsMarkdown, findItem, type LibraryFile, type LibraryItem } from "./zotero.ts";
 
 /** The file a document was read from. */
 export interface Original {
@@ -64,16 +66,14 @@ export interface Doc {
   original: Original;
   /** Set when the document is a paper: its known identifiers. */
   paper?: PaperIds;
-  /** For a Zotero library item: its other stored attachment files. */
-  attachments?: LibraryFile[];
+  /** For the file of a paper library: the library's name, and the fields of its hit that apply to the file read. */
+  library?: { name: string } & Pick<LibraryHit, "pageUrl" | "section" | "fileBound" | "attachments">;
   /** For a paper: its supplementary files. */
   supplements?: Supplement[];
   /** For a paper: its connections, without the deposits of its supplementary files. */
   connections?: Connection[];
   /** For a paper: the evidence of the connections that are the figshare items of its supplementary files, by `Supplement.figshareItem`. */
   depositEvidence?: Record<string, Evidence[]>;
-  /** For a Zotero library item: its annotations, as a markdown section. `read` appends it to `markdown`. */
-  annotations?: string;
   /** For a paper: the same copy in its other format, the format, and where it was read (see `FormatSource`). */
   other?: { doc: Doc; kind: Format; source: string };
 }
@@ -111,17 +111,17 @@ export interface FetchResult extends DocFiles {
   /** The input of web_fetch. */
   input: string;
   /** How the document was read. */
-  doc: Omit<Doc, "markdown" | "images" | "original" | "annotations" | "other">;
+  doc: Omit<Doc, "markdown" | "images" | "original" | "library" | "other">;
   /** The files of the paper's other format, its format, and where it was read. */
   other?: DocFiles & { kind: Format; source: string };
 }
 
-/** How to read a document. */
-interface ReadOptions {
+/** How web_fetch reads a document. */
+export interface FetchOptions {
   /** The contact address for NCBI, Unpaywall and OpenAlex. Undefined skips Unpaywall. */
   email?: string;
-  /** The Zotero data directory. Undefined skips the library. */
-  zoteroDir?: string;
+  /** The paper libraries, in order. Undefined for none. */
+  libraries?: readonly ConfiguredLibrary[];
   /** The time limit of one conversion to markdown, in milliseconds. */
   convertMs: number;
   /** The sites that the access ladder may log in to, and the sources of their cookies. Undefined for none. */
@@ -132,14 +132,20 @@ interface ReadOptions {
   signal?: AbortSignal;
 }
 
+/** How to read a document: the options of web_fetch, with libraries that search once per keys, and the state of the library reads. */
+interface ReadOptions extends FetchOptions {
+  /** The notes of the library searches and reads of one web_fetch call, each once, in order, and the number that `takeLibraryNotes` took. */
+  libraryNotes: { all: Set<string>; taken: number };
+  /** The reads of library files of one web_fetch call, by library name and file. */
+  libraryReads: Map<string, Promise<Doc>>;
+}
+
 const HEAD_LINES = 40;
 const HEAD_CHARS = 4000;
 const OUTLINE_ENTRIES = 40;
 
 /** The step of a PMC article read as JATS XML. */
 const JATS_STEP = "E-utilities (PMC XML)";
-/** The step of a file of the Zotero library. */
-const LIBRARY_STEP = "Zotero library";
 /** The minimum number of body-section headings that the PDF and the HTML or JATS of one copy of a paper share when both hold its full text. */
 const MIN_SHARED = 2;
 
@@ -231,10 +237,11 @@ async function readPmc(pmcid: string, options: ReadOptions): Promise<Doc> {
  * @param index The name of the index that listed the copies.
  * @param options How to read.
  *
- * @returns `doc`, the first full-text document, else the first other one, else
- *          undefined; `notes`, the failed copies and those without full text.
+ * @returns `doc`, the first full-text document, undefined when none;
+ *          `partial`, the first other document, when there is no `doc`;
+ *          `notes`, the failed copies and those without full text.
  */
-async function readCopies(copies: Copy[], index: string, options: ReadOptions): Promise<{ doc?: Doc; notes: string[] }> {
+async function readCopies(copies: Copy[], index: string, options: ReadOptions): Promise<{ doc?: Doc; partial?: Doc; notes: string[] }> {
   const { signal } = options;
   const notes: string[] = [];
   let withoutFullText: Doc | undefined;
@@ -269,13 +276,11 @@ async function readCopies(copies: Copy[], index: string, options: ReadOptions): 
       notes.push(`Copy ${copy.url} failed: ${message(error)}`);
     }
   }
-  return { doc: withoutFullText, notes };
+  return { partial: withoutFullText, notes };
 }
 
-/** Returns `doc` with its `annotations` appended to its markdown, after a blank line, and no `annotations` field. */
-function withAnnotations({ annotations, ...doc }: Doc): Doc {
-  return annotations && doc.markdown !== undefined ? { ...doc, markdown: `${doc.markdown}\n\n${annotations}` } : doc;
-}
+/** Returns markdown with the non-empty `sections` appended, each after a blank line. Undefined markdown stays undefined. */
+const withSections = (markdown: string | undefined, sections: (string | undefined)[]) => (markdown === undefined ? undefined : [markdown, ...sections.filter((section) => section)].join("\n\n"));
 
 /** Returns `doc` with `notes` before its own notes. */
 const withNotes = (doc: Doc, notes: string[]): Doc => ({ ...doc, notes: [...notes, ...doc.notes] });
@@ -283,69 +288,154 @@ const withNotes = (doc: Doc, notes: string[]): Doc => ({ ...doc, notes: [...note
 /** Returns `doc` as a paper, with the defined identifiers of `ids` added, replacing its own. */
 const withPaper = (doc: Doc, ids: PaperIds): Doc => ({ ...doc, paper: { ...doc.paper, ...Object.fromEntries(Object.entries(ids).filter(([, id]) => id)) } });
 
+/** Returns the library keys of a paper: its identifiers, the arXiv identifier of its DOI or URL, and its URL when given. */
+function paperKeys(ids: PaperIds, url?: string): LibraryKeys {
+  const arxiv = (ids.doi && arxivId(ids.doi)) || (url && arxivId(url));
+  return { ...ids, ...(arxiv ? { arxiv } : {}), ...(url ? { url } : {}) };
+}
+
 /**
- * Reads the Zotero library item of a paper.
+ * Returns a library whose `find` gives the same promise for the same keys,
+ * a DOI in any case.
  *
- * @param keys The DOI and the URL of the paper; an item matches either.
- * @param options How to read; only `zoteroDir`, `convertMs` and `signal` are
- *                used.
- *
- * @returns `doc`, the item, undefined when there is no library or no match or
- *          the item cannot be read; `notes`, other matches and why the library or
- *          the item could not be read.
+ * @param library The library.
  */
-async function readFromLibrary(keys: { doi?: string; url?: string }, options: ReadOptions): Promise<{ doc?: Doc; notes: string[] }> {
-  const { zoteroDir, signal } = options;
-  if (zoteroDir === undefined) return { notes: [] };
-  const { item, note } = await findItem(zoteroDir, keys);
-  signal?.throwIfAborted();
-  const notes = note ? [note] : [];
-  if (!item) return { notes };
-  try {
-    const doc = await readLibraryItem(item, options);
-    signal?.throwIfAborted();
-    return { doc, notes };
-  } catch (error) {
-    signal?.throwIfAborted();
-    return { notes: [...notes, `Zotero item ${item.key} was not read: ${message(error)}`] };
+function searchOnce(library: PaperLibrary): PaperLibrary {
+  const searches = new Map<string, ReturnType<PaperLibrary["find"]>>();
+  return {
+    name: library.name,
+    find(keys, signal) {
+      const id = JSON.stringify(Object.entries({ ...keys, doi: keys.doi?.toLowerCase() }).filter(([, value]) => value !== undefined).toSorted());
+      let search = searches.get(id);
+      if (!search) {
+        search = library.find(keys, signal);
+        searches.set(id, search);
+      }
+      return search;
+    },
+  };
+}
+
+/** Returns `options` with the fallback libraries only. */
+const fallbackOnly = (options: ReadOptions): ReadOptions => ({ ...options, libraries: options.libraries?.filter(({ position }) => position === "fallback") });
+
+/** Returns the library notes that no earlier call took (see `ReadOptions.libraryNotes`). */
+function takeLibraryNotes({ libraryNotes }: ReadOptions): string[] {
+  const notes = [...libraryNotes.all].slice(libraryNotes.taken);
+  libraryNotes.taken = libraryNotes.all.size;
+  return notes;
+}
+
+/**
+ * Searches the paper libraries and adds the notes of the results to
+ * `libraryNotes`.
+ *
+ * @param keys The keys of the paper.
+ * @param options How to read.
+ *
+ * @returns The results of the libraries, in order.
+ *
+ * @throws The abort reason of `signal`, when it aborts.
+ */
+async function searchLibraries(keys: LibraryKeys, options: ReadOptions): Promise<LibraryResult[]> {
+  const results = await findInLibraries(options.libraries ?? [], keys, options.signal);
+  for (const { note } of results) if (note !== undefined) options.libraryNotes.all.add(note);
+  return results;
+}
+
+/** Returns the attachments of the hits of library results, by library name; a hit without attachments is left out. */
+const libraryAttachments = (results: LibraryResult[]) => results.flatMap(({ name, hit }) => (hit?.attachments?.length ? [{ library: name, files: hit.attachments }] : []));
+
+/**
+ * Reads a paper from the first library of a position whose hit has a file
+ * that can be read. Each file is read once per web_fetch call. The notes of
+ * the search, and why files were not read, go to `libraryNotes`.
+ *
+ * @param keys The keys of the paper.
+ * @param position The position of the libraries to read from.
+ * @param options How to read.
+ *
+ * @returns The document, undefined when no file was read.
+ *
+ * @throws The abort reason of `signal`, when it aborts.
+ */
+async function readFromLibraries(keys: LibraryKeys, position: LibraryPosition, options: ReadOptions): Promise<Doc | undefined> {
+  const { signal, libraryReads } = options;
+  for (const { name, hit, ...result } of await searchLibraries(keys, options)) {
+    const file = hit?.file;
+    if (result.position !== position || !hit || !file) continue;
+    const id = JSON.stringify([name, file.target]);
+    let reading = libraryReads.get(id);
+    if (!reading) {
+      reading = readLibraryHit(name, { ...hit, file }, options);
+      libraryReads.set(id, reading);
+    }
+    try {
+      const doc = await reading;
+      signal?.throwIfAborted();
+      return doc;
+    } catch (error) {
+      signal?.throwIfAborted();
+      options.libraryNotes.all.add(`${hit.copy} was not read: ${message(error)}`);
+    }
   }
+  return undefined;
 }
 
 /**
- * Reads the file of a Zotero library item, with its annotations as a
- * separate markdown section. The document is a paper, with the DOI of the item when it has one, and the
- * item's other attachments.
+ * Reads the file of a library hit: a local file, or a URL with the first
+ * ladder step only. The document is a paper with the identifiers of the
+ * hit, and the hit's copy and title. Its URL is the hit's page, else the
+ * doi.org URL of its DOI, else the file's URL. The step of a local file is
+ * `<library name> library`.
  *
- * @throws {Error} The item has no file, or the file cannot be read or gives no
- *                 markdown.
+ * @param name The name of the library.
+ * @param hit The hit, with a file.
+ * @param options How to read.
+ *
+ * @throws {BlockedError} The first ladder step was blocked.
+ * @throws {Error} The file cannot be read or gives no markdown.
  */
-async function readLibraryItem(item: LibraryItem, options: ReadOptions): Promise<Doc> {
-  if (!item.file) throw new Error("it has no PDF or HTML file on disk");
-  const { path, contentType } = item.file;
-  const url = item.url ?? (item.doi ? doiUrl(item.doi) : pathToFileURL(path).href);
-  const read = await convertOriginal({ contentType, body: await readFile(path), name: basename(path), path }, url, options);
+async function readLibraryHit(name: string, hit: LibraryHit & Required<Pick<LibraryHit, "file">>, options: ReadOptions): Promise<Doc> {
+  const { target, contentType } = hit.file;
+  const { doi } = hit.ids;
+  const page = hit.pageUrl ?? (doi ? doiUrl(doi) : undefined);
+  const readLocal = async () => {
+    const url = page ?? pathToFileURL(target).href;
+    const converted = await convertOriginal({ contentType, body: await readFile(target), name: basename(target), path: target }, url, options);
+    return { ...converted, url, step: `${name} library` };
+  };
+  const read = /^https?:\/\//i.test(target) ? await readUrl(target, { ...options, steps: 1 }, hit.title || undefined) : await readLocal();
   if (read.markdown === undefined) throw new Error(read.notes.join(" "));
-  const paper = item.doi ? { doi: item.doi } : {};
-  return { ...read, title: item.title || read.title, annotations: annotationsMarkdown(item.annotations), url, step: LIBRARY_STEP, copy: `Zotero library (item ${item.key})`, paper, attachments: item.attachments };
+  const { pageUrl, section, fileBound, attachments } = hit;
+  return { ...read, title: hit.title || read.title, url: page ?? read.url, copy: hit.copy, paper: hit.ids, library: { name, pageUrl, section, fileBound, attachments } };
 }
 
-/** Reads a PMC article: its Zotero library item when `doi` matches one, else from PMC. */
-async function readPmcArticle(pmcid: string, doi: string | undefined, options: ReadOptions): Promise<Doc> {
-  const library = doi ? await readFromLibrary({ doi }, options) : { notes: [] };
-  return withPaper(withNotes(library.doc ?? (await readPmc(pmcid, options)), library.notes), { pmcid, doi });
+/** Reads a PMC article: from a first library, else from PMC. */
+async function readPmcArticle(ids: PaperIds & { pmcid: string }, options: ReadOptions): Promise<Doc> {
+  const library = await readFromLibraries(paperKeys(ids), "first", options);
+  return withPaper(library ?? (await readPmc(ids.pmcid, options)), ids);
 }
 
 /**
- * Reads a paper by DOI: its Zotero library item, else its PMC copy, else another open-access copy, else the publisher page.
+ * Reads a paper by DOI: from a first library, else its PMC copy, else
+ * another open-access copy with full text, else from a fallback library,
+ * else an open-access copy without full text, else the publisher page.
+ *
+ * @param ids The identifiers of the paper. The libraries are searched by
+ *            all of them.
+ * @param options How to read.
  *
  * @throws {Error} The DOI fails `isDoi`.
  */
-async function readDoi(doi: string, options: ReadOptions): Promise<Doc> {
+async function readDoi(ids: PaperIds & { doi: string }, options: ReadOptions): Promise<Doc> {
+  const { doi } = ids;
   if (!isDoi(doi)) throw new Error(`Not a DOI that web_fetch reads: ${doi}`);
   const { email, signal } = options;
-  const library = await readFromLibrary({ doi }, options);
-  if (library.doc) return withPaper(withNotes(library.doc, library.notes), { doi });
-  const notes = library.notes;
+  const keys = paperKeys(ids);
+  const library = await readFromLibraries(keys, "first", options);
+  if (library) return withPaper(library, ids);
+  const notes: string[] = [];
   const { pmcid } = await convertIds(doi, email, signal).catch((error) => {
     notes.push(`NCBI ID converter failed, so PMC was not tried by ID: ${message(error)}`);
     return { pmcid: undefined };
@@ -353,31 +443,33 @@ async function readDoi(doi: string, options: ReadOptions): Promise<Doc> {
   const found = await openCopies(doi, email, signal);
   notes.push(...found.notes);
   const pmc: Copy[] = pmcid && !found.copies.some((copy) => copy.pmcid === pmcid) ? [{ url: `https://pmc.ncbi.nlm.nih.gov/articles/${pmcid}/`, host: "repository", pmcid }] : [];
-  const { doc, notes: copyNotes } = await readCopies([...pmc, ...found.copies], found.index, options);
+  const { doc, partial, notes: copyNotes } = await readCopies([...pmc, ...found.copies], found.index, options);
   notes.push(...copyNotes);
-  if (doc) return withPaper(withNotes(doc, notes), { doi, pmcid });
+  const read = doc ?? (await readFromLibraries(keys, "fallback", options)) ?? partial;
+  if (read) return withPaper(withNotes(read, notes), { ...ids, pmcid });
   const page = await readUrl(doiUrl(doi), options);
   const none = found.copies.length || pmc.length ? "No open-access copy could be read" : "No open-access copy found";
-  return { ...page, copy: "publisher page", paper: { doi, ...(pmcid ? { pmcid } : {}) }, notes: [...notes, `${none} (${found.index}); the publisher page can hold only the abstract.`] };
+  return { ...withPaper(page, { ...ids, pmcid }), copy: "publisher page", notes: [...notes, `${none} (${found.index}); the publisher page can hold only the abstract.`] };
 }
 
 /**
- * Reads a web page: the Zotero library item of its URL or the DOI in its
- * URL, else the page from the web. A supplement URL (see `isSupplementUrl`)
- * matches by its URL only: the DOI in it is of the paper.
+ * Reads a web page: from a first library, by its URL or the DOI in its
+ * URL, else from the web. A supplement URL (see `isSupplementUrl`) is
+ * searched by its URL only: the DOI in it is of the paper.
  */
 async function readPage(url: string, options: ReadOptions): Promise<Doc> {
-  const library = await readFromLibrary(isSupplementUrl(url) ? { url } : { url, doi: urlDoi(url) }, options);
-  return withNotes(library.doc ?? (await readOnlinePage(url, options)), library.notes);
+  const library = await readFromLibraries(isSupplementUrl(url) ? { url } : paperKeys({ doi: urlDoi(url) }, url), "first", options);
+  return library ?? (await readOnlinePage(url, options));
 }
 
 /**
  * Reads a web page from the web. A page of a paper (it has a DOI) is read
- * from the Zotero library when its DOI is not the DOI in its URL and
- * matches an item there. Else a page of a paper that is none of the paper's
- * open-access copies is taken as paywalled: an open-access copy is read
- * instead when there is one. A page whose read fails (blocked or an HTTP
- * error status) is read through its DOI when its URL holds one. A
+ * from a first library when one has the paper. Else a page of a paper that
+ * is none of the paper's open-access copies is taken as paywalled: an
+ * open-access copy with full text is read instead, else the file of a
+ * fallback library, else a copy without full text. A page whose read fails
+ * (blocked or an HTTP error status) is read through its DOI when its URL
+ * holds one. A
  * supplement URL (see `isSupplementUrl`) gives the supplement, never the
  * paper: it is read as it is, or when its read fails (blocked or an HTTP
  * error status) and its URL holds a DOI or is a PMC `/bin/` URL, from
@@ -401,8 +493,8 @@ async function readOnlinePage(url: string, options: ReadOptions): Promise<Doc> {
     const pmcid = supplement ? url.match(/\/articles\/(PMC\d+)\/bin\//i)?.[1].toUpperCase() : undefined;
     if (supplement && (doi || pmcid)) return readFailedSupplement(url, { ...(doi ? { doi } : {}), ...(pmcid ? { pmcid } : {}) }, error as Error, options);
     if (!doi) throw error;
-    // readPage searched the library for this DOI.
-    const doc = await readDoi(doi, { ...options, zoteroDir: undefined }).catch((doiError) => {
+    // readPage searched the first libraries for this DOI.
+    const doc = await readDoi({ doi }, fallbackOnly(options)).catch((doiError) => {
       const Failure = doiError instanceof BlockedError ? BlockedError : Error;
       throw new Failure(`${message(error)}\nReading it through DOI ${doi} failed too: ${message(doiError)}`);
     });
@@ -411,31 +503,30 @@ async function readOnlinePage(url: string, options: ReadOptions): Promise<Doc> {
   if (supplement) return page;
   const doi = page.original.kind === "html" ? pageDoi(decodeText(page.original), page.url) : undefined;
   if (!doi) return page;
+  // When the page's DOI is the DOI in its URL, readPage searched and read these keys: neither is repeated.
+  const keys = paperKeys({ doi }, url);
+  const library = await readFromLibraries(keys, "first", options);
+  if (library) return library;
   const notes: string[] = [];
-  if (doi.toLowerCase() !== urlDoi(url)?.toLowerCase()) {
-    const library = await readFromLibrary({ doi }, options);
-    if (library.doc) return withNotes(library.doc, library.notes);
-    notes.push(...library.notes);
-  }
   const found = await openCopies(doi, email, signal);
   notes.push(...found.notes);
   const own = pageCopy(page.url, found.copies);
   if (own) return { ...page, copy: copyLabel(own, page.url, found.index), notes, paper: { doi } };
-  const { doc, notes: copyNotes } = await readCopies(found.copies, found.index, options);
-  if (doc) return withNotes(withPaper(doc, { doi }), [...notes, `${found.index} lists no open-access copy at ${page.url}, so it is likely paywalled; read this copy instead.`, ...copyNotes]);
+  const { doc, partial, notes: copyNotes } = await readCopies(found.copies, found.index, options);
+  const read = doc ?? (await readFromLibraries(keys, "fallback", options)) ?? partial;
+  if (read) return withNotes(withPaper(read, { doi }), [...notes, `${found.index} lists no open-access copy at ${page.url}, so it is likely paywalled; read this copy instead.`, ...copyNotes]);
   const none = found.copies.length ? "no open-access copy could be read" : "no open-access copy found";
   return { ...page, paper: { doi }, notes: [...notes, ...copyNotes, `DOI ${doi}: ${none} (${found.index}); the page can hold only the abstract.`] };
 }
 
 /**
  * Reads a supplementary file whose read failed from another of the paper's
- * supplements, including the attachments of its Zotero item: the first one
+ * supplements, including its attachments in the paper libraries: the first one
  * that can be read of those with the same file name (ignoring case),
  * another target and no `mayBeBlocked`.
  *
  * @param url The supplement URL.
- * @param paper The DOI or PMCID of its paper, or both. The Zotero library is
- *              searched by the DOI only.
+ * @param paper The DOI or PMCID of its paper, or both.
  * @param error The error of the failed read.
  * @param options How to read.
  *
@@ -446,10 +537,10 @@ async function readOnlinePage(url: string, options: ReadOptions): Promise<Doc> {
  */
 async function readFailedSupplement(url: string, paper: PaperIds, error: Error, options: ReadOptions): Promise<Doc> {
   const { doi } = paper;
-  const { item, note } = options.zoteroDir === undefined || !doi ? {} : await findItem(options.zoteroDir, { doi });
-  const listed = await listSupplements(paper, { attachments: item?.attachments }, options);
+  const results = await searchLibraries(paperKeys(paper), options);
+  const listed = await listSupplements(paper, { attachments: libraryAttachments(results) }, options);
   const { supplements } = listed;
-  const notes = [...(note ? [note] : []), ...listed.notes];
+  const notes = [...listed.notes];
   const name = supplementName(url).toLowerCase();
   const copies = supplements.filter((supplement) => supplement.name.toLowerCase() === name && !supplement.mayBeBlocked && supplement.target !== url);
   for (const copy of copies) {
@@ -539,15 +630,15 @@ function docFormat(doc: Doc): Format | undefined {
  * APIs and bucket, and the first ladder step for a URL. A PDF pairs with
  * HTML or JATS, HTML and JATS with a PDF. The places, from the fields of
  * the document:
- * - its Zotero attachments of the other format;
- * - for a Zotero PDF, the PMC JATS of its PMCID, or of the PMCID of its
+ * - its library attachments of the other format;
+ * - for a library PDF, the PMC JATS of its PMCID, or of the PMCID of its
  *   DOI by NCBI's ID converter (accepted as the publisher's copy unless it
  *   is an author manuscript);
  * - for PMC JATS, the PDF of the PMC Cloud bucket;
  * - for HTML, its `citation_pdf_url`;
  * - for a PDF at arXiv, its arXiv HTML;
- * - for a Zotero PDF, the web page of its URL (the item URL, else the
- *   doi.org URL).
+ * - for a library PDF, the web page of the paper (the hit's page, else
+ *   the doi.org URL of its DOI).
  *
  * @param doc The document.
  * @param options How to read.
@@ -559,16 +650,17 @@ function formatSources(doc: Doc, options: ReadOptions): FormatSource[] {
   if (!format) return [];
   const { email, signal } = options;
   const wanted: Format = format === "pdf" ? "html" : "pdf";
-  const libraryPdf = doc.step === LIBRARY_STEP && format === "pdf";
+  const { library } = doc;
+  const libraryPdf = library !== undefined && format === "pdf";
   const { pmcid, doi } = doc.paper ?? {};
   const sources: FormatSource[] = [];
   const add = (target: string, kind: Format, source: string, read: () => Promise<Doc>) => {
     if (!sources.some((other) => other.target === target)) sources.push({ target, kind, source, read });
   };
   const addUrl = (url: string, kind: Format, source: string) => add(url, kind, source, () => readUrl(url, { ...options, steps: 1 }));
-  for (const file of doc.attachments ?? []) {
+  for (const file of library?.attachments ?? []) {
     const kind = file.contentType === "application/pdf" ? "pdf" : file.contentType === "text/html" ? "html" : undefined;
-    if (kind === wanted) add(file.path, kind, "Zotero attachment", () => readLocalFile(file.path, file.contentType, options));
+    if (library && kind === wanted) add(file.path, kind, `${library.name} attachment`, () => readLocalFile(file.path, file.contentType, options));
   }
   if (libraryPdf && (pmcid || doi))
     add(`PMC XML of ${pmcid ?? `DOI ${doi}`}`, "jats", "PMC", async () => {
@@ -589,7 +681,10 @@ function formatSources(doc: Doc, options: ReadOptions): FormatSource[] {
   if (pdf) addUrl(pdf, "pdf", "citation_pdf_url");
   const arxiv = format === "pdf" ? arxivHtml(doc.url) : undefined;
   if (arxiv) addUrl(arxiv, "html", "arXiv HTML");
-  if (libraryPdf && /^https?:\/\//.test(doc.url)) addUrl(doc.url, "html", new URL(doc.url).hostname === "doi.org" ? "doi.org page" : "Zotero item URL");
+  if (libraryPdf) {
+    const page = library.pageUrl ?? (doi ? doiUrl(doi) : undefined);
+    if (page && /^https?:\/\//.test(page)) addUrl(page, "html", new URL(page).hostname === "doi.org" ? "doi.org page" : `${library.name} item URL`);
+  }
   return sources;
 }
 
@@ -611,7 +706,7 @@ async function readLocalFile(path: string, contentType: string, options: ReadOpt
  * the place is rejected with a note, and the next place is tried; but when
  * `main` is HTML without full text (an abstract page) and the place gives
  * a PDF with full text, the PDF becomes the main document, with the title,
- * copy, identifiers, attachments and annotations of `main`, and a note. A
+ * copy, identifiers and library of `main`, and a note. A
  * PDF or JATS `main` without full text is paired with nothing, as no other
  * format replaces it.
  *
@@ -671,8 +766,12 @@ async function pairFormats(sources: FormatSource[], main: Doc, signal?: AbortSig
  * For a paper with markdown, reads the same copy in its other format (PDF,
  * or HTML or JATS) into `other` when both hold the full text. A PDF with
  * a full text replaces an HTML main document that holds only the abstract.
- * A Zotero attachment read as `other` is not listed as a
- * supplement.
+ * A library attachment read as `other` is not listed as a
+ * supplement. The paper libraries are searched once more with the final
+ * identifiers and the input URL. The attachments of each library that has
+ * the paper are listed as supplements. Its section is appended to the
+ * markdown, unless it is bound to a file that was not read. Only a section
+ * bound to the file read is searched for connections.
  * When the input names a paper, the message of either error lists its
  * supplements, its registry connections and the failed lookups.
  *
@@ -694,23 +793,29 @@ async function read(input: string, options: ReadOptions): Promise<Doc> {
     const { paper, notes: idNotes } = await inputPaper(input, options).catch(() => ({ paper: undefined, notes: [] }));
     const { notes, ...lists } = paper ? await paperConnections(paper, {}, undefined, options) : { notes: [] };
     const list = connectionsText(lists, paper?.doi ?? paper?.pmcid);
-    const lines = [...(list ? [list] : []), ...[...idNotes, ...notes].map((note) => `Note: ${note}`)];
+    const lines = [...(list ? [list] : []), ...[...takeLibraryNotes(options), ...idNotes, ...notes].map((note) => `Note: ${note}`)];
     if (!lines.length) throw error;
     const Failure = error instanceof BlockedError ? BlockedError : Error;
     throw new Failure([error.message, ...lines].join("\n"));
   }
-  if (!doc.paper) return withAnnotations(doc);
-  const { original, paper } = doc;
+  if (!doc.paper) return withNotes(doc, takeLibraryNotes(options));
+  const { original, paper, library } = doc;
   const paired = doc.markdown === undefined || !docFormat(doc) ? { main: doc, notes: [] } : await pairFormats(formatSources(doc, options), doc, options.signal);
   const { main, other } = paired;
+  const target = classify(input);
+  const results = await searchLibraries(paperKeys(paper, target.kind === "url" ? target.url : undefined), options);
+  const others = results.filter(({ name }) => name !== library?.name);
+  const ownAttachments = library?.attachments ? [{ library: library.name, files: library.attachments }] : [];
+  const attachments = [...ownAttachments, ...libraryAttachments(others)].map(({ library, files }) => ({ library, files: files.filter((file) => file.path !== other?.doc.original.path) }));
+  const sections = [library?.fileBound ? undefined : library?.section, ...others.filter(({ hit }) => !hit?.fileBound).map(({ hit }) => hit?.section)];
   const sources = {
-    attachments: doc.attachments?.filter((file) => file.path !== other?.doc.original.path),
+    attachments,
     ...(original.kind === "html" ? { html: decodeText(original), pageUrl: doc.url } : {}),
     ...(doc.step === JATS_STEP ? { jats: decodeText(original) } : {}),
   };
-  const annotated = withAnnotations(main);
-  const { notes, ...lists } = await paperConnections(paper, sources, annotated.markdown, options);
-  return { ...annotated, ...lists, ...(other ? { other } : {}), notes: [...main.notes, ...paired.notes, ...notes] };
+  const markdown = withSections(main.markdown, [library?.fileBound ? library.section : undefined]);
+  const { notes, ...lists } = await paperConnections(paper, sources, markdown, options);
+  return { ...main, markdown: withSections(markdown, sections), ...lists, ...(other ? { other } : {}), notes: [...takeLibraryNotes(options), ...main.notes, ...paired.notes, ...notes] };
 }
 
 /** Reads a URL, paper identifier or local file by what it names (see `classify`). See `read`. */
@@ -719,23 +824,29 @@ async function readTarget(input: string, options: ReadOptions): Promise<Doc> {
   const target = classify(input);
   switch (target.kind) {
     case "pmcid": {
-      if (options.zoteroDir === undefined) return readPmc(target.pmcid, options);
+      // The libraries are searched by the DOI and PMID of the article too, which only NCBI's ID converter gives.
+      if (!options.libraries?.some((library) => library.position === "first")) return readPmc(target.pmcid, options);
       const notes: string[] = [];
-      const { doi } = await convertIds(target.pmcid, email, signal).catch((error) => {
-        notes.push(`NCBI ID converter failed, so the Zotero library was not searched: ${message(error)}`);
-        return { doi: undefined };
+      const ids = await convertIds(target.pmcid, email, signal).catch((error): PaperIds => {
+        notes.push(`NCBI ID converter failed, so the libraries were not searched by DOI: ${message(error)}`);
+        return {};
       });
-      return withNotes(await readPmcArticle(target.pmcid, doi, options), notes);
+      return withNotes(await readPmcArticle({ ...ids, pmcid: target.pmcid }, options), notes);
     }
     case "doi":
-      return readDoi(target.doi, options);
+      return readDoi({ doi: target.doi }, options);
     case "pmid": {
       // The PubMed record gives the PMCID and DOI; NCBI's ID converter knows only PMC articles.
       const record = pubmedDoc(target.pmid, await pubmedXml(target.pmid, email, signal));
-      const { pmcid, doi } = record.paper ?? {};
-      if (pmcid) return readPmcArticle(pmcid, doi, options);
-      if (!doi) return record;
-      return readDoi(doi, options).catch((error: unknown) => {
+      const ids = record.paper ?? { pmid: target.pmid };
+      const { pmcid, doi } = ids;
+      if (pmcid) return readPmcArticle({ ...ids, pmcid }, options);
+      if (!doi) {
+        const keys = paperKeys(ids);
+        const doc = (await readFromLibraries(keys, "first", options)) ?? (await readFromLibraries(keys, "fallback", options));
+        return doc ? withPaper(doc, ids) : record;
+      }
+      return readDoi({ ...ids, doi }, options).catch((error: unknown) => {
         signal?.throwIfAborted();
         return withNotes(record, [`Reading DOI ${doi} failed, so the document is the PubMed record: ${message(error)}`]);
       });
@@ -758,7 +869,7 @@ async function readTarget(input: string, options: ReadOptions): Promise<Doc> {
  * When the API fails other than by a missing ref, directory or file (a
  * missing repository, which can be a page of the host that is not one, a
  * rate limit, another HTTP error, a network error), the URL is read as a web
- * page, without the Zotero library and without the GitHub token, with a
+ * page, without the first libraries and without the GitHub token, with a
  * note.
  *
  * @param url The URL.
@@ -778,8 +889,8 @@ async function readRepositoryUrl(url: string, repository: RepositoryUrl, options
     options.signal?.throwIfAborted();
     if (error instanceof NotFoundError) throw error;
     const missing = error instanceof NoRepositoryError;
-    // The library is not searched for repository URLs.
-    const page = await readOnlinePage(url, { ...options, zoteroDir: undefined }).catch((pageError) => {
+    // A repository URL is not the URL of a paper, so the first libraries are skipped.
+    const page = await readOnlinePage(url, fallbackOnly(options)).catch((pageError) => {
       options.signal?.throwIfAborted();
       if (!missing) throw pageError;
       const Failure = pageError instanceof BlockedError ? BlockedError : Error;
@@ -830,9 +941,11 @@ export const slug = (text: string) =>
  *                 blocked, the page has an HTTP error status, or `dir` is a
  *                 symlink, no directory, or owned by another user.
  */
-export async function webFetch(input: string, options: ReadOptions & { dir: string }): Promise<FetchResult> {
+export async function webFetch(input: string, options: FetchOptions & { dir: string }): Promise<FetchResult> {
   const { dir, ...readOptions } = options;
-  const { markdown, images, original, other, ...doc } = await read(input, readOptions);
+  const libraries = readOptions.libraries?.map((configured) => ({ ...configured, library: searchOnce(configured.library) }));
+  const libraryState = { libraryNotes: { all: new Set<string>(), taken: 0 }, libraryReads: new Map() };
+  const { markdown, images, original, other, library, ...doc } = await read(input, { ...readOptions, libraries, ...libraryState });
   const stem = original.name?.replace(/\.[^.]*$/, "") ?? "";
   const name = `${slug(doc.title) || slug(stem) || slug(new URL(doc.url).hostname) || "page"}-${createHash("sha256").update(input).digest("hex").slice(0, 8)}`;
   await makePrivateDir(dir);

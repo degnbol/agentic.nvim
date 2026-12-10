@@ -201,10 +201,10 @@ describe("listSupplements", () => {
     requests = serve(idconv, pmc, figshare);
   });
 
-  test("Zotero, PMC, figshare, then the page; a name already listed is left out, ignoring case", async () => {
+  test("library attachments, PMC, figshare, then the page; a name already listed is left out, ignoring case", async () => {
     const html = `<a href="https://pubs.acs.org/doi/suppl/x/suppl_file/CI1C00201_SI_002.XLSX">dup</a><a href="https://pubs.acs.org/doi/suppl/x/suppl_file/page.pdf">new</a>`;
     const attachments = [{ path: "/z/41586_2021_3819_MOESM1_ESM.pdf", contentType: "application/pdf", title: "SI" }];
-    const { supplements, notes } = await listSupplements({ doi: ACS_DOI }, { attachments, html, pageUrl: "https://pubs.acs.org/doi/x" }, {});
+    const { supplements, notes } = await listSupplements({ doi: ACS_DOI }, { attachments: [{ library: "Zotero", files: attachments }], html, pageUrl: "https://pubs.acs.org/doi/x" }, {});
     assert.deepEqual(notes, []);
     assert.deepEqual(
       supplements.map((supplement) => `${supplement.source}: ${supplement.name}`),

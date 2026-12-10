@@ -282,9 +282,26 @@ export function pdfLink(html: string, url: string): string | undefined {
  * @returns `https://arxiv.org/html/<id>`, or undefined for another URL.
  */
 export function arxivHtml(url: string): string | undefined {
+  const match = arxivPath(url);
+  return match && `https://arxiv.org/html/${match[1]}${match[2] ?? ""}`;
+}
+
+/** Returns the match of an arXiv abstract or PDF URL with a new-style identifier: the identifier, then the version or undefined. Undefined for another URL. */
+function arxivPath(url: string): RegExpMatchArray | undefined {
   if (!URL.canParse(url) || bareHost(url) !== "arxiv.org") return undefined;
-  const id = new URL(url).pathname.match(/^\/(?:abs|pdf)\/(\d{4}\.\d{4,5}(?:v\d+)?)(?:\.pdf)?$/)?.[1];
-  return id && `https://arxiv.org/html/${id}`;
+  return new URL(url).pathname.match(/^\/(?:abs|pdf)\/(\d{4}\.\d{4,5})(v\d+)?(?:\.pdf)?$/) ?? undefined;
+}
+
+/**
+ * Returns the new-style arXiv identifier (`YYMM.NNNNN`) of an arXiv abstract
+ * or PDF URL, or of an arXiv DOI (`10.48550/arXiv.<id>`).
+ *
+ * @param text A URL or DOI.
+ *
+ * @returns The identifier without version, or undefined for another URL or DOI.
+ */
+export function arxivId(text: string): string | undefined {
+  return text.match(/^10\.48550\/arxiv\.(\d{4}\.\d{4,5})$/i)?.[1] ?? arxivPath(text)?.[1];
 }
 
 /**
