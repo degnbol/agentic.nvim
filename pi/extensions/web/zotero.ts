@@ -13,11 +13,14 @@
 // annotations, then the oldest; else the oldest stored HTML file on disk.
 // The item's other stored files on disk are listed as `attachments`. Linked
 // files (link mode 2) and linked URLs (link mode 3) are not read.
+//
+// `zotero` is the library as a `PaperLibrary`.
 import { existsSync } from "node:fs";
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { LibraryFile, PaperLibrary } from "./libraries.ts";
 import { urlDoi } from "./papers.ts";
 
 /** A Zotero annotation of an attachment. */
@@ -38,15 +41,6 @@ export interface AnnotationGroup {
   /** The key of the attachment. */
   attachment: string;
   annotations: Annotation[];
-}
-
-/** A stored attachment file of a Zotero item. */
-export interface LibraryFile {
-  path: string;
-  /** Empty when unknown. */
-  contentType: string;
-  /** The title of the attachment. Undefined when it has none. */
-  title?: string;
 }
 
 /** A Zotero item. */
@@ -243,4 +237,37 @@ export function annotationsMarkdown(groups: AnnotationGroup[]): string {
     return [i === 0 ? list : `### Attachment ${group.attachment}\n\n${list}`];
   });
   return sections.length ? ["## Zotero annotations", ...sections].join("\n\n") : "";
+}
+
+/**
+ * Returns a Zotero library as a paper library, searched by DOI and URL. A
+ * hit's copy names the item key, its page is the item's URL field, its
+ * section holds the annotations and is bound to the file, and its
+ * attachments are the item's other files. An item without a file gives a
+ * note.
+ *
+ * @param dir The Zotero data directory, which holds zotero.sqlite and storage/.
+ */
+export function zotero(dir: string): PaperLibrary {
+  return {
+    name: "Zotero",
+    async find({ doi, url }) {
+      if (doi === undefined && url === undefined) return {};
+      const { item, note } = await findItem(dir, { doi, url });
+      if (!item) return note ? { note } : {};
+      const noFile = item.file ? undefined : `Zotero item ${item.key} was not read: it has no PDF or HTML file on disk.`;
+      const notes = [note, noFile].filter((text) => text !== undefined);
+      const section = annotationsMarkdown(item.annotations);
+      const hit = {
+        title: item.title,
+        ids: item.doi ? { doi: item.doi } : {},
+        copy: `Zotero library (item ${item.key})`,
+        ...(item.file ? { file: { target: item.file.path, contentType: item.file.contentType } } : {}),
+        ...(item.url ? { pageUrl: item.url } : {}),
+        ...(section ? { section, fileBound: true } : {}),
+        attachments: item.attachments,
+      };
+      return { hit, ...(notes.length ? { note: notes.join(" ") } : {}) };
+    },
+  };
 }

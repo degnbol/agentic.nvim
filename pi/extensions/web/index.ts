@@ -1,8 +1,9 @@
 // The `web_search` and `web_fetch` tools. Settings: `web.contactEmail`, the
 // contact address sent to NCBI, Unpaywall and OpenAlex; `web.zoteroDir`, the
-// Zotero data directory that web_fetch reads papers from first (default
-// ~/Documents/zotero); `web.convertTimeout`, the time limit in seconds of
-// each of web_fetch's PDF and tables.py conversions to markdown (default 60);
+// data directory of the Zotero library, the paper library that web_fetch
+// reads papers from first (default ~/Documents/zotero); `web.convertTimeout`,
+// the time limit in seconds of each of web_fetch's PDF and tables.py
+// conversions to markdown (default 60);
 // `web.loginSites`, the hostnames (subdomains included) that web_fetch may
 // fetch with the user's browser cookies when every anonymous step is blocked
 // (default none); `web.loginBrowsers`, the browsers to read those cookies
@@ -10,7 +11,9 @@
 // the macOS keychain, which can show a prompt). web_fetch sends the token of
 // `gh auth token` to GitHub's API, when gh gives one. Both tools declare
 // their permission target: web_search, and web_fetch of a paper identifier,
-// a Wikipedia article or a plain public URL, are kind `fetch`.
+// a Wikipedia article or a plain public URL, are kind `fetch`. Other
+// extensions add paper libraries to each web_fetch call, after Zotero, with
+// `registerLibrary` (see `libraries.ts`).
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -22,9 +25,11 @@ import { removeOldEntries } from "../../lib/prune.ts";
 import { hostName, isPublicName } from "../../lib/uri.ts";
 import { FETCH_TARGET, type FetchTarget, registerTarget } from "../../lib/target.ts";
 import { resultText, webFetch } from "./fetch.ts";
+import { type ConfiguredLibrary, LIBRARY_CHANNEL, type LibraryQuery } from "./libraries.ts";
 import { classify } from "./papers.ts";
 import { loadQuery, type Query, webSearch } from "./search.ts";
 import { type Login, loginFromSettings } from "./logins.ts";
+import { zotero } from "./zotero.ts";
 
 /** Returns web_fetch's output directory under the current HOME: outside the default grants, and hidden from a grant of `~`. */
 const outputDir = (): string => expandHome("~/.cache/pi-web");
@@ -93,6 +98,20 @@ function zoteroDir(pi: ExtensionAPI): string | undefined {
   return existsSync(join(dir, "zotero.sqlite")) ? dir : undefined;
 }
 
+/**
+ * Returns the paper libraries of a web_fetch call: Zotero first, when its
+ * data directory holds zotero.sqlite, then the libraries that listeners of
+ * `LIBRARY_CHANNEL` add.
+ *
+ * @throws {Error} The `web.zoteroDir` setting is not a string.
+ */
+function libraries(pi: ExtensionAPI): ConfiguredLibrary[] {
+  const dir = zoteroDir(pi);
+  const query: LibraryQuery = { libraries: [] };
+  pi.events.emit(LIBRARY_CHANNEL, query);
+  return [...(dir ? [{ library: zotero(dir), position: "first" as const }] : []), ...query.libraries];
+}
+
 /** Returns the login of the `web.loginSites` and `web.loginBrowsers` settings (see `loginFromSettings`). */
 const login = (pi: ExtensionAPI): Login | undefined => loginFromSettings((pi.getSettings() as { web?: { loginSites?: unknown; loginBrowsers?: unknown } }).web);
 
@@ -151,9 +170,10 @@ export default async function (pi: ExtensionAPI) {
       "A local file (absolute or ~/ path, file:// URL) is converted in place, not copied. " +
       "Blocked pages are retried with browser TLS impersonation, then a headless browser, then (only for sites the user opted in) a headless browser with the user's browser cookies. " +
       "A paper in the user's Zotero library (by DOI, PMID, PMCID or URL) is read from its file there, with the user's annotations at the end. " +
+      "Other paper libraries can be read first too, or when no open-access copy holds the full text; each library that has the paper adds its own section at the end. " +
       "For another paper (DOI, PMID, PMCID or a paywalled publisher URL) it reads a legal open-access copy: PMC first (XML with PMID and DOI), else one found by Unpaywall or OpenAlex. " +
       "The result states which copy was read (published version, accepted manuscript or preprint). " +
-      "For a paper, the result lists its connections: its supplementary files (Zotero attachments, PMC, figshare, links on the web page), and the code, data, models and database entries that its text mentions or DataCite and Crossref relate to it, with the section or PDF page of the first mention; fetch each one with web_fetch. " +
+      "For a paper, the result lists its connections: its supplementary files (library attachments, PMC, figshare, links on the web page), and the code, data, models and database entries that its text mentions or DataCite and Crossref relate to it, with the section or PDF page of the first mention; fetch each one with web_fetch. " +
       "Each connection lists its evidence of being the paper's own, without a verdict: a mention under an availability heading, a registry relation, or a citation of the paper in its CITATION.cff or Hugging Face tags. " +
       "For a paper, the result can also name the same copy in its other format (PDF, or HTML or PMC XML) when that format holds the full text. The PDF replaces a page that holds only the abstract. " +
       "HTML and PMC XML markdown keep links and reading order, and give equations as LaTeX in inline code when the page or XML stores TeX or MathML. " +
@@ -164,7 +184,7 @@ export default async function (pi: ExtensionAPI) {
     promptGuidelines: ["Use web_fetch, then read on its file, to quote a page or paper verbatim with line locations."],
     parameters: FetchParams,
     async execute(_toolCallId, params, signal) {
-      const options = { email: contactEmail(pi), dir: outputDir(), zoteroDir: zoteroDir(pi), convertMs: convertTimeoutMs(pi), login: login(pi), githubToken: await token, signal };
+      const options = { email: contactEmail(pi), dir: outputDir(), libraries: libraries(pi), convertMs: convertTimeoutMs(pi), login: login(pi), githubToken: await token, signal };
       return text(resultText(await webFetch(params.url, options)));
     },
   });

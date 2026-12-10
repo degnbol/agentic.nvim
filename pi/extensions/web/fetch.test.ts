@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
 import { resultText, slug, webFetch, writeImages } from "./fetch.ts";
+import type { ConfiguredLibrary, LibraryHit, LibraryKeys, PaperLibrary } from "./libraries.ts";
+import { zotero } from "./zotero.ts";
 import { zoteroLibrary } from "./zotero-fixture.ts";
 
 test("slug", () => {
@@ -345,7 +347,7 @@ describe("webFetch: the Zotero library before the web", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const fetchOptions = () => ({ dir, zoteroDir: lib.dir, convertMs: 60_000, signal: controller.signal });
+  const fetchOptions = () => ({ dir, libraries: [{ library: zotero(lib.dir), position: "first" as const }], convertMs: 60_000, signal: controller.signal });
 
   // The requests of the read (each input's first: the PubMed record for a PMID), then of the supplement and registry lookups, in parallel: the ID converter when the PMCID is unknown, PMC, figshare, DataCite and Crossref.
   const lookups = ["idconv", "eutils", "figshare", "datacite", "crossref"];
@@ -386,6 +388,196 @@ describe("webFetch: the Zotero library before the web", () => {
   test("without a library, a DOI goes to the web", async () => {
     await assert.rejects(() => webFetch("10.1234/lib", { dir, convertMs: 60_000, signal: controller.signal }), /network/);
     assert.match(requests[0], /\/idconv\//);
+  });
+});
+
+describe("webFetch: paper libraries", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-web-libraries-"));
+  const realFetch = globalThis.fetch;
+  const filler = "Text of the paper. ".repeat(40);
+  const fullHtml = `<html><body><article><h1>Paper</h1>${`<p>${filler}</p>`.repeat(10)}</article></body></html>`;
+  const abstractHtml = `<html><body><article><h1>Paper</h1><h2>Abstract</h2><p>${filler}</p></article></body></html>`;
+  const fullFile = join(dir, "full.html");
+  writeFileSync(fullFile, fullHtml);
+  const COPY = "https://pub.org/a";
+  const FILE = "https://lab.org/files/a.html";
+  let requests: string[];
+
+  /** Replaces `fetch`: OpenAlex lists the publisher copy at COPY when `copy` is given, which serves `copy`; FILE serves the full text; the ID converter, figshare, DataCite and Crossref know nothing; `routes` by URL; else HTTP 404. */
+  const serve = (copy?: string, routes: Record<string, string> = {}) => {
+    requests = [];
+    globalThis.fetch = async (input: string | URL | Request) => {
+      const url = String(input);
+      requests.push(url);
+      const html = (body: string) => new Response(body, { headers: { "content-type": "text/html" } });
+      const locations = copy ? [{ is_oa: true, landing_page_url: COPY, version: "publishedVersion", source: { type: "journal" } }] : [];
+      const response =
+        url in routes
+          ? html(routes[url])
+          : url === COPY && copy
+            ? html(copy)
+            : url === FILE
+              ? html(fullHtml)
+              : url.includes("/idconv/")
+                ? new Response(JSON.stringify({ records: [{}] }))
+                : url.startsWith("https://api.openalex.org/")
+                  ? new Response(JSON.stringify({ locations }))
+                  : url.startsWith("https://api.figshare.com/")
+                    ? new Response("[]")
+                    : url.startsWith("https://api.datacite.org/")
+                      ? new Response(JSON.stringify({ data: [], meta: { total: 0 } }))
+                      : url.startsWith("https://api.crossref.org/")
+                        ? new Response(JSON.stringify({ message: {} }))
+                        : new Response("Not found", { status: 404 });
+      return Object.defineProperty(response, "url", { value: url });
+    };
+  };
+
+  /** Returns a library that has every paper it is searched for, with `hit`, and records the keys of each search in `searches`. */
+  const library = (name: string, hit: Partial<LibraryHit>, searches: LibraryKeys[] = []): PaperLibrary => ({
+    name,
+    async find(keys) {
+      searches.push(keys);
+      return { hit: { title: "", ids: {}, copy: `${name} copy`, ...hit } };
+    },
+  });
+  const options = (...libraries: ConfiguredLibrary[]) => ({ dir, convertMs: 60_000, libraries });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+  after(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("a first library's file is read instead of the open-access copies", async () => {
+    serve(fullHtml);
+    const result = await webFetch("10.1234/first", options({ library: library("Lab", { ids: { doi: "10.1234/first" }, file: { target: fullFile, contentType: "text/html" } }), position: "first" }));
+    assert.equal(result.doc.copy, "Lab copy");
+    assert.equal(result.doc.step, "Lab library");
+    assert.equal(result.doc.url, "https://doi.org/10.1234/first");
+    assert.ok(!requests.some((url) => url.startsWith("https://api.openalex.org/")), requests.join("\n"));
+  });
+
+  test("a fallback library's file is read when the open-access copy holds no full text, and not when it holds the full text", async () => {
+    const fallback = { library: library("Lab", { file: { target: FILE, contentType: "" }, pageUrl: "https://pub.org/page" }), position: "fallback" as const };
+    serve(abstractHtml);
+    const partial = await webFetch("10.1234/fallback", options(fallback));
+    assert.equal(partial.doc.copy, "Lab copy");
+    assert.equal(partial.doc.step, "plain fetch");
+    assert.equal(partial.doc.url, "https://pub.org/page");
+    assert.match(partial.doc.notes.join("\n"), /^Copy https:\/\/pub\.org\/a holds no full text/m);
+    serve(fullHtml);
+    const full = await webFetch("10.1234/fallback", options(fallback));
+    assert.match(full.doc.copy ?? "", /at the publisher/);
+    assert.ok(!requests.includes(FILE));
+  });
+
+  test("a paywalled URL with the DOI in its URL that fails reads a fallback library's file, before the publisher page", async () => {
+    serve();
+    const result = await webFetch("https://pub.org/doi/10.1234/pay", options({ library: library("Lab", { file: { target: fullFile, contentType: "text/html" } }), position: "fallback" }));
+    assert.equal(result.doc.copy, "Lab copy");
+    assert.match(result.doc.notes.join("\n"), /^https:\/\/pub\.org\/doi\/10\.1234\/pay failed \(HTTP 404 .*\); read through DOI 10\.1234\/pay\.$/m);
+    assert.ok(!requests.includes("https://doi.org/10.1234/pay"), requests.join("\n"));
+  });
+
+  test("a paywalled page that loads, with no open-access copy, gives a fallback library's file", async () => {
+    const PAGE = "https://pub.org/article";
+    serve(undefined, { [PAGE]: `<html><head><meta name="citation_doi" content="10.1234/paid"></head><body><p>Abstract.</p></body></html>` });
+    const result = await webFetch(PAGE, options({ library: library("Lab", { file: { target: fullFile, contentType: "text/html" } }), position: "fallback" }));
+    assert.equal(result.doc.copy, "Lab copy");
+    assert.equal(result.doc.paper?.doi, "10.1234/paid");
+  });
+
+  test("a first library's file that fails is read once, with one note, for a page whose DOI is in its URL", async () => {
+    const PAGE = "https://pub.org/doi/10.1234/twice";
+    serve(undefined, { [PAGE]: `<html><head><meta name="citation_doi" content="10.1234/twice"></head><body><p>Abstract.</p></body></html>` });
+    const result = await webFetch(PAGE, options({ library: library("Lab", { file: { target: join(dir, "none.pdf"), contentType: "application/pdf" } }), position: "first" }));
+    assert.equal(result.doc.url, PAGE);
+    assert.deepEqual(
+      result.doc.notes.filter((note) => note.startsWith("Lab copy was not read")).length,
+      1,
+    );
+  });
+
+  test("a fallback file that fails gives a note, and the publisher page is read", async () => {
+    serve(undefined, { "https://doi.org/10.1234/gone": abstractHtml });
+    const result = await webFetch("10.1234/gone", options({ library: library("Lab", { file: { target: join(dir, "none.pdf"), contentType: "application/pdf" } }), position: "fallback" }));
+    assert.equal(result.doc.copy, "publisher page");
+    assert.match(result.doc.notes.join("\n"), /^Lab copy was not read: ENOENT/m);
+  });
+
+  test("the sections of the libraries are appended to any copy read, except a section bound to a file not read", async () => {
+    serve(fullHtml);
+    const result = await webFetch(
+      "10.1234/sections",
+      options(
+        { library: library("Bound", { file: { target: fullFile, contentType: "text/html" }, section: "## Bound notes\n\nBound.", fileBound: true }), position: "fallback" },
+        { library: library("Curated", { section: "## Curated notes\n\nSee https://github.com/a/b." }), position: "fallback" },
+      ),
+    );
+    assert.match(result.doc.copy ?? "", /at the publisher/);
+    assert.match(result.text!.content, /Text of the paper\.\n\n## Curated notes\n\nSee https:\/\/github\.com\/a\/b\.\n$/);
+    assert.doesNotMatch(result.text!.content, /Bound notes/);
+    // A section that is not bound to the file is not searched for connections.
+    assert.deepEqual(result.doc.connections, []);
+  });
+
+  test("a section bound to the file read is appended and searched for connections; the sections of other libraries follow", async () => {
+    serve(fullHtml);
+    const result = await webFetch(
+      "10.1234/bound",
+      options(
+        { library: library("Bound", { file: { target: fullFile, contentType: "text/html" }, section: "## Bound notes\n\nSee https://github.com/a/b.", fileBound: true }), position: "first" },
+        { library: library("Curated", { section: "## Curated notes\n\nCurated." }), position: "fallback" },
+      ),
+    );
+    assert.equal(result.doc.copy, "Bound copy");
+    assert.match(result.text!.content, /\n\n## Bound notes\n\nSee https:\/\/github\.com\/a\/b\.\n\n## Curated notes\n\nCurated\.\n$/);
+    assert.deepEqual(
+      result.doc.connections?.map((connection) => connection.url),
+      ["https://github.com/a/b"],
+    );
+  });
+
+  test("the attachments of a library whose file is not read are supplements", async () => {
+    serve(fullHtml);
+    const attachments = [{ path: "/lab/si.csv", contentType: "text/csv", title: "Table S1" }];
+    const result = await webFetch("10.1234/attached", options({ library: library("Lab", { attachments }), position: "fallback" }));
+    assert.match(result.doc.copy ?? "", /at the publisher/);
+    assert.deepEqual(result.doc.supplements, [{ name: "si.csv", target: "/lab/si.csv", label: "Table S1", type: "text/csv", source: "Lab attachment" }]);
+  });
+
+  test("a library whose search throws gives a note, and the fetch goes on", async () => {
+    serve(fullHtml);
+    const broken: PaperLibrary = {
+      name: "Broken",
+      find: async () => {
+        throw new Error("server down");
+      },
+    };
+    const result = await webFetch("10.1234/broken", options({ library: broken, position: "first" }));
+    assert.match(result.doc.copy ?? "", /at the publisher/);
+    assert.deepEqual(
+      result.doc.notes.filter((note) => note.includes("Broken")),
+      ["Broken library lookup failed: server down"],
+    );
+  });
+
+  test("the libraries are searched once for the same keys, and a note is given once", async () => {
+    serve(abstractHtml);
+    const searches: LibraryKeys[] = [];
+    const noted: PaperLibrary = {
+      name: "Lab",
+      async find(keys) {
+        searches.push(keys);
+        return { note: "Lab note." };
+      },
+    };
+    const result = await webFetch("10.48550/arXiv.2401.01234", options({ library: noted, position: "first" }, { library: library("Other", {}), position: "fallback" }));
+    assert.deepEqual(searches, [{ doi: "10.48550/arXiv.2401.01234", arxiv: "2401.01234" }]);
+    assert.deepEqual(
+      result.doc.notes.filter((note) => note === "Lab note."),
+      ["Lab note."],
+    );
   });
 });
 
@@ -486,7 +678,7 @@ describe("webFetch: the other format of a paper", () => {
   const pdfResponse = (body: Buffer<ArrayBuffer>) => () => new Response(body, { headers: { "content-type": "application/pdf" } });
   const xml = (body: string) => () => new Response(body);
   const options = { dir, convertMs: 60_000 };
-  const libraryOptions = { ...options, zoteroDir: lib.dir };
+  const libraryOptions = { ...options, libraries: [{ library: zotero(lib.dir), position: "first" as const }] };
   const storage = (id: number, file: string) => join(lib.dir, "storage", lib.key(id), file);
 
   afterEach(() => {
@@ -664,7 +856,7 @@ describe("webFetch: the connections of a paper", () => {
     const id = lib.item({ title: "Connected paper", DOI });
     lib.attachment(id, { contentType: "text/html", file: "paper.html", content: "<html><body><h2>Data availability</h2><p>Also see 10.6084/m9.figshare.111.</p></body></html>" });
     serve([dataciteRecord("10.6084/m9.figshare.222")]);
-    const result = await webFetch(DOI, { dir, zoteroDir: lib.dir, convertMs: 60_000 });
+    const result = await webFetch(DOI, { dir, libraries: [{ library: zotero(lib.dir), position: "first" as const }], convertMs: 60_000 });
     assert.deepEqual(
       result.doc.connections?.map((connection) => connection.key),
       ["figshare:111"],
@@ -717,6 +909,34 @@ describe("webFetch: a PMID outside PMC", () => {
     assert.ok(!requests.some((url) => url.startsWith("https://pubmed.ncbi.nlm.nih.gov/")));
     // The record is no format that has another format.
     assert.ok(!result.doc.notes.some((note) => note.startsWith("Other format")), result.doc.notes.join("\n"));
+  });
+
+  test("a record without DOI is read from a fallback library that has the PMID", async () => {
+    serve(record());
+    const file = join(dir, "lab.html");
+    writeFileSync(file, `<html><body>${"<p>Text of the paper. Text of the paper.</p>".repeat(10)}</body></html>`);
+    const lab: PaperLibrary = {
+      name: "Lab",
+      async find(keys) {
+        return keys.pmid === "777" ? { hit: { title: "A record.", ids: { pmid: "777" }, copy: "Lab copy", file: { target: file, contentType: "text/html" } } } : {};
+      },
+    };
+    const result = await webFetch("PMID: 777", { dir, convertMs: 60_000, libraries: [{ library: lab, position: "fallback" }] });
+    assert.equal(result.doc.copy, "Lab copy");
+    assert.equal(result.doc.paper?.pmid, "777");
+  });
+
+  test("the note of a library whose search throws stays when the read through the DOI fails", async () => {
+    serve(record('<ArticleId IdType="doi">10.1234/rec</ArticleId>'));
+    const broken: PaperLibrary = {
+      name: "Broken",
+      find: async () => {
+        throw new Error("server down");
+      },
+    };
+    const result = await webFetch("PMID: 777", { dir, convertMs: 60_000, libraries: [{ library: broken, position: "fallback" }] });
+    assert.equal(result.doc.url, "https://pubmed.ncbi.nlm.nih.gov/777/");
+    assert.ok(result.doc.notes.includes("Broken library lookup failed: server down"), result.doc.notes.join("\n"));
   });
 
   test("a PMID without record is an error that names it", async () => {

@@ -46,7 +46,7 @@ An AI chat interface in neovim for the [pi](https://pi.dev) coding agent.
 ### Web
 
 - `web_fetch` gives HTML, PDF, spreadsheets and docx as markdown
-- A paper by DOI, PMID or PMCID is read from your Zotero library, else from a legal open-access copy
+- A paper by DOI, PMID or PMCID is read from your Zotero library, else from a legal open-access copy, else from a paper library that another pi extension adds (`registerLibrary`)
 - The result for a paper lists its supplementary files, code and data
 - Code repositories (GitHub, GitLab, Codeberg) are read through the host's API
 

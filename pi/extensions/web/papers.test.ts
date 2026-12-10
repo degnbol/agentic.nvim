@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { homedir } from "node:os";
-import { arxivHtml, classify, copiesFromOpenAlex, copiesFromUnpaywall, copyLabel, doiUrl, isDoi, isSupplementUrl, pageCopy, pageDoi, pdfLink, rankCopies, urlDoi } from "./papers.ts";
+import { arxivHtml, arxivId, classify, copiesFromOpenAlex, copiesFromUnpaywall, copyLabel, doiUrl, isDoi, isSupplementUrl, pageCopy, pageDoi, pdfLink, rankCopies, urlDoi } from "./papers.ts";
 
 describe("isDoi", () => {
   const cases: [string, boolean][] = [
@@ -125,6 +125,19 @@ describe("arxivHtml", () => {
     ["https://biorxiv.org/abs/2401.01234", undefined],
   ];
   for (const [url, expected] of cases) test(url, () => assert.equal(arxivHtml(url), expected));
+});
+
+describe("arxivId", () => {
+  const cases: [string, string | undefined][] = [
+    ["https://arxiv.org/abs/2401.01234v2", "2401.01234"],
+    ["https://www.arxiv.org/pdf/2401.01234.pdf", "2401.01234"],
+    ["10.48550/arXiv.2401.01234", "2401.01234"],
+    ["10.48550/ARXIV.2401.01234", "2401.01234"],
+    ["https://arxiv.org/abs/hep-th/9901001", undefined],
+    ["10.1234/2401.01234", undefined],
+    ["https://biorxiv.org/abs/2401.01234", undefined],
+  ];
+  for (const [text, expected] of cases) test(text, () => assert.equal(arxivId(text), expected));
 });
 
 describe("urlDoi", () => {
