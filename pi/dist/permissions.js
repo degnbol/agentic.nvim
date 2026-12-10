@@ -17276,14 +17276,7 @@ function withoutPrefix(analysis, offset) {
   return {
     leaves: analysis.leaves.filter((l) => l.range[0] >= offset).map((l) => ({ ...l, range: shift(l.range) })),
     effects: analysis.effects,
-    refusals: analysis.refusals.map((c) => {
-      if (!c.range) return c;
-      if (c.range[1] <= offset) {
-        const { range: _, ...rest } = c;
-        return { ...rest, text: `pi's shellCommandPrefix: ${c.text}` };
-      }
-      return { ...c, range: shift(c.range) };
-    })
+    refusals: analysis.refusals.filter((c) => !c.range || c.range[1] > offset).map((c) => c.range ? { ...c, range: shift(c.range) } : c)
   };
 }
 async function checkVerdict(target, input, key, analysis, state, ctx) {

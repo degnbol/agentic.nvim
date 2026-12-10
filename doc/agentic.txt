@@ -881,7 +881,8 @@ A check that fails, or a shell other than zsh (pi's `shellPath`), leaves a
 call undecided, and the auto mode classifier does not decide it. A shell
 construct the check does not model leaves a call undecided, and the auto
 mode verdict then applies, unless an `ask` rule stops it, as above. pi's
-`shellCommandPrefix` is checked with each command, as pi runs it. A
+`shellCommandPrefix` is analysed with each command, as pi runs it, but the
+check does not judge the prefix: it is the user's own code. A
 prompted call shows `prompt-allow` or `prompt-reject`, or `prompt-cancel` when its prompt closed unanswered. A
 rejected call shows the text the agent got as its result. With no UI (pi's
 print and JSON modes), a call that would prompt is rejected.

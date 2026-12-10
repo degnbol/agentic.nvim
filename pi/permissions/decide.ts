@@ -176,9 +176,8 @@ export async function decide(toolName: string, input: Record<string, unknown>, s
 /**
  * The analysis of a command that runs after a prefix, as an analysis of the
  * command: ranges move to the command's text, and a range that starts in the
- * prefix starts at 0. The prefix's leaves are left out. A refusal in the
- * prefix keeps no range, as no part of the command holds it, and its text
- * starts with `pi's shellCommandPrefix: `.
+ * prefix starts at 0. The prefix's leaves and refusals are left out, as the
+ * prefix is trusted. All effects are kept.
  *
  * @param analysis The analysis of the prefix and the command as one source.
  * @param offset The UTF-8 bytes of the prefix, with its line end.
@@ -190,14 +189,7 @@ function withoutPrefix(analysis: Analysis, offset: number): Analysis {
   return {
     leaves: analysis.leaves.filter((l) => l.range[0] >= offset).map((l) => ({ ...l, range: shift(l.range) })),
     effects: analysis.effects,
-    refusals: analysis.refusals.map((c) => {
-      if (!c.range) return c;
-      if (c.range[1] <= offset) {
-        const { range: _, ...rest } = c;
-        return { ...rest, text: `pi's shellCommandPrefix: ${c.text}` };
-      }
-      return { ...c, range: shift(c.range) };
-    }),
+    refusals: analysis.refusals.filter((c) => !c.range || c.range[1] > offset).map((c) => (c.range ? { ...c, range: shift(c.range) } : c)),
   };
 }
 

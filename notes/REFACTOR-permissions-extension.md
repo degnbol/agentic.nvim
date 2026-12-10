@@ -106,8 +106,8 @@ skill show today's form.
    transparent prefixes, `find -exec`/`fd -x`, substitutions,
    `uv run` unwrapping in the reported leaves). Plus:
    - With `shellPath` other than zsh, every shell call is undecided. A
-     `shellCommandPrefix` is checked with the command, as pi runs it
-     (`${prefix}\n${command}`); a refusal in it has no range.
+     `shellCommandPrefix` is analysed with the command, as pi runs it
+     (`${prefix}\n${command}`); its refusals are dropped.
    - A word glued to a leading `>`, `>>`, `<`, `&>` and a glob or brace
      is a redirect and is unmodelled.
    - A redirect is `safe`, a `write` with a literal path, or unmodelled;

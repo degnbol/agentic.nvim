@@ -110,7 +110,7 @@ test("a shell the check does not model leaves every command undecided", async ()
   assert.equal(await outcome("bash", { command: "rm -f x" }, new SessionState(), other), "undecided structure");
 });
 
-test("pi's command prefix is checked with the command, as pi runs it", async () => {
+test("pi's command prefix is analysed with the command, and the check does not judge it", async () => {
   const safe = { shellPrefix: "export PYTHONUNBUFFERED=1" };
   assert.equal(await outcome("bash", { command: "cat a" }, new SessionState(), safe), "allow read-only");
   const { verdict, analysis } = await decide("bash", { command: "cat a | frob" }, new SessionState(), ctx(safe));
@@ -122,12 +122,9 @@ test("pi's command prefix is checked with the command, as pi runs it", async () 
     analysis!.leaves.map((l) => l.name),
     ["cat", "frob"],
   );
-  const unsafe = { shellPrefix: "frob" };
-  const prefixed = await decide("bash", { command: "cat a" }, new SessionState(), ctx(unsafe));
-  assert.equal(prefixed.verdict.allow, undefined);
-  assert.equal(prefixed.verdict.causes[0]!.range, undefined);
-  assert.match(prefixed.verdict.causes[0]!.text, /shellCommandPrefix/);
-  assert.equal(await outcome("bash", { command: "cat a" }, new SessionState(), { shellPrefix: "rm -f x" }), "reject deny");
+  assert.equal(await outcome("bash", { command: "cat a" }, new SessionState(), { shellPrefix: "frob" }), "allow read-only");
+  assert.equal(await outcome("bash", { command: "cat a" }, new SessionState(), { shellPrefix: "rm -f x" }), "allow read-only");
+  assert.equal(await outcome("bash", { command: "cat a" }, new SessionState(), { shellPrefix: "path=(/x(N) $path)" }), "allow read-only");
 });
 
 test("an edit with no replacements, a tool of no approved kind, and an unknown tool are undecided", async () => {
