@@ -249,7 +249,7 @@ describe("agentic.ui.MessageWriter", function()
 
         it("wraps prose at wrap_width whatever the window width", function()
             Config.windows.wrap_width = 40
-            vim.api.nvim_win_set_width(winid, 20)
+            vim.api.nvim_win_resize(winid, 20, -1)
 
             local rows = write_paragraph()
 
@@ -2184,7 +2184,7 @@ describe("agentic.ui.MessageWriter", function()
                         conceal_lines = "",
                     })
                 end
-                vim.api.nvim_win_set_height(winid, 22)
+                vim.api.nvim_win_resize(winid, -1, 22)
                 vim.wo[winid].scrolloff = 4
                 vim.wo[winid].wrap = false
                 vim.wo[winid].conceallevel = 2

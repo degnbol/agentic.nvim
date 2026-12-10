@@ -752,7 +752,7 @@ describe("agentic.ui.folds", function()
                     string.rep("x", 40),
                 })
                 vim.api.nvim_buf_set_extmark(bufnr, NS_TITLED, 1, 0, {})
-                vim.api.nvim_win_set_width(winid, 30)
+                vim.api.nvim_win_resize(winid, 30, -1)
                 local text = foldtext_of(3, 4)
 
                 assert.equal(30, vim.fn.strdisplaywidth(text))
@@ -884,7 +884,7 @@ describe("agentic.ui.folds", function()
             end)
 
             it("cuts the first row to the window's text width", function()
-                vim.api.nvim_win_set_width(winid, 30)
+                vim.api.nvim_win_resize(winid, 30, -1)
                 local text = joined_foldtext(string.rep("x", 40))
 
                 assert.equal(30, vim.fn.strdisplaywidth(text))
@@ -914,11 +914,14 @@ describe("agentic.ui.folds", function()
             table.insert(lines, "end")
             levels_of(lines)
             require("agentic.ui.fence_rows"):new(bufnr):sync()
-            vim.api.nvim_win_set_height(winid, 22)
+            vim.api.nvim_win_resize(winid, -1, 22)
             vim.wo[winid].scrolloff = 4
             vim.wo[winid].wrap = false
             vim.wo[winid].conceallevel = 2
-            vim.wo[winid].concealcursor = "n"
+            -- The cursor line drawn: a cursor on a zero-height row stalls
+            -- `<C-y>` by itself, which `MessageWriter:cursor_onto_drawn_row`
+            -- handles and tests.
+            vim.wo[winid].concealcursor = ""
             vim.wo[winid].foldminlines = 1
             -- Unfocused, as a chat beside the input window.
             vim.cmd("wincmd p")

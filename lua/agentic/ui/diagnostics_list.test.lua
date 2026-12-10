@@ -197,7 +197,7 @@ describe("agentic.ui.DiagnosticsList", function()
         end)
 
         it("truncates long lines with ellipsis to fit window width", function()
-            vim.api.nvim_win_set_width(winid, 40)
+            vim.api.nvim_win_resize(winid, 40, -1)
 
             diagnostics_list:add_many({
                 create_diagnostic({

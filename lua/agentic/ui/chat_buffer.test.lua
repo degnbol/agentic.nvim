@@ -100,14 +100,14 @@ describe("agentic.ui.ChatBuffer", function()
 
         it("replaces a highlighter that hides rows itself", function()
             assert.is_true(
-                vim.treesitter.highlighter.active[bufnr]._conceal_line == true
+                vim.treesitter.highlighter.active[bufnr]._has_conceal_line
             )
 
             ChatBuffer.start(bufnr)
 
             local highlighter = vim.treesitter.highlighter.active[bufnr]
             assert.is_not_nil(highlighter)
-            assert.is_false(highlighter._conceal_line == true)
+            assert.is_false(highlighter._has_conceal_line)
         end)
 
         it("keeps its highlighter through a later start", function()

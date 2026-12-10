@@ -160,7 +160,7 @@ describe("agentic.SessionResumeBuiltin", function()
 
     it("gives back a prior buffer map and leaves a global one", function()
         vim.cmd("cclose")
-        local qf_buf = vim.fn.getqflist({ qfbufnr = 0 }).qfbufnr
+        local qf_buf = vim.fn.getqflist({ qfbufnr = 0 }).qfbufnr --[[@as integer]]
         vim.keymap.set("n", "u", "<Nop>", { buffer = qf_buf, desc = "prior" })
         vim.keymap.set("n", "D", "<Nop>", { desc = "global" })
         show()

@@ -30,7 +30,7 @@ local function minimal_win_opts()
     -- A local 'fillchars' replaces the global one whole: an item it leaves out
     -- takes its default, not the global value. So, as the style does, set one
     -- only to blank a visible `eob`.
-    local fillchars = vim.opt_global.fillchars:get()
+    local fillchars = vim.opt_global.fillchars:get() --[[@as table<string, string>]]
     if fillchars.eob ~= " " then
         fillchars.eob = " "
         local items = {}
@@ -283,7 +283,7 @@ end
 function WidgetLayout.resize_panel(win_nrs, buf_nrs, panel)
     local winid = WidgetLayout.panel_win(win_nrs, buf_nrs, panel)
     if winid then
-        vim.api.nvim_win_set_height(winid, panel_height(buf_nrs[panel], panel))
+        vim.api.nvim_win_resize(winid, -1, panel_height(buf_nrs[panel], panel))
     end
 end
 

@@ -791,7 +791,7 @@ end
 function ChatWidget:_create_new_buf(panel, listed)
     local bufnr = vim.api.nvim_create_buf(listed, true)
     self:_apply_buf_opts(bufnr, panel)
-    -- A `scheme://` name passes through `vim.uri_from_bufnr` unchanged, so the
+    -- A `scheme://` name passes through `vim.uri.from_buf` unchanged, so the
     -- input's name is also its document URI for the completion LSP.
     BufHelpers.claim_name(bufnr, self:_panel_name(panel))
     -- The header renders into the windows showing the buffer when it changes;

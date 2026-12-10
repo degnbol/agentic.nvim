@@ -65,7 +65,7 @@ This is a fork of carlos-algms/agentic.nvim.
 ==============================================================================
 2. REQUIREMENTS                                         *agentic-requirements*
 
-- Neovim >= 0.12.0
+- Neovim >= 0.13.0
 - pi (https://pi.dev) on PATH:
 >
     npm install -g @earendil-works/pi-coding-agent
@@ -77,7 +77,7 @@ TREESITTER PARSERS                              *agentic-requirements-parsers*
 
 The chat buffer enables the `markdown` treesitter parser and relies on its
 language injection for fenced code blocks. `markdown` and `markdown_inline`
-ship bundled with Neovim 0.12+.
+ship bundled with Neovim 0.13+.
 
 Highlighting in shell command blocks needs the `bash` or `zsh` parser.
 

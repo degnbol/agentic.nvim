@@ -5,6 +5,7 @@ exclude = [
     "deps/**",
     ".local/**",
     ".claude/worktrees/**",
+    ".worktrees/**",
 ]
 
 [lints]

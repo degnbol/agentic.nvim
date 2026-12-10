@@ -360,7 +360,7 @@ describe("agentic.ui.PermissionFloat", function()
                 local cfg = vim.api.nvim_win_get_config(float._winid)
                 assert.equal(chat_winid, cfg.win)
                 assert.equal("finder", chunk_text(cfg.title))
-                assert.equal("\\p", chunk_text(cfg.footer))
+                assert.equal("<Bslash>p", chunk_text(cfg.footer))
             end)
 
             it("writes a space leader as <Space>", function()
@@ -391,7 +391,7 @@ describe("agentic.ui.PermissionFloat", function()
                     local lines =
                         vim.api.nvim_buf_get_lines(float._bufnr, 0, -1, false)
                     assert.equal(4, #lines)
-                    assert.equal("\\p", lines[4])
+                    assert.equal("<Bslash>p", lines[4])
                     assert.equal(4, vim.api.nvim_win_get_height(float._winid))
                 end
             )
@@ -405,7 +405,10 @@ describe("agentic.ui.PermissionFloat", function()
 
                     local lines =
                         vim.api.nvim_buf_get_lines(float._bufnr, 0, -1, false)
-                    assert.same({ "finder", "\\p" }, { lines[1], lines[5] })
+                    assert.same(
+                        { "finder", "<Bslash>p" },
+                        { lines[1], lines[5] }
+                    )
                     assert.equal(5, vim.api.nvim_win_get_height(float._winid))
                 end
             )
@@ -419,7 +422,7 @@ describe("agentic.ui.PermissionFloat", function()
 
                     local lines =
                         vim.api.nvim_buf_get_lines(float._bufnr, 0, -1, false)
-                    assert.equal("\\p", lines[4])
+                    assert.equal("<Bslash>p", lines[4])
                     assert.is_nil(
                         chunk_text(
                             vim.api.nvim_win_get_config(float._winid).footer
@@ -464,7 +467,7 @@ describe("agentic.ui.PermissionFloat", function()
                     local cfg = vim.api.nvim_win_get_config(float._winid)
                     assert.equal(vim.api.nvim_tabpage_list_wins(0)[1], cfg.win)
                     assert.equal("finder", chunk_text(cfg.title))
-                    assert.equal("\\p", chunk_text(cfg.footer))
+                    assert.equal("<Bslash>p", chunk_text(cfg.footer))
                 end
             )
 

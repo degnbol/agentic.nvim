@@ -42,7 +42,7 @@
     ],
     "checkThirdParty": false,
     "preloadFileSize": 10000,
-    "ignoreDir": [".git", "node_modules", ".github", "deps", ".claude/worktrees"]
+    "ignoreDir": [".git", "node_modules", ".github", "deps", ".claude/worktrees", ".worktrees"]
   },
   "type": {
     "checkTableShape": true,

@@ -386,10 +386,10 @@ function M._make_handlers()
                 -- built-in vim.lsp.completion → complete()) runs outside
                 -- the <C-x><C-o> textlock that would otherwise raise E565.
                 vim.schedule(function()
-                    -- Not `vim.uri_to_bufnr`: it adds a buffer for a URI
+                    -- Not `vim.uri.to_buf`: it adds a buffer for a URI
                     -- whose buffer was renamed after the request was sent.
                     local bufnr = BufHelpers.named(
-                        vim.uri_to_fname(params.textDocument.uri)
+                        vim.uri.to_fname(params.textDocument.uri)
                     )
                     local line = params.position.line
                     local col = params.position.character

@@ -80,7 +80,7 @@ local function set_qf_items(items, scope, marked_id, qf_id)
         vim.fn.setqflist({}, "r", what)
     else
         vim.fn.setqflist({}, " ", what)
-        qf_id = vim.fn.getqflist({ id = 0 }).id
+        qf_id = vim.fn.getqflist({ id = 0 }).id --[[@as integer]]
     end
     return qf_id, marked_idx ~= nil
 end

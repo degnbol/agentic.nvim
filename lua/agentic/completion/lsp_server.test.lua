@@ -19,7 +19,7 @@ local function complete(handlers, bufnr, line, col, trigger_char)
     local deferred = Deferred.capture()
     MiniTest.finally(deferred.revert)
     handlers.request("textDocument/completion", {
-        textDocument = { uri = vim.uri_from_bufnr(bufnr) },
+        textDocument = { uri = vim.uri.from_buf(bufnr) },
         position = { line = line, character = col },
         context = trigger_char and { triggerCharacter = trigger_char } or nil,
     }, function(_err, res)
@@ -207,7 +207,7 @@ describe("agentic.completion.LspServer", function()
             local deferred = Deferred.capture()
             MiniTest.finally(deferred.revert)
             handlers.request("textDocument/completion", {
-                textDocument = { uri = vim.uri_from_bufnr(bufnr) },
+                textDocument = { uri = vim.uri.from_buf(bufnr) },
                 position = { line = 0, character = 1 },
                 context = { triggerCharacter = "/" },
             }, function(_err, res)
@@ -673,7 +673,7 @@ describe("agentic.completion.LspServer", function()
                     vim.api.nvim_buf_set_lines(input, 0, -1, false, { text })
                     local client = vim.lsp.get_clients({ bufnr = input })[1]
                     local params = {
-                        textDocument = { uri = vim.uri_from_bufnr(input) },
+                        textDocument = { uri = vim.uri.from_buf(input) },
                         position = {
                             line = 0,
                             character = vim.str_utfindex(
