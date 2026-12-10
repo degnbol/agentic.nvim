@@ -143,3 +143,24 @@ test("the bundled mlr rules ask on the verbs that write files, and withhold the 
   ];
   for (const [src, expected] of cases) assert.equal(gates(src), expected, src);
 });
+
+test("the bundled rules ask on options that edit in place or run a program in either flavour (GNU, BSD)", () => {
+  const cases: [string, string][] = [
+    ["sed -I '' s/a/b/ f", "prompt"],
+    ["sed -nI x f", "prompt"],
+    ["/usr/bin/sed -I '' s/a/b/ f", "prompt"],
+    ["sed -li s/a/b/ f", "prompt"],
+    ["sed -nlI x f", "prompt"],
+    ["sed --in s/a/b/ f", "prompt"],
+    ["sed -I .bak s/a/b/ f", "prompt"],
+    ["sed -i s/a/b/ f", "prompt"],
+    ["sort --compress-program=gzip f", "prompt"],
+    ["sort --com gzip f", "prompt"],
+    ["sed -es/I/x/ f", "read_only"],
+    ["sed -es/i/x/ f", "read_only"],
+    ["sed -n 1p f", "read_only"],
+    ["sed -l 5 -n 1p f", "read_only"],
+    ["sort -k2 f", "read_only"],
+  ];
+  for (const [src, expected] of cases) assert.equal(outcome(src), expected, src);
+});

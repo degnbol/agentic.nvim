@@ -18441,7 +18441,15 @@ var rules_default = {
   },
   sort: {
     read_only: [
-      {}
+      {
+        unless: [
+          {
+            options: [
+              "compress-program"
+            ]
+          }
+        ]
+      }
     ],
     writes: [
       {
@@ -18866,12 +18874,24 @@ var rules_default = {
           {
             options: [
               "i",
+              "I",
               "in-place"
             ]
           }
         ]
       }
-    ]
+    ],
+    arity: {
+      "*": {
+        takers: [
+          "-e",
+          "-f",
+          "--expression",
+          "--file",
+          "--line-length"
+        ]
+      }
+    }
   },
   awk: {
     read_only: [

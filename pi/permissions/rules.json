@@ -1016,7 +1016,15 @@
   },
   "sort": {
     "read_only": [
-      {}
+      {
+        "unless": [
+          {
+            "options": [
+              "compress-program"
+            ]
+          }
+        ]
+      }
     ],
     "writes": [
       {
@@ -1441,12 +1449,24 @@
           {
             "options": [
               "i",
+              "I",
               "in-place"
             ]
           }
         ]
       }
-    ]
+    ],
+    "arity": {
+      "*": {
+        "takers": [
+          "-e",
+          "-f",
+          "--expression",
+          "--file",
+          "--line-length"
+        ]
+      }
+    }
   },
   "awk": {
     "read_only": [
