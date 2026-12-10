@@ -92,6 +92,7 @@ with or without Neovim. Each one's header comment in `pi/extensions/<name>/index
 | Extension | Adds | Settings |
 |---|---|---|
 | `cache-miss` | A warning when a response misses the prompt cache | |
+| `claude-skills` | The project skills in `.claude/skills/` of the working directory and its parents up to the git root, as pi does for `.agents/skills/` | |
 | `doc-hints` | Pointers to doc files whose triggers match, and a block on edits until a required doc is read | `docHints.roots`, `injection.*` |
 | `extra-usage` | A stop on requests that Anthropic would bill to Extra Usage | |
 | `guards` | ast-grep rule findings on edited and written files | `guards.astGrepConfigs` |
