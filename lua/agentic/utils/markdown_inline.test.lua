@@ -1,4 +1,5 @@
 local MarkdownInline = require("agentic.utils.markdown_inline")
+local MathInjections = require("tests.helpers.math_injections")
 local assert = require("tests.helpers.assert")
 
 --- Word texts, each wrapped in its span's markup and glued text.
@@ -116,6 +117,42 @@ describe("agentic.utils.MarkdownInline", function()
 
         it("returns no words for empty text", function()
             assert.same({}, MarkdownInline.words(""))
+        end)
+
+        describe("with math the injections query skips", function()
+            local restore_injections
+
+            before_each(function()
+                restore_injections = MathInjections.skip_uppercase_math()
+            end)
+
+            after_each(function()
+                restore_injections()
+            end)
+
+            it("splits the skipped span at whitespace", function()
+                assert.same({ "$HOME", "or", "$PATH" }, shown("$HOME or $PATH"))
+                assert.same(
+                    { "**$HOME**", "**or**", "**$PATH**" },
+                    shown("**$HOME or $PATH**")
+                )
+            end)
+        end)
+    end)
+
+    describe("plain_words", function()
+        it("keeps a code span nested in emphasis whole", function()
+            assert.same(
+                { "*a", "`b c`", "d*" },
+                MarkdownInline.plain_words("*a `b c` d*")
+            )
+        end)
+
+        it("keeps injected math whole", function()
+            assert.same(
+                { "x", "$a b$", "y" },
+                MarkdownInline.plain_words("x $a b$ y")
+            )
         end)
     end)
 end)

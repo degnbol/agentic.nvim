@@ -1,4 +1,5 @@
 local MarkdownConceal = require("tests.helpers.markdown_conceal")
+local MathInjections = require("tests.helpers.math_injections")
 local TextWrap = require("agentic.utils.text_wrap")
 local assert = require("tests.helpers.assert")
 
@@ -708,6 +709,51 @@ describe("agentic.utils.TextWrap", function()
                 end
             end
             assert.is_true(has_span, "math span was broken across sub-lines")
+        end)
+
+        it(
+            "pairs dollars and backticks as the markdown grammar does",
+            function()
+                for _, case in ipairs({
+                    {
+                        "costs \\$5 and \\$10",
+                        { "costs", "\\$5", "and", "\\$10" },
+                    },
+                    { "x $a \\$ b$ y", { "x", "$a \\$ b$", "y" } },
+                    { "x \\\\$a b$ y", { "x", "\\\\$a b$", "y" } },
+                    { "x `a \\` b` y", { "x", "`a \\`", "b`", "y" } },
+                    { "*a `b c` d*", { "*a", "`b c`", "d*" } },
+                }) do
+                    assert.same(case[2], TextWrap.wrap_single_line(case[1], 1))
+                end
+            end
+        )
+
+        describe("with math the injections query skips", function()
+            local restore_injections
+
+            before_each(function()
+                restore_injections = MathInjections.skip_uppercase_math()
+            end)
+
+            after_each(function()
+                restore_injections()
+            end)
+
+            it("breaks only outside injected math", function()
+                for _, case in ipairs({
+                    { "$HOME or $PATH", { "$HOME", "or", "$PATH" } },
+                    { "the $n$th", { "the", "$n$th" } },
+                    { "x $a b$ y", { "x", "$a b$", "y" } },
+                    { "**$HOME or $PATH**", { "**$HOME", "or", "$PATH**" } },
+                    {
+                        "$HOME or $PATH and $x$ z",
+                        { "$HOME", "or", "$PATH", "and", "$x$", "z" },
+                    },
+                }) do
+                    assert.same(case[2], TextWrap.wrap_single_line(case[1], 1))
+                end
+            end)
         end)
     end)
 

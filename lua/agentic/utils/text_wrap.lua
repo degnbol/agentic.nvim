@@ -1,3 +1,4 @@
+local MarkdownInline = require("agentic.utils.markdown_inline")
 local MarkdownTable = require("agentic.utils.markdown_table")
 local Treesitter = require("agentic.utils.treesitter")
 
@@ -7,7 +8,8 @@ local Treesitter = require("agentic.utils.treesitter")
 --- @class agentic.utils.TextWrap
 local M = {}
 
---- Wrap a single line of prose at word boundaries. The first line keeps the
+--- Wrap a single line of prose at word boundaries, never inside a code span
+--- or injected math. The first line keeps the
 --- line's leading whitespace; continuation lines are indented to align after
 --- it and any list or quote marker.
 --- @param line string
@@ -25,48 +27,10 @@ local function wrap_line(line, width)
         or ""
     local continuation_indent = string.rep(" ", #prefix)
 
-    -- Inline code spans (`...`) and inline math (`$...$`) are kept as a single
-    -- word even when they contain spaces — a wrap must never fall inside
-    -- backticks or dollar-math.
-    local words = {} ---@type string[]
-    local len = #line
-    local pos = 1
-    while pos <= len do
-        local s = line:find("%S", pos)
-        if not s then
-            break
-        end
-        -- Consume a maximal non-space run, but swallow whitespace that lives
-        -- inside a closed backtick or dollar-math span so the span stays atomic.
-        local i = s
-        while i <= len do
-            local ch = line:sub(i, i)
-            if ch == "`" or ch == "$" then
-                local run_end = i
-                while run_end <= len and line:sub(run_end, run_end) == ch do
-                    run_end = run_end + 1
-                end
-                local delim = line:sub(i, run_end - 1)
-                local _, close_e = line:find(delim, run_end, true)
-                if close_e then
-                    i = close_e + 1
-                else
-                    i = run_end -- unclosed: treat delimiter run as literal text
-                end
-            elseif ch:match("%s") then
-                break
-            else
-                i = i + 1
-            end
-        end
-        words[#words + 1] = line:sub(s, i - 1)
-        pos = i
-    end
-
     local result = {}
     local current = ""
 
-    for _, word in ipairs(words) do
+    for _, word in ipairs(MarkdownInline.plain_words(line)) do
         if current == "" then
             current = (
                 #result == 0 and line:match("^%s*") or continuation_indent

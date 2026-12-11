@@ -21,6 +21,56 @@ local SPLITTABLE = {
     strikethrough = true,
 }
 
+--- Code spans and `latex_block` nodes, at any depth.
+local CODE_AND_MATH = vim.treesitter.query.parse(
+    "markdown_inline",
+    "[(code_span) (latex_block)] @atom"
+)
+
+--- The `latex_block` nodes that the markdown_inline injections query
+--- captures as `@injection.content`. The grammar pairs any two `$` runs, so
+--- the query, not the grammar, decides which pairs are math.
+--- @param root TSNode root of a markdown_inline parse of `text`
+--- @param text string
+--- @return table<string, true> ids node ids, none without an injections query
+local function injected_math(root, text)
+    local ids = {} --- @type table<string, true>
+    local query = vim.treesitter.query.get("markdown_inline", "injections")
+    if not query then
+        return ids
+    end
+    for id, node in query:iter_captures(root, text) do
+        if
+            query.captures[id] == "injection.content"
+            and node:type() == "latex_block"
+        then
+            ids[node:id()] = true
+        end
+    end
+    return ids
+end
+
+--- Whether a node is a `latex_block` that is not injected math: dollars
+--- the grammar paired but that do not render as math.
+--- @param node TSNode
+--- @param math_ids table<string, true> ids of injected `latex_block` nodes
+--- @return boolean
+local function is_plain_dollars(node, math_ids)
+    return node:type() == "latex_block" and not math_ids[node:id()]
+end
+
+--- Parse inline markdown.
+--- @param text string inline markdown
+--- @return TSNode root
+--- @return table<string, true> math_ids see `injected_math`
+local function parse(text)
+    local root = vim.treesitter
+        .get_string_parser(text, "markdown_inline")
+        :parse()[1]
+        :root()
+    return root, injected_math(root, text)
+end
+
 --- @param text string
 --- @param i integer 0-based byte, may be out of range
 --- @return boolean
@@ -142,15 +192,13 @@ end
 --- `markdown_inline` treesitter grammar. Every other node, such as
 --- `code_span` or `image`, and every span nested in a splittable one is
 --- atomic, and so is a span that shares glued text with the span before it.
+--- A `latex_block` is a span only when the injections query injects it.
 --- Text glued to a span without whitespace, such as trailing punctuation,
 --- rides on the span's first or last word as its `prefix` or `suffix`.
 --- @param text string inline markdown
 --- @return agentic.utils.MarkdownInline.Word[] words in source order, {} for empty text
 function M.words(text)
-    local root = vim.treesitter
-        .get_string_parser(text, "markdown_inline")
-        :parse()[1]
-        :root()
+    local root, math_ids = parse(text)
 
     local words = {} --- @type agentic.utils.MarkdownInline.Word[]
     local gap_start, gap_atoms = 0, {}
@@ -169,7 +217,7 @@ function M.words(text)
     end
 
     for node in root:iter_children() do
-        if node:named() then
+        if node:named() and not is_plain_dollars(node, math_ids) then
             local start, stop = byte_range(node)
             local glued_before = is_glue(text, start - 1)
             local gap_runs = runs(text, gap_start, start, gap_atoms)
@@ -180,7 +228,10 @@ function M.words(text)
             if SPLITTABLE[node:type()] and not shares_glue then
                 local c_start, c_stop, nested = span_content(node)
                 if c_start then
-                    span_runs = runs(text, c_start, c_stop, nested)
+                    local atoms = vim.tbl_filter(function(n)
+                        return not is_plain_dollars(n, math_ids)
+                    end, nested)
+                    span_runs = runs(text, c_start, c_stop, atoms)
                 end
             end
 
@@ -205,6 +256,26 @@ function M.words(text)
     end
     flush_gap(#text)
     return words
+end
+
+--- Words of inline markdown, split at whitespace outside code spans and
+--- math that the injections query injects, at any depth. Markup stays in the words.
+--- @param text string inline markdown
+--- @return string[] words in source order, {} for blank text
+function M.plain_words(text)
+    local atoms = {} --- @type TSNode[]
+    -- Text without a backtick or dollar holds no code span or math: skip the parse.
+    if text:find("[`$]") then
+        local root, math_ids = parse(text)
+        for _, node in CODE_AND_MATH:iter_captures(root, text) do
+            if not is_plain_dollars(node, math_ids) then
+                atoms[#atoms + 1] = node
+            end
+        end
+    end
+    return vim.tbl_map(function(run)
+        return text:sub(run[1] + 1, run[2])
+    end, runs(text, 0, #text, atoms))
 end
 
 return M
