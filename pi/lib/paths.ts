@@ -163,6 +163,17 @@ export async function gitRoots(dir: string): Promise<{ root: string; main: strin
 }
 
 /**
+ * Returns the branch checked out in the git work tree that holds `dir`.
+ *
+ * @param dir An existing directory.
+ *
+ * @returns The short branch name, or undefined for a detached HEAD or outside a work tree.
+ */
+export async function gitBranch(dir: string): Promise<string | undefined> {
+  return (await git(dir, ["symbolic-ref", "--short", "-q", "HEAD"]))?.trim() || undefined;
+}
+
+/**
  * Returns the main work tree of the repository that a linked worktree
  * belongs to.
  *

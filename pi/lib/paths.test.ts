@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { git, makeRepo } from "../test/git-fixture.ts";
-import { fileIndex, gitRoot, gitRoots, repoName, resolvePath } from "./paths.ts";
+import { fileIndex, gitBranch, gitRoot, gitRoots, repoName, resolvePath } from "./paths.ts";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "paths-")));
 after(() => rmSync(tmp, { recursive: true }));
@@ -83,6 +83,18 @@ describe("gitRoots", () => {
   });
   test("outside a work tree", async () => {
     assert.equal(await gitRoots(tmp), undefined);
+  });
+});
+
+describe("gitBranch", () => {
+  test("the checked-out branch, none when detached or outside a work tree", async () => {
+    const branched = join(tmp, "branched");
+    makeRepo(branched);
+    git(branched, "switch", "-q", "-c", "feature/x");
+    assert.equal(await gitBranch(branched), "feature/x");
+    git(branched, "switch", "-q", "--detach");
+    assert.equal(await gitBranch(branched), undefined);
+    assert.equal(await gitBranch(tmp), undefined);
   });
 });
 

@@ -3413,8 +3413,6 @@ end
 ---   session's cwd, the op's model and thinking level or else this
 ---   session's, and send it the task as a prompt from `agent`. Replies with
 ---   its pi session id once sent.
---- - `send`: give `text` as a message to the session whose pi id is `to`.
----   Replies `{}`.
 --- - `stop`: stop the run of a child agent of this session. Replies
 ---   `{ id }`.
 --- - `report`: send `text` to this session's parent as its report, see
@@ -3434,26 +3432,6 @@ function SessionManager:_on_agent_request(op, respond)
     if op.op == "report" then
         self:_report_to_parent(op.text)
         respond({}, nil)
-        return
-    end
-    if op.op == "send" then
-        local target =
-            SessionRegistry.session_for_acp_id(op.to --[[@as string]])
-        if not target then
-            respond(nil, "No agent with id " .. op.to .. ".")
-            return
-        end
-        target:receive_note({
-            customType = "agent-message",
-            text = op.text --[[@as string]],
-            from = self.session_id --[[@as string]],
-        }, function(err)
-            if err then
-                respond(nil, err)
-            else
-                respond({}, nil)
-            end
-        end)
         return
     end
     local target = SessionRegistry.session_for_acp_id(op.id --[[@as string]])

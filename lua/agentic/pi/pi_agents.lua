@@ -1,6 +1,6 @@
 --- Agent operations from the `agents.ts` pi extension, which asks the host
---- to spawn, message and stop agents, and to send reports, through an
---- extension `input` dialog, and the notes the host delivers to an agent.
+--- to spawn and stop agents, and to send reports, through an extension
+--- `input` dialog, and the notes between agents.
 --- @class agentic.pi.PiAgents
 local M = {}
 
@@ -19,9 +19,15 @@ M.AUTHOR_COMMAND = "agent-author"
 --- @type table<string, true>
 M.HOST_COMMANDS = { [M.NOTE_COMMAND] = true, [M.AUTHOR_COMMAND] = true }
 
---- The custom message types of notes between agents (`pi/agents.ts`).
+--- The custom message types of notes (`pi/extensions/agents/`): between
+--- agents, and the list of other agents in the repository at the first
+--- prompt.
 --- @type table<string, true>
-M.NOTE_TYPES = { ["agent-message"] = true, ["agent-report"] = true }
+M.NOTE_TYPES = {
+    ["agent-message"] = true,
+    ["agent-report"] = true,
+    ["agent-peers"] = true,
+}
 
 --- The custom entry type that `AUTHOR_COMMAND` adds: it names the author of
 --- the user entry after it (`pi/agents/prompt-author.ts`).
@@ -30,29 +36,29 @@ M.PROMPT_AUTHOR_ENTRY = "agentic-prompt-author"
 --- An operation on agents.
 --- - `spawn`: start a new agent on `prompt`, on `model` and `thinking` if
 ---   given (pi's `--model` and `--thinking` values)
---- - `send`: send `text` to the agent with pi session id `to`
 --- - `stop`: abort the run of the agent with pi session id `id`
 --- - `report`: send `text` to the requesting agent's parent as its report
 --- @class agentic.pi.PiAgents.Op
---- @field op "spawn"|"send"|"stop"|"report"
+--- @field op "spawn"|"stop"|"report"
 --- @field prompt? string With `spawn`
 --- @field model? string Optional with `spawn`
 --- @field thinking? string Optional with `spawn`
---- @field to? string With `send`
---- @field text? string With `send` and `report`
+--- @field text? string With `report`
 --- @field id? string With `stop`
 
---- A note from one agent to another.
+--- A note from one agent to another, or the list of other agents in the
+--- repository (`agent-peers`), which has no sender.
 --- @class agentic.pi.PiAgents.Note
---- @field customType "agent-message"|"agent-report"
+--- @field customType "agent-message"|"agent-report"|"agent-peers"
 --- @field text string
---- @field from string The sending agent's pi session id
+--- @field from? string The sending agent's pi session id
+--- @field title? string The sending agent's session title
+--- @field cwd? string The sending agent's working directory
 
 --- The string fields each operation needs.
 --- @type table<string, string[]>
 local OP_FIELDS = {
     spawn = { "prompt" },
-    send = { "to", "text" },
     stop = { "id" },
     report = { "text" },
 }

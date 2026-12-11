@@ -286,6 +286,8 @@ function M.replay(writer, branch, opts)
                 customType = entry.customType,
                 from = details.from,
                 text = details.text,
+                title = details.title,
+                cwd = details.cwd,
             }, true)
         elseif
             entry.type == "custom"

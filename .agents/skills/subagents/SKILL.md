@@ -33,7 +33,13 @@ ones:
 - its permission prompts go to the queue of the session at the top of the
   parent chain;
 - closing its window does not end it;
+- it gets no list of the other agents in its repository at its first
+  prompt (`pi/extensions/agents/index.ts`);
 - `/new`, a load, a fork or a resume makes it an ordinary chat.
 
-`send_message` reaches any agent by its pi session id. Full user-facing
-behaviour: `:h agentic-child-agents`.
+`send_message` reaches any live agent, not only children and not only in
+this Neovim: each pi process with `pi/extensions/agents/` joins a directory
+of agents (an entry and a Unix socket per process), and the sender writes to
+the target's socket. The host (agentic.nvim, through `pi/agents/host.ts`) runs only `spawn`,
+`stop` and reports.
+Full user-facing behaviour: `:h agentic-child-agents`, `:h agentic-live-agents`.

@@ -199,6 +199,7 @@ describe("agentic.pi.PiClient", function()
         assert.same({ "--mode", "rpc" }, { unpack(args, 1, 2) })
         assert.same({
             "dist/permissions.js",
+            "extensions/agents/index.ts",
             "agents.ts",
             "bash.ts",
             "compaction.ts",
@@ -231,7 +232,7 @@ describe("agentic.pi.PiClient", function()
         it("adds each named extension once, after the fixed ones", function()
             local fixed = args_with({})
             local args = args_with({ "plans", "plans" })
-            local n_fixed = #fixed - 4
+            local n_fixed = vim.fn.index(fixed, "--agentic-editor")
             assert.equal(#fixed + 2, #args)
             assert.same(
                 vim.list_slice(fixed, 1, n_fixed),
@@ -304,7 +305,15 @@ describe("agentic.pi.PiClient", function()
             end
             assert.equal("--agentic-editor", args[last_extension + 2])
             assert.equal("--agentic-inject", args[last_extension + 4])
-            assert.equal("--user", args[last_extension + 6])
+            assert.equal("--agentic-nvim-server", args[last_extension + 6])
+            assert.equal("--user", args[last_extension + 8])
+        end)
+
+        it("pass the Neovim server address", function()
+            assert.equal(
+                vim.v.servername,
+                value_of(args_with({}), "--agentic-nvim-server")
+            )
         end)
 
         it("name the editor as one argument", function()
@@ -635,6 +644,20 @@ describe("agentic.pi.PiClient", function()
             },
             {
                 type = "message_end",
+                message = {
+                    role = "custom",
+                    customType = "agent-message",
+                    content = "x",
+                    details = {
+                        from = "s3",
+                        text = "hi",
+                        title = "T",
+                        cwd = "/r",
+                    },
+                },
+            },
+            {
+                type = "message_end",
                 message = { role = "custom", customType = "other" },
             },
         })
@@ -642,6 +665,16 @@ describe("agentic.pi.PiClient", function()
             {
                 "agent_note",
                 { customType = "agent-report", from = "s2", text = "done" },
+            },
+            {
+                "agent_note",
+                {
+                    customType = "agent-message",
+                    from = "s3",
+                    text = "hi",
+                    title = "T",
+                    cwd = "/r",
+                },
             },
         }, named(log, "agent_note"))
     end)

@@ -743,6 +743,33 @@ describe("agentic.ui.MessageWriter", function()
             )
         end)
 
+        it("names the sender's title when the note has one", function()
+            writer:write_agent_note({
+                customType = "agent-message",
+                from = "01a22c55-041f-73f1-8e0e-c64213baee2d",
+                title = "Fix the parser",
+                text = "Done.",
+            }, false)
+
+            assert.equal(
+                "## Message from Fix the parser (agent 13baee2d)",
+                buffer_lines()[1]
+            )
+        end)
+
+        it("heads the list of agents in the repository", function()
+            writer:write_agent_note({
+                customType = "agent-peers",
+                text = "- a: idle",
+            }, false)
+
+            assert.equal("## Agents in this repository", buffer_lines()[1])
+            assert.same(
+                { { 0, Glyphs.AGENT .. " ", Theme.HL_GROUPS.GLYPH_AGENT } },
+                action_marks()
+            )
+        end)
+
         it("appends body lines verbatim and a trailing blank", function()
             writer:write_notice({
                 glyph = Glyphs.COMMAND.context,

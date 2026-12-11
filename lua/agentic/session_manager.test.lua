@@ -6127,19 +6127,6 @@ describe("agentic.SessionManager", function()
             assert.is_not_nil(replies[1][2])
         end)
 
-        it("sends a message as a note from the sender", function()
-            make_parent():_on_agent_request(
-                { op = "send", to = "p-2", text = "hi" },
-                respond
-            )
-            assert.same({
-                customType = "agent-message",
-                text = "hi",
-                from = "p-1",
-            }, child.receive_note.calls[1][2])
-            assert.same({ { {} } }, replies)
-        end)
-
         it("sends a report to the parent before it answers", function()
             local log = {}
             local parent = make_parent()
@@ -6169,15 +6156,6 @@ describe("agentic.SessionManager", function()
             parent._report_to_parent = SessionManager._report_to_parent
             parent:_on_agent_request({ op = "report", text = "done" }, respond)
             assert.same({ { {} } }, replies)
-        end)
-
-        it("answers an error for a message to no agent", function()
-            make_parent():_on_agent_request(
-                { op = "send", to = "p-9", text = "hi" },
-                respond
-            )
-            assert.is_nil(replies[1][1])
-            assert.truthy(replies[1][2]:find("p-9", 1, true))
         end)
 
         describe("receive_note", function()

@@ -450,7 +450,7 @@ describe("agentic.pi.PiTranscript", function()
                     type = "custom_message",
                     customType = "agent-report",
                     content = "Report: done",
-                    details = { from = "p-2", text = "done" },
+                    details = { from = "p-2", text = "done", title = "Fix" },
                 },
                 {
                     type = "custom_message",
@@ -466,6 +466,7 @@ describe("agentic.pi.PiTranscript", function()
                         customType = "agent-report",
                         from = "p-2",
                         text = "done",
+                        title = "Fix",
                     },
                     true,
                 },

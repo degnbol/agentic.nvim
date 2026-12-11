@@ -46,6 +46,7 @@ CONTENTS                                                    *agentic-contents*
        9.5 File activity ............................. |agentic-file-activity|
        9.6 Session info ................................ |agentic-info-panel|
        9.7 Child agents .............................. |agentic-child-agents|
+           Live agents ................................ |agentic-live-agents|
        9.8 Tags ............................................... |agentic-tags|
        9.9 Plans ............................................. |agentic-plans|
    10. Highlight groups ................................. |agentic-highlights|
@@ -1197,8 +1198,10 @@ limits.
 ------------------------------------------------------------------------------
 9.7 CHILD AGENTS                                      *agentic-child-agents*
 
-The pi tools `spawn_agent`, `send_message` and `stop_agent` work only when
-agentic.nvim hosts pi. `spawn_agent` starts a child agent: a chat session of
+The pi tools `spawn_agent` and `stop_agent` work only when agentic.nvim hosts
+pi; `list_agents` and `send_message` work in any live agent
+(|agentic-live-agents|).
+`spawn_agent` starts a child agent: a chat session of
 its own on a new pi process, with the parent's working directory, and
 returns its pi session id once the task is sent. Its model and thinking level
 are the tool's optional `model` (pi's `--model` value: `provider/id`, an id,
@@ -1234,13 +1237,11 @@ the next spawn.
 
 When a run of the agent ends, not interrupted, its last reply, or the error
 text of a failed run, goes to the parent as a report. A run the user
-prompted in the agent's chat reports too. `send_message` gives a message to
-any agent by its pi session id. A report or message starts a turn in an
-agent with no run; a busy agent gets it when its run ends, also when the run
-is interrupted.
-It shows as a row headed `Report from agent <id>` (󰌑) or `Message from
-agent <id>` (󰇮), with the text folded. `stop_agent` interrupts a run of an
-agent the caller spawned, and fails for any other agent.
+prompted in the agent's chat reports too. A report is delivered as a
+`follow_up` message is (|agentic-live-agents|). It shows as a row headed
+`Report from agent <id>` (󰌑), with the text folded. `stop_agent` interrupts
+a run of an agent the caller spawned, and fails for any other agent.
+
 
 A parent with no run while a descendant agent works is waiting: its header
 shows 󰭗 (|agentic-attention|).
@@ -1272,6 +1273,32 @@ name, title. `toggle_agents` shows or hides it. With
 
 `d` does not delete the chat of an agent that works or whose agents work,
 and shows an error.
+
+                                                         *agentic-live-agents*
+Each interactive or RPC pi process that loads the pi extension
+`pi/extensions/agents/` is a live agent: the chats of every Neovim instance
+(agentic.nvim loads it), and pi TUI sessions that load the plugin's `pi/`
+directory as a package (an entry in `packages` of pi's `settings.json`). A
+print or JSON run is not. Each live agent has an entry and a Unix socket in
+`$XDG_STATE_HOME/pi/agents/` (default `~/.local/state/pi/agents/`), removed
+when its process ends.
+
+`list_agents` lists the live agents other than the caller, grouped by git
+repository, the caller's first: id, title, state, branch, cwd, the agent that
+spawned it, the host (the Neovim server address, else pi's mode) and the time
+of its last run start or end. `send_message` gives a message to a live agent
+by its pi session id, in any Neovim or pi TUI. It starts a turn in an agent
+with no run. A busy agent gets it as the tool's `deliver_as` says:
+`follow_up` (default) when its run ends, also when the run is interrupted;
+`steer` after its current tool calls, as pi steers, so an interrupt that
+clears pi's queue drops it. A message runs no slash command and answers no
+permission prompt. It shows as a row headed `Message from <title> (agent
+<id>)` (󰇮), or `Message from agent <id>` when the sender has no title, with
+the text folded.
+
+At the first prompt of a chat in a git repository where other live agents
+are, the agent gets the list of those agents, shown as a row headed `Agents
+in this repository` (󰚩). A child agent does not.
 
 ------------------------------------------------------------------------------
 9.8 TAGS                                                        *agentic-tags*

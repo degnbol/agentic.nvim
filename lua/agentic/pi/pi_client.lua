@@ -22,6 +22,9 @@ local PI_DIR = vim.fs.joinpath(
 --- is a bundle (`make pi-build`), so it needs no `npm install`.
 local EXTENSIONS = {
     vim.fs.joinpath(PI_DIR, "dist", "permissions.js"),
+    -- Before agents.ts, which reads the `agents:self` event it emits at
+    -- session start.
+    vim.fs.joinpath(PI_DIR, "extensions", "agents", "index.ts"),
     vim.fs.joinpath(PI_DIR, "agents.ts"),
     vim.fs.joinpath(PI_DIR, "bash.ts"),
     vim.fs.joinpath(PI_DIR, "compaction.ts"),
@@ -286,6 +289,11 @@ function PiClient:_open(cwd, extra_args, timeout_ms, callback, key)
         "--agentic-inject",
         vim.json.encode(next(inject) and inject or vim.empty_dict()),
     })
+    -- The agent directory names the hosting Neovim. `vim.uv.spawn`, unlike
+    -- `jobstart`, does not set $NVIM.
+    if vim.v.servername ~= "" then
+        vim.list_extend(args, { "--agentic-nvim-server", vim.v.servername })
+    end
     vim.list_extend(args, config.args or {})
     vim.list_extend(args, extra_args)
 
@@ -1047,6 +1055,8 @@ function PiClient:_on_event(session_id, process, event, line)
                 customType = event.message.customType,
                 from = details.from,
                 text = details.text,
+                title = details.title,
+                cwd = details.cwd,
             })
         end
     elseif event.type == "session_info_changed" then

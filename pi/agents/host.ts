@@ -12,8 +12,6 @@ export type HostOp =
    * values if given, else the parent's.
    */
   | { op: "spawn"; prompt: string; model?: string; thinking?: string }
-  /** Send `text` to agent `to`. */
-  | { op: "send"; to: string; text: string }
   /** Abort the run of agent `id`. */
   | { op: "stop"; id: string }
   /** Send `text` to this agent's parent as its report. */

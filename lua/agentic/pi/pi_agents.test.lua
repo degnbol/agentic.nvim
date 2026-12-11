@@ -17,7 +17,6 @@ describe("agentic.pi.PiAgents", function()
             for _, op in ipairs({
                 { op = "spawn", prompt = "p" },
                 { op = "spawn", prompt = "p", model = "m", thinking = "low" },
-                { op = "send", to = "s2", text = "t" },
                 { op = "stop", id = "s2" },
                 { op = "report", text = "done" },
             }) do
@@ -26,8 +25,11 @@ describe("agentic.pi.PiAgents", function()
         end)
 
         it("is nil for a missing or non-string field", function()
+            assert.is_nil(PiAgents.parse(input_request({ op = "stop" })))
             assert.is_nil(
-                PiAgents.parse(input_request({ op = "send", to = "s2" }))
+                PiAgents.parse(
+                    input_request({ op = "send", to = "s2", text = "t" })
+                )
             )
             assert.is_nil(PiAgents.parse(input_request({ op = "report" })))
             assert.is_nil(PiAgents.parse(input_request({ op = "fly" })))

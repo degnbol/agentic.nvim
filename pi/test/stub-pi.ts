@@ -1,7 +1,7 @@
 // A stub of pi's extension API and handler context for tests: records the
 // handlers, the tools, the commands, the sent messages, the notifications and
 // the aborts, and keeps the session entries in one array that
-// `buildContextEntries` returns. `exec` runs the command; it is not a stub.
+// `buildContextEntries` and `getBranch` return. `getFlag` reads `flags`. `exec` runs the command; it is not a stub.
 // `events` is an event bus that, as pi's, does not await its listeners.
 import type { ExecResult, ExtensionAPI, ExtensionContext, RegisteredCommand, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { execFile } from "node:child_process";
@@ -16,7 +16,8 @@ type Handler = (event: unknown, ctx: ExtensionContext) => unknown;
  * @param settings What `pi.getSettings()` returns.
  * @param skills The `SKILL.md` paths of the skill commands that `pi.getCommands()` returns.
  *
- * @returns `pi` and `ctx`; `handlers`, the registered handlers by event;
+ * @returns `pi` and `ctx`; `flags`, the flag values by name, mutable;
+ *          `handlers`, the registered handlers by event;
  *          `entries`, the active context entries, mutable; `sent`
  *          and `notes`, the `sendMessage` messages and `notify` texts; `tools`,
  *          the registered tools by name; `commands`, the registered commands by
@@ -34,6 +35,7 @@ export function stubPi(cwd: string, settings: object = {}, skills: string[] = []
   const tools = new Map<string, ToolDefinition>();
   const commands = new Map<string, Omit<RegisteredCommand, "name" | "sourceInfo">>();
   let n_aborts = 0;
+  const flags = new Map<string, boolean | string>();
   const bus = new EventEmitter();
   const pi = {
     on: (event: string, handler: Handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
@@ -53,6 +55,9 @@ export function stubPi(cwd: string, settings: object = {}, skills: string[] = []
     appendEntry: (customType: string, data: unknown) => entries.push({ type: "custom", customType, data }),
     sendMessage: (message: (typeof sent)[number]) => sent.push(message),
     getSettings: () => settings,
+    registerFlag: () => {},
+    getFlag: (name: string) => flags.get(name),
+    getSessionName: () => undefined,
     getCommands: () => skills.map((path) => ({ name: `skill:${path}`, source: "skill", sourceInfo: { path, source: "local", scope: "user", origin: "top-level" } })),
     registerTool: (tool: ToolDefinition) => tools.set(tool.name, tool),
     registerCommand: (name: string, command: Omit<RegisteredCommand, "name" | "sourceInfo">) => commands.set(name, command),
@@ -60,7 +65,9 @@ export function stubPi(cwd: string, settings: object = {}, skills: string[] = []
   } as unknown as ExtensionAPI;
   const ctx = {
     cwd,
-    sessionManager: { buildContextEntries: () => entries, getSessionId: () => "stub-session" },
+    mode: "rpc",
+    isIdle: () => true,
+    sessionManager: { buildContextEntries: () => entries, getBranch: () => entries, getSessionId: () => "stub-session" },
     ui: { notify: (text: string) => notes.push(text) },
     abort: () => n_aborts++,
   } as unknown as ExtensionContext;
@@ -77,7 +84,7 @@ export function stubPi(cwd: string, settings: object = {}, skills: string[] = []
     entries.push({ type: "message", message: { role: "assistant", content: [{ type: "toolCall", id, name: "read", arguments: { path } }] } });
     entries.push({ type: "message", message: { role: "toolResult", toolCallId: id, toolName: "read", isError } });
   }
-  return { pi, ctx, handlers, entries, sent, notes, tools, commands, aborts: () => n_aborts, emit, assistantMessage, readCall };
+  return { pi, ctx, flags, handlers, entries, sent, notes, tools, commands, aborts: () => n_aborts, emit, assistantMessage, readCall };
 }
 
 /** Runs `command` with `args` without a shell, as `pi.exec` does. */

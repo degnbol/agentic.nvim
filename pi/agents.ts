@@ -1,13 +1,15 @@
-// pi extension loaded by agentic.nvim (`pi --extension`): agents that spawn,
-// message and stop agents. Each agent is a chat session in agentic.nvim on
-// its own pi process, and its id is that process's pi session id. The tools
-// ask agentic.nvim to run each operation (./agents/host.ts), so they work
-// only when agentic.nvim hosts pi. A child agent gets the cwd of its parent,
-// the model and thinking level given to spawn_agent or set by its
-// definition, else its parent's, and `--agent-parent <parent id>`.
+// pi extension loaded by agentic.nvim (`pi --extension`): agents that spawn
+// and stop agents. Each agent is a chat session in agentic.nvim on its own pi
+// process, and its id is that process's pi session id. The tools ask
+// agentic.nvim to run each operation (./agents/host.ts), so they work only
+// when agentic.nvim hosts pi. A child agent gets the cwd of its parent, the
+// model and thinking level given to spawn_agent or set by its definition,
+// else its parent's, and `--agent-parent <parent id>`. That flag, the agent
+// directory and messages between agents belong to ./extensions/agents/index.ts.
+// This extension reads the `agents:self` {id, parent} event that it emits at
+// each session start, so agentic.nvim loads it first.
 // A child agent's extension sends the report of each run that is not aborted
-// to its parent (./agents/report.ts). agentic.nvim delivers notes to an agent as the
-// command `/agent-message <JSON of a Note>`. Before a child agent's task,
+// to its parent (./agents/report.ts). Before a child agent's task,
 // agentic.nvim sends `/agent-author`, which marks the next user entry, the task,
 // as written by an agent (./agents/prompt-author.ts). spawn_agent can start an agent from an
 // agent definition (./agents/definitions.ts); the list of definitions is read
@@ -22,10 +24,10 @@ import {
   loadDefinitions,
   spawnPrompt,
 } from "./agents/definitions.ts";
-import { Delivery, type Note } from "./agents/delivery.ts";
 import { request } from "./agents/host.ts";
 import { PROMPT_AUTHOR_TYPE } from "./agents/prompt-author.ts";
 import { reportText } from "./agents/report.ts";
+import type { Self } from "./extensions/agents/index.ts";
 import { THINKING_LEVELS } from "./lib/thinking.ts";
 
 /**
@@ -87,41 +89,33 @@ function identity(id: string, parentId: string | undefined): string {
 }
 
 export default function (pi: ExtensionAPI) {
-  const delivery = new Delivery(pi);
   const dirs = definitionDirs(process.cwd(), homedir());
   const { definitions, problems } = loadDefinitions(dirs);
   /** The skills in the system prompt of the current run. */
   let skills: Skill[] = [];
+  /** This agent, as of the last session start. */
+  let self: Self | undefined;
+  pi.events.on("agents:self", (data) => {
+    self = data as Self;
+  });
 
   // Each child agent is a pi process of its own: only the root agent reports.
   pi.on("session_start", (event, ctx) => {
-    if (event.reason !== "startup" || typeof pi.getFlag("agent-parent") === "string") return;
+    if (event.reason !== "startup" || self?.parent !== undefined) return;
     for (const problem of problems) ctx.ui.notify(`agent definition skipped: ${problem}`, "error");
-  });
-
-  pi.registerFlag("agent-parent", {
-    description: "The id of the agent that spawned this one.",
-    type: "string",
   });
 
   pi.on("before_agent_start", (event, ctx) => {
     skills = event.systemPromptOptions.skills;
-    const parentId = pi.getFlag("agent-parent");
-    event.systemPromptOptions.sections.agent = identity(
-      ctx.sessionManager.getSessionId(),
-      typeof parentId === "string" ? parentId : undefined,
-    );
+    event.systemPromptOptions.sections.agent = identity(ctx.sessionManager.getSessionId(), self?.parent);
   });
-
-  pi.on("agent_start", () => delivery.startRun());
-  pi.on("agent_settled", () => delivery.settle());
 
   // Before settle, so the parent knows a report is due before this agent is
   // idle. An aborted run skips this event and sends no report. A later
   // handler that returns `continue` makes the run go on, and its next
   // settle sends a second report.
   pi.on("agent_before_settle", async (_event, ctx) => {
-    if (typeof pi.getFlag("agent-parent") !== "string") return;
+    if (self?.parent === undefined) return;
     const text = reportText(ctx.sessionManager.getBranch());
     if (text === undefined) return;
     try {
@@ -129,11 +123,6 @@ export default function (pi: ExtensionAPI) {
     } catch {
       // The dialog was dismissed, or the host is not agentic.nvim.
     }
-  });
-
-  pi.registerCommand("agent-message", {
-    description: "Deliver a note from another agent (JSON {customType, text, from}).",
-    handler: async (args, ctx) => delivery.deliver(JSON.parse(args) as Note, ctx.isIdle()),
   });
 
   // Sends nothing and starts no turn: the entry becomes the leaf, so the next
@@ -168,22 +157,6 @@ export default function (pi: ExtensionAPI) {
       const thinking = params.thinking ?? definition?.thinking;
       const { id } = await request(ctx.ui, { op: "spawn", prompt, model, thinking }, signal);
       return { content: [{ type: "text", text: `Spawned agent ${id}.` }], details: { id } };
-    },
-  });
-
-  pi.registerTool({
-    name: "send_message",
-    label: "Send message",
-    description:
-      "Send `text` to the agent with id `to`. It starts a turn in that agent when it is idle, " +
-      "else reaches it when its run ends. Does not wait for a reply.",
-    parameters: Type.Object({
-      to: Type.String({ description: "The receiving agent's id." }),
-      text: Type.String(),
-    }),
-    async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-      await request(ctx.ui, { op: "send", to: params.to, text: params.text }, signal);
-      return { content: [{ type: "text", text: `Sent to agent ${params.to}.` }], details: {} };
     },
   });
 

@@ -17,9 +17,9 @@ function stubUi(answer: string | undefined, calls: Call[] = []) {
 test("the title is the prefix and JSON of the operation", async () => {
   const calls: Call[] = [];
   const signal = new AbortController().signal;
-  await request(stubUi("{}", calls), { op: "send", to: "b", text: "a\nb" }, signal);
+  await request(stubUi("{}", calls), { op: "report", text: "a\nb" }, signal);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0]!.title, 'agentic-agent:{"op":"send","to":"b","text":"a\\nb"}');
+  assert.equal(calls[0]!.title, 'agentic-agent:{"op":"report","text":"a\\nb"}');
   assert.equal(calls[0]!.opts?.signal, signal);
 });
 

@@ -1821,20 +1821,29 @@ function MessageWriter:notice_at(row)
     return nil
 end
 
---- Write a note from another agent as a notice headed by its kind and
---- sender, with its text as a folded markdown body.
+--- Write a note as a notice with its text as a folded markdown body. A note
+--- from another agent is headed by its kind and sender, with the sender's
+--- title when the note has one. The list of other agents in the repository
+--- has a heading of its own.
 --- @param note agentic.pi.PiAgents.Note
 --- @param mid_turn boolean See `agentic.ui.MessageWriter.Notice`
 function MessageWriter:write_agent_note(note, mid_turn)
-    self:write_notice({
+    local glyph, title
+    if note.customType == "agent-peers" then
+        glyph, title = Glyphs.AGENT, "Agents in this repository"
+    else
         glyph = note.customType == "agent-report" and Glyphs.HANDBACK
-            or Glyphs.MESSAGE_RECEIVED,
+            or Glyphs.MESSAGE_RECEIVED
+        -- Every note but `agent-peers` has a sender.
+        local agent = "agent " .. PiAgents.short_id(note.from --[[@as string]])
+        local sender = note.title and (note.title .. " (" .. agent .. ")")
+            or agent
+        title = PiAgents.note_kind(note) .. " from " .. sender
+    end
+    self:write_notice({
+        glyph = glyph,
         glyph_hl = Theme.HL_GROUPS.GLYPH_AGENT,
-        title = string.format(
-            "%s from agent %s",
-            PiAgents.note_kind(note),
-            PiAgents.short_id(note.from)
-        ),
+        title = title,
         fold_body = vim.split(vim.trim(note.text), "\n", { plain = true }),
         mid_turn = mid_turn,
     })
