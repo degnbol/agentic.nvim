@@ -1,3 +1,4 @@
+local Config = require("agentic.config")
 local PiSessions = require("agentic.pi.pi_sessions")
 local SessionResume = require("agentic.session_resume")
 local SpawnEnv = require("agentic.utils.spawn_env")
@@ -11,9 +12,9 @@ local M = {}
 --- @field session agentic.SessionResume.PickerItem
 
 --- Show the snacks session picker: fuzzy matching on the rows, a preview,
---- `<CR>` resume, `<C-x>` delete (to the trash), `<C-g>` scope toggle and
---- `<a-t>` search toggle. The search mode matches the message text of the
---- sessions (`session-summary search`), in pi's relevance order, and shows
+--- `<CR>` resume, `<C-x>` delete (to the trash),
+--- `keymaps.listing.toggle_scope` scope toggle and `<a-t>` search toggle.
+--- The search mode matches the message text of the sessions (`session-summary search`), in pi's relevance order, and shows
 --- the matched line in each row.
 --- @param items agentic.SessionResume.PickerItem[] Rows, newest first. A delete removes its items from the list.
 --- @param on_select fun(item: agentic.SessionResume.PickerItem)
@@ -40,7 +41,10 @@ function M.show(items, on_select, opts)
 
     local keys = {
         ["<c-x>"] = { "agentic_session_delete", mode = { "n", "i" } },
-        ["<c-g>"] = { "agentic_session_scope", mode = { "n", "i" } },
+        [Config.keymaps.listing.toggle_scope] = {
+            "agentic_session_scope",
+            mode = { "n", "i" },
+        },
         ["<a-t>"] = { "agentic_session_live", mode = { "n", "i" } },
     }
 

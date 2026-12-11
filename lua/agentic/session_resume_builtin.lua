@@ -1,9 +1,10 @@
 --- Session picker in the quickfix window (no external deps). Each entry
 --- names its session's `agentic://<id>` buffer, so the stock `<CR>` resumes
 --- it. Keys: `dd`, `D` and visual `d` move the row's session to the trash
---- at once. `u` restores the newest trashed session. `<Tab>` toggles the
---- scope.
+--- at once. `u` restores the newest trashed session.
+--- `keymaps.listing.toggle_scope` toggles the scope.
 local BufferNames = require("agentic.utils.buffer_names")
+local Config = require("agentic.config")
 local SessionResume = require("agentic.session_resume")
 
 --- @class agentic.SessionResumeBuiltin
@@ -66,8 +67,9 @@ local function set_qf_items(items, scope, marked_id, qf_id)
     end
     local what = {
         title = string.format(
-            "Sessions (%s) │ date  name or first prompt │ dd/D:delete  u:restore newest  <Tab>:scope",
-            scope == "all" and "all projects" or "this project"
+            "Sessions (%s) │ date  name or first prompt │ dd/D:delete  u:restore newest  %s:scope",
+            scope == "all" and "all projects" or "this project",
+            Config.keymaps.listing.toggle_scope
         ),
         items = qf_items,
         idx = marked_idx,
@@ -178,7 +180,7 @@ function M.show(items, opts)
         { mode = "n", lhs = "u", fn = restore },
         {
             mode = "n",
-            lhs = "<Tab>",
+            lhs = Config.keymaps.listing.toggle_scope,
             fn = function()
                 vim.cmd("cclose")
                 SessionResume.show_picker({

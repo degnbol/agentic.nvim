@@ -52,8 +52,12 @@
 --- @field prompts table<string, agentic.UserConfig.PromptSpec>
 --- @field prompt table<string, agentic.UserConfig.KeymapValue>
 --- @field agent agentic.UserConfig.Keymaps.Agent
+--- @field listing agentic.UserConfig.Keymaps.Listing
 --- @field permission table<string, string> Key for permission responses by option kind
 --- @field permission_open string|false Opens the buffer asking permission; see `BufHelpers.OPEN_PREFIXES` for the split and tab keys
+
+--- @class agentic.UserConfig.Keymaps.Listing
+--- @field toggle_scope string
 
 --- @class agentic.UserConfig.Keymaps.Agent
 --- @field to_input string|string[]
@@ -265,6 +269,12 @@ local ConfigDefault = {
             --- there as typed, at the input's own cursor. Also bound in the
             --- panels.
             to_input = { "a", "A", "i", "I", "o", "O", "gi", "gI", "p", "P" },
+        },
+
+        --- Keys for the session picker, in every backend.
+        listing = {
+            --- Toggle between this project and all projects.
+            toggle_scope = "<C-g>",
         },
 
         --- Keys for permission responses by option kind. An option with no key

@@ -114,6 +114,38 @@ require("agentic.session_resume").show_picker({ scope = "local" })
         )
     end)
 
+    --- @return string title The title of the current quickfix list
+    local function qf_title()
+        return child.lua_get([[vim.fn.getqflist({ title = 0 }).title]])
+    end
+
+    it("toggles the scope with <C-g>", function()
+        child.type_keys("<C-g>")
+        child.flush()
+
+        assert.truthy(qf_title():find("all projects", 1, true))
+        assert.truthy(qf_title():find("<C-g>:scope", 1, true))
+    end)
+
+    it("toggles the scope with keymaps.listing.toggle_scope", function()
+        child.lua([[
+require("agentic.config").keymaps.listing.toggle_scope = "<F5>"
+require("agentic.session_resume").show_picker({ scope = "local" })
+]])
+        child.flush()
+        child.type_keys("<F5>")
+        child.flush()
+
+        assert.truthy(qf_title():find("all projects", 1, true))
+        assert.truthy(qf_title():find("<F5>:scope", 1, true))
+        assert.equal(
+            0,
+            child.lua_get(
+                [[vim.fn.maparg("<C-g>", "n", false, true).buffer or 0]]
+            )
+        )
+    end)
+
     for _, case in ipairs({
         { "after :cclose", [[vim.cmd("cclose")]] },
         {
@@ -137,7 +169,7 @@ _G.u_ok, _G.u_err = pcall(vim.cmd.normal, "u")
                 child.lua_get([[vim.api.nvim_buf_call(_G.qf_buf, function()
     return vim.tbl_filter(function(lhs)
         return vim.fn.maparg(lhs, "n", false, true).buffer == 1
-    end, { "dd", "D", "u", "<Tab>" })
+    end, { "dd", "D", "u", "<C-g>" })
 end)]])
             )
         end)

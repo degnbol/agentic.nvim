@@ -25,7 +25,8 @@ CONTENTS                                                    *agentic-contents*
        6.2 Prompt keymaps ........................... |agentic-keymaps-prompt|
        6.3 Agent keymaps ............................. |agentic-keymaps-agent|
        6.4 Permission keymaps ................... |agentic-keymaps-permission|
-       6.5 Plug mappings ............................. |agentic-plug-mappings|
+       6.5 Listing keymaps ......................... |agentic-keymaps-listing|
+       6.6 Plug mappings ............................. |agentic-plug-mappings|
     7. Commands ........................................... |agentic-commands|
        7.1 Local commands ........................... |agentic-commands-local|
        7.2 Forwarded commands ................... |agentic-commands-forwarded|
@@ -167,8 +168,8 @@ All options with defaults are in `lua/agentic/config_default.lua`.
 
                                                   *agentic-config-keymaps-tbl*
 `keymaps` table
-    Keybindings for the `widget`, `prompts`, `prompt`, `agent` and
-    `permission` scopes. See |agentic-keymaps| for defaults.
+    Keybindings for the `widget`, `prompts`, `prompt`, `agent`,
+    `permission` and `listing` scopes. See |agentic-keymaps| for defaults.
     Each value can be:
       - A string (`"<CR>"`)
       - A list of strings
@@ -662,7 +663,16 @@ The float's footer shows the key, `\p`. Without a border, the key is the
 float's last line and the title its first.
 
 ------------------------------------------------------------------------------
-6.5 PLUG MAPPINGS                                      *agentic-plug-mappings*
+6.5 LISTING KEYMAPS                                  *agentic-keymaps-listing*
+
+Mapped in every backend of the session picker (|agentic-session-picker|).
+Set with `keymaps.listing`.
+
+    Key       Field           Description ~
+    `<C-g>`     `toggle_scope`    Toggle between this project and all projects
+
+------------------------------------------------------------------------------
+6.6 PLUG MAPPINGS                                      *agentic-plug-mappings*
 
 Global `<Plug>` mappings for binding from any buffer:
 
@@ -778,9 +788,11 @@ notification. `[[` and `]]` stop on notices as well as prompts
     snacks, fzf-lua  quickfix              Action ~
     <CR>             <CR>                  Resume
     <C-x>            `dd` `D` `{Visual}d`  Delete
-    <C-g>            <Tab>                 Toggle the scope
+    <C-g>            <C-g>                 Toggle the scope
     <A-t>                                  Toggle the search mode
                      `u`                   Restore the newest deleted session
+
+    The scope key is set in |agentic-keymaps-listing|.
 
     snacks and fzf-lua match the rows fuzzily and show a preview, scrolled to
     its end: the session's model, prompt and tool call counts, the plans and

@@ -1,3 +1,4 @@
+local Config = require("agentic.config")
 local Logger = require("agentic.utils.logger")
 local PiSessions = require("agentic.pi.pi_sessions")
 local SessionResume = require("agentic.session_resume")
@@ -21,6 +22,9 @@ function M.show(items, on_select, opts)
 
     local scope = opts.scope or "local"
     local show_cwd = scope == "all"
+    local scope_key = require("fzf-lua.utils").neovim_bind_to_fzf(
+        Config.keymaps.listing.toggle_scope
+    )
 
     -- Map display string -> item for lookup after selection.
     -- Rebuilt on reload via the content function.
@@ -32,7 +36,8 @@ function M.show(items, on_select, opts)
     local function make_header()
         local scope_label = scope == "all" and "all projects" or "this project"
         return string.format(
-            "ctrl-g: toggle scope (%s) │ alt-t: %s │ ctrl-x: delete",
+            "%s: toggle scope (%s) │ alt-t: %s │ ctrl-x: delete",
+            scope_key,
             scope_label,
             opts.live and "search titles" or "search messages"
         )
@@ -168,7 +173,7 @@ function M.show(items, on_select, opts)
             end,
             -- pi lists sessions asynchronously, so the picker opens again
             -- rather than reloading in place.
-            ["ctrl-g"] = function(_, fzf_state)
+            [scope_key] = function(_, fzf_state)
                 reopen({
                     scope = scope == "all" and "local" or "all",
                     query = fzf_state.last_query,
