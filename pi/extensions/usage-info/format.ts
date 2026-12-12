@@ -43,6 +43,8 @@ function when(ms: number, nowMs: number): string {
  *
  * @returns A heading and one row per model: `provider/id`, context window, max
  *          output, thinking support, price per million tokens, and its marks.
+ *          The price is `unset` when all four prices are 0, which is pi's default
+ *          for a model defined without prices; pi then counts its use as $0.
  */
 export function formatModels(models: readonly Model[], current: Model | undefined, scoped: readonly Model[]): string {
   const same = (a: Model, b: Model) => a.provider === b.provider && a.id === b.id;
@@ -56,7 +58,9 @@ export function formatModels(models: readonly Model[], current: Model | undefine
       count(model.contextWindow),
       count(model.maxTokens),
       model.reasoning ? "yes" : "no",
-      `${model.cost.input} / ${model.cost.output}`,
+      [model.cost.input, model.cost.output, model.cost.cacheRead, model.cost.cacheWrite].every((price) => price === 0)
+        ? "unset"
+        : `${model.cost.input} / ${model.cost.output}`,
       marks.join(", "),
     ];
   });

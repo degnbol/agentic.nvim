@@ -13,8 +13,12 @@ describe("formatModels", () => {
     const text = formatModels([opus, local], opus, []);
     assert.match(text, /^## Models\n\| Model \| Context \| Max output \| Thinking \| \$\/Mtok in \/ out \| Mark \|$/m);
     assert.match(text, /^\| anthropic\/opus \| 200,000 \| 64,000 \| yes \| 3 \/ 15 \| current \|$/m);
-    assert.match(text, /^\| litellm\/local \| .* \|  \|$/m);
+    assert.match(text, /^\| litellm\/local \| .* \| {2}\|$/m);
     assert.doesNotMatch(text, /scope/);
+  });
+  test("a model whose prices are all 0 shows its price as unset", () => {
+    const unpriced = { ...local, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } as Model;
+    assert.match(formatModels([unpriced], undefined, []), /^\| litellm\/local \| 200,000 \| 64,000 \| yes \| unset \| {2}\|$/m);
   });
   test("marks models outside a non-empty scope", () => {
     const text = formatModels([opus, local], undefined, [opus]);
