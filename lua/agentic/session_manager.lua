@@ -3024,11 +3024,13 @@ end
 --- Load the pi session `session_id`: start pi on it, then render the active
 --- branch of its entries. pi restores the session's model and thinking
 --- level. When pi cannot open the session, an empty session starts in the
---- same working directory.
+--- same working directory. When `cwd` no longer exists, the session continues
+--- as a fork of `file` in the editor's cwd.
 --- @param session_id string
 --- @param cwd string|nil Working directory of the session; nil takes the editor's
-function SessionManager:load_acp_session(session_id, cwd)
-    self:_do_load_acp_session(session_id, cwd)
+--- @param file string|nil Path of the session's saved file, which pi then opens instead of looking up `session_id`
+function SessionManager:load_acp_session(session_id, cwd, file)
+    self:_do_load_acp_session(session_id, cwd, { file = file })
 end
 
 --- Take the editor's cwd as the session's working directory when the
@@ -3095,11 +3097,11 @@ end
 --- transcript.
 --- @param session_id string
 --- @param cwd string|nil See `load_acp_session`
---- @param opts {keep_parent?: boolean}|nil `keep_parent` keeps a child agent its parent's, as a restart does; else the load makes it an ordinary chat
+--- @param opts {keep_parent?: boolean, file?: string}|nil `keep_parent` keeps a child agent its parent's, as a restart does; else the load makes it an ordinary chat. `file` as in `load_acp_session`
 function SessionManager:_do_load_acp_session(session_id, cwd, opts)
     opts = opts or {}
     --- @type agentic.AgentClient.LoadOpts
-    local load_opts = {}
+    local load_opts = { file = opts.file }
     if opts.keep_parent and self.parent_id then
         load_opts.parent_session_id = self._agent_opts.parent_session_id
     else
@@ -3119,7 +3121,20 @@ function SessionManager:_do_load_acp_session(session_id, cwd, opts)
     self.tail_lines:show_step("loading session")
 
     self.session_id = session_id
-    self:_set_cwd(cwd or vim.fn.getcwd())
+    local session_cwd = cwd or vim.fn.getcwd()
+    if opts.file and vim.fn.isdirectory(session_cwd) == 0 then
+        self:_set_cwd(vim.fn.getcwd())
+        self:_session_changed(session_id)
+        self:_continue_as_fork(
+            session_id,
+            opts.file,
+            session_cwd,
+            load_opts.parent_session_id,
+            epoch
+        )
+        return
+    end
+    self:_set_cwd(session_cwd)
     self:_leave_deleted_cwd()
     self:_session_changed(session_id)
 
@@ -3162,22 +3177,76 @@ function SessionManager:_do_load_acp_session(session_id, cwd, opts)
             self:_show_name(self.agent:name(session_id))
 
             self:_show_transcript(epoch, function()
-                self.message_writer:write_notice({
-                    glyph = Glyphs.RESUME,
-                    title = session_id:sub(1, 8),
-                    body = {
-                        string.format(
-                            "Provider: **%s**",
-                            self.agent.provider_config.name
-                                or self.agent.provider_name
-                        ),
-                    },
-                })
-                self:announce_model_loaded(
-                    self.config_options:current_model_id()
-                )
+                self:_announce_resume()
             end)
         end
+    )
+end
+
+--- Write the resume notice of the session into the chat and announce its
+--- model.
+function SessionManager:_announce_resume()
+    self.message_writer:write_notice({
+        glyph = Glyphs.RESUME,
+        title = self.session_id:sub(1, 8),
+        body = {
+            string.format(
+                "Provider: **%s**",
+                self.agent.provider_config.name or self.agent.provider_name
+            ),
+        },
+    })
+    self:announce_model_loaded(self.config_options:current_model_id())
+end
+
+--- Continue the saved session `session_id`, whose working directory no
+--- longer exists, as a fork of its file in the session's cwd, which the
+--- caller has set. The fork becomes this chat's session, and one message
+--- names it. When pi cannot fork, an empty session starts.
+--- @param session_id string
+--- @param file string Path of the session's saved file
+--- @param missing_cwd string The session's recorded working directory, which no longer exists
+--- @param parent_session_id string|nil The parent agent's session id, for a child agent's session
+--- @param epoch integer The `_session_epoch` of the load
+function SessionManager:_continue_as_fork(
+    session_id,
+    file,
+    missing_cwd,
+    parent_session_id,
+    epoch
+)
+    self.agent:create_session(
+        self._cwd,
+        self:_build_handlers(),
+        function(response, err)
+            if self.destroyed or epoch ~= self._session_epoch then
+                if response then
+                    self.agent:unsubscribe(response.sessionId)
+                end
+                return
+            end
+            -- `create_session` has notified the error.
+            if err or not response then
+                self._loading = false
+                self:_new_session_after_failed_load()
+                return
+            end
+            local fork_id = response.sessionId
+            self:_adopt_session(fork_id, response)
+            Logger.notify(
+                string.format(
+                    "Directory %s no longer exists; continued as fork %s in %s",
+                    missing_cwd,
+                    fork_id:sub(1, 8),
+                    self._cwd
+                ),
+                vim.log.levels.INFO
+            )
+            self:_show_transcript(epoch, function()
+                self:_announce_resume()
+            end, session_id)
+        end,
+        { fork_from = file, parent_session_id = parent_session_id }
     )
 end
 
@@ -3678,8 +3747,18 @@ function SessionManager:restart_session()
         return
     end
     local cwd = self._cwd
+    -- Get the path before the cancel ends the process that knows it. pi
+    -- may not have written the file yet.
+    local file = self.agent:session_file(session_id)
+    if file and not vim.uv.fs_stat(file) then
+        file = nil
+    end
     self:_cancel_session()
-    self:_do_load_acp_session(session_id, cwd, { keep_parent = true })
+    self:_do_load_acp_session(
+        session_id,
+        cwd,
+        { keep_parent = true, file = file }
+    )
 end
 
 --- Fork the conversation into a new chat that changes the turn the cursor

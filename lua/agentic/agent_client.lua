@@ -65,9 +65,11 @@ end
 --- @field parent_session_id? string The session id of the parent agent
 --- @field name? string The session's name
 --- @field session_id? string The id the new session gets. Else the agent picks one
+--- @field fork_from? string Path of a saved session file: the new session is a fork of it and runs in `cwd`. Takes the forked session's model and name
 
 --- @class agentic.AgentClient.LoadOpts
 --- @field parent_session_id? string The session id of the parent agent, for a child agent's session
+--- @field file? string Path of the session's saved file. The session then runs in the cwd the file records
 
 --- Start a session in `cwd` and subscribe `handlers` to it.
 --- @param _cwd string Working directory of the session

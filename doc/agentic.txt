@@ -290,7 +290,10 @@ All options with defaults are in `lua/agentic/config_default.lua`.
         Change nvim's working directory to the session's recorded cwd on
         resume. Applies to every resume: the picker, |:Agentic-resume| and
         |agentic.load_acp_session()|. When the recorded cwd no longer
-        exists, the session runs in nvim's working directory instead.
+        exists, the session continues as a fork (a new pi session id) in
+        nvim's working directory: pi runs no session in a missing
+        directory. The original session file stays, so each such resume
+        makes another fork.
 
 ------------------------------------------------------------------------------
 4.7 HOOKS                                               *agentic-config-hooks*
@@ -451,13 +454,13 @@ agentic.new_session({opts})
                              |agentic.send_prompt()| does.
 
                                                   *agentic.load_acp_session()*
-agentic.load_acp_session({id}, {cwd}, {mods})
-    Load the pi session {id} into a new session and show its chat in the
-    target window, as |agentic.open()| does. pi restores its model and
-    thinking level. Optional {cwd} for the working directory; nil takes
-    nvim's. Optional {mods} as in |agentic.open()|. When pi cannot open
-    the session, an empty session starts in its place. When the session is
-    already open, shows its chat instead.
+agentic.load_acp_session({id}, {mods})
+    Load the saved pi session {id} of any directory into a new session and
+    show its chat in the target window, as |agentic.open()| does. The
+    session runs in its recorded cwd, and pi restores its model and
+    thinking level. Optional {mods} as in |agentic.open()|. When pi cannot
+    open the session, an empty session starts in its place. When the
+    session is already open, shows its chat instead.
 
                                                    *agentic.resolve_session()*
 agentic.resolve_session({query}, {callback})

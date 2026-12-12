@@ -523,14 +523,14 @@ describe("SessionResume", function()
             local mods = { vertical = true }
 
             local shown = SessionResume.resume(
-                { id = "sid-x", cwd = "/p" },
+                { id = "sid-x", cwd = "/p", path = "/pi/p/sid-x.jsonl" },
                 { mods = mods }
             )
 
             assert.equal(session, shown)
             assert.spy(session_registry_stub).was.called(1)
             assert.same(
-                { session, "sid-x", "/p", n = 3 },
+                { session, "sid-x", "/p", "/pi/p/sid-x.jsonl", n = 4 },
                 session.load_acp_session.calls[1]
             )
             assert.equal("function", type(session.widget.show.calls[1][2]))
@@ -553,6 +553,55 @@ describe("SessionResume", function()
                 vim.uv.fs_realpath(dir),
                 vim.uv.fs_realpath(vim.fn.getcwd())
             )
+        end)
+    end)
+
+    describe("resume_id", function()
+        --- @type TestStub
+        local resume_stub
+
+        before_each(function()
+            resume_stub = spy.stub(SessionResume, "resume")
+        end)
+
+        after_each(function()
+            resume_stub:revert()
+        end)
+
+        it("resumes the saved session in its cwd, from its file", function()
+            setup_list_stub()
+            local opts = { mods = { tab = 1 } }
+
+            SessionResume.resume_id("session-2", opts)
+
+            assert.is_nil(pi_list_stub.calls[1][1])
+            assert.same({
+                {
+                    id = "session-2",
+                    cwd = "/p",
+                    path = "/pi/p/session-2.jsonl",
+                },
+                opts,
+                n = 2,
+            }, resume_stub.calls[1])
+        end)
+
+        it("shows an open session without listing", function()
+            open_session_stub:returns(create_mock_session())
+
+            SessionResume.resume_id("sid-open")
+
+            assert.spy(pi_list_stub).was.called(0)
+            assert.same({ id = "sid-open" }, resume_stub.calls[1][1])
+        end)
+
+        it("notifies an error for an id no saved session has", function()
+            setup_list_stub()
+
+            SessionResume.resume_id("session")
+
+            assert.spy(resume_stub).was.called(0)
+            assert.equal(vim.log.levels.ERROR, logger_notify_stub.calls[1][2])
         end)
     end)
 
@@ -589,10 +638,15 @@ describe("SessionResume", function()
 
             SessionResume.pick("First chat", { mods = mods })
 
-            assert.same(
-                { { id = "session-1", cwd = "/p" }, { mods = mods }, n = 2 },
-                resume_stub.calls[1]
-            )
+            assert.same({
+                {
+                    id = "session-1",
+                    cwd = "/p",
+                    path = "/pi/p/session-1.jsonl",
+                },
+                { mods = mods },
+                n = 2,
+            }, resume_stub.calls[1])
             assert.spy(show_picker_stub).was.called(0)
         end)
 

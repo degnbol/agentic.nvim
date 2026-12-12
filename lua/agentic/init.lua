@@ -196,13 +196,12 @@ function Agentic.new_session(opts)
     return session
 end
 
---- Resume the pi session `id` and show it. When a session already holds
---- `id`, show that chat instead.
+--- Resume the saved pi session `id` of any directory in its recorded cwd,
+--- and show it. When a session already holds `id`, show that chat instead.
 --- @param id string The full pi session id
---- @param cwd string|nil Working directory of the session. When nil, vim.fn.getcwd()
 --- @param mods vim.api.keyset.cmd_mods|nil Command modifiers. A split or tab modifier shows the chat in a new window
-function Agentic.load_acp_session(id, cwd, mods)
-    SessionResume.resume({ id = id, cwd = cwd }, { mods = mods })
+function Agentic.load_acp_session(id, mods)
+    SessionResume.resume_id(id, { mods = mods })
 end
 
 --- pi's saved sessions of all directories whose id starts with `query`.

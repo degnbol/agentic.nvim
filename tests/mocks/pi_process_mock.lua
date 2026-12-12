@@ -1,6 +1,7 @@
 local AgentClient = require("agentic.agent_client")
 local PiPermission = require("agentic.pi.pi_permission")
 local PiProcess = require("agentic.pi.pi_process")
+local PiSessions = require("agentic.pi.pi_sessions")
 
 --- A mock of one `pi --mode rpc` process (`agentic.pi.PiProcess`). It holds
 --- each command until the test answers it, and the test sends pi's session
@@ -278,11 +279,13 @@ function PiProcessMock:arg(flag)
     return nil
 end
 
---- The value of the `--session` argument the process started with: the
---- session it resumes.
+--- The id of the session the process resumes: its `--session` argument, or
+--- for a session file there, the id that ends the file's name
+--- (`PiSessions.id_of_file`).
 --- @return string|nil
 function PiProcessMock:resumed_session()
-    return self:arg("--session")
+    local session = self:arg("--session")
+    return session and (PiSessions.id_of_file(session) or session)
 end
 
 --- Send session events, in order. An event given as its JSON line goes

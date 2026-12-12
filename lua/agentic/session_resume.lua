@@ -214,6 +214,22 @@ local function warn_unlisted(err)
     )
 end
 
+--- Find pi's saved session `id`, of any directory. Warns, and does not call
+--- `callback`, when pi's sessions cannot be listed.
+--- @param id string The full pi session id
+--- @param callback fun(saved: agentic.pi.PiSessions.Info|nil) Nil when no saved session has `id`
+local function find_saved(id, callback)
+    PiSessions.list(nil, function(sessions, err)
+        if not sessions then
+            warn_unlisted(err)
+            return
+        end
+        callback(vim.iter(sessions):find(function(s)
+            return s.id == id
+        end))
+    end)
+end
+
 --- pi's saved sessions of `scope`, newest first: "local" is those of
 --- `vim.fn.getcwd()`, "all" those of every directory. The sessions of child
 --- agents are left out. Warns and gives none when pi's sessions cannot be
@@ -253,10 +269,12 @@ end
 --- @class agentic.SessionResume.Ref
 --- @field id string The pi session id
 --- @field cwd? string Working directory of the session; nil takes the editor's
+--- @field path? string Path of the session's saved file, which pi then opens instead of looking up `id`
 
 --- Show the chat of the open session whose pi session id is `ref.id`. Else
 --- create a session, apply `sessions.cd_on_load`, load the pi session into
---- it and show its chat.
+--- it and show its chat. A session whose cwd no longer exists continues as a
+--- fork in the editor's cwd.
 --- @param ref agentic.SessionResume.Ref
 --- @param opts agentic.SessionResume.ResumeOpts|nil
 --- @return agentic.SessionManager|nil session The session shown, open or created; nil when none could be created
@@ -279,7 +297,7 @@ function SessionResume.resume(ref, opts)
             vim.api.nvim_set_current_dir(cwd)
         end
     end
-    session:load_acp_session(ref.id, cwd)
+    session:load_acp_session(ref.id, cwd, ref.path)
     show_chat(session, opts)
     return session
 end
@@ -351,14 +369,7 @@ function SessionResume.open_name(args)
         not_found()
         return
     end
-    PiSessions.list(nil, function(sessions, err)
-        if not sessions then
-            warn_unlisted(err)
-            return
-        end
-        local saved = vim.iter(sessions):find(function(s)
-            return s.id == parts.key
-        end)
+    find_saved(parts.key, function(saved)
         if not saved then
             not_found()
             return
@@ -367,11 +378,33 @@ function SessionResume.open_name(args)
             return
         end
         SessionResume.resume(
-            { id = saved.id, cwd = saved.cwd },
+            { id = saved.id, cwd = saved.cwd, path = saved.path },
             { winid = winid }
         )
         -- Until the load names the chat, the name must reach no stale buffer.
         drop_placeholder(args.buf)
+    end)
+end
+
+--- Resume the saved session `id` of any directory in its recorded cwd and
+--- show its chat. Shows the open session that holds `id` without
+--- listing pi's sessions. Notifies an error when no saved session has `id`.
+--- @param id string The full pi session id
+--- @param opts agentic.SessionResume.ResumeOpts|nil
+function SessionResume.resume_id(id, opts)
+    if SessionRegistry.session_for_acp_id(id) then
+        SessionResume.resume({ id = id }, opts)
+        return
+    end
+    find_saved(id, function(saved)
+        if not saved then
+            Logger.notify("No saved session: " .. id, vim.log.levels.ERROR)
+            return
+        end
+        SessionResume.resume(
+            { id = saved.id, cwd = saved.cwd, path = saved.path },
+            opts
+        )
     end)
 end
 
@@ -426,7 +459,7 @@ function SessionResume.show_picker(opts)
         --- @param item agentic.SessionResume.PickerItem
         local function on_select(item)
             SessionResume.resume(
-                { id = item.id, cwd = item.cwd },
+                { id = item.id, cwd = item.cwd, path = item.path },
                 { mods = opts.mods }
             )
         end
@@ -502,10 +535,11 @@ function SessionResume.pick(query, opts)
     end
     SessionResume.find(query, function(matches)
         if #matches == 1 then
-            SessionResume.resume(
-                { id = matches[1].id, cwd = matches[1].cwd },
-                { mods = opts.mods }
-            )
+            SessionResume.resume({
+                id = matches[1].id,
+                cwd = matches[1].cwd,
+                path = matches[1].path,
+            }, { mods = opts.mods })
         elseif #matches > 1 then
             SessionResume.show_picker({
                 scope = "all",

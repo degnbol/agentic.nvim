@@ -18,7 +18,7 @@ require("agentic.utils.logger").notify = function(message, level)
 end
 
 require("tests.mocks.pi_sessions_mock").sessions = {
-    { id = "sid-saved", path = "/x/sid-saved.jsonl", cwd = vim.uv.fs_realpath("/tmp"),
+    { id = "sid-saved", path = "/x/0_sid-saved.jsonl", cwd = vim.uv.fs_realpath("/tmp"),
       first_message = "saved prompt", modified = 0, agent_task = false },
 }
 --- Answer the load of the saved session: its setup and its one prompt.

@@ -604,6 +604,25 @@ describe("agentic.pi.PiClient", function()
         end
     )
 
+    it(
+        "reports the first system message of a fork of a file as a change",
+        function()
+            local handlers, log = recording()
+            client:create_session("/w", handlers, function() end, {
+                fork_from = "/s/a_s0.jsonl",
+            })
+            local process = processes[#processes]
+            local args = process.opts.args
+            assert.same(
+                { "--fork", "/s/a_s0.jsonl" },
+                vim.list_slice(args, #args - 1)
+            )
+            answer_setup(process, "s1")
+            process:emit({ system_line('"skills":"x"') })
+            assert.is_true(named(log, "system_message")[1][2].update)
+        end
+    )
+
     it("names Claude Code's part before the bridge's first prompt", function()
         local handlers, log = recording()
         client:create_session("/w", handlers, function() end)
@@ -1235,6 +1254,18 @@ describe("agentic.pi.PiClient", function()
                 assert.equal(second, client.subscribers.s1)
             end
         )
+    end)
+
+    it("has pi open the session's file when given", function()
+        client:load_session(
+            "s1",
+            "/w",
+            { file = "/s/a_s1.jsonl" },
+            recording(),
+            function() end
+        )
+
+        assert.equal("/s/a_s1.jsonl", processes[1]:arg("--session"))
     end)
 
     it("passes the parent of a child agent's session", function()

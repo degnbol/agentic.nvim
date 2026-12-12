@@ -439,6 +439,7 @@ function PiClient:create_session(cwd, handlers, callback, opts)
         { "--agent-parent", opts.parent_session_id },
         { "--name", opts.name },
         { "--session-id", opts.session_id },
+        { "--fork", opts.fork_from },
     }) do
         if pair[2] then
             vim.list_extend(extra_args, pair)
@@ -455,21 +456,24 @@ function PiClient:create_session(cwd, handlers, callback, opts)
             return
         end
         self.subscribers[session_id] = handlers
-        self._sessions[session_id].leading_prompt_due = true
+        -- A fork holds the system messages of the session it forks.
+        self._sessions[session_id].leading_prompt_due = not opts.fork_from
+            or nil
         self:_finish_setup(session_id, setup --[[@as table]], callback)
     end)
 end
 
 --- Resume `session_id` in a new pi process. pi does not replay the session's
 --- messages. A load of an id that another load still opens starts after
---- that load has answered.
+--- that load has answered. With `opts.file`, pi opens that file and runs the
+--- session in the cwd its header records, whatever `cwd` is.
 --- @param session_id string
 --- @param cwd string
 --- @param opts agentic.AgentClient.LoadOpts
 --- @param handlers agentic.AgentClient.ClientHandlers
 --- @param callback fun(result: table|nil, err: agentic.AgentClient.Error|nil)
 function PiClient:load_session(session_id, cwd, opts, handlers, callback)
-    local args = { "--session", session_id }
+    local args = { "--session", opts.file or session_id }
     if opts.parent_session_id then
         vim.list_extend(args, { "--agent-parent", opts.parent_session_id })
     end
@@ -489,7 +493,8 @@ function PiClient:load_session(session_id, cwd, opts, handlers, callback)
         self._opening[session_id] = {}
         self.subscribers[session_id] = handlers
         -- pi waits on stdin when the id matches only another directory's
-        -- session, so a load that gets no answer fails.
+        -- session (`opts.file` avoids it), so a load that gets no answer
+        -- fails.
         self:_open(cwd, args, LOAD_TIMEOUT_MS, function(opened_id, setup, err)
             if not opened_id then
                 if
@@ -586,7 +591,10 @@ function PiClient:fork(source_id, cwd, entry_id, adopt, callback)
     -- holds none.
     fork_count = fork_count + 1
     local key = "fork-" .. fork_count
-    local args = { "--session", source_id }
+    -- The file once pi wrote it, so pi does not look the id up.
+    local file = self:session_file(source_id)
+    local source = file and vim.uv.fs_stat(file) and file or source_id
+    local args = { "--session", source }
 
     self:_open(cwd, args, LOAD_TIMEOUT_MS, function(opened, _, open_err)
         if not opened then

@@ -657,12 +657,19 @@ describe("agentic.SessionManager", function()
 
         --- @type fun(result: table|nil, err: table|nil)|nil
         local captured_load_cb
+        --- @type agentic.AgentClient.LoadOpts|nil
+        local captured_load_opts
+        --- The `create_session` calls: cwd, callback and opts of each.
+        --- @type { cwd: string, cb: fun(result: table|nil, err: table|nil), opts: agentic.AgentClient.CreateOpts|nil }[]
+        local creates
 
         --- Build a minimal session for load_acp_session tests
         --- @return agentic.SessionManager
         local function make_load_session()
             local noop = function() end
             captured_load_cb = nil
+            captured_load_opts = nil
+            creates = {}
             return with_turn_state(with_main_view({
                 session_id = nil,
                 _session_epoch = 0,
@@ -672,11 +679,18 @@ describe("agentic.SessionManager", function()
                         _self,
                         _sid,
                         _cwd,
-                        _mcp,
+                        opts,
                         _handlers,
                         cb
                     )
+                        captured_load_opts = opts
                         captured_load_cb = cb
+                    end,
+                    create_session = function(_self, cwd, _handlers, cb, opts)
+                        table.insert(
+                            creates,
+                            { cwd = cwd, cb = cb, opts = opts }
+                        )
                     end,
                     cancel_session = noop,
                     unsubscribe = function(this, session_id)
@@ -694,6 +708,7 @@ describe("agentic.SessionManager", function()
                 message_writer = {
                     write_message = noop,
                     write_notice = noop,
+                    write_fork_link = noop,
                     reset = noop,
                     tool_call_blocks = {},
                     first_prompt_payload = noop,
@@ -730,6 +745,9 @@ describe("agentic.SessionManager", function()
                 _withdraw_auto_continue = noop,
                 _do_load_acp_session = SessionManager._do_load_acp_session,
                 _leave_deleted_cwd = SessionManager._leave_deleted_cwd,
+                _continue_as_fork = SessionManager._continue_as_fork,
+                _announce_resume = SessionManager._announce_resume,
+                _new_session_after_failed_load = noop,
                 _set_cwd = SessionManager._set_cwd,
                 _apply_session_options = SessionManager._apply_session_options,
                 _adopt_session = SessionManager._adopt_session,
@@ -887,6 +905,103 @@ describe("agentic.SessionManager", function()
             assert.truthy(message:find("/deleted/project", 1, true))
             assert.equal(vim.log.levels.WARN, notify_stub.calls[1][2])
         end)
+
+        it("has pi open the session's file", function()
+            local session = make_load_session()
+
+            session:_do_load_acp_session("test-session-id", "/tmp", {
+                file = "/s/a_test-session-id.jsonl",
+            })
+
+            assert.equal("/s/a_test-session-id.jsonl", captured_load_opts.file)
+        end)
+
+        describe("of a file whose cwd is deleted", function()
+            local file = "/s/a_test-session-id.jsonl"
+
+            it("forks the file into the editor cwd", function()
+                local session = make_load_session()
+
+                session:_do_load_acp_session(
+                    "test-session-id",
+                    "/deleted/project",
+                    { file = file }
+                )
+
+                assert.is_nil(captured_load_cb)
+                assert.equal(1, #creates)
+                assert.equal(file, creates[1].opts.fork_from)
+                assert.equal(vim.fn.getcwd(), creates[1].cwd)
+                assert.equal(vim.fn.getcwd(), session._cwd)
+            end)
+
+            it("makes the fork the session, with one info", function()
+                local notify_stub = spy.stub(Logger, "notify")
+                local session = make_load_session()
+
+                session:_do_load_acp_session(
+                    "test-session-id",
+                    "/deleted/project",
+                    { file = file }
+                )
+                creates[1].cb({ sessionId = "fork-sid-0123456789" }, nil)
+                notify_stub:revert()
+
+                assert.equal("fork-sid-0123456789", session.session_id)
+                assert.is_falsy(session._loading)
+                local changed = vim.iter(exec_autocmds_stub.calls)
+                    :filter(function(call)
+                        return call[2].pattern == "AgenticSessionChanged"
+                    end)
+                    :totable()
+                assert.equal(
+                    "fork-sid-0123456789",
+                    changed[#changed][2].data.session_id
+                )
+                assert.equal(1, notify_stub.call_count)
+                local message = notify_stub.calls[1][1]
+                assert.truthy(message:find("/deleted/project", 1, true))
+                assert.truthy(message:find("fork-sid", 1, true))
+                assert.is_falsy(message:find("fork-sid-0", 1, true))
+                assert.equal(vim.log.levels.INFO, notify_stub.calls[1][2])
+            end)
+
+            it("drops a fork that a later load superseded", function()
+                local session = make_load_session()
+                local unsubscribe = spy.new(function() end)
+                session.agent.unsubscribe = unsubscribe
+
+                session:_do_load_acp_session(
+                    "test-session-id",
+                    "/deleted/project",
+                    { file = file }
+                )
+                session:_advance_session_epoch()
+                creates[1].cb({ sessionId = "fork-sid" }, nil)
+
+                assert.equal("test-session-id", session.session_id)
+                assert.equal("fork-sid", unsubscribe.calls[1][2])
+            end)
+
+            it("starts an empty session when the fork fails", function()
+                local notify_stub = spy.stub(Logger, "notify")
+                local session = make_load_session()
+                local fallback = spy.new(function() end)
+                session._new_session_after_failed_load = fallback
+
+                session:_do_load_acp_session(
+                    "test-session-id",
+                    "/deleted/project",
+                    { file = file }
+                )
+                creates[1].cb(nil, { message = "boom" })
+                notify_stub:revert()
+
+                assert.spy(fallback).was.called(1)
+                assert.equal(0, notify_stub.call_count)
+            end)
+        end)
+
         it("ends the load state on successful load", function()
             local session = make_load_session()
 
@@ -1329,6 +1444,11 @@ describe("agentic.SessionManager", function()
             return {
                 session_id = "sid-1",
                 _cwd = "/project",
+                agent = {
+                    session_file = function()
+                        return nil
+                    end,
+                },
                 _name = "Name",
                 _loading = false,
                 _in_flight = function()
@@ -1357,6 +1477,32 @@ describe("agentic.SessionManager", function()
                 .spy(session._do_load_acp_session).was
                 .called_with(session, "sid-1", "/project", { keep_parent = true })
             assert.spy(session.new_session).was.called(0)
+        end)
+
+        it("has pi open the session's file once pi wrote it", function()
+            local session = make_session({ text = "hi" })
+            local file = vim.fn.tempname()
+            vim.fn.writefile({}, file)
+            session.agent.session_file = function()
+                return file
+            end
+
+            session:restart_session()
+
+            local load = session._do_load_acp_session --[[@as TestSpy]]
+            assert.equal(file, load.calls[1][4].file)
+        end)
+
+        it("has pi look the id up while pi has not written the file", function()
+            local session = make_session({ text = "hi" })
+            session.agent.session_file = function()
+                return vim.fn.tempname()
+            end
+
+            session:restart_session()
+
+            local load = session._do_load_acp_session --[[@as TestSpy]]
+            assert.is_nil(load.calls[1][4].file)
         end)
 
         it("loads again a chat that still loads", function()
