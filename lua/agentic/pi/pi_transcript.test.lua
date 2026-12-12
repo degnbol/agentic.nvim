@@ -454,6 +454,12 @@ describe("agentic.pi.PiTranscript", function()
                 },
                 {
                     type = "custom_message",
+                    customType = "agent-undelivered",
+                    content = "Message to agent p-3 not delivered",
+                    details = { to = "p-3", reason = "gone", text = "hi" },
+                },
+                {
+                    type = "custom_message",
                     customType = "doc-hint",
                     content = "x",
                 },
@@ -467,6 +473,16 @@ describe("agentic.pi.PiTranscript", function()
                         from = "p-2",
                         text = "done",
                         title = "Fix",
+                    },
+                    true,
+                },
+                {
+                    "write_agent_note",
+                    {
+                        customType = "agent-undelivered",
+                        to = "p-3",
+                        reason = "gone",
+                        text = "hi",
                     },
                     true,
                 },

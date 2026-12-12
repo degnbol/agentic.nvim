@@ -1050,14 +1050,9 @@ function PiClient:_on_event(session_id, process, event, line)
         and PiAgents.NOTE_TYPES[event.message.customType]
     then
         if subscriber.on_agent_note then
-            local details = event.message.details or {}
-            subscriber.on_agent_note({
-                customType = event.message.customType,
-                from = details.from,
-                text = details.text,
-                title = details.title,
-                cwd = details.cwd,
-            })
+            subscriber.on_agent_note(
+                PiAgents.note(event.message.customType, event.message.details)
+            )
         end
     elseif event.type == "session_info_changed" then
         if subscriber.on_session_name then

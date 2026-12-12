@@ -1,5 +1,6 @@
 local AgentClient = require("agentic.agent_client")
 local Json = require("agentic.utils.json")
+local PiAgents = require("agentic.pi.pi_agents")
 
 --- A change in a session's turns: the oldest untaken prompt was taken in, or
 --- the foreground work changed state. `entry` marks a prompt a user message
@@ -21,9 +22,11 @@ local Json = require("agentic.utils.json")
 --- The turn state of one pi session, derived from pi's prompt answers and
 --- session events: when a prompt is taken in, when a turn starts and how it
 --- ends. Prompts are opaque tables of the caller's, handed back when taken
---- in or cancelled. A manual compaction is a turn of its own, from its send
---- to pi's answer. An automatic compaction is part of the run that
---- triggers it.
+--- in or cancelled. A run that goes on with a follow-up note from another
+--- agent (`pi/extensions/agents/delivery.ts`) after its assistant stopped
+--- gives the note a turn of its own, as a queued prompt has. A manual
+--- compaction is a turn of its own, from its send to pi's answer. An
+--- automatic compaction is part of the run that triggers it.
 --- @class agentic.pi.PiTurns
 --- @field _untaken table[] Prompts sent and not yet taken in, oldest first
 --- @field _queued table<table, true> Untaken prompts pi answered `queued`
@@ -223,6 +226,19 @@ function PiTurns:on_event(event)
         end
         self._took_prompt = true
         table.insert(signals, { taken = self:_take(), entry = true })
+    elseif
+        event.type == "message_start"
+        and message.role == "custom"
+        and PiAgents.NOTE_TYPES[message.customType]
+        and (message.details or {}).deliverAs == "followUp"
+        and self._running
+        and self._last_stop
+    then
+        table.insert(signals, { turn = self:_idle(false, true) })
+        table.insert(signals, { turn = { state = "running" } })
+        self._last_stop = nil
+        -- A queued prompt after the note ends the note's turn.
+        self._took_prompt = true
     elseif event.type == "message_end" and message.role == "assistant" then
         self._last_stop = {
             reason = message.stopReason,

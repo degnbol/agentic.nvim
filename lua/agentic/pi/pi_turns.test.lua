@@ -82,6 +82,82 @@ describe("agentic.pi.PiTurns", function()
         assert.equal(p2, signals[5].taken)
     end)
 
+    --- @param deliver_as string
+    local function note_start(deliver_as)
+        return {
+            type = "message_start",
+            message = {
+                role = "custom",
+                customType = "agent-message",
+                details = { deliverAs = deliver_as },
+            },
+        }
+    end
+
+    it("gives each follow-up note after the assistant's stop a turn", function()
+        local turns = PiTurns:new()
+        local p1 = { "p1" }
+        turns:on_send(p1)
+        local signals = feed(turns, {
+            { type = "agent_start" },
+            USER,
+            assistant_end("stop"),
+            note_start("followUp"),
+            assistant_end("stop"),
+            note_start("followUp"),
+            assistant_end("stop"),
+            { type = "agent_settled", aborted = false },
+        })
+        local ends = {}
+        for _, signal in ipairs(signals) do
+            if signal.turn and signal.turn.state == "idle" then
+                table.insert(ends, signal.turn.more)
+            end
+        end
+        assert.same({ true, true, false }, ends)
+        assert.equal(7, #signals)
+    end)
+
+    it("keeps a steer note within the turn", function()
+        local turns = PiTurns:new()
+        turns:on_send({})
+        local signals = feed(turns, {
+            { type = "agent_start" },
+            USER,
+            assistant_end("toolUse"),
+            note_start("steer"),
+            assistant_end("stop"),
+            { type = "agent_settled", aborted = false },
+        })
+        assert.equal(3, #signals)
+    end)
+
+    it("ends a note's turn when a queued prompt is taken in", function()
+        local turns = PiTurns:new()
+        local p1 = { "p1" }
+        turns:on_send(p1)
+        local signals = feed(turns, {
+            { type = "agent_start" },
+            note_start("followUp"),
+            assistant_end("stop"),
+            note_start("followUp"),
+            assistant_end("stop"),
+            USER,
+        })
+        assert.same({
+            { turn = { state = "running" } },
+            {
+                turn = { state = "idle", stop_reason = "end_turn", more = true },
+            },
+            { turn = { state = "running" } },
+            {
+                turn = { state = "idle", stop_reason = "end_turn", more = true },
+            },
+            { turn = { state = "running" } },
+            { taken = p1, entry = true },
+        }, signals)
+    end)
+
     it("maps an error stop to an error with pi's message", function()
         local turns = PiTurns:new()
         turns:on_send({})

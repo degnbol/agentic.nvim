@@ -281,14 +281,10 @@ function M.replay(writer, branch, opts)
             entry.type == "custom_message"
             and PiAgents.NOTE_TYPES[entry.customType]
         then
-            local details = entry.details or {}
-            writer:write_agent_note({
-                customType = entry.customType,
-                from = details.from,
-                text = details.text,
-                title = details.title,
-                cwd = details.cwd,
-            }, true)
+            writer:write_agent_note(
+                PiAgents.note(entry.customType, entry.details),
+                true
+            )
         elseif
             entry.type == "custom"
             and entry.customType == PiSystemPrompt.FILE_COPIES_ENTRY

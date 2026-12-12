@@ -1824,13 +1824,20 @@ end
 --- Write a note as a notice with its text as a folded markdown body. A note
 --- from another agent is headed by its kind and sender, with the sender's
 --- title when the note has one. The list of other agents in the repository
---- has a heading of its own.
+--- has a heading of its own. The notice of an undelivered message is headed
+--- by its receiver, with the reason as detail.
 --- @param note agentic.pi.PiAgents.Note
 --- @param mid_turn boolean See `agentic.ui.MessageWriter.Notice`
 function MessageWriter:write_agent_note(note, mid_turn)
-    local glyph, title
+    local glyph, title, detail
     if note.customType == "agent-peers" then
         glyph, title = Glyphs.AGENT, "Agents in this repository"
+    elseif note.customType == "agent-undelivered" then
+        glyph = Glyphs.MESSAGE_UNDELIVERED
+        title = "Message to agent "
+            .. PiAgents.short_id(note.to --[[@as string]])
+            .. " not delivered"
+        detail = note.reason
     else
         glyph = note.customType == "agent-report" and Glyphs.HANDBACK
             or Glyphs.MESSAGE_RECEIVED
@@ -1844,6 +1851,7 @@ function MessageWriter:write_agent_note(note, mid_turn)
         glyph = glyph,
         glyph_hl = Theme.HL_GROUPS.GLYPH_AGENT,
         title = title,
+        detail = detail,
         fold_body = vim.split(vim.trim(note.text), "\n", { plain = true }),
         mid_turn = mid_turn,
     })

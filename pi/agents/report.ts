@@ -2,7 +2,7 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 
 /** Custom message types of the notes that start a run, as a prompt does. */
-const NOTE_TYPES = new Set(["agent-message", "agent-report"]);
+const NOTE_TYPES = new Set(["agent-message", "agent-report", "agent-undelivered"]);
 
 /**
  * The report text of the run that ends `branch`. The run starts after the

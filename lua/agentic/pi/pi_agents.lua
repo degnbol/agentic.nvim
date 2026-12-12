@@ -20,13 +20,14 @@ M.AUTHOR_COMMAND = "agent-author"
 M.HOST_COMMANDS = { [M.NOTE_COMMAND] = true, [M.AUTHOR_COMMAND] = true }
 
 --- The custom message types of notes (`pi/extensions/agents/`): between
---- agents, and the list of other agents in the repository at the first
---- prompt.
+--- agents, the list of other agents in the repository at the first prompt,
+--- and the notice that a message this agent sent was not delivered.
 --- @type table<string, true>
 M.NOTE_TYPES = {
     ["agent-message"] = true,
     ["agent-report"] = true,
     ["agent-peers"] = true,
+    ["agent-undelivered"] = true,
 }
 
 --- The custom entry type that `AUTHOR_COMMAND` adds: it names the author of
@@ -46,14 +47,17 @@ M.PROMPT_AUTHOR_ENTRY = "agentic-prompt-author"
 --- @field text? string With `report`
 --- @field id? string With `stop`
 
---- A note from one agent to another, or the list of other agents in the
---- repository (`agent-peers`), which has no sender.
+--- A note: from one agent to another, the list of other agents in the
+--- repository (`agent-peers`), or the notice that a message to agent `to`
+--- was not delivered (`agent-undelivered`). The last two have no sender.
 --- @class agentic.pi.PiAgents.Note
---- @field customType "agent-message"|"agent-report"|"agent-peers"
+--- @field customType "agent-message"|"agent-report"|"agent-peers"|"agent-undelivered"
 --- @field text string
 --- @field from? string The sending agent's pi session id
 --- @field title? string The sending agent's session title
 --- @field cwd? string The sending agent's working directory
+--- @field to? string With `agent-undelivered`: the receiving agent's pi session id
+--- @field reason? string With `agent-undelivered`: why the message was not delivered
 
 --- The string fields each operation needs.
 --- @type table<string, string[]>
@@ -119,6 +123,25 @@ end
 --- @return string short_id
 function M.short_id(id)
     return id:sub(-8)
+end
+
+--- The note of a custom message of a type in `NOTE_TYPES`.
+--- @param custom_type string The message's `customType`
+--- @param details table|nil The message's `details`
+--- @return agentic.pi.PiAgents.Note note
+function M.note(custom_type, details)
+    details = details or {}
+    --- @type agentic.pi.PiAgents.Note
+    local note = {
+        customType = custom_type,
+        from = details.from,
+        text = details.text,
+        title = details.title,
+        cwd = details.cwd,
+        to = details.to,
+        reason = details.reason,
+    }
+    return note
 end
 
 --- The word for the kind of a note: `Report` or `Message`.

@@ -3,10 +3,12 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import type { Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawn } from "node:child_process";
 import { after, before, describe, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { makeRepo } from "../../test/git-fixture.ts";
 import { stubPi } from "../../test/stub-pi.ts";
-import { serve } from "../../lib/socket.ts";
+import { send, serve } from "../../lib/socket.ts";
 import { agentsDir, type Entry, entryPath, socketPath, writeEntry } from "./directory.ts";
 import agents from "./index.ts";
 
@@ -128,7 +130,9 @@ describe("send_message", () => {
     try {
       const tool = stub.tools.get("send_message")!;
       await tool.execute("c", { to: "peer-same", text: "hi", deliver_as: "steer" }, undefined, undefined, stub.ctx as never);
-      assert.deepEqual(received.at(-1), { text: "hi", from: "stub-session", cwd: repo, deliverAs: "steer" });
+      const { id, ...rest } = received.at(-1) as { id: unknown };
+      assert.equal(typeof id, "string");
+      assert.deepEqual(rest, { kind: "note", senderPid: process.pid, text: "hi", from: "stub-session", cwd: repo, deliverAs: "steer" });
     } finally {
       await stub.emit("session_shutdown", { reason: "quit" });
     }
@@ -140,6 +144,105 @@ describe("send_message", () => {
       const tool = stub.tools.get("send_message")!;
       await assert.rejects(tool.execute("c", { to: "gone", text: "hi" }, undefined, undefined, stub.ctx as never), /gone/);
     } finally {
+      await stub.emit("session_shutdown", { reason: "quit" });
+    }
+  });
+});
+
+/** Waits up to a second for `done`. */
+async function until(done: () => boolean) {
+  for (let i = 0; i < 100 && !done(); i++) await sleep(10);
+}
+
+describe("receipts", () => {
+  /** The peer whose socket stands in for a note's sender. */
+  const sender = peers[0]!;
+  const own = socketPath(dir, process.pid);
+  const note = (id: string) => ({ kind: "note", id, senderPid: sender.pid, text: "hi", from: sender.id });
+
+  test("a note that the session holds at a session switch is dropped, with the reason", async () => {
+    const stub = await load();
+    try {
+      await send(own, note("n-drop"), 1000);
+      await stub.emit("session_before_switch", { reason: "new" });
+      assert.deepEqual(received.at(-1), { kind: "receipt", id: "n-drop", outcome: "dropped", reason: "the agent started a new session" });
+    } finally {
+      await stub.emit("session_shutdown", { reason: "quit" });
+    }
+  });
+
+  test("a note that the session holds at a reload is dropped", async () => {
+    const stub = await load();
+    await send(own, note("n-reload"), 1000);
+    await stub.emit("session_shutdown", { reason: "reload" });
+    assert.deepEqual(received.at(-1), { kind: "receipt", id: "n-reload", outcome: "dropped", reason: "the agent's pi reloaded" });
+  });
+
+  test("a note the agent takes gets a taken receipt", async () => {
+    const stub = await load();
+    try {
+      await send(own, note("n-take"), 1000);
+      const message = stub.sent.at(-1)!;
+      await stub.emit("message_end", { message: { role: "custom", ...message } });
+      await until(() => (received.at(-1) as { id?: string }).id === "n-take");
+      assert.deepEqual(received.at(-1), { kind: "receipt", id: "n-take", outcome: "taken" });
+    } finally {
+      await stub.emit("session_shutdown", { reason: "quit" });
+    }
+  });
+
+  test("a dropped receipt tells the sender's agent; a taken one tells nothing", async () => {
+    const stub = await load();
+    try {
+      const tool = stub.tools.get("send_message")!;
+      for (const outcome of ["taken", "dropped"]) {
+        await tool.execute("c", { to: "peer-same", text: `to ${outcome}` }, undefined, undefined, stub.ctx as never);
+        const { id } = received.at(-1) as { id: string };
+        await send(own, { kind: "receipt", id, outcome, reason: "the agent started a new session" }, 1000);
+      }
+      assert.deepEqual(
+        stub.sent.map((m) => [m.customType, m.content]),
+        [["agent-undelivered", "Message to agent peer-same not delivered: the agent started a new session.\n\nto dropped"]],
+      );
+    } finally {
+      await stub.emit("session_shutdown", { reason: "quit" });
+    }
+  });
+
+  test("a completed run goes on with a held note", async () => {
+    const stub = await load();
+    try {
+      await stub.emit("agent_start", {});
+      await send(own, note("n-held"), 1000);
+      assert.equal(stub.sent.length, 0);
+      await stub.emit("agent_before_settle", { outcome: "completed" });
+      assert.equal(stub.sent.at(-1)?.customType, "agent-message");
+    } finally {
+      await stub.emit("session_shutdown", { reason: "quit" });
+    }
+  });
+
+  test("a note to an agent whose process ended is reported lost once", async () => {
+    const child = spawn("sleep", ["60"]);
+    const pid = child.pid!;
+    await writeEntry(dir, { id: "peer-dying", cwd: repo, state: "idle", host: "tui", pid, started: 0, active: 0 });
+    const server = await serve(socketPath(dir, pid), () => {});
+    const stub = await load();
+    try {
+      const tool = stub.tools.get("send_message")!;
+      await tool.execute("c", { to: "peer-dying", text: "hi" }, undefined, undefined, stub.ctx as never);
+      await new Promise((done) => {
+        child.once("exit", done);
+        child.kill();
+      });
+      await stub.emit("agent_settled", { aborted: false });
+      await stub.emit("agent_settled", { aborted: false });
+      assert.deepEqual(
+        stub.sent.map((m) => [m.customType, m.content]),
+        [["agent-undelivered", "Message to agent peer-dying not delivered: the agent's process ended.\n\nhi"]],
+      );
+    } finally {
+      server.close();
       await stub.emit("session_shutdown", { reason: "quit" });
     }
   });

@@ -4,6 +4,7 @@
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { gitBranch, gitRoots, xdgStateHome } from "../../lib/paths.ts";
+import { processExists } from "../../lib/process.ts";
 import { writeAtomic } from "../../lib/write-atomic.ts";
 
 /** One live agent. Other extensions add fields of their own. */
@@ -63,16 +64,6 @@ export async function writeEntry(dir: string, entry: Entry): Promise<void> {
  */
 export async function removeEntry(dir: string, pid: number): Promise<void> {
   await Promise.all([rm(entryPath(dir, pid), { force: true }), rm(socketPath(dir, pid), { force: true })]);
-}
-
-/** Whether process `pid` exists. A process of another user counts. */
-function processExists(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== "ESRCH";
-  }
 }
 
 /**

@@ -104,6 +104,10 @@ Glyphs.SYSTEM_PROMPT = "󰯂" -- nf-md-script_text, U+F0BC2
 --- from another agent.
 Glyphs.MESSAGE_RECEIVED = "󰇮"
 
+--- Identity of the notice that a message to another agent was not
+--- delivered.
+Glyphs.MESSAGE_UNDELIVERED = "󰛏" -- nf-md-email_alert, U+F06CF
+
 --- Identity of an agent note that is a report: a child agent handing its
 --- result back to its parent.
 Glyphs.HANDBACK = "󰌑"

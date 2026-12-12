@@ -1289,12 +1289,27 @@ spawned it, the host (the Neovim server address, else pi's mode) and the time
 of its last run start or end. `send_message` gives a message to a live agent
 by its pi session id, in any Neovim or pi TUI. It starts a turn in an agent
 with no run. A busy agent gets it as the tool's `deliver_as` says:
-`follow_up` (default) when its run ends, also when the run is interrupted;
-`steer` after its current tool calls, as pi steers, so an interrupt that
-clears pi's queue drops it. A message runs no slash command and answers no
-permission prompt. It shows as a row headed `Message from <title> (agent
-<id>)` (󰇮), or `Message from agent <id>` when the sender has no title, with
-the text folded.
+`follow_up` (default) when its run would end, also when the run is
+interrupted; `steer` after its current tool calls, as pi steers, or when
+its run ends if an interrupt cleared pi's queue first. A message runs no
+slash command and answers no permission prompt. It shows as a row headed
+`Message from <title> (agent <id>)` (󰇮), or `Message from agent <id>` when
+the sender has no title, with the text folded.
+
+A completed run goes on with the `follow_up` messages it holds: each gets a
+turn of its own after the agent's answer (with pi's default `followUpMode`,
+`one-at-a-time`), and a queued `/new` or `/clear` runs after them. An
+interrupted or failed run gets them in a new run.
+
+`send_message` returns when the receiving pi has taken the message, and the
+sender counts it as delivered. A message that the receiving agent does not
+take comes back to the sender as a row headed `Message to agent <id> not
+delivered` (󰛏), with the reason and the text folded. It starts a turn in
+the sender as a message does. The reasons:
+    The receiving agent started a new session, resumed another session,
+    forked its session, or reloaded pi while it held the message.
+    The receiving agent's process ended (checked when the sender's run
+    ends, and every 30 seconds).
 
 At the first prompt of a chat in a git repository where other live agents
 are, the agent gets the list of those agents, shown as a row headed `Agents

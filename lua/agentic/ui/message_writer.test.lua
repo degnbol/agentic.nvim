@@ -757,6 +757,35 @@ describe("agentic.ui.MessageWriter", function()
             )
         end)
 
+        it(
+            "heads an undelivered message by its receiver, with the reason",
+            function()
+                writer:write_agent_note({
+                    customType = "agent-undelivered",
+                    to = "01a22c55-041f-73f1-8e0e-c64213baee2d",
+                    reason = "the agent started a new session",
+                    text = "hi",
+                }, false)
+
+                local lines = buffer_lines()
+                assert.equal(
+                    "## Message to agent 13baee2d not delivered",
+                    lines[1]
+                )
+                assert.equal("the agent started a new session", lines[2])
+                assert.truthy(vim.iter(lines):any(function(line)
+                    return line == "hi"
+                end))
+                assert.same({
+                    {
+                        0,
+                        Glyphs.MESSAGE_UNDELIVERED .. " ",
+                        Theme.HL_GROUPS.GLYPH_AGENT,
+                    },
+                }, action_marks())
+            end
+        )
+
         it("heads the list of agents in the repository", function()
             writer:write_agent_note({
                 customType = "agent-peers",

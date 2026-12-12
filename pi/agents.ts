@@ -111,9 +111,10 @@ export default function (pi: ExtensionAPI) {
   });
 
   // Before settle, so the parent knows a report is due before this agent is
-  // idle. An aborted run skips this event and sends no report. A later
-  // handler that returns `continue` makes the run go on, and its next
-  // settle sends a second report.
+  // idle. An aborted run skips this event and sends no report. A run that
+  // goes on, as one with held notes from other agents
+  // (extensions/agents/delivery.ts) or a later handler that returns
+  // `continue`, sends one report before and one after.
   pi.on("agent_before_settle", async (_event, ctx) => {
     if (self?.parent === undefined) return;
     const text = reportText(ctx.sessionManager.getBranch());
