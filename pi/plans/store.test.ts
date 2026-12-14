@@ -79,38 +79,19 @@ describe("a linked worktree", () => {
   const store = (root: string, name = "") => join(root, ".agents/plans", name);
   let loaded: Awaited<ReturnType<typeof loadAll>>;
   before(async () => {
-    write(store(app, "tracked.yaml"), "title: T\nsummary: tracked\n");
-    git(app, "add", store(app, "tracked.yaml"));
-    git(app, "commit", "-q", "-m", "tracked plan");
     git(app, "worktree", "add", "-q", linked);
-    rmSync(store(linked, "tracked.yaml"));
-    write(store(linked, "branch-only.yaml"), "title: B\nsummary: on the branch\n");
-    write(store(linked, "fix.yaml"), "title: Fix\nsummary: branch fix\n");
-    write(store(app, "completed/2026-01-01-old.yaml"), "title: Old\nsummary: archived\n");
-    write(store(app, "ignored.yaml"), "title: I\nsummary: ignored\n");
-    write(join(app, ".git/info/exclude"), ".agents/plans/ignored.yaml\n");
+    write(store(linked, "copy.yaml"), "title: C\nsummary: a copy in the worktree\n");
     loaded = await loadAll(linked);
   });
 
-  test("storeDirs: new plans go to the main store, the worktree's store is the branch store", async () => {
-    assert.deepEqual(await storeDirs(linked), { repo: store(app), branch: store(linked), global });
-    assert.deepEqual(await storeDirs(app), { repo: store(app), global });
+  test("storeDirs gives the main worktree's store", async () => {
+    assert.deepEqual(await storeDirs(linked), { repo: store(app), global });
   });
-  test("loads the branch store and the untracked, not ignored plans of the main store", () => {
+  test("loads the main worktree's store, not the worktree's own", () => {
     const { plans, registry } = loaded;
-    assert.equal(plans.get("app:branch-only")!.file, store(linked, "branch-only.yaml"));
     assert.equal(plans.get("app:twice")!.file, store(app, "twice.yaml"));
-    assert.ok(!plans.has("app:ignored"));
-    assert.ok(![...plans.keys()].some((key) => key.includes("old")));
+    assert.ok(!plans.has("app:copy"));
     assert.equal(registry.get("app"), linked);
-  });
-  test("a tracked plan comes from the branch only", () => {
-    assert.ok(!loaded.plans.has("app:tracked"));
-  });
-  test("an id in both stores is an error, and the branch copy is kept", () => {
-    const { plans, issues } = loaded;
-    assert.equal(plans.get("app:fix")!.plan.summary, "branch fix");
-    assert.ok(issues.some((i) => i.plan === "app:fix" && i.severity === "error"));
   });
 });
 

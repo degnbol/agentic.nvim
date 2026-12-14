@@ -467,24 +467,10 @@ describe("a linked worktree", () => {
   const linked = join(tmp, "wt-linked");
   makeRepo(main);
   git(main, "worktree", "add", "-q", linked);
-  test("create writes to the main store; an edit writes the file the plan came from", async () => {
+  test("create and edits write to the main store", async () => {
     assert.equal((await create(linked, "new-plan", base)).ok, true);
-    assert.deepEqual(load(repoFile(main, "new-plan")), base);
-    write(repoFile(linked, "branch-only"), "title: B\nsummary: s\n");
     assert.equal((await set(linked, "new-plan", { priority: 1 })).ok, true);
-    assert.equal((await set(linked, "branch-only", { priority: 2 })).ok, true);
     assert.equal(load(repoFile(main, "new-plan")).priority, 1);
-    assert.equal(load(repoFile(linked, "branch-only")).priority, 2);
     assert.ok(!existsSync(repoFile(linked, "new-plan")));
-    assert.ok(!existsSync(repoFile(main, "branch-only")));
-  });
-  test("create refuses an id that a tracked plan of the main worktree has", async () => {
-    write(repoFile(main, "tracked"), "title: T\nsummary: tracked\n");
-    git(main, "add", "-A");
-    git(main, "commit", "-q", "-m", "tracked");
-    const { ok, issues } = await create(linked, "tracked", base);
-    assert.equal(ok, false);
-    assert.match(issues[0].message, /taken/);
-    assert.equal(load(repoFile(main, "tracked")).summary, "tracked");
   });
 });

@@ -1,13 +1,13 @@
 // The plan stores: one YAML file per plan, `<id>.yaml`, in the repo store
-// `<root>/.agents/plans/` or the global store `$XDG_DATA_HOME/agents/plans/`.
-// A linked worktree has its own repo store, the branch store, besides the
-// store of the main worktree.
+// `<root>/.agents/plans/` of the main worktree or the global store
+// `$XDG_DATA_HOME/agents/plans/`. Plans are not tracked by git: every
+// worktree of a repo shares the main worktree's store.
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Document, parseDocument } from "yaml";
-import { canonical, gitRoots, isUnder, repoName, untrackedFiles } from "../lib/paths.ts";
+import { canonical, gitRoots, isUnder, repoName } from "../lib/paths.ts";
 import { writeAtomic } from "../lib/write-atomic.ts";
 import { applyValue } from "../lib/yaml-merge.ts";
 import { type Issue, planKey } from "./graph.ts";
@@ -60,11 +60,9 @@ export function inPlanStore(path: string): boolean {
  * @param cwd The current directory.
  *
  * @returns `repo`: the store of the main work tree of the git repository that
- *          holds `cwd`, where new repo plans go; absent outside a work tree.
- *          `branch`: the store of the linked worktree that holds `cwd`; absent
- *          outside a linked worktree. `global`: the global store.
+ *          holds `cwd`; absent outside a work tree. `global`: the global store.
  */
-export async function storeDirs(cwd: string): Promise<{ repo?: string; branch?: string; global: string }> {
+export async function storeDirs(cwd: string): Promise<{ repo?: string; global: string }> {
   return dirsOf(await gitRoots(cwd));
 }
 
@@ -72,8 +70,7 @@ export async function storeDirs(cwd: string): Promise<{ repo?: string; branch?: 
 function dirsOf(roots: Awaited<ReturnType<typeof gitRoots>>): Awaited<ReturnType<typeof storeDirs>> {
   const global = globalStore();
   if (roots === undefined) return { global };
-  const repo = join(roots.main, REPO_STORE);
-  return roots.root === roots.main ? { repo, global } : { repo, branch: join(roots.root, REPO_STORE), global };
+  return { repo: join(roots.main, REPO_STORE), global };
 }
 
 /** Returns the `.yaml` files of `dir`; none for a missing directory. */
@@ -105,18 +102,14 @@ async function loadFile(file: string, store: Omit<Stored, "key" | "id" | "file" 
 }
 
 /**
- * Loads the global store, the stores of the cwd's repo, and the store of
- * every registered repo. Reads only. In a linked worktree the cwd's repo has
- * two stores (`storeDirs`): of the main store only the untracked, not
- * ignored plans load: a tracked plan comes from the branch, and an ignored one
- * belongs to its worktree, as other ignored files do. The issues of a plan file
- * that another store's copy replaces are not reported.
+ * Loads the global store, the store of the cwd's repo, and the store of
+ * every registered repo. Reads only.
  *
  * @param cwd The current directory.
  *
  * @returns `plans`: the plans by key, including those that fail the schema.
- *          `issues`: parse and schema errors, an id in two visible stores (the
- *          branch copy is kept), and registered roots that are missing.
+ *          `issues`: parse and schema errors, an id in two visible stores, and
+ *          registered roots that are missing.
  *          `repos`: the repos whose store was loaded. `registry`: the repo
  *          registry, with the cwd's repo mapped to the cwd's work tree (in a
  *          linked worktree, not the main one), which is the root its stored
@@ -134,11 +127,7 @@ export async function loadAll(
   const sources: [string[], Omit<Stored, "key" | "id" | "file" | "doc" | "plan" | "issues">][] = [
     [await planFiles(dirs.global), { store: "global", visible: true }],
   ];
-  if (dirs.repo !== undefined && cwdRepo !== undefined) {
-    const store = { repo: cwdRepo, store: "repo", visible: true } as const;
-    if (dirs.branch === undefined) sources.push([await planFiles(dirs.repo), store]);
-    else sources.push([(await untrackedFiles(dirs.repo, "*.yaml")).sort(), store], [await planFiles(dirs.branch), store]);
-  }
+  if (dirs.repo !== undefined && cwdRepo !== undefined) sources.push([await planFiles(dirs.repo), { repo: cwdRepo, store: "repo", visible: true }]);
   for (const [name, root] of registry) {
     if (name === cwdRepo) continue;
     if (existsSync(root)) sources.push([await planFiles(join(root, REPO_STORE)), { repo: name, store: "repo", visible: false }]);
@@ -148,9 +137,6 @@ export async function loadAll(
   for (const [files, store] of sources)
     for (const file of files) {
       const stored = await loadFile(file, store);
-      const shadowed = plans.get(stored.key);
-      if (shadowed)
-        issues.push({ plan: stored.key, pointer: "", severity: "error", message: `Plan id ${stored.id} is in both ${shadowed.file} and ${file}` });
       plans.set(stored.key, stored);
     }
   for (const stored of plans.values()) issues.push(...stored.issues);

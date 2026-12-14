@@ -372,8 +372,7 @@ function applyFields(plan: Plan, fields: Fields): void {
  *             repo, or the global store outside a git repo.
  *
  * @returns Not `ok` for a bad id, an id that is taken (in the store, or between
- *          the global store and any loaded store, or by a file that is not
- *          loaded, such as a tracked plan of the main worktree), an id whose
+ *          the global store and any loaded store), an id whose
  *          changes commits record as done, the repo store outside a git
  *          repo, and fields that fail validation.
  */
@@ -385,7 +384,6 @@ export function create(cwd: string, id: string, fields: Fields, opts: { store?: 
     const key = planKey(id, store === "repo" ? state.repo : undefined);
     const file = join((await storeDirs(cwd))[store]!, `${id}.yaml`);
     const taken = [...state.plans.values()].filter((s) => s.key === key || (s.id === id && (store === "global" || s.store === "global"))).map((s) => s.file);
-    if (existsSync(file) && !taken.includes(file)) taken.push(file);
     if (taken.length) refuse(`Plan id ${id} is taken: ${taken.join(", ")}`);
     if ([...state.done].some((done) => done.startsWith(changeKey(key, ""))))
       refuse(`Plan id ${id} is taken: commits record changes of ${key} as done, which a new plan ${key} would get`);
