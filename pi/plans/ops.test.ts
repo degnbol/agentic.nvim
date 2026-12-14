@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -15,6 +15,15 @@ after(() => rmSync(tmp, { recursive: true }));
 process.env.HOME = join(tmp, "home");
 process.env.XDG_STATE_HOME = join(tmp, "state");
 process.env.XDG_DATA_HOME = join(tmp, "data");
+// A `trash` that logs its argument and deletes it, or fails while TRASH_FAILS is set.
+const bin = join(tmp, "bin");
+const trashLog = join(tmp, "trash.log");
+mkdirSync(bin);
+writeFileSync(join(bin, "trash"), `#!/bin/sh\n[ -n "$TRASH_FAILS" ] && exit 1\nprintf '%s\\n' "$1" >> '${trashLog}'\n/bin/rm "$1"\n`);
+chmodSync(join(bin, "trash"), 0o755);
+process.env.PATH = `${bin}:${process.env.PATH}`;
+const trashed = () => (existsSync(trashLog) ? readFileSync(trashLog, "utf8").split("\n").filter(Boolean) : []);
+const today = new Date().toLocaleDateString("sv-SE");
 
 const app = join(tmp, "app");
 const lib = join(tmp, "lib");
@@ -233,25 +242,47 @@ describe("set, update, remove, review", () => {
 });
 
 describe("complete and drop", () => {
-  test("effects reach the plans of both stores, and the plan file is removed", async () => {
+  test("effects reach the plans of both stores, and the plan file moves to completed/", async () => {
     await create(app, "prereq", { title: "P", summary: "the base" }, { store: "global" });
     await create(app, "follower", base);
     await create(app, "watcher", base, { store: "global" });
     await add(app, "follower", "relations", { type: "after", plan: "prereq" });
     await add(app, "watcher", "relations", { type: "affected_by", plan: "prereq" });
+    const text = readFileSync(globalFile("prereq"), "utf8");
     assert.deepEqual(await complete(app, "prereq"), { ok: true, issues: [] });
     assert.ok(!existsSync(globalFile("prereq")));
+    assert.equal(readFileSync(globalFile(`completed/${today}-prereq`), "utf8"), text);
+    assert.ok(!(await list(app)).some((row) => row.id === "prereq"));
     assert.deepEqual(load(repoFile(app, "follower")), base);
     assert.deepEqual(load(globalFile("watcher")), {
       ...base,
       decisions: [{ id: "d1", issue: "prereq (the base), which affects this plan, was completed. Does this plan need changes?" }],
     });
+    await create(app, "prereq", { title: "P", summary: "again" }, { store: "global" });
+    assert.equal((await complete(app, "prereq")).ok, true);
+    assert.equal(load(globalFile(`completed/${today}-prereq-2`)).summary, "again");
+    assert.ok(!trashed().includes(globalFile("prereq")));
+  });
+  test("complete with remove deletes the plan; a failed removal can be repeated", async () => {
+    await create(app, "rival", base);
+    await create(app, "winner", { title: "W", summary: "wins" });
+    await add(app, "winner", "relations", { type: "conflicts", plan: "rival" });
+    process.env.TRASH_FAILS = "1";
+    await assert.rejects(complete(app, "winner", { remove: true }));
+    delete process.env.TRASH_FAILS;
+    assert.ok(existsSync(repoFile(app, "winner")));
+    assert.equal((await complete(app, "winner", { remove: true })).ok, true);
+    assert.ok(!existsSync(repoFile(app, "winner")));
+    assert.ok(trashed().includes(repoFile(app, "winner")));
+    assert.deepEqual(load(repoFile(app, "rival")).decisions, [{ id: "d1", issue: "Conflicting plan app:winner (wins) was completed. Does this plan need changes?" }]);
   });
   test("drop asks the plans that come after", async () => {
     await create(app, "dropped", { title: "D", summary: "not needed" });
     await add(app, "follower", "relations", { type: "after", plan: "dropped" });
     assert.equal((await drop(app, "dropped")).ok, true);
     assert.ok(!existsSync(repoFile(app, "dropped")));
+    assert.ok(trashed().includes(repoFile(app, "dropped")));
+    assert.ok(!readdirSync(join(app, ".agents/plans")).includes("completed"));
     assert.deepEqual(load(repoFile(app, "follower")), {
       ...base,
       decisions: [{ id: "d1", issue: "Prerequisite app:dropped (not needed) was dropped. Does this plan still apply?" }],

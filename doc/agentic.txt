@@ -1360,6 +1360,13 @@ resolves `<repo>:<path>` paths, are in `$XDG_STATE_HOME/agents/` (default
 An `edit` or `write` tool call on a file in a plan store is blocked: plans
 change only through `plan_edit`, which validates them.
 
+Complete moves a plan to `completed/<date>-<id>.yaml` in its store, which
+the store does not read. Drop removes a plan: to the trash when a `trash`
+command is on `$PATH`, else it deletes the file. With
+`--plans-remove-completed` in `pi.args`, complete removes the plan as drop
+does; the flag needs `pi.extensions = { "plans" }`, as pi exits on an
+unknown flag.
+
 ==============================================================================
 10. HIGHLIGHT GROUPS                                      *agentic-highlights*
 

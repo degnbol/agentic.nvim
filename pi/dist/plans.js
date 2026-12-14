@@ -7534,7 +7534,7 @@ var require_polyfills = __commonJS({
       }
       if (platform === "win32") {
         fs2.rename = typeof fs2.rename !== "function" ? fs2.rename : (function(fs$rename) {
-          function rename2(from, to, cb) {
+          function rename3(from, to, cb) {
             var start2 = Date.now();
             var backoff = 0;
             fs$rename(from, to, function CB(er) {
@@ -7554,8 +7554,8 @@ var require_polyfills = __commonJS({
               if (cb) cb(er);
             });
           }
-          if (Object.setPrototypeOf) Object.setPrototypeOf(rename2, fs$rename);
-          return rename2;
+          if (Object.setPrototypeOf) Object.setPrototypeOf(rename3, fs$rename);
+          return rename3;
         })(fs2.rename);
       }
       fs2.read = typeof fs2.read !== "function" ? fs2.read : (function(fs$read) {
@@ -8966,12 +8966,12 @@ var require_adapter = __commonJS({
       return newFs;
     }
     function toPromise(method) {
-      return (...args2) => new Promise((resolve4, reject) => {
+      return (...args2) => new Promise((resolve5, reject) => {
         args2.push((err2, result) => {
           if (err2) {
             reject(err2);
           } else {
-            resolve4(result);
+            resolve5(result);
           }
         });
         method(...args2);
@@ -13685,7 +13685,7 @@ function registerGate(pi, gate) {
   function run2(event, ctx) {
     let result = runs.get(event.toolCallId);
     if (result === void 0) {
-      result = new Promise((resolve4) => resolve4(gate(event, ctx)));
+      result = new Promise((resolve5) => resolve5(gate(event, ctx)));
       runs.set(event.toolCallId, result);
     }
     return result;
@@ -20747,10 +20747,10 @@ function resolveAll(constructs2, events, context) {
   const called = [];
   let index2 = -1;
   while (++index2 < constructs2.length) {
-    const resolve4 = constructs2[index2].resolveAll;
-    if (resolve4 && !called.includes(resolve4)) {
-      events = resolve4(events, context);
-      called.push(resolve4);
+    const resolve5 = constructs2[index2].resolveAll;
+    if (resolve5 && !called.includes(resolve5)) {
+      events = resolve5(events, context);
+      called.push(resolve5);
     }
   }
   return events;
@@ -27435,13 +27435,13 @@ async function Module22(moduleArg = {}) {
       }
       readAsync = /* @__PURE__ */ __name(async (url) => {
         if (isFileURI(url)) {
-          return new Promise((resolve4, reject) => {
+          return new Promise((resolve5, reject) => {
             var xhr = new XMLHttpRequest();
             xhr.open("GET", url, true);
             xhr.responseType = "arraybuffer";
             xhr.onload = () => {
               if (xhr.status == 200 || xhr.status == 0 && xhr.response) {
-                resolve4(xhr.response);
+                resolve5(xhr.response);
                 return;
               }
               reject(xhr.status);
@@ -27637,9 +27637,9 @@ async function Module22(moduleArg = {}) {
     __name(receiveInstantiationResult, "receiveInstantiationResult");
     var info2 = getWasmImports();
     if (Module["instantiateWasm"]) {
-      return new Promise((resolve4, reject) => {
+      return new Promise((resolve5, reject) => {
         Module["instantiateWasm"](info2, (mod, inst) => {
-          resolve4(receiveInstance(mod, inst));
+          resolve5(receiveInstance(mod, inst));
         });
       });
     }
@@ -28972,8 +28972,8 @@ async function Module22(moduleArg = {}) {
   if (runtimeInitialized) {
     moduleRtn = Module;
   } else {
-    moduleRtn = new Promise((resolve4, reject) => {
-      readyPromiseResolve = resolve4;
+    moduleRtn = new Promise((resolve5, reject) => {
+      readyPromiseResolve = resolve5;
       readyPromiseReject = reject;
     });
   }
@@ -29961,8 +29961,27 @@ if (import.meta.main) {
 var import_proper_lockfile = __toESM(require_proper_lockfile(), 1);
 var import_yaml4 = __toESM(require_dist(), 1);
 import { existsSync as existsSync5 } from "node:fs";
-import { mkdir as mkdir2, rm as rm2, writeFile } from "node:fs/promises";
-import { join as join4, resolve as resolve3 } from "node:path";
+import { mkdir as mkdir2, rename as rename2, writeFile } from "node:fs/promises";
+import { dirname as dirname4, join as join4, resolve as resolve4 } from "node:path";
+
+// ../pi/lib/remove-file.ts
+import { execFile as execFile2 } from "node:child_process";
+import { rm as rm2 } from "node:fs/promises";
+import { resolve as resolve3 } from "node:path";
+import { promisify as promisify2 } from "node:util";
+var execFileAsync2 = promisify2(execFile2);
+async function removeFile(path) {
+  try {
+    await execFileAsync2("trash", [resolve3(path)]);
+    return "trash";
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  await rm2(path);
+  return "rm";
+}
+
+// ../pi/plans/ops.ts
 var Refusal = class extends Error {
   issues;
   constructor(issues) {
@@ -30080,7 +30099,13 @@ async function write(cwd, apply) {
     const introduced = issuesOf(after, state, new Map([...edits].map(([key, edit]) => [key, edit.changed])), definitions2).filter((issue) => !known.has(issueId(issue)));
     if (introduced.some((issue) => issue.severity === "error")) return { ok: false, issues: introduced };
     if (lost) throw lost;
-    for (const edit of edits.values()) await (edit.plan ? writePlan(edit.file, edit.plan, edit.doc) : rm2(edit.file));
+    for (const edit of edits.values()) {
+      if (edit.plan) await writePlan(edit.file, edit.plan, edit.doc);
+      else if (edit.archiveTo !== void 0) {
+        await mkdir2(dirname4(edit.archiveTo), { recursive: true });
+        await rename2(edit.file, edit.archiveTo);
+      } else await removeFile(edit.file);
+    }
     return { ok: true, issues: introduced, ...typeof itemId === "string" && { itemId } };
   } finally {
     if (!lost) await release();
@@ -30175,30 +30200,41 @@ function remove(cwd, id, itemId) {
 function review(cwd, id) {
   return write(cwd, (state, edits) => {
     const { plan } = open2(state, edits, id);
-    plan.review = { date: (/* @__PURE__ */ new Date()).toLocaleDateString("sv-SE"), hash: planHash(plan) };
+    plan.review = { date: localDate(), hash: planHash(plan) };
   });
 }
-function finish(cwd, id, outcome) {
+function localDate() {
+  return (/* @__PURE__ */ new Date()).toLocaleDateString("sv-SE");
+}
+function archivePath(file, id) {
+  const stem = join4(dirname4(file), "completed", `${localDate()}-${id}`);
+  let path = `${stem}.yaml`;
+  for (let n = 2; existsSync5(path); n++) path = `${stem}-${n}.yaml`;
+  return path;
+}
+function finish(cwd, id, outcome, archive) {
   return write(cwd, (state, edits) => {
     const finished = resolvePlan(state, id);
     const graph = buildGraph(parsedPlans(state.plans), state.repos);
     for (const effect of effects(graph, finished.key, outcome)) {
       const { plan, changed } = draft(edits, state.plans.get(effect.plan));
       if (effect.removeRelation !== void 0) removeAt(locate(plan, effect.plan, effect.removeRelation));
-      if (effect.openIssue !== void 0) {
+      if (effect.openIssue !== void 0 && !plan.decisions?.some((decision) => decision.issue === effect.openIssue)) {
         const decisionId = nextId(plan, ID_PREFIX.decisions);
         plan.decisions = [...plan.decisions ?? [], { id: decisionId, issue: effect.openIssue }];
         changed.add(`/decisions/${decisionId}`);
       }
     }
-    draft(edits, finished).plan = void 0;
+    const edit = draft(edits, finished);
+    edit.plan = void 0;
+    if (archive) edit.archiveTo = archivePath(finished.file, finished.id);
   });
 }
-function complete(cwd, id) {
-  return finish(cwd, id, "complete");
+function complete(cwd, id, opts = {}) {
+  return finish(cwd, id, "complete", !opts.remove);
 }
 function drop(cwd, id) {
-  return finish(cwd, id, "drop");
+  return finish(cwd, id, "drop", false);
 }
 function rowOf(stored, graph) {
   const { title, summary, kind, priority } = stored.plan;
@@ -30218,7 +30254,7 @@ async function touchedPath(cwd, input) {
   const roots = await gitRoots(cwd);
   const resolved = resolvePath(roots && await fileIndex(roots.root), input);
   if (resolved.ok) return resolved.path;
-  const directory = [cwd, ...roots ? [roots.root] : []].map((base) => resolve3(base, expandHome(input))).find((path) => existsSync5(path));
+  const directory = [cwd, ...roots ? [roots.root] : []].map((base) => resolve4(base, expandHome(input))).find((path) => existsSync5(path));
   if (resolved.reason === "none" && directory !== void 0) return canonical(directory);
   throw new Error(`${input} ${UNRESOLVED[resolved.reason]}${resolved.candidates.length ? ` (${resolved.candidates.join(", ")})` : ""}`);
 }
@@ -30348,7 +30384,7 @@ var QueryParams = build_default.Object({
 });
 var EditParams = build_default.Object({
   op: build_default.Enum(["create", "set", "add", "update", "remove", "review", "complete", "drop"], {
-    description: "create: a new plan from fields. set: scalar fields. add: an item to a list; returns its id. update: replace one item. remove: one item. review: record that the plan was reviewed as it is. complete, drop: remove a done or abandoned plan and update the plans that relate to it."
+    description: "create: a new plan from fields. set: scalar fields. add: an item to a list; returns its id. update: replace one item. remove: one item. review: record that the plan was reviewed as it is. complete: archive a done plan (remove it with the pi flag --plans-remove-completed) and update the plans that relate to it. drop: remove an abandoned plan and update the plans that relate to it."
   }),
   id: build_default.String({ description: `${PLAN_ARG} For create: the new id, a kebab-case slug.` }),
   store: build_default.Optional(build_default.Enum(["repo", "global"], { description: "For create. Default: repo in a git repo, else global." })),
@@ -30388,7 +30424,13 @@ function table(rows) {
 }
 var text3 = (value2) => ({ content: [{ type: "text", text: value2 }], details: void 0 });
 var issueLines = (issues) => issues.map(formatIssue).join("\n");
+var REMOVE_COMPLETED_FLAG = "plans-remove-completed";
+function repeatable(error) {
+  throw new Error(`${error.message}
+Related plans may already be updated. Repeat the same call to finish it.`, { cause: error });
+}
 function index_default(pi) {
+  pi.registerFlag(REMOVE_COMPLETED_FLAG, { description: "plan_edit complete removes the plan, as drop does, in place of archiving it.", type: "boolean", default: false });
   pi.on("session_start", async (_event, ctx) => {
     if (!await gitRoots(ctx.cwd)) return;
     await registerRepo(ctx.cwd).catch((error) => ctx.ui.notify(`Plans: ${error.message}`, "error"));
@@ -30447,8 +30489,8 @@ function index_default(pi) {
         update: () => update(ctx.cwd, id, params.item_id, item),
         remove: () => remove(ctx.cwd, id, params.item_id),
         review: () => review(ctx.cwd, id),
-        complete: () => complete(ctx.cwd, id),
-        drop: () => drop(ctx.cwd, id)
+        complete: () => complete(ctx.cwd, id, { remove: pi.getFlag(REMOVE_COMPLETED_FLAG) === true }).catch(repeatable),
+        drop: () => drop(ctx.cwd, id).catch(repeatable)
       }[op]();
       if (!result.ok) throw new Error(`Nothing was written.
 ${issueLines(result.issues)}`);

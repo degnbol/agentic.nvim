@@ -68,7 +68,7 @@ const QueryParams = Type.Object({
 const EditParams = Type.Object({
   op: Type.Enum(["create", "set", "add", "update", "remove", "review", "complete", "drop"], {
     description:
-      "create: a new plan from fields. set: scalar fields. add: an item to a list; returns its id. update: replace one item. remove: one item. review: record that the plan was reviewed as it is. complete, drop: remove a done or abandoned plan and update the plans that relate to it.",
+      "create: a new plan from fields. set: scalar fields. add: an item to a list; returns its id. update: replace one item. remove: one item. review: record that the plan was reviewed as it is. complete: archive a done plan (remove it with the pi flag --plans-remove-completed) and update the plans that relate to it. drop: remove an abandoned plan and update the plans that relate to it.",
   }),
   id: Type.String({ description: `${PLAN_ARG} For create: the new id, a kebab-case slug.` }),
   store: Type.Optional(Type.Enum(["repo", "global"], { description: "For create. Default: repo in a git repo, else global." })),
@@ -117,7 +117,16 @@ function table(rows: Row[]): string {
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }], details: undefined });
 const issueLines = (issues: Issue[]) => issues.map(formatIssue).join("\n");
 
+const REMOVE_COMPLETED_FLAG = "plans-remove-completed";
+
+/** Throws `error` with a note that a failed complete or drop may have updated related plans, and that a repeat of the call finishes it. */
+function repeatable(error: Error): never {
+  throw new Error(`${error.message}\nRelated plans may already be updated. Repeat the same call to finish it.`, { cause: error });
+}
+
 export default function (pi: ExtensionAPI) {
+  pi.registerFlag(REMOVE_COMPLETED_FLAG, { description: "plan_edit complete removes the plan, as drop does, in place of archiving it.", type: "boolean", default: false });
+
   pi.on("session_start", async (_event, ctx) => {
     if (!(await gitRoots(ctx.cwd))) return;
     await registerRepo(ctx.cwd).catch((error: Error) => ctx.ui.notify(`Plans: ${error.message}`, "error"));
@@ -181,8 +190,8 @@ export default function (pi: ExtensionAPI) {
         update: () => update(ctx.cwd, id, params.item_id!, item!),
         remove: () => remove(ctx.cwd, id, params.item_id!),
         review: () => review(ctx.cwd, id),
-        complete: () => complete(ctx.cwd, id),
-        drop: () => drop(ctx.cwd, id),
+        complete: () => complete(ctx.cwd, id, { remove: pi.getFlag(REMOVE_COMPLETED_FLAG) === true }).catch(repeatable),
+        drop: () => drop(ctx.cwd, id).catch(repeatable),
       }[op]();
       if (!result.ok) throw new Error(`Nothing was written.\n${issueLines(result.issues)}`);
       const done = `${op} ${id}: done${result.itemId === undefined ? "" : `, item ${result.itemId}`}`;

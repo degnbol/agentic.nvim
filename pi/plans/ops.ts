@@ -2,11 +2,12 @@
 // validates the plans it changes against all loaded plans, and writes only
 // when it introduces no error.
 import { existsSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { mkdir, rename, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import lockfile from "proper-lockfile";
 import { type Document, stringify } from "yaml";
 import { canonical, expandHome, fileIndex, gitRoots, isUnder, resolvePath } from "../lib/paths.ts";
+import { removeFile } from "../lib/remove-file.ts";
 import { blocked, naturalOrder, openDecisions, order, pathRefs, planHash, reviewed, size, stage } from "./derive.ts";
 import { buildGraph, effects, type Graph, graphIssues, influence, type Issue, ownerOf, planKey, ready, resolveTarget, tracks } from "./graph.ts";
 import { fromStored, type PathCtx, readRegistry, registerRepo, stateDir, toStored } from "./repos.ts";
@@ -64,8 +65,10 @@ interface Edit {
   file: string;
   /** The parsed document of an existing plan file. */
   doc?: Document;
-  /** The plan to write; undefined removes the plan file. */
+  /** The plan to write; undefined moves the plan file to `archiveTo`, or without it removes the file. */
   plan?: Plan;
+  /** The path that a plan file without `plan` moves to. */
+  archiveTo?: string;
   /** The pointers of the items the write adds or replaces. */
   changed: Set<string>;
 }
@@ -286,7 +289,13 @@ async function write(cwd: string, apply: (state: Loaded, edits: Edits) => Promis
     const introduced = issuesOf(after, state, new Map([...edits].map(([key, edit]) => [key, edit.changed])), definitions).filter((issue) => !known.has(issueId(issue)));
     if (introduced.some((issue) => issue.severity === "error")) return { ok: false, issues: introduced };
     if (lost) throw lost;
-    for (const edit of edits.values()) await (edit.plan ? writePlan(edit.file, edit.plan, edit.doc) : rm(edit.file));
+    for (const edit of edits.values()) {
+      if (edit.plan) await writePlan(edit.file, edit.plan, edit.doc);
+      else if (edit.archiveTo !== undefined) {
+        await mkdir(dirname(edit.archiveTo), { recursive: true });
+        await rename(edit.file, edit.archiveTo);
+      } else await removeFile(edit.file);
+    }
     return { ok: true, issues: introduced, ...(typeof itemId === "string" && { itemId }) };
   } finally {
     if (!lost) await release();
@@ -456,51 +465,86 @@ export function remove(cwd: string, id: string, itemId: string): Promise<Result>
 export function review(cwd: string, id: string): Promise<Result> {
   return write(cwd, (state, edits) => {
     const { plan } = open(state, edits, id);
-    // The sv-SE locale formats a date as YYYY-MM-DD, in local time.
-    plan.review = { date: new Date().toLocaleDateString("sv-SE"), hash: planHash(plan) };
+    plan.review = { date: localDate(), hash: planHash(plan) };
   });
 }
 
-/** Removes plan `id` as completed or dropped, and applies the `effects` of that to the plans that relate to it. */
-function finish(cwd: string, id: string, outcome: "complete" | "drop"): Promise<Result> {
+/** Returns today's date in local time as YYYY-MM-DD. */
+function localDate(): string {
+  // The sv-SE locale formats a date as YYYY-MM-DD.
+  return new Date().toLocaleDateString("sv-SE");
+}
+
+/** Returns `completed/<date>-<id>.yaml` in the directory of `file`, with `-2`, `-3`… before `.yaml` when the name exists. Date: today, local. */
+function archivePath(file: string, id: string): string {
+  const stem = join(dirname(file), "completed", `${localDate()}-${id}`);
+  let path = `${stem}.yaml`;
+  for (let n = 2; existsSync(path); n++) path = `${stem}-${n}.yaml`;
+  return path;
+}
+
+/**
+ * Ends plan `id` as completed or dropped: applies the `effects` of that to the
+ * plans that relate to it, then archives or removes the plan file. A repeat
+ * of a call that failed does not add an open decision a second time.
+ *
+ * @param cwd The current directory.
+ * @param id The plan: a bare id or `<repo>:<id>`.
+ * @param outcome Whether the plan was completed or dropped.
+ * @param archive Whether the plan file moves to `completed/`; else it is removed.
+ */
+function finish(cwd: string, id: string, outcome: "complete" | "drop", archive: boolean): Promise<Result> {
   return write(cwd, (state, edits) => {
     const finished = resolvePlan(state, id);
     const graph = buildGraph(parsedPlans(state.plans), state.repos);
     for (const effect of effects(graph, finished.key, outcome)) {
       const { plan, changed } = draft(edits, state.plans.get(effect.plan)!);
       if (effect.removeRelation !== undefined) removeAt(locate(plan!, effect.plan, effect.removeRelation));
-      if (effect.openIssue !== undefined) {
+      if (effect.openIssue !== undefined && !plan!.decisions?.some((decision) => decision.issue === effect.openIssue)) {
         const decisionId = nextId(plan!, ID_PREFIX.decisions);
         plan!.decisions = [...(plan!.decisions ?? []), { id: decisionId, issue: effect.openIssue }];
         changed.add(`/decisions/${decisionId}`);
       }
     }
     // Last: `write` writes the edits in order, so after a failed write the plan still exists and the call can be repeated.
-    draft(edits, finished).plan = undefined;
+    const edit = draft(edits, finished);
+    edit.plan = undefined;
+    if (archive) edit.archiveTo = archivePath(finished.file, finished.id);
   });
 }
 
 /**
- * Removes a completed plan and applies the edits that follow to the plans
- * related to it, see {@link effects}.
+ * Ends a completed plan: moves its file to `completed/<date>-<id>.yaml` in its
+ * store, outside the plans that the store reads (date: today, local; `-2`,
+ * `-3`… before `.yaml` when the name exists), and applies the edits that
+ * follow to the plans related to it, see {@link effects}.
  *
  * @param cwd The current directory.
  * @param id The plan: a bare id or `<repo>:<id>`.
+ * @param opts `remove`: remove the plan file as {@link drop} does, in place of
+ *             the move.
+ *
+ * @throws {Error} When the move or removal fails. The plan stays, and a repeat
+ *                 of the call completes it.
  */
-export function complete(cwd: string, id: string): Promise<Result> {
-  return finish(cwd, id, "complete");
+export function complete(cwd: string, id: string, opts: { remove?: boolean } = {}): Promise<Result> {
+  return finish(cwd, id, "complete", !opts.remove);
 }
 
 /**
  * Removes a plan that will not be done, removes the relations to it, and adds
  * an open decision to some related plans, with an issue that depends on the
- * relation type, see {@link effects}.
+ * relation type, see {@link effects}. The file goes to the trash when a
+ * `trash` command is on PATH, else it is deleted.
  *
  * @param cwd The current directory.
  * @param id The plan: a bare id or `<repo>:<id>`.
+ *
+ * @throws {Error} When the removal fails. The plan stays, and a repeat of the
+ *                 call drops it.
  */
 export function drop(cwd: string, id: string): Promise<Result> {
-  return finish(cwd, id, "drop");
+  return finish(cwd, id, "drop", false);
 }
 
 /** Returns the row of a plan that passes the schema. */
