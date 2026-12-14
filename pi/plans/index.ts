@@ -7,7 +7,7 @@ import { registerGate } from "../permissions/gate.ts";
 import { canonical, gitRoots, toolPath } from "../lib/paths.ts";
 import { checkAll, formatIssue } from "./check.ts";
 import type { Issue } from "./graph.ts";
-import { add, brief, complete, create, drop, list, read, remove, review, type Row, set, tree, update } from "./ops.ts";
+import { add, brief, complete, create, drop, list, read, REMOVE_COMPLETED_FLAG, remove, review, type Row, set, tree, update } from "./ops.ts";
 import { registerRepo } from "./repos.ts";
 import { Fields, ITEMS, type ListName, Plan } from "./schema.ts";
 import { inPlanStore } from "./store.ts";
@@ -136,8 +136,6 @@ function table(rows: Row[]): string {
 
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }], details: undefined });
 const issueLines = (issues: Issue[]) => issues.map(formatIssue).join("\n");
-
-const REMOVE_COMPLETED_FLAG = "plans-remove-completed";
 
 /** Throws `error` with a note that a failed complete or drop may have updated related plans, and that a repeat of the call finishes it. */
 function repeatable(error: Error): never {

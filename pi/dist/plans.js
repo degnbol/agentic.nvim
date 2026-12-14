@@ -30406,6 +30406,7 @@ function finish(cwd, id, outcome, archive) {
     if (archive) edit.archiveTo = archivePath(finished.file, finished.id);
   });
 }
+var REMOVE_COMPLETED_FLAG = "plans-remove-completed";
 function complete(cwd, id, opts = {}) {
   return finish(cwd, id, "complete", !opts.remove);
 }
@@ -30632,7 +30633,6 @@ function table(rows) {
 }
 var text3 = (value2) => ({ content: [{ type: "text", text: value2 }], details: void 0 });
 var issueLines = (issues) => issues.map(formatIssue).join("\n");
-var REMOVE_COMPLETED_FLAG = "plans-remove-completed";
 function repeatable(error) {
   throw new Error(`${error.message}
 Related plans may already be updated. Repeat the same call to finish it.`, { cause: error });

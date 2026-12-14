@@ -590,6 +590,9 @@ function finish(cwd: string, id: string, outcome: "complete" | "drop", archive: 
   });
 }
 
+/** The pi flag that makes {@link complete} remove a plan in place of archiving it. */
+export const REMOVE_COMPLETED_FLAG = "plans-remove-completed";
+
 /**
  * Ends a completed plan: moves its file to `completed/<date>-<id>.yaml` in its
  * store, outside the plans that the store reads (date: today, local; `-2`,
@@ -858,4 +861,45 @@ export async function tree(cwd: string, id?: string): Promise<string> {
       return (roots.length ? roots : track.slice(0, 1)).flatMap((root) => lines(root, [])).join("\n");
     })
     .join("\n\n");
+}
+
+/** The progress of one plan, see {@link planProgress}. */
+export interface PlanProgress {
+  /** The plan key. */
+  key: string;
+  /** The number of open decisions. */
+  open: number;
+  /** Each change: its id, whether a commit records it as done, and the absolute paths of its `path` and `to`. */
+  changes: { id: string; done: boolean; paths: string[] }[];
+}
+
+/**
+ * Returns the progress of plans: their open decisions, and the done state and
+ * paths of their changes.
+ *
+ * @param cwd The current directory.
+ * @param keys The plan keys.
+ *
+ * @returns One entry per key, in input order. A key of no loaded plan, or of
+ *          a plan that fails the schema, is left out. A path of a repo
+ *          outside the registry is left out.
+ */
+export async function planProgress(cwd: string, keys: string[]): Promise<PlanProgress[]> {
+  const state = await loadState(cwd);
+  return keys.flatMap((key) => {
+    const stored = state.plans.get(key);
+    if (stored === undefined || stored.issues.length) return [];
+    const absolute = (path: string | undefined) => (path === undefined ? [] : [fromStored(path, stored.repo, state.registry)].filter((p) => p !== undefined));
+    return [
+      {
+        key,
+        open: openDecisions(stored.plan).length,
+        changes: changes(stored.plan).map(({ change }) => ({
+          id: change.id,
+          done: isDoneChange(state, key, change.id),
+          paths: [...absolute(change.path), ...absolute(change.to)],
+        })),
+      },
+    ];
+  });
 }

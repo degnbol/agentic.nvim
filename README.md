@@ -93,6 +93,7 @@ with or without Neovim. Each one's header comment in `pi/extensions/<name>/index
 |---|---|---|
 | `cache-miss` | A warning when a response misses the prompt cache | |
 | `claude-skills` | The project skills in `.claude/skills/` of the working directory and its parents up to the git root, as pi does for `.agents/skills/` | |
+| `commit` | The `commit` tool: `git commit` of the session's own changes of each file, one commit per repository, with `Plan-Change` trailers | |
 | `extra-usage` | A stop on requests that Anthropic would bill to Extra Usage | |
 | `guards` | ast-grep rule findings on edited and written files | `guards.astGrepConfigs` |
 | `inject` | The `@path` and !`cmd` inclusions of a markdown file, on a read of it, and a block on edits that add a `@path` that includes nothing or too much | `injection.trustedDirs`, `injection.fileLimit`, `injection.totalLimit` |
