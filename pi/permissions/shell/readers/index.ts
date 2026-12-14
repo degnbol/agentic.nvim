@@ -45,6 +45,7 @@ export const nodeFileAccess: FileAccess = {
   exists: (path) => statSync(path, { throwIfNoEntry: false }) !== undefined,
   readFile: readRegularFile,
   isDirectory: (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
+  isFile: (path) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false,
 };
 
 /** Runs a command and waits at most `SUBPROCESS_TIMEOUT_MS`. Undefined when it does not start or does not end in time. */

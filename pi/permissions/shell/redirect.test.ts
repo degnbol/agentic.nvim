@@ -25,16 +25,19 @@ test("classifyRedirect gives the path of a read", () => {
   assert.deepEqual(classes("<a <'b c' <$f <$g"), [{ kind: "read", path: "a" }, { kind: "read", path: "b c" }, { kind: "read", path: "/k" }, { kind: "read" }]);
 });
 
-test("classifyRedirect gives the path of a write with a static target", () => {
-  assert.deepEqual(classes("> a >> b >| c &> d &>> e <> g >& h 2>$f"), [
-    { kind: "write", path: "a", truncate: true },
-    { kind: "write", path: "b", truncate: false },
-    { kind: "write", path: "c", truncate: false },
-    { kind: "write", path: "d", truncate: false },
-    { kind: "write", path: "e", truncate: false },
-    { kind: "write", path: "g", truncate: false },
-    { kind: "write", path: "h", truncate: false },
-    { kind: "write", path: "/k", truncate: true },
+test("classifyRedirect gives the path and mode of a write with a static target", () => {
+  assert.deepEqual(classes("> a >> b >| c &> d &>> e <> g >& h 2>$f &>| i >>| j &>>| k"), [
+    { kind: "write", path: "a", mode: "truncate" },
+    { kind: "write", path: "b", mode: "append" },
+    { kind: "write", path: "c", mode: "truncate" },
+    { kind: "write", path: "d", mode: "truncate" },
+    { kind: "write", path: "e", mode: "append" },
+    { kind: "write", path: "g", mode: "modify" },
+    { kind: "write", path: "h", mode: "truncate" },
+    { kind: "write", path: "/k", mode: "truncate" },
+    { kind: "write", path: "i", mode: "truncate" },
+    { kind: "write", path: "j", mode: "append" },
+    { kind: "write", path: "k", mode: "append" },
   ]);
 });
 

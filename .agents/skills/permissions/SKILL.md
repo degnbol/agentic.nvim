@@ -2,8 +2,8 @@
 name: permissions
 description:
   The permission decision of tool calls — the pi extension in `pi/permissions/`
-  (index.ts, decide.ts, state.ts, records.ts, config.ts, grants/, rules/,
-  shell/) and Neovim's side of it (PiPermission, PermissionManager,
+  (index.ts, decide.ts, steer.ts, state.ts, records.ts, config.ts, grants/,
+  rules/, shell/) and Neovim's side of it (PiPermission, PermissionManager,
   PermissionFloat, PermissionHighlight). Use when editing any of these, the
   permission keymaps, `/grant`, the bundled rules (`pi/permissions/rules.json`),
   or a reader of a permission record (footer causes, `shell_facts`, rejection
@@ -57,13 +57,20 @@ on the block, held until the block exists.
 
 ## Check order
 
-`decide`'s docstring is canonical: deny → session cache (a cached reject
+`decide`'s docstring is canonical: deny → steer → session cache (a cached reject
 wins; a cached allow does not cover a protected path) → approved kinds →
 shell rules with the grants, or the grants for an edit/write → classifier
 verdict → prompt. A check that throws leaves the call undecided with an
 `error` cause and no classifier verdict. An `ask` cause keeps it undecided
 with no classifier verdict; a `may-ask` cause goes to the classifier verdict
 (which refusal gets which: [references/parsing.md](references/parsing.md)).
+The steer (`steer.ts`) rejects a shell call with an effect of mode
+truncate or modify on an existing file while a tool of kind `edit` is
+active (`toolKind` of `getActiveTools`). Its claim keys are custom entries
+of type `STEER_CLAIM` (`index.ts`), written and read by `lib/claims.ts`;
+`index.ts` passes the keys that calls of other assistant messages claimed,
+so siblings of one message are all steered.
+
 Under a shell the walk does not model (`shellMismatch`: `shellPath` not
 zsh) every shell call is undecided. A `shellCommandPrefix` is analysed with
 the command, as pi joins them (`withoutPrefix` maps the result back). With
@@ -82,16 +89,23 @@ web extension uses `registerTarget`), and only when each declaration whose
 ## Shell commands
 
 `shell/walk.ts` `analyse` is the one walk: classified leaves, file effects
-(a set), and one refusal per part no rule approves, with its range in UTF-8
-bytes. It walks past a refusal, so a deny anywhere rejects. Mechanics:
+(a set: mode, via, path when known, range), and one refusal per part no
+rule approves, with its range in UTF-8 bytes. It walks past a refusal, so
+a deny anywhere rejects. Mechanics:
 [references/parsing.md](references/parsing.md).
 
+Every leaf records its effects, refused ones too; the effects of a leaf
+that a user rule or a session allow approves are `userAllowed` and skip
+the grants. Inline python (`-c`, a heredoc or herestring on stdin, also
+under `uv run`) gives effects by `lib/python-writes.ts`, with the python
+grammar of `pi/dist/grammars/`.
+
 `rules/schema.ts` holds the rule format and its doc (gate fields, `arity`,
-`writes`, `runs`, the readings of allow/ask/deny over the parses).
+`effects`, `runs`, the readings of allow/ask/deny over the parses).
 Classify a command by its effect without redirects: one that only prints is
 `read_only`; one that changes files or runs code as its normal action is
 `safe_write`, with the options that write elsewhere or run other code as
-`ask`/`deny`, or as `writes` when the value is the path written.
+`ask`/`deny`, or as `effects` when the call names the path written.
 
 Known limits: an opaque token hides a write or exec in `sed` `e`/`w` and an
 `awk` program body. A bash/sh script, `-c` body or recipe is parsed as zsh.
@@ -113,8 +127,8 @@ command when a refusal has no such leaf or nothing is refused.
 
 `/grant` is `pi.registerCommand("grant")`; Neovim sends it like any pi
 extension command, at once and outside the turns. `grants/command.ts` adds
-and toggles scopes. Edit/write calls and shell effects (redirects, `writes`
-values, `rm` operands) meet one per-path check, `grants/check.ts` `checkChanges`. Membership is necessary, not
+and toggles scopes. Edit/write calls and shell effects (redirects, effect
+targets, inline python writes, `rm` operands) meet one per-path check, `grants/check.ts` `checkChanges`. Membership is necessary, not
 sufficient:
 
 1. **Full resolution** — literal and resolved path both in a scope.

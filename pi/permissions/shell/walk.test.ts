@@ -3,14 +3,16 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import bundledRules from "../rules.json" with { type: "json" };
 import { classify } from "../rules/classify.ts";
 import { rulesFrom } from "../rules/load.ts";
-import { loadZsh } from "./parse.ts";
+import { loadPython, loadZsh } from "./parse.ts";
 import { nodeFileAccess, READERS, runsCode } from "./readers/index.ts";
 import { redirectedParts } from "./redirected.ts";
 import { type Analysis, analyse, DYNAMIC_ASK, leafKey, type WalkOptions } from "./walk.ts";
 
 const parser = await loadZsh(join(import.meta.dirname, "../../dist"));
+const pythonParser = await loadPython(join(import.meta.dirname, "../../dist"));
 
 const RULES = {
   cat: { read_only: [{}] },
@@ -23,7 +25,7 @@ const RULES = {
   touch: { safe_write: [{}] },
   find: { read_only: [{}], ask: [{ options: ["exec", "execdir"] }], deny: [{ options: ["delete"] }], arity: { "*": { booleans: ["-delete"] } } },
   rm: { ask: [{}], deny: [{ options: ["f", "force"] }], arity: { "*": { booleans: ["-r", "-f"] } } },
-  sort: { read_only: [{}], writes: [{ options: ["o", "output"] }] },
+  sort: { read_only: [{}], effects: [{ kind: "write", mode: "truncate", targets: { options: ["o", "output"] } }] },
   sed: { read_only: [{ unless: [{ options: ["i"] }] }] },
   git: { read_only: [{ positionals: ["log"] }] },
   tool: { read_only: [{}], deny: [{ positionals: ["bad"] }] },
@@ -43,6 +45,11 @@ function run(src: string, extra: Partial<WalkOptions> & { user?: Record<string, 
     fs: nodeFileAccess,
     ...extra,
   });
+}
+
+/** Each effect as `<mode> <via> <path>`, `?` for a path that is not known, and ` user` when user-allowed. */
+function files(a: Analysis): string[] {
+  return a.effects.map((e) => `${e.mode} ${e.via} ${e.path ?? "?"}${e.userAllowed ? " user" : ""}`);
 }
 
 /** `allow`, `reject` or the refusal codes, sorted. */
@@ -186,12 +193,12 @@ describe("redirects and effects", () => {
   test("a write to a literal path is an effect, not a refusal", () => {
     const a = run("echo a > /tmp/x/f; cat < /tmp/y");
     assert.deepEqual(a.refusals, []);
-    assert.deepEqual(a.effects, [{ kind: "write", path: "/tmp/x/f" }]);
+    assert.deepEqual(files(a), ["truncate redirect /tmp/x/f"]);
   });
 
   test("effects are a set across re-walks and unrolls", () => {
     for (const src of ["echo a > /tmp/f & echo b", "echo a > /tmp/f | cat", "for i in 1 2; do echo a > /tmp/f; done"]) {
-      assert.deepEqual(run(src).effects, [{ kind: "write", path: "/tmp/f" }], src);
+      assert.deepEqual(files(run(src)), ["truncate redirect /tmp/f"], src);
     }
   });
 
@@ -201,23 +208,22 @@ describe("redirects and effects", () => {
   });
 
   test("rm of literal files is a delete effect, against the cwd", () => {
-    assert.deepEqual(run("rm a /tmp/b", { cwd: "/w" }).effects, [
-      { kind: "delete", path: "/w/a" },
-      { kind: "delete", path: "/tmp/b" },
-    ]);
+    assert.deepEqual(files(run("rm a /tmp/b", { cwd: "/w" })), ["delete rm /w/a", "delete rm /tmp/b"]);
     assert.equal(outcome(run("rm -r a")), "ask");
     assert.equal(outcome(run("rm $x")), "ask");
     assert.equal(outcome(run("rm -f a")), "reject");
   });
 
   test("writes options give effects; an opaque value is refused", () => {
-    assert.deepEqual(run("sort -o /tmp/o f").effects, [{ kind: "write", path: "/tmp/o" }]);
+    assert.deepEqual(files(run("sort -o /tmp/o f")), ["truncate rule /tmp/o"]);
     assert.equal(outcome(run("sort -o $x f")), "dynamic");
   });
 
-  test("a user allow skips the rm and writes effects", () => {
+  test("a user allow approves past the entry's effects, and marks them", () => {
     const user = { sort: { read_only: [{}] } };
-    assert.equal(outcome(run("sort -o /tmp/o f", { user })), "allow");
+    const a = run("sort -o /tmp/o f", { user });
+    assert.deepEqual(a.refusals, []);
+    assert.deepEqual(files(a), ["truncate rule /tmp/o user"]);
   });
 
   test("a remembered leaf approves, but not past a deny", () => {
@@ -259,10 +265,10 @@ describe("prefixes and action hosts", () => {
 
 describe("cwd", () => {
   test("cd moves later commands; a child shell does not move the rest", () => {
-    assert.deepEqual(run("cd /a && rm x").effects, [{ kind: "delete", path: "/a/x" }]);
-    assert.deepEqual(run("(cd /a); rm x", { cwd: "/w" }).effects, [{ kind: "delete", path: "/w/x" }]);
-    assert.deepEqual(run("command cd /a; rm x", { cwd: "/w", user: { command: { read_only: [{}] } } }).effects, [{ kind: "delete", path: "/w/x" }]);
-    assert.deepEqual(run("cd sub || rm x", { cwd: "/w" }).effects, [{ kind: "delete", path: "/w/x" }]);
+    assert.deepEqual(files(run("cd /a && rm x")), ["delete rm /a/x"]);
+    assert.deepEqual(files(run("(cd /a); rm x", { cwd: "/w" })), ["delete rm /w/x"]);
+    assert.deepEqual(files(run("command cd /a; rm x", { cwd: "/w", user: { command: { read_only: [{}] } } })), ["delete rm /w/x"]);
+    assert.deepEqual(files(run("cd sub || rm x", { cwd: "/w" })), ["delete rm /w/x"]);
   });
 
   test("a cd in a loop body makes the cwd unknown", () => {
@@ -377,7 +383,7 @@ describe("redirectedParts", () => {
 
 describe("review cases", () => {
   test("an anonymous function's redirect is a write effect", () => {
-    assert.deepEqual(run("() { ls; } >> /tmp/rc").effects, [{ kind: "write", path: "/tmp/rc" }]);
+    assert.deepEqual(files(run("() { ls; } >> /tmp/rc")), ["append redirect /tmp/rc"]);
   });
 
   test("xargs with a replacement string is not unwrapped", () => {
@@ -415,7 +421,7 @@ describe("review cases", () => {
   });
 
   test("a redirect on an && chain applies to its last command, in the cwd it reaches", () => {
-    assert.deepEqual(run("cd /etc && echo x > hosts", { cwd: "/w" }).effects, [{ kind: "write", path: "/etc/hosts" }]);
+    assert.deepEqual(files(run("cd /etc && echo x > hosts", { cwd: "/w" })), ["truncate redirect /etc/hosts"]);
   });
 
   test("commands in unmodelled statements and behind refused words are still classified", () => {
@@ -432,5 +438,81 @@ describe("review cases", () => {
     const start = Date.now();
     run(`${"while true; do ".repeat(18)}cd ..; ls > f; ${"done; ".repeat(18)}`);
     assert.ok(Date.now() - start < 2000, `${Date.now() - start} ms`);
+  });
+});
+
+describe("declared effects of every leaf", () => {
+  const bundled = rulesFrom(bundledRules);
+  /** Analyses `src` with the bundled rules and the python parser, in `/w`. */
+  const walk = (src: string) =>
+    analyse(src, { parser, classify: (leaf) => classify(leaf, bundled), tier: "safe_write", cwd: "/w", fs: nodeFileAccess, pythonParser });
+
+  test("each write redirect gives its operator's mode", () => {
+    assert.deepEqual(files(walk("ls > a; ls >> b; ls >| c; ls &> d; ls &>> e; ls <> g")), [
+      "truncate redirect /w/a",
+      "append redirect /w/b",
+      "truncate redirect /w/c",
+      "truncate redirect /w/d",
+      "append redirect /w/e",
+      "modify redirect /w/g",
+    ]);
+  });
+
+  test("in-place editors and tee give effects and keep their refusal", () => {
+    const cases: [string, string[]][] = [
+      ["sed -i 's/a/b/' f g", ["modify rule /w/f", "modify rule /w/g"]],
+      ["sed -i -e 's/a/b/' f", ["modify rule /w/f"]],
+      ["gsed --in-place 's/a/b/' f", ["modify rule /w/f"]],
+      ["perl -pi -e 's/a/b/' f", ["modify rule /w/f"]],
+      ["ruby -pi -e 'x' f", ["modify rule /w/f"]],
+      ["gawk -i inplace '{print}' f", ["modify rule /w/f"]],
+      ["echo x | tee f /tmp/g", ["truncate rule /w/f", "truncate rule /tmp/g"]],
+      ["echo x | tee -a f", ["append rule /w/f"]],
+    ];
+    for (const [src, expected] of cases) {
+      const a = walk(src);
+      assert.deepEqual(files(a), expected, src);
+      assert.notDeepEqual(a.refusals, [], src);
+    }
+    assert.deepEqual(files(walk("sed 's/a/b/' f")), []);
+  });
+
+  test("a target that is not known has no path", () => {
+    assert.deepEqual(files(walk("sed -i 's/a/b/' $f")), ["modify rule ?"]);
+    assert.deepEqual(files(walk("perl -pi -e 's/a/b/' *.txt")), ["modify rule ?"]);
+    assert.deepEqual(files(walk("echo x | tee $f")), ["truncate rule ?", "append rule ?"]);
+  });
+
+  test("the effects of a command none of whose effect gates holds in every parse are possible", () => {
+    const a = walk(`sed -n "$\{n}p" f`);
+    assert.deepEqual(files(a), ["modify rule ?"]);
+    assert.equal(a.effects[0]!.possible, true);
+    assert.equal(walk("sed -i 's/a/b/' $f").effects[0]!.possible, undefined);
+  });
+
+  test("rm records its deletes also when a user rule allows it", () => {
+    const a = run("rm a", { cwd: "/w", user: { rm: { read_only: [{}], ask: [] } } });
+    assert.deepEqual(a.refusals, []);
+    assert.deepEqual(files(a), ["delete rm /w/a user"]);
+  });
+
+  test("inline python gives the files it writes, from -c, a heredoc or a herestring", () => {
+    const cases: [string, string[]][] = [
+      [`python3 -c 'open("f", "w").write("x")'`, ["truncate python /w/f"]],
+      [`python3 -u -c 'open("f", "a")'`, ["append python /w/f"]],
+      [`python3 -c'open("f","r+")'`, ["modify python /w/f"]],
+      ["python3 - <<'EOF'\nfrom pathlib import Path\np = Path('/x/f')\np.write_text('y')\nEOF", ["truncate python /x/f"]],
+      ["python <<< 'open(\"f\", \"w\")'", ["truncate python /w/f"]],
+      [`python3 -c "open('$f', 'w')"`, []],
+      [`python3 -c "open('$f', 'w'); open('r').read()"`, ["truncate python ?"]],
+      ["uv run python - <<'EOF'\nopen('f', 'w')\nEOF", ["truncate python /w/f"]],
+      ["python3 - <<-'EOF'\n\tif True:\n\t    open('f', 'w')\n\tEOF", ["truncate python /w/f"]],
+      ["xargs python3 - <<'EOF'\nopen('f', 'w')\nEOF", []],
+      [`python3 script.py -c 'open("f", "w")'`, []],
+      ["python3 -m json.tool <<'EOF'\nopen('f', 'w')\nEOF", []],
+      [`python3 -c 'open("f", "w"'`, []],
+    ];
+    for (const [src, expected] of cases) assert.deepEqual(files(walk(src)), expected, src);
+    assert.notDeepEqual(walk(`python3 -c 'open("f", "w")'`).refusals, []);
   });
 });

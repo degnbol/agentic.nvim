@@ -2318,8 +2318,16 @@ describe("agentic.SessionManager", function()
                         status = "completed",
                         argument = "echo x > /nonexistent-root/a && rm /nonexistent-root/b",
                         shell_facts = facts({
-                            { kind = "write", path = "/nonexistent-root/a" },
-                            { kind = "delete", path = "/nonexistent-root/b" },
+                            {
+                                kind = "write",
+                                mode = "truncate",
+                                path = "/nonexistent-root/a",
+                            },
+                            {
+                                kind = "write",
+                                mode = "delete",
+                                path = "/nonexistent-root/b",
+                            },
                         }),
                     })
 
@@ -2347,7 +2355,9 @@ describe("agentic.SessionManager", function()
                     kind = "execute",
                     status = "completed",
                     argument = "rm x",
-                    shell_facts = facts({ { kind = "delete", path = "x" } }),
+                    shell_facts = facts({
+                        { kind = "write", mode = "delete", path = "x" },
+                    }),
                 })
                 session._cwd = "/repo"
 
@@ -2374,7 +2384,7 @@ describe("agentic.SessionManager", function()
                     status = "failed",
                     argument = "rm /tmp/b",
                     shell_facts = facts({
-                        { kind = "delete", path = "/tmp/b" },
+                        { kind = "write", mode = "delete", path = "/tmp/b" },
                     }),
                 })
 
@@ -2390,7 +2400,7 @@ describe("agentic.SessionManager", function()
                     rejection = "the user rejected it",
                     argument = "rm /tmp/b",
                     shell_facts = facts({
-                        { kind = "delete", path = "/tmp/b" },
+                        { kind = "write", mode = "delete", path = "/tmp/b" },
                     }),
                 })
 
@@ -2405,7 +2415,7 @@ describe("agentic.SessionManager", function()
                     status = "in_progress",
                     argument = "rm /tmp/b",
                     shell_facts = facts({
-                        { kind = "delete", path = "/tmp/b" },
+                        { kind = "write", mode = "delete", path = "/tmp/b" },
                     }),
                 })
 

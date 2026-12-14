@@ -8,6 +8,7 @@ import { allowKind, classify, type Tier } from "./rules/classify.ts";
 import type { Rules } from "./rules/schema.ts";
 import { nodeFileAccess, READERS, runsCode } from "./shell/readers/index.ts";
 import { type Analysis, analyse } from "./shell/walk.ts";
+import { type SteerEnv, steerRejection } from "./steer.ts";
 import { type ToolTarget, toolTarget } from "./tools.ts";
 
 /** The user's permission options that the decision reads. */
@@ -35,8 +36,8 @@ export type DecideState = {
   flags: FlagCounts;
 };
 
-/** The parser and rules of the shell check. */
-export type Shell = { parser: Parser; rules: Rules };
+/** The parsers and rules of the shell check: `python` finds the files that inline python writes. */
+export type Shell = { parser: Parser; python: Parser; rules: Rules };
 
 /** The environment of one decision. */
 export type DecideContext = {
@@ -59,6 +60,8 @@ export type DecideContext = {
   bundled?: boolean;
   /** The targets that extensions declared for the call: `toolTarget` then may give a tool it does not know kind `fetch`. */
   declared?: readonly unknown[];
+  /** The environment of the steer check. Without it, no shell call is steered. */
+  steer?: SteerEnv;
 };
 
 /** A verdict with what the session keeps from it. */
@@ -70,6 +73,8 @@ export type Decision = {
   analysis?: Analysis;
   /** The classifier's flags after the call. */
   flags: FlagCounts;
+  /** The keys that a steer rejection claims. */
+  claims?: string[];
 };
 
 /** The allow causes of a shell approval, in this order. */
@@ -118,13 +123,15 @@ const failed = (error: unknown) => cause("error", { detail: `the permission chec
  * Decides a tool call. The checks run in this order; the first check that
  * decides wins:
  * 1. A deny rule on a part of a shell command rejects.
- * 2. A cached answer for the call's key. A cached allow does not apply to a
+ * 2. A shell command that rewrites an existing file while the edit tool is
+ *    active is rejected once per claim key (`steerRejection`).
+ * 3. A cached answer for the call's key. A cached allow does not apply to a
  *    call that changes a protected path.
- * 3. An approved tool kind allows.
- * 4. A shell command is allowed when the shell rules approve every part and
+ * 4. An approved tool kind allows.
+ * 5. A shell command is allowed when the shell rules approve every part and
  *    the grants clear every file it changes. An edit or write is allowed
  *    when the grants clear it.
- * 5. The classifier's verdict (Claude Code's auto mode), when `classifier` is on and no cause is `ask`.
+ * 6. The classifier's verdict (Claude Code's auto mode), when `classifier` is on and no cause is `ask`.
  * Otherwise the call is undecided: the user is asked. Under a shell that the
  * check does not model, a shell call is undecided. A check that fails
  * leaves the call undecided, with an `error` cause and no classifier verdict.
@@ -158,10 +165,13 @@ export async function decide(toolName: string, input: Record<string, unknown>, s
         readers: READERS,
         runsCode,
         fs: nodeFileAccess,
+        pythonParser: shell.python,
       });
       if (prefix) analysis = withoutPrefix(analysis, Buffer.byteLength(prefix));
       const denied = analysis.refusals.filter((r) => r.code === "deny");
       if (denied.length > 0) return done({ allow: false, causes: denied });
+      const steer = ctx.steer && steerRejection(analysis, ctx.steer);
+      if (steer) return { ...done({ allow: false, causes: [steer.cause] }), claims: steer.claims };
     }
     verdict = await checkVerdict(target, input, key, analysis, state, ctx);
   } catch (error) {
@@ -176,8 +186,8 @@ export async function decide(toolName: string, input: Record<string, unknown>, s
 /**
  * The analysis of a command that runs after a prefix, as an analysis of the
  * command: ranges move to the command's text, and a range that starts in the
- * prefix starts at 0. The prefix's leaves and refusals are left out, as the
- * prefix is trusted. All effects are kept.
+ * prefix starts at 0. The prefix's leaves, refusals and effects are left
+ * out, as the prefix is trusted.
  *
  * @param analysis The analysis of the prefix and the command as one source.
  * @param offset The UTF-8 bytes of the prefix, with its line end.
@@ -188,7 +198,7 @@ function withoutPrefix(analysis: Analysis, offset: number): Analysis {
   const shift = (r: Range): Range => [Math.max(0, r[0] - offset), Math.max(0, r[1] - offset)];
   return {
     leaves: analysis.leaves.filter((l) => l.range[0] >= offset).map((l) => ({ ...l, range: shift(l.range) })),
-    effects: analysis.effects,
+    effects: analysis.effects.filter((e) => e.range[0] >= offset).map((e) => ({ ...e, range: shift(e.range) })),
     refusals: analysis.refusals.filter((c) => !c.range || c.range[1] > offset).map((c) => (c.range ? { ...c, range: shift(c.range) } : c)),
   };
 }
@@ -204,7 +214,7 @@ async function checkVerdict(
 ): Promise<Verdict> {
   const cached = state.cache.get(key);
   if (cached === false) return { allow: false, causes: [cause("session-reject")] };
-  const changed = [...target.paths, ...(analysis?.effects.map((e) => e.path) ?? [])];
+  const changed = [...target.paths, ...(analysis?.effects.flatMap((e) => e.path ?? []) ?? [])];
   if (cached && !changed.some((p) => isProtectedPath(p, ctx.protectedPaths))) return { allow: true, causes: [cause("session-allow")] };
   if (ctx.options.approvedKinds.includes(target.kind)) return { allow: true, causes: [cause("kind", { subject: target.kind })] };
 
@@ -217,7 +227,14 @@ async function checkVerdict(
   };
   if (analysis) {
     if (analysis.refusals.length > 0) return undecided(analysis.refusals);
-    const refusal = await grantRefusal(analysis.effects, env);
+    const checked = analysis.effects.filter((e) => !e.userAllowed);
+    const changes: Change[] = [];
+    for (const e of checked) {
+      // The walk refuses a command whose write it cannot name, so this only guards.
+      if (e.path === undefined) return undecided([cause("opaque-write")]);
+      changes.push({ kind: e.mode === "delete" ? "delete" : "write", path: e.path });
+    }
+    const refusal = await grantRefusal(changes, env);
     if (refusal) return undecided([refusal]);
     const codes = new Set<CauseCode>();
     for (const leaf of analysis.leaves) {
@@ -226,7 +243,8 @@ async function checkVerdict(
       if (kind) codes.add(kind === "read_only" ? "read-only" : "safe-write");
     }
     const causes = ALLOW_CODES.filter((c) => codes.has(c)).map((c) => cause(c));
-    return { allow: true, causes: [...causes, ...analysis.effects.map((e) => cause("grant", { subject: e.path }))] };
+    const granted = [...new Set(changes.map((c) => c.path))];
+    return { allow: true, causes: [...causes, ...granted.map((path) => cause("grant", { subject: path }))] };
   }
   if (target.kind === "edit" || target.kind === "write") {
     const path = target.paths[0]!;

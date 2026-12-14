@@ -7,30 +7,58 @@ const PARSE_TIMEOUT_MS = 1000;
 
 export type ParseResult = { ok: true; tree: Tree } | { ok: false; cause: Cause };
 
+/** The init of the web-tree-sitter runtime, per WASM directory. */
+const runtimes = new Map<string, Promise<void>>();
 const parsers = new Map<string, Promise<Parser>>();
 
 /**
- * Loads the zsh parser once per directory. A failed load is not kept, so a
- * later call tries again.
+ * Loads the parser of a grammar once per file. A failed load is not kept, so
+ * a later call tries again.
+ *
+ * @param wasmDir The directory with `web-tree-sitter.wasm`.
+ * @param grammar The grammar's WASM file, relative to `wasmDir`.
+ *
+ * @returns A parser for the grammar.
+ */
+function loadGrammar(wasmDir: string, grammar: string): Promise<Parser> {
+  const key = `${wasmDir}/${grammar}`;
+  let parser = parsers.get(key);
+  if (!parser) {
+    parser = (async () => {
+      let runtime = runtimes.get(wasmDir);
+      if (!runtime) {
+        runtime = Parser.init({ locateFile: (name: string) => `${wasmDir}/${name}` });
+        runtimes.set(wasmDir, runtime);
+        runtime.catch(() => runtimes.delete(wasmDir));
+      }
+      await runtime;
+      const loaded = new Parser();
+      loaded.setLanguage(await Language.load(key));
+      return loaded;
+    })();
+    parsers.set(key, parser);
+    parser.catch(() => parsers.delete(key));
+  }
+  return parser;
+}
+
+/**
+ * Loads the zsh parser once per directory.
  *
  * @param wasmDir The directory with `web-tree-sitter.wasm` and `zsh.wasm`.
  *
  * @returns A parser for zsh.
  */
-export function loadZsh(wasmDir: string): Promise<Parser> {
-  let parser = parsers.get(wasmDir);
-  if (!parser) {
-    parser = (async () => {
-      await Parser.init({ locateFile: (name: string) => `${wasmDir}/${name}` });
-      const zsh = new Parser();
-      zsh.setLanguage(await Language.load(`${wasmDir}/zsh.wasm`));
-      return zsh;
-    })();
-    parsers.set(wasmDir, parser);
-    parser.catch(() => parsers.delete(wasmDir));
-  }
-  return parser;
-}
+export const loadZsh = (wasmDir: string) => loadGrammar(wasmDir, "zsh.wasm");
+
+/**
+ * Loads the python parser once per directory.
+ *
+ * @param wasmDir The directory with `web-tree-sitter.wasm` and `grammars/python.wasm`.
+ *
+ * @returns A parser for python.
+ */
+export const loadPython = (wasmDir: string) => loadGrammar(wasmDir, "grammars/python.wasm");
 
 /**
  * Parses zsh source into a tree that matches what zsh runs. Refuses when the

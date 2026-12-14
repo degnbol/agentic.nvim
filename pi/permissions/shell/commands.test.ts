@@ -9,6 +9,7 @@ import {
   cdTarget,
   hostActions,
   isSafeVarName,
+  pythonSource,
   rmOperands,
   runsWithoutCall,
   scriptFileSource,
@@ -446,6 +447,25 @@ test("scriptFileSource gives the script operand of a shell or source", () => {
     const { name, words } = commandOf(src);
     assert.equal(scriptFileSource(name, words), operand, src);
   }
+});
+
+test("pythonSource reads CPython's argv rules", () => {
+  const cases: [string, string[], ReturnType<typeof pythonSource>][] = [
+    ["python3", ["-c", "x"], { kind: "c", word: 1, offset: 0 }],
+    ["python3", ["-u", "-X", "dev", "-W", "error", "-c", "x"], { kind: "c", word: 6, offset: 0 }],
+    ["python", ["-uc", "x"], { kind: "c", word: 1, offset: 0 }],
+    ["python3.12", ["-cprint(1)"], { kind: "c", word: 0, offset: 2 }],
+    ["python3", ["-"], { kind: "stdin" }],
+    ["python3", [], { kind: "stdin" }],
+    ["python3", ["--", "-"], { kind: "stdin" }],
+    ["python3", ["-m", "json.tool"], undefined],
+    ["python3", ["script.py", "-c", "x"], undefined],
+    ["python3", ["--", "script.py"], undefined],
+    ["python3", ["-c"], undefined],
+    ["python2", ["-c", "x"], undefined],
+    ["node", ["-c", "x"], undefined],
+  ];
+  for (const [name, words, expected] of cases) assert.deepEqual(pythonSource(name, fixed(...words)), expected, `${name} ${words.join(" ")}`);
 });
 
 test("ZSH_SPECIAL_PARAMS covers every special parameter of the installed zsh", (t) => {

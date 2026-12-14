@@ -1,11 +1,20 @@
 import type { Leaf } from "../shell/words.ts";
-import { gateMay, gateMust, leafContext, type WordValue, writeValues } from "./match.ts";
-import type { DenyGate, Gate, GateKind, Rules, RunsItem } from "./schema.ts";
+import { effectTargets, gateMay, gateMust, type LeafContext, leafContext } from "./match.ts";
+import type { DenyGate, EffectItem, Gate, GateKind, Rules, RunsItem, WriteMode } from "./schema.ts";
 
 /** The highest allow kind that approves; every safer kind approves too. Undefined: no allow gate approves. */
 export type Tier = "read_only" | "safe_write" | undefined;
 
-/** Which gates of a simple command's rule entries hold, and what the leaf writes through its options. */
+/** A file that a simple command's entry says it writes. */
+export type LeafEffect = {
+  mode: WriteMode;
+  /** The target as written, and the index of the word that holds it. Absent when the target is not known before the command runs. */
+  target?: { value: string; word: number };
+  /** No effect of the entry holds in every parse, `unless` gates aside: the command may not write. */
+  possible?: true;
+};
+
+/** Which gates of a simple command's rule entries hold, and what the leaf writes by its entry's effects. */
 export type LeafClass = {
   /** A deny gate holds: `every` in every parse, `some` in some parse only. */
   deny?: "every" | "some";
@@ -19,8 +28,8 @@ export type LeafClass = {
   safeWrite: boolean;
   /** An allow gate that holds is a user rule of the command's own entry. */
   userAllow: boolean;
-  /** The paths written through option values (`writes`), or undefined when a written path is not known before the command runs. */
-  writes: WordValue[] | undefined;
+  /** The files written by each effect of the entry that applies: one without a target per effect whose targets are not known. */
+  effects: LeafEffect[];
   /** The config files that may make the command load code. */
   runs: RunsItem[];
 };
@@ -59,9 +68,30 @@ export function classify(leaf: Leaf, rules: Rules): LeafClass {
     readOnly: readOnly.length > 0,
     safeWrite: safeWrite.length > 0,
     userAllow: [...readOnly, ...safeWrite].includes(true),
-    writes: writeValues(own?.entry.writes ?? [], ctx),
+    effects: leafEffects(own?.entry.effects ?? [], ctx),
     runs: own?.entry.runs ?? [],
   };
+}
+
+/**
+ * The files that a command writes by its entry's effects. The `unless` gates
+ * of the effects choose between forms of one write (`sed -i` with or without
+ * `-e`), not whether it happens: when no effect's `when` gate, its `unless`
+ * gates aside, holds in every parse, every effect is only `possible`.
+ *
+ * @param items The entry's effects.
+ * @param ctx The context of the command's words.
+ *
+ * @returns One effect per target of each item that holds in some parse, or one
+ *          without a target when its targets are not known.
+ */
+function leafEffects(items: readonly EffectItem[], ctx: LeafContext): LeafEffect[] {
+  const certain = items.some((item) => !item.when || gateMust({ ...item.when, unless: undefined }, ctx));
+  const possible = certain ? {} : { possible: true as const };
+  return items.flatMap((item) => {
+    const targets = effectTargets(item, ctx);
+    return targets ? targets.map((target) => ({ mode: item.mode, target, ...possible })) : [{ mode: item.mode, ...possible }];
+  });
 }
 
 /**

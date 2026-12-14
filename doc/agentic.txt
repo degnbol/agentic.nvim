@@ -872,6 +872,16 @@ the call's status footer (`✔ completed · grant`). The first check that
 decides wins:
 
 - A `deny` rule matches a part of a shell command in every reading. `deny`
+- A shell command replaces or changes the content of an existing file
+  while the edit tool is active: a redirect (`>`), a rule effect of mode
+  truncate or modify (`tee`, `sed -i`, `perl -i`, `curl -o`), or inline
+  python (`python3 -c`, `python3 - <<EOF`) that writes a file. The call is
+  rejected with a request to use the edit tool, once per file, and once
+  for all in-place editors, which can have many operands. A retry runs
+  through the checks below. Appends, deletes, new files and files below
+  `/tmp` or `$TMPDIR` are not rejected. Each such rejection is a session
+  entry, and holds while the entry is in the context: after a compaction
+  or a branch change, the next such command is rejected again. `steer`
 - A remembered "Reject always" or "Allow always" answer
   (|agentic-permissions-prompt|). `session-reject`, `session-allow`
 - Its kind is in `approvedKinds` (|agentic-permissions-config|). `kind`
@@ -911,8 +921,9 @@ no decision, is reported.
 8.3 GRANTS                                         *agentic-permissions-grant*
 
 `/grant` adds a path to the session's grants. Under a granted path, edits,
-writes, shell redirects (`>`, `>>`), the files a `writes` option names
-(`curl -o`, |agentic-permissions-shell|) and `rm` auto-approve when the
+writes, shell redirects (`>`, `>>`), the files a rule's `effects` name
+(`curl -o`, |agentic-permissions-shell|), the files that inline python
+writes, and `rm` auto-approve when the
 change is recoverable. Grants last until the pi session ends: a new, loaded
 or restarted session starts again from `defaultGrant`.
 
@@ -944,7 +955,7 @@ An untracked file under `/tmp` or `$TMPDIR` can always be written, created
 or edited. An `rm` of one needs the file written earlier in the same
 command, and `tmpCleanup` on.
 
-A redirect, `writes` option or `rm` target must resolve to an absolute path.
+A redirect, effect or `rm` target must resolve to an absolute path.
 
 ------------------------------------------------------------------------------
 8.4 SHELL COMMANDS                                 *agentic-permissions-shell*
@@ -959,14 +970,16 @@ grant leaves the command undecided.
 
 The commands that a script (`zsh run.sh`, `source ./x.sh`), a makefile
 (`make lint`) or a justfile (`just lint`) runs are read and matched, from
-every directory the command may be in at that point.
+every directory the command may be in at that point. Inline python (a
+`-c` argument, or code on stdin from a heredoc or herestring) is read
+for the files it opens to write.
 
 A rule entry is keyed by command name, without a system bin directory
 (`/usr/bin/git` is `git`). It holds gate lists: `read_only` and
 `safe_write` allow, `ask` withholds approval, `deny` rejects with no
 prompt. Gates match option identifiers and positionals, so option
 clustering (`sort -uo out`) and GNU abbreviation (`sort --out=x`) are
-matched. The format, with `arity`, `writes` and `runs`, is documented in
+matched. The format, with `arity`, `effects` and `runs`, is documented in
 `pi/permissions/rules/schema.ts`; the bundled rules are
 `pi/permissions/rules.json`.
 
@@ -985,7 +998,7 @@ undecided. >json
       "options": { "tier": "read_only", "defaultGrant": ["/tmp", "."] }
     }
 <
-`rules` merge over the bundled rules: a gate list, `writes` or an `arity`
+`rules` merge over the bundled rules: a gate list, `effects` or an `arity`
 scope replaces the bundled one, `runs` items add to the bundled ones, and
 `null` removes the entry. `options`:
 

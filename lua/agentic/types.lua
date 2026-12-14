@@ -147,8 +147,9 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 
 --- A file a shell call writes or deletes.
 --- @class agentic.FileEffect
---- @field kind "write"|"delete"
---- @field path string Absolute when the command's directory is known, else as written
+--- @field kind "write"
+--- @field mode "truncate"|"append"|"modify"|"delete"
+--- @field path? string Absolute when the command's directory is known, else as written; absent when not known before the command runs
 
 --- What the permission decision of a shell call found in it.
 --- @class agentic.ShellFacts

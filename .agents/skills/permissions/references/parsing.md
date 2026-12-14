@@ -120,15 +120,19 @@ several absorption parses; `arity` hints cut them.
   leading `-c x=y` runs code, a later `-c` does not.
 - `classify` gives a leaf's class from its own entry and the `*` entry; the
   `*` allow gates do not apply to a command named by a path. A user allow
-  on the command's own entry (`userAllow`) skips the `runs` withhold and
-  the `rm`/`writes` effects.
+  on the command's own entry (`userAllow`), or a session allow, skips the
+  `runs` withhold and the check of its effects, which are marked
+  `userAllowed`.
 
 `Walker.verdict` turns a class into a verdict: deny (in code a command
-reads, an `ask` refusal), `rm` of literal files as delete effects, an
+reads, an `ask` refusal), approval of an `rm` of literal files, an
 `ask` refusal (an ask gate in every parse, a user ask or deny gate in
 some parse, or any of these in code a command reads) or a `may-ask` refusal (a bundled ask or deny gate in some
 parse only, which the classifier verdict decides), the tier (`allowKind`),
-the `runs` withhold, and `writes` effects.
+the `runs` withhold, and a refusal when a rule or python target is not
+known. `Walker.leafEffects` records a leaf's declared effects (rule
+effects, `rm` deletes, inline python writes) before the verdict, for every
+leaf.
 
 ## Executed code (`shell/readers/`)
 

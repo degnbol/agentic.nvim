@@ -32,16 +32,17 @@ function parseLayer(value: unknown, source: string): RulesValue {
 function entryDefects(name: string, entry: Entry): string[] {
   const defects: string[] = [];
   if (name === "*" && entry.arity) defects.push(": the * entry takes no arity");
-  if (name === "*" && entry.writes) defects.push(": the * entry takes no writes");
+  if (name === "*" && entry.effects) defects.push(": the * entry takes no effects");
   // An empty `unless` gate holds always, so its gate never holds: a mistake.
-  const emptyUnless = (gates: readonly Gate[] | undefined, at: string) =>
-    (gates ?? []).forEach((g, i) => {
-      (g.unless ?? []).forEach((u, j) => {
-        if (Object.keys(u).length === 0) defects.push(`${at}/${i}/unless/${j}: an empty unless gate cancels its gate`);
-      });
-      emptyUnless(g.unless, `${at}/${i}/unless`);
+  const emptyUnless = (gate: Gate, at: string): void =>
+    (gate.unless ?? []).forEach((u, j) => {
+      if (Object.keys(u).length === 0) defects.push(`${at}/unless/${j}: an empty unless gate cancels its gate`);
+      emptyUnless(u, `${at}/unless/${j}`);
     });
-  for (const kind of ["read_only", "safe_write", "ask"] as const) emptyUnless(entry[kind], `/${kind}`);
+  for (const kind of ["read_only", "safe_write", "ask"] as const) {
+    for (const [i, g] of (entry[kind] ?? []).entries()) emptyUnless(g, `/${kind}/${i}`);
+  }
+  for (const [i, item] of (entry.effects ?? []).entries()) if (item.when) emptyUnless(item.when, `/effects/${i}/when`);
   (entry.runs ?? []).forEach((item, i) => {
     if (item.path.startsWith("/")) defects.push(`/runs/${i}: the path must be relative`);
     if (item.path.slice(0, Math.max(0, item.path.lastIndexOf("/"))).includes("*")) {
@@ -69,13 +70,19 @@ function normaliseEntry(entry: Entry): Entry {
   for (const kind of GATE_KINDS) {
     if (entry[kind]) (out as Record<GateKind, unknown>)[kind] = (entry[kind] as Gate[]).map(normaliseGate);
   }
-  if (entry.writes) out.writes = entry.writes.map((w) => ({ ...w, options: dashless(w.options) }));
+  if (entry.effects) {
+    out.effects = entry.effects.map((item) => ({
+      ...item,
+      ...(item.when ? { when: normaliseGate(item.when) } : {}),
+      targets: { ...item.targets, ...(item.targets.options ? { options: dashless(item.targets.options) } : {}) },
+    }));
+  }
   return out;
 }
 
 /**
  * Builds the rules from the bundled layer and a user layer. A user entry
- * merges over the bundled one: a gate kind, `writes`, or an `arity` scope it
+ * merges over the bundled one: a gate kind, `effects`, or an `arity` scope it
  * gives replaces the bundled one, its `runs` items add to the bundled ones,
  * and `null` removes the entry.
  *
@@ -107,7 +114,7 @@ export function rulesFrom(bundled: unknown, user: unknown = {}, sources = { bund
       }
     }
     if (entry.arity) merged.arity = { ...base.arity, ...entry.arity };
-    if (entry.writes) merged.writes = entry.writes;
+    if (entry.effects) merged.effects = entry.effects;
     if (entry.runs) merged.runs = [...(base.runs ?? []), ...entry.runs];
     rules.set(name, { entry: merged, userKinds });
   }

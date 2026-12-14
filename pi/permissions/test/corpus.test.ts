@@ -19,7 +19,7 @@ import { compileScope } from "../grants/scope.ts";
 import { classify } from "../rules/classify.ts";
 import { rulesFrom } from "../rules/load.ts";
 import type { Rules } from "../rules/schema.ts";
-import { loadZsh } from "../shell/parse.ts";
+import { loadPython, loadZsh } from "../shell/parse.ts";
 import { analyse } from "../shell/walk.ts";
 import { SessionState } from "../state.ts";
 import { toolTarget } from "../tools.ts";
@@ -84,6 +84,7 @@ const here = import.meta.dirname;
 const corpusText = readFileSync(join(here, "corpus.json"), "utf8");
 const resolutions: Resolution[] = JSON.parse(readFileSync(join(here, "corpus-resolved.json"), "utf8"));
 const parser = await loadZsh(join(here, "../../dist"));
+const python = await loadPython(join(here, "../../dist"));
 const bundled = JSON.parse(readFileSync(join(here, "../rules.json"), "utf8"));
 const tmpRoots = ["/tmp", tmpdir()].flatMap((p) => [p, realpathSync(p)]);
 
@@ -140,16 +141,23 @@ function setUpCase(setup: Setup): string {
   return cwd;
 }
 
-/** Rules with each list field the Lua JSON wrote as `{}` (an empty Lua table) as `[]`. */
+/** A Lua `writes` item as an effect: its options' values are files that the command truncates. */
+function writeEffect({ options, ...globs }: { options: string[]; not_files?: string[]; opaque?: string[] }): unknown {
+  return { kind: "write", mode: "truncate", targets: { options }, ...globs };
+}
+
+/**
+ * Rules with each list field the Lua JSON wrote as `{}` (an empty Lua table)
+ * as `[]`, and the Lua `writes` field as `effects`.
+ */
 function listsFixed(rules: Record<string, unknown> = {}): Record<string, unknown> {
   const isEmptyObject = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).length === 0;
+  const field = ([k, v]: [string, unknown]): [string, unknown] => {
+    if (k === "writes") return ["effects", isEmptyObject(v) ? [] : (v as Parameters<typeof writeEffect>[0][]).map(writeEffect)];
+    return [k, k !== "arity" && isEmptyObject(v) ? [] : v];
+  };
   return Object.fromEntries(
-    Object.entries(rules).map(([name, entry]) => [
-      name,
-      entry && typeof entry === "object"
-        ? Object.fromEntries(Object.entries(entry).map(([k, v]) => [k, k !== "arity" && isEmptyObject(v) ? [] : v]))
-        : entry,
-    ]),
+    Object.entries(rules).map(([name, entry]) => [name, entry && typeof entry === "object" ? Object.fromEntries(Object.entries(entry).map(field)) : entry]),
   );
 }
 
@@ -202,7 +210,7 @@ async function run(c: Case): Promise<{ outcome: Outcome; verdict: Verdict }> {
   for (const scope of setup.grants ?? []) state.scopes.set(scope, compileScope(scope, scope));
   for (const [id, r] of Object.entries(setup.edit_records ?? {})) state.edits.set(id, [{ path: r.path, startLine: r.start_line, lines: r.new_lines }]);
   for (const text of rules instanceof Error ? [] : (setup.remembered ?? [])) {
-    const a = analyse(text, { parser, classify: (leaf) => classify(leaf, rules as Rules), tier, cwd: undefined, fs: { realpath: () => undefined, exists: () => false, readFile: () => undefined, isDirectory: () => false } });
+    const a = analyse(text, { parser, classify: (leaf) => classify(leaf, rules as Rules), tier, cwd: undefined, fs: { realpath: () => undefined, exists: () => false, readFile: () => undefined, isDirectory: () => false, isFile: () => false } });
     for (const leaf of a.leaves) state.remembered.add(leaf.key);
   }
   const ctx: DecideContext = {
@@ -210,7 +218,7 @@ async function run(c: Case): Promise<{ outcome: Outcome; verdict: Verdict }> {
     options: { tier, approvedKinds: (setup.approved_kinds ?? []).map((k) => k.toLowerCase()), tmpCleanup: true, classifier: setup.classifier ?? false },
     loadShell: async (): Promise<Shell> => {
       if (rules instanceof Error) throw rules;
-      return { parser, rules };
+      return { parser, python, rules };
     },
     tmpRoots,
     protectedPaths: [],

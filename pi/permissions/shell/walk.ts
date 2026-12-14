@@ -1,8 +1,9 @@
 import { posix } from "node:path";
 import type { Node, Parser } from "web-tree-sitter";
 import { type Cause, type CauseCode, cause, type Range, utf8Range } from "../cause.ts";
+import { pythonWrites } from "../../lib/python-writes.ts";
 import { allowKind, type LeafClass, type Tier } from "../rules/classify.ts";
-import type { RunsItem } from "../rules/schema.ts";
+import type { RunsItem, WriteMode } from "../rules/schema.ts";
 import {
   builtinArgsReadValue,
   builtinBindTargets,
@@ -10,6 +11,7 @@ import {
   cdTarget,
   hostActions,
   isSafeVarName,
+  pythonSource,
   rmOperands,
   runsWithoutCall,
   scriptFileSource,
@@ -21,7 +23,7 @@ import { parse } from "./parse.ts";
 import type { Code, ReadFile, Reader } from "./readers/types.ts";
 import { classifyRedirect } from "./redirect.ts";
 import { heredocText, type RedirectedParts, redirectedParts } from "./redirected.ts";
-import { deliver, type Env, isSafeLiteral, type Leaf, type Word } from "./words.ts";
+import { deliver, type Env, isSafeLiteral, type Leaf, unquotedText, type Word } from "./words.ts";
 
 /**
  * Nesting depth of code that a command runs: `-c` bodies, wrapped commands,
@@ -48,11 +50,27 @@ export const DYNAMIC_ASK = "a word in it has no value until it runs, and may mat
 /** The directories that a point in a command may run in; undefined when any directory is possible. */
 export type Cwds = readonly string[] | undefined;
 
-/** A file that a command writes or deletes. */
+/** A file that a command writes. */
 export type Effect = {
-  kind: "write" | "delete";
-  /** Absolute when the command's directory is known, else as written. */
-  path: string;
+  kind: "write";
+  mode: WriteMode;
+  /** What writes it: a redirect, an effect of the command's rule entry, inline python, or `rm`. */
+  via: "redirect" | "rule" | "python" | "rm";
+  /** Absolute when the command's directory is known, else as written. Absent when the path is not known before the command runs. */
+  path?: string;
+  /** The redirect or command in the top-level source. */
+  range: Range;
+  /** A user rule or a session allow approves the command: no grant checks the write. */
+  userAllowed?: true;
+  /** A rule effect of a command that may not write: no effect of its entry holds in every parse (`LeafEffect`). */
+  possible?: true;
+};
+
+/** The code or data that a command reads on stdin from a heredoc or herestring. */
+type Stdin = {
+  text: string;
+  /** The shell expands the text before the command reads it. */
+  dynamic: boolean;
 };
 
 /** A simple command that the walk classified. */
@@ -88,6 +106,8 @@ export type FileAccess = {
   readFile(path: string): string | undefined;
   /** Whether the path is a directory. */
   isDirectory(path: string): boolean;
+  /** Whether the path is a regular file, symlinks followed. */
+  isFile(path: string): boolean;
 };
 
 /** The parser, rules and environment of a walk. */
@@ -106,6 +126,8 @@ export type WalkOptions = {
   /** Whether a command may load code from a config file of `items`, in `cwd`. */
   runsCode?: (items: readonly RunsItem[], words: readonly Word[], cwd: string) => boolean;
   fs: FileAccess;
+  /** The python parser, which finds the files that inline python writes. Without it, no python write is recorded. */
+  pythonParser?: Parser;
 };
 
 /**
@@ -135,6 +157,8 @@ type Frame = {
   readCode: boolean;
   /** Code that commands read may be read from disk. */
   readFiles: boolean;
+  /** The stdin of the command that the source wraps (`uv run python -`). */
+  stdin?: Stdin;
 };
 
 /** The variables and functions that a statement sequence knows. */
@@ -300,10 +324,17 @@ class Walker {
     this.results.refusals.set(JSON.stringify([c.code, c.range, c.detail, c.subject]), c);
   }
 
-  /** Records an effect on `path` from each of `cwds`. A relative path stays as written when the cwds are unknown. */
-  private effect(kind: Effect["kind"], path: string, cwds: Cwds) {
-    const paths = path.startsWith("/") ? [posix.normalize(path)] : cwds === undefined ? [path] : cwds.map((d) => posix.join(d, path));
-    for (const p of paths) this.results.effects.set(`${kind}\0${p}`, { kind, path: p });
+  /**
+   * Records an effect on `path` from each of `cwds`. A relative path stays as
+   * written when the cwds are unknown. Equal effects are recorded once.
+   */
+  private effect(fields: Omit<Effect, "kind" | "path">, path: string | undefined, cwds: Cwds) {
+    const paths =
+      path === undefined ? [undefined] : path.startsWith("/") ? [posix.normalize(path)] : cwds === undefined ? [path] : cwds.map((d) => posix.join(d, path));
+    for (const p of paths) {
+      const effect: Effect = { kind: "write", ...fields, ...(p === undefined ? {} : { path: p }) };
+      this.results.effects.set(JSON.stringify([effect.mode, effect.via, effect.path, effect.range, effect.userAllowed, effect.possible]), effect);
+    }
   }
 
   /**
@@ -384,7 +415,7 @@ class Walker {
    * that the walk does not model is refused, and the commands in it are still
    * walked.
    */
-  private statement(node: Node, frame: Frame, scope: Scope, cwds: Cwds): Exit {
+  private statement(node: Node, frame: Frame, scope: Scope, cwds: Cwds, stdin?: Stdin): Exit {
     if (++this.budget.steps > MAX_STEPS) {
       this.refuse("structure", node, frame, "a command too large to check");
       return { ok: undefined, fail: undefined };
@@ -396,7 +427,7 @@ class Walker {
     }
     switch (node.type) {
       case "command":
-        return this.command(node, frame, scope, cwds);
+        return this.command(node, frame, scope, cwds, stdin);
       case "redirected_statement":
         return this.redirected(node, frame, scope, cwds);
       case "variable_assignment":
@@ -679,21 +710,21 @@ class Walker {
 
   /**
    * Walks the substitutions of one redirect and refuses an unmodelled one.
-   * Returns the written path and whether the redirect truncates it, or
-   * undefined when it does not write.
+   * Returns the written path, the mode of the write and the redirect's range,
+   * or undefined when it does not write.
    */
-  private redirect(r: Node, frame: Frame, scope: Scope, cwds: Cwds): { path: string; truncate: boolean } | undefined {
+  private redirect(r: Node, frame: Frame, scope: Scope, cwds: Cwds): { path: string; mode: WriteMode; range: Range } | undefined {
     // A heredoc's other children are the rest of its line, walked as statements.
     const expanded = r.type === "heredoc_redirect" ? r.children.filter((c) => c.type === "heredoc_body") : [r];
     for (const e of expanded) this.substitutions(e, frame, scope, cwds);
     const c = classifyRedirect(r, scope.env);
     if (c.kind === "unmodelled") this.refuse("redirect", r, frame);
-    return c.kind === "write" ? { path: c.path, truncate: c.truncate } : undefined;
+    return c.kind === "write" ? { path: c.path, mode: c.mode, range: this.range(r, frame) } : undefined;
   }
 
-  /** Adds a write effect for each written path, and marks the command's files as changed (`taint`) when there is one. */
-  private addWrites(writes: readonly { path: string }[], cwds: Cwds) {
-    for (const w of writes) this.effect("write", w.path, cwds);
+  /** Adds a write effect for each redirect that writes, and marks the command's files as changed (`taint`) when there is one. */
+  private addWrites(writes: readonly { path: string; mode: WriteMode; range: Range }[], cwds: Cwds) {
+    for (const w of writes) this.effect({ mode: w.mode, via: "redirect", range: w.range }, w.path, cwds);
     if (writes.length > 0) this.taint = true;
   }
 
@@ -747,7 +778,8 @@ class Walker {
 
   /**
    * Walks the redirects of a redirected statement, then `body`, which they
-   * apply to. For `cat > f <<'EOF'`, records the heredoc as the bytes of f.
+   * apply to, with the stdin of its one heredoc or herestring. For
+   * `cat > f <<'EOF'`, records the heredoc as the bytes of f.
    */
   private redirectedBody(parts: RedirectedParts, body: Node | undefined, frame: Frame, scope: Scope, cwds: Cwds): Exit {
     const writes = parts.redirects.flatMap((r) => this.redirect(r, frame, scope, cwds) ?? []);
@@ -756,7 +788,7 @@ class Walker {
     const only = heredocs.length === 1 && parts.redirects.length === 2 && writes.length === 1 ? heredocContent(heredocs[0]!, frame.src) : undefined;
     const catIsCat = !scope.funcs.has("cat") && !this.shadowed.has("cat");
     const content =
-      only !== undefined && catIsCat && writes[0]!.truncate && parts.words.length === 0 && parts.restOp !== "||" && parts.restOp !== "|" && isBareCat(body)
+      only !== undefined && catIsCat && writes[0]!.mode === "truncate" && parts.words.length === 0 && parts.restOp !== "||" && parts.restOp !== "|" && isBareCat(body)
         ? only
         : undefined;
     // The shell opens the files before the body runs.
@@ -765,7 +797,9 @@ class Walker {
       content,
       cwds,
     );
-    const exit: Exit = body ? this.statement(body, frame, scope, cwds) : { ok: cwds, fail: cwds };
+    const inputs = parts.redirects.filter((r) => r.type === "heredoc_redirect" || r.type === "herestring_redirect");
+    const stdin = inputs.length === 1 ? stdinOf(inputs[0]!, frame.src, scope.env) : undefined;
+    const exit: Exit = body ? this.statement(body, frame, scope, cwds, stdin) : { ok: cwds, fail: cwds };
     this.addWrites(writes, cwds);
     return exit;
   }
@@ -843,7 +877,7 @@ class Walker {
    * the command is judged and recorded as a leaf, after the walk of an action
    * host's actions.
    */
-  private command(node: Node, frame: Frame, scope: Scope, cwds: Cwds): Exit {
+  private command(node: Node, frame: Frame, scope: Scope, cwds: Cwds, stdin = frame.stdin): Exit {
     const unknown = { ok: undefined, fail: undefined };
     const nameNode = node.childForFieldName("name")?.namedChild(0) ?? null;
     if (nameNode) this.substitutions(nameNode, frame, scope, cwds);
@@ -881,7 +915,8 @@ class Walker {
     if (frame.depth < NESTED_MAX_DEPTH) {
       const inner = this.innerSource(name, node, words, nodes, frame);
       if (inner) {
-        const exit = this.nested(inner.src, inner.place, frame, node, name === "time" ? inner.scope(scope) : newScope(), cwds, frame.readFiles);
+        const innerScope = name === "time" ? inner.scope(scope) : newScope();
+        const exit = this.nested(inner.src, inner.place, frame, node, innerScope, cwds, frame.readFiles, inner.wrapped ? stdin : undefined);
         return name === "time" ? exit : { ok: cwds, fail: cwds };
       }
     }
@@ -923,11 +958,14 @@ class Walker {
       }
     }
 
-    const approved = this.judge(name, hostWords, hostWords === words, c, userAllow, remembered, node, frame, cwds, text);
-    const record: WalkLeaf = { name, words: hostWords, class: c, range: this.range(node, frame), readCode: frame.readCode, approved, key };
     const shows = name === "uv" ? wrapperOperands(name, words, true) : undefined;
     const shown = shows && !shows.code ? words[shows.inner] : undefined;
-    if (shown && isStatic(shown)) record.shows = { name: stripCommandPath(shown.text), words: words.slice(shows!.inner + 1) };
+    const runs =
+      shown && isStatic(shown) ? { name: stripCommandPath(shown.text), words: words.slice(shows!.inner + 1), nodes: nodes.slice(shows!.inner + 1) } : undefined;
+    const unknownTarget = this.leafEffects(c, runs ?? (hostWords === words ? { name, words, nodes } : undefined), userAllow, node, frame, cwds, stdin);
+    const approved = this.judge(name, hostWords, hostWords === words, c, unknownTarget, userAllow, remembered, node, frame, cwds, text);
+    const record: WalkLeaf = { name, words: hostWords, class: c, range: this.range(node, frame), readCode: frame.readCode, approved, key };
+    if (runs) record.shows = { name: runs.name, words: runs.words };
     this.results.leaves.set(JSON.stringify([record.range, key]), record);
 
     if (name === "cd" || name === "chdir" || name === "pushd") return { ok: enter(cwds, cdTarget(name, words)), fail: cwds };
@@ -936,11 +974,74 @@ class Walker {
   }
 
   /**
-   * Judges a classified simple command: refuses it, or approves it and adds
-   * its effects. An `rm` of literal files is a delete effect per operand,
-   * not a refusal. A user allow skips the `rm` and `writes` effects and the
-   * `runs` check. A command that is not read-only marks the command's files as
-   * changed (`taint`), approved or not.
+   * Records the writes that a simple command declares, whatever its verdict:
+   * the effects of its rule entry, the literal files of an `rm` that is not
+   * recursive, and the files that its inline python writes (a `-c` word, or
+   * its stdin). A python target that is not a
+   * literal counts only when the code also reads a file: code that reads
+   * nothing generates its output rather than rewriting an input. Marks the
+   * command's files as changed (`taint`) when it writes a known path.
+   *
+   * @param c The command's class.
+   * @param runs The command that may be python, with the node of each word:
+   *             the command itself, or the command that `uv run` runs.
+   * @param userAllow A user rule or a session allow approves the command: its effects are marked `userAllowed`.
+   * @param node The command's node.
+   * @param frame The frame of the source that holds the command.
+   * @param cwds The directories the command may run in.
+   * @param stdin The command's stdin from a heredoc or herestring.
+   *
+   * @returns Whether a rule or python target is not known before the command runs.
+   */
+  private leafEffects(
+    c: LeafClass,
+    runs: { name: string; words: readonly Word[]; nodes: readonly Node[] } | undefined,
+    userAllow: boolean,
+    node: Node,
+    frame: Frame,
+    cwds: Cwds,
+    stdin: Stdin | undefined,
+  ): boolean {
+    const range = this.range(node, frame);
+    const marks = userAllow ? { userAllowed: true as const } : {};
+    const paths: string[] = [];
+    let unknown = false;
+    if (runs?.name === "rm") {
+      const { operands, recursive } = rmOperands(runs.words);
+      if (!recursive && operands.every((o) => !o.dynamic && !o.path.endsWith("/"))) {
+        for (const o of operands) this.effect({ mode: "delete", via: "rm", range, ...marks }, o.path, cwds);
+      }
+    }
+    for (const e of c.effects) {
+      // A value that starts with a literal `~` names a directory `~`.
+      const path = e.target && (e.target.value.startsWith("~") ? `./${e.target.value}` : e.target.value);
+      this.effect({ mode: e.mode, via: "rule", range, ...marks, ...(e.possible ? { possible: true as const } : {}) }, path, cwds);
+      if (path !== undefined) paths.push(path);
+      else unknown = true;
+    }
+    const python = this.options.pythonParser && runs ? inlinePython(runs.name, runs.words, runs.nodes, stdin) : undefined;
+    if (python) {
+      const found = pythonWrites(this.options.pythonParser!, python.text, python.dynamic);
+      for (const t of found.targets) {
+        if (t.path === undefined && !found.reads) continue;
+        this.effect({ mode: t.mode, via: "python", range, ...marks }, t.path, cwds);
+        if (t.path !== undefined) paths.push(t.path);
+        else unknown = true;
+      }
+    }
+    this.recordWrites(paths, undefined, cwds);
+    if (paths.length > 0) this.taint = true;
+    return unknown;
+  }
+
+  /**
+   * Judges a classified simple command: refuses it, or approves it. An `rm`
+   * of literal files is approved: its deletes go to the grants. A user allow
+   * skips the `runs` check and the check of the declared effects. A command
+   * that is not read-only marks the command's files as changed (`taint`),
+   * approved or not.
+   *
+   * @param unknownTarget A rule or python target of the command is not known before it runs.
    *
    * @returns Whether the command is approved.
    */
@@ -949,6 +1050,7 @@ class Walker {
     words: readonly Word[],
     ownWords: boolean,
     c: LeafClass,
+    unknownTarget: boolean,
     userAllow: boolean,
     remembered: boolean,
     node: Node,
@@ -957,7 +1059,7 @@ class Walker {
     text: string,
   ): boolean {
     try {
-      return this.verdict(name, words, ownWords, c, userAllow, remembered, node, frame, cwds, text);
+      return this.verdict(name, words, ownWords, c, unknownTarget, userAllow, remembered, node, frame, cwds, text);
     } finally {
       // Anything but a read_only command may change files, approved or not:
       // a prompt runs it all.
@@ -971,6 +1073,7 @@ class Walker {
     words: readonly Word[],
     ownWords: boolean,
     c: LeafClass,
+    unknownTarget: boolean,
     userAllow: boolean,
     remembered: boolean,
     node: Node,
@@ -983,11 +1086,10 @@ class Walker {
       else this.refuse("deny", node, frame, undefined, text);
       return false;
     }
-    // An rm of literal files is a delete effect per file, in place of its ask.
+    // An rm of literal files is approved: its deletes (`leafEffects`) go to the grants, in place of its ask.
     if (name === "rm" && !userAllow && c.deny === undefined && !c.userGated) {
       const { operands, recursive } = rmOperands(words);
       if (!recursive && operands.length > 0 && operands.every((o) => !o.dynamic && !o.path.endsWith("/"))) {
-        for (const o of operands) this.effect("delete", o.path, cwds);
         this.taint = true;
         return true;
       }
@@ -1012,19 +1114,14 @@ class Walker {
       this.refuse("inner-code", node, frame, "a config file may make it run code", text);
       return false;
     }
-    if (c.writes === undefined) {
+    if (unknownTarget) {
       this.refuse(words.some((w) => !isStatic(w)) ? "dynamic" : "opaque-write", node, frame, undefined, text);
       return false;
     }
-    if (c.writes.length > 0 && !ownWords) {
+    if (c.effects.length > 0 && !ownWords) {
       this.refuse("opaque-write", node, frame, "a write option beside find -exec actions", text);
       return false;
     }
-    // A value that starts with a literal `~` names a directory `~`.
-    const paths = c.writes.map((w) => (w.value.startsWith("~") ? `./${w.value}` : w.value));
-    this.recordWrites(paths, undefined, cwds);
-    for (const p of paths) this.effect("write", p, cwds);
-    if (paths.length > 0) this.taint = true;
     return true;
   }
 
@@ -1051,7 +1148,8 @@ class Walker {
    * in the source; any other quoting changes the body's text from the source,
    * so its parts map to the whole command.
    *
-   * @returns The source, its place, and the scope it runs in. Undefined when the
+   * @returns The source, its place, the scope it runs in, and whether it is a
+   *          wrapped command, which reads the command's stdin. Undefined when the
    *          command runs no such code, the code word is not static, or xargs
    *          replaces a string in the command.
    */
@@ -1061,14 +1159,14 @@ class Walker {
     words: readonly Word[],
     nodes: readonly Node[],
     frame: Frame,
-  ): { src: string; place: Place; scope: (s: Scope) => Scope } | undefined {
+  ): { src: string; place: Place; scope: (s: Scope) => Scope; wrapped: boolean } | undefined {
     const host = { range: this.range(node, frame) };
     const code = (i: number | undefined) => {
       const w = i === undefined ? undefined : words[i];
       if (!w || !isStatic(w)) return undefined;
       const n = nodes[i!]!;
       const place: Place = n.type === "raw_string" ? this.shift(frame, n.startIndex + 1, node) : host;
-      return { src: w.text, place, scope: () => newScope() };
+      return { src: w.text, place, scope: () => newScope(), wrapped: false };
     };
     const shell = shellCodeIndex(name, words);
     if (shell !== undefined) return code(shell);
@@ -1081,7 +1179,8 @@ class Walker {
     if (!first) return undefined;
     let src = frame.src.slice(first.startIndex, node.endIndex);
     if (name === "xargs") src += ` ${XARGS_STDIN}`;
-    return { src, place: this.shift(frame, first.startIndex, node), scope: (s) => inner(s) };
+    // xargs reads its stdin as arguments: the command it runs does not get it.
+    return { src, place: this.shift(frame, first.startIndex, node), scope: (s) => inner(s), wrapped: name !== "xargs" };
   }
 
   /** The place of a nested source that starts at index `start` of the frame's source, clipped to `node`. */
@@ -1092,15 +1191,18 @@ class Walker {
     return { offset: place.offset + start, clip: [clip(node.startIndex), clip(node.endIndex)] };
   }
 
-  /** Parses and walks a nested source one level deeper. A source that does not parse is refused at `node`. */
-  private nested(src: string, place: Place, frame: Frame, node: Node, scope: Scope, cwds: Cwds, readFiles: boolean): Exit {
+  /**
+   * Parses and walks a nested source one level deeper. A source that does not
+   * parse is refused at `node`. `stdin`: the stdin of a wrapped command.
+   */
+  private nested(src: string, place: Place, frame: Frame, node: Node, scope: Scope, cwds: Cwds, readFiles: boolean, stdin?: Stdin): Exit {
     const parsed = parse(this.options.parser, src);
     if (!parsed.ok) {
       this.refuse("unparsed", node, frame, parsed.cause.detail);
       return { ok: undefined, fail: undefined };
     }
     try {
-      const child: Frame = { src, place, depth: frame.depth + 1, readCode: frame.readCode, readFiles };
+      const child: Frame = { src, place, depth: frame.depth + 1, readCode: frame.readCode, readFiles, ...(stdin ? { stdin } : {}) };
       return this.sequence(parsed.tree.rootNode, child, scope, cwds);
     } finally {
       parsed.tree.delete();
@@ -1165,6 +1267,44 @@ function heredocContent(hr: Node, src: string): string | undefined {
   const quoted = /['"\\]/.test(hr.children.find((c) => c.type === "heredoc_start")?.text ?? "");
   if (dynamic || (!quoted && text.includes("\\"))) return undefined;
   return hr.children.some((c) => c.type === "<<-") ? text.replace(/^\t+/gm, "") : text;
+}
+
+/** The stdin that a heredoc or herestring gives: its text, and whether the shell expands it. */
+function stdinOf(r: Node, src: string, env: Env): Stdin | undefined {
+  if (r.type === "heredoc_redirect") {
+    const heredoc = heredocText(r, src);
+    // `<<-` removes leading tabs.
+    return r.children.some((c) => c.type === "<<-") ? { ...heredoc, text: heredoc.text.replace(/^\t+/gm, "") } : heredoc;
+  }
+  const word = r.namedChildren.at(-1);
+  if (!word) return undefined;
+  const delivered = deliver(word, env);
+  // zsh ends a herestring with a newline.
+  return delivered?.knowledge === "static" ? { text: `${delivered.text}\n`, dynamic: false } : { text: `${unquotedText(word)}\n`, dynamic: true };
+}
+
+/**
+ * The code of inline python: the `-c` word, or the stdin when python reads
+ * its code there. A `-c` word whose value is only known when it runs gives
+ * its text with the quotes removed and the expansions as written.
+ *
+ * @param name The command name.
+ * @param words The command's words.
+ * @param nodes The node of each word.
+ * @param stdin The command's stdin from a heredoc or herestring.
+ *
+ * @returns The code and whether the shell expands it, or undefined when the
+ *          command runs no inline python.
+ */
+function inlinePython(name: string, words: readonly Word[], nodes: readonly Node[], stdin: Stdin | undefined): Stdin | undefined {
+  const source = pythonSource(posix.basename(name), words);
+  if (source?.kind === "stdin") return stdin;
+  if (source === undefined) return undefined;
+  const word = words[source.word]!;
+  if (isStatic(word)) return { text: word.text.slice(source.offset), dynamic: false };
+  // A word joined from several nodes has no one node to unquote.
+  const node = nodes[source.word]!;
+  return node.text === word.text ? { text: unquotedText(node).slice(source.offset), dynamic: true } : undefined;
 }
 
 /** Whether a statement runs in the background (`a &`). */

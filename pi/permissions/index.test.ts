@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { after, describe, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import type { ExtensionAPI, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
 // Not in the package's exports: pi's event bus, which does not await listeners.
 import { createEventBus } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/event-bus.js";
@@ -36,14 +36,17 @@ type Notice = { text: string; level: string };
  * @param opts.answer The prompt's answer, or undefined for a cancel.
  * @param opts.hasUI Whether the context has a UI.
  * @param opts.tools The registered tools, as name and source path, that `getAllTools` returns.
+ * @param opts.active The names of the active tools, that `getActiveTools` returns: pi's default tools when absent.
  *
  * @returns The bus, the handlers, the entries, the prompts, the notices and helpers.
  */
-async function load(opts: { answer?: string; hasUI?: boolean; tools?: { name: string; path: string }[] } = {}) {
+async function load(opts: { answer?: string; hasUI?: boolean; tools?: { name: string; path: string }[]; active?: string[] } = {}) {
   const events = createEventBus();
   const handlers = new Map<string, Handler>();
   const commands = new Map<string, { handler: Handler }>();
   const entries: { type: string; data: unknown }[] = [];
+  /** The active context that `buildContextEntries` gives: the custom entries, and the assistant messages that `message` adds. */
+  const context: unknown[] = [];
   const selects: { title: string; options: string[] }[] = [];
   const notices: Notice[] = [];
   const answers = { select: "answer" in opts ? opts.answer : LABELS.allow_once, input: undefined as string | undefined };
@@ -52,13 +55,18 @@ async function load(opts: { answer?: string; hasUI?: boolean; tools?: { name: st
     on: (name: string, handler: Handler) => handlers.set(name, handler),
     getSettings: () => ({ shellPath: "/bin/zsh" }),
     getAllTools: () => (opts.tools ?? []).map(({ name, path }) => ({ name, sourceInfo: { path } })),
-    appendEntry: (type: string, data: unknown) => entries.push({ type, data }),
+    getActiveTools: () => opts.active ?? ["read", "bash", "edit", "write"],
+    appendEntry: (type: string, data: unknown) => {
+      entries.push({ type, data });
+      context.push({ type: "custom", customType: type, data });
+    },
     registerCommand: (name: string, command: { handler: Handler }) => commands.set(name, command),
   } as unknown as ExtensionAPI);
   const ctx = {
     cwd,
     hasUI: opts.hasUI ?? true,
     signal: undefined,
+    sessionManager: { buildContextEntries: () => context },
     ui: {
       select: async (title: string, options: string[]) => {
         selects.push({ title, options });
@@ -78,6 +86,11 @@ async function load(opts: { answer?: string; hasUI?: boolean; tools?: { name: st
   const end = (toolCallId: string, ran = true, isError = false) =>
     handlers.get("tool_execution_end")!({ type: "tool_execution_end", toolCallId, toolName: "bash", result: {}, isError, ...(ran ? { durationMs: 1 } : {}) }, ctx);
   const grant = (args: string) => commands.get("grant")!.handler(args, ctx);
+  /** Adds an assistant message with tool calls of these ids to the context. */
+  const message = (...ids: string[]) =>
+    context.push({ type: "message", message: { role: "assistant", content: ids.map((id) => ({ type: "toolCall", id, name: "bash", arguments: {} })) } });
+  /** Drops every entry from the context, as a compaction does. */
+  const compact = () => context.splice(0);
   const records = (type: string) => entries.filter((e) => e.type === type).map((e) => e.data);
   /**
    * Adds a `gate:check` listener that pushes one thunk.
@@ -99,6 +112,8 @@ async function load(opts: { answer?: string; hasUI?: boolean; tools?: { name: st
     call,
     end,
     grant,
+    message,
+    compact,
     gate,
     selects,
     notices,
@@ -449,5 +464,44 @@ describe("/grant", () => {
     answers.select = "✓ . (" + cwd + ")";
     await grant("");
     assert.match(notices.at(-1)!.text, /grant removed/);
+  });
+});
+
+describe("steer", () => {
+  const sed = (id: string) => ["bash", { command: "sed -i 's/x/y/' s.txt" }, id] as const;
+  // The test directory is below the system temp directory, a temp root, where nothing is steered.
+  const tmp = process.env.TMPDIR;
+  before(() => {
+    process.env.TMPDIR = join(dir, "no-tmp");
+  });
+  after(() => {
+    process.env.TMPDIR = tmp;
+  });
+
+  test("calls of one message are all steered, a call of a later message passes, and a compaction steers again", async () => {
+    writeFileSync(join(cwd, "s.txt"), "x\n");
+    const { call, message, compact, decisions } = await load();
+    message("a1", "a2");
+    for (const id of ["a1", "a2"]) {
+      const { result } = await call(...sed(id));
+      assert.equal(result?.block, true, id);
+      assert.match(result?.reason ?? "", /prefer the edit tool for editing existing files/);
+    }
+    message("b1");
+    assert.equal((await call(...sed("b1"))).result, undefined);
+    compact();
+    message("c1");
+    assert.equal((await call(...sed("c1"))).result?.block, true);
+    assert.deepEqual(
+      decisions().map((d) => d.causes.map((c) => c.code)),
+      [["steer"], ["steer"], ["prompt-allow"], ["steer"]],
+    );
+  });
+
+  test("with no active edit tool, nothing is steered", async () => {
+    writeFileSync(join(cwd, "s.txt"), "x\n");
+    const { call, message } = await load({ active: ["read", "bash"] });
+    message("a1");
+    assert.equal((await call(...sed("a1"))).result, undefined);
   });
 });

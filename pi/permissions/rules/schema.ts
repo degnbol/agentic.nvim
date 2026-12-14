@@ -6,9 +6,17 @@
  * prints to stdout is `read_only`: a pipe or redirect that writes is checked
  * apart from these rules. A command that changes files or runs code as its normal action is
  * `safe_write`, with the options or subcommands that write elsewhere or run
- * other code as `ask` or `deny` gates, or as `writes` when an option's value
- * is the path written. An option in none of these is approved with its
+ * other code as `ask` or `deny` gates, or as `effects` when the call names
+ * the path written. An option in none of these is approved with its
  * command, and the path it writes is never checked against the path grants.
+ *
+ * Effects. An entry's `effects` state the files a call writes, and how:
+ * `truncate` replaces the content, `append` adds to it, `modify` changes it
+ * in place or in a way not known, `delete` removes the file. An effect
+ * applies when its `when` gate holds in some parse, or always without one.
+ * Its targets are the values of listed options and the positionals that a
+ * selector picks. A target that is not known before the call runs leaves
+ * the call to a prompt or the classifier.
  *
  * Words. The matcher sees a command's words after quote removal, without
  * redirects and assignments. A dash word (`-x`, `-abc`, `--name[=v]`) is an
@@ -123,13 +131,28 @@ const Arity = Type.Record(Type.String(), ArityScope, {
     'Arity hints per scope: `""` before the first positional, a literal first positional (`config`) after it, `"*"` every scope. A hint outside `""` also says that the command reads the token as an option after a positional. A token hinted as both kinds is read as unhinted.',
 });
 
-const WriteGate = Type.Object(
+const PositionalSelector = Type.String({
+  pattern: "^(--|-?[1-9][0-9]*|[1-9][0-9]*\\.\\.|\\.\\.-[1-9][0-9]*)$",
+  description:
+    "Positionals counted from 1 after the literal positionals of `when`: `N` the Nth, `N..` the Nth and later, `-N` the Nth from the end, `..-N` all up to the Nth from the end, `--` all after a `--` that ends the options.",
+});
+
+const EffectItem = Type.Object(
   {
-    options: Identifiers("Identifiers."),
-    not_files: Type.Optional(Strings("Value globs that name no file (`-`, `/dev/null`).")),
-    opaque: Type.Optional(Strings("Value globs that hide the path written (`#1`, `%output{f}`). Checked before `not_files`.")),
+    when: Type.Optional(Type.Ref("Gate")),
+    kind: Type.Literal("write"),
+    mode: Type.Enum(["truncate", "append", "modify", "delete"]),
+    targets: Type.Object(
+      {
+        options: Type.Optional(Identifiers("Identifiers whose values are targets.")),
+        positionals: Type.Optional(PositionalSelector),
+      },
+      { additionalProperties: false, minProperties: 1, description: "At least one of the fields." },
+    ),
+    not_files: Type.Optional(Strings("Target globs that name no file (`-`, `/dev/null`).")),
+    opaque: Type.Optional(Strings("Target globs that hide the path written (`#1`, `%output{f}`). Checked before `not_files`.")),
   },
-  { additionalProperties: false, description: "Options whose values are files the command writes." },
+  { additionalProperties: false, description: "Files that a call writes." },
 );
 
 const RunsItem = Type.Object(
@@ -160,7 +183,7 @@ export const Entry = Type.Object(
     ask: Type.Optional(Type.Array(Type.Ref("Gate"), { description: "Prompt the user." })),
     deny: Type.Optional(Type.Array(DenyGate, { description: "Reject with no prompt when every parse matches, else prompt." })),
     arity: Type.Optional(Arity),
-    writes: Type.Optional(Type.Array(WriteGate)),
+    effects: Type.Optional(Type.Array(EffectItem)),
     runs: Type.Optional(Type.Array(RunsItem, { description: "A match withholds the allow gates." })),
   },
   { additionalProperties: false },
@@ -170,7 +193,7 @@ export const Entry = Type.Object(
  * Entries by command name, the name after a system bin directory is removed.
  * The `*` entry applies to every command, but its allow gates not to a
  * command named by a path (`./deploy.sh`), which may not parse options. It
- * takes no `arity` or `writes`: an unknown command's options are unknown. A
+ * takes no `arity` or `effects`: an unknown command's options are unknown. A
  * user's `null` removes a bundled entry.
  */
 export const RulesFile = Type.Cyclic(
@@ -186,7 +209,9 @@ export type Gate = Static<typeof Gates>;
 export type DenyGate = Static<typeof DenyGate>;
 export type Entry = Static<typeof RulesFile>[string] & object;
 export type Arity = NonNullable<Entry["arity"]>;
-export type WriteGate = Static<typeof WriteGate>;
+export type EffectItem = NonNullable<Entry["effects"]>[number];
+/** How a write changes a file. */
+export type WriteMode = EffectItem["mode"];
 export type RunsItem = Static<typeof RunsItem>;
 export type OptionValues = Static<typeof OptionValues>;
 

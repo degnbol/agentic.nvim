@@ -3,15 +3,16 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { type DecideContext, decide } from "./decide.ts";
 import { rulesFrom } from "./rules/load.ts";
-import { loadZsh } from "./shell/parse.ts";
+import { loadPython, loadZsh } from "./shell/parse.ts";
 import { SessionState } from "./state.ts";
 
 const parser = await loadZsh(join(import.meta.dirname, "../dist"));
+const python = await loadPython(join(import.meta.dirname, "../dist"));
 const rules = rulesFrom({ cat: { read_only: [{}] }, git: { ask: [{ positionals: ["push"] }] } });
 const ctx: DecideContext = {
   cwd: "/",
   options: { tier: "safe_write", approvedKinds: [], tmpCleanup: true, classifier: false },
-  loadShell: async () => ({ parser, rules }),
+  loadShell: async () => ({ parser, python, rules }),
   tmpRoots: [],
   protectedPaths: [],
 };

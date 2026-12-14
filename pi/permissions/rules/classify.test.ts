@@ -298,7 +298,7 @@ describe("entries", () => {
   });
 
   test("allowKind gives the kind the tier admits, read_only first", () => {
-    const base = { userGated: false, readOnly: false, safeWrite: false, userAllow: false, writes: [], runs: [] };
+    const base = { userGated: false, readOnly: false, safeWrite: false, userAllow: false, effects: [], runs: [] };
     const cases: [Partial<typeof base> & { deny?: "every" | "some"; ask?: "every" | "some" }, Tier, string | undefined][] = [
       [{ readOnly: true, safeWrite: true, ask: "some" }, "safe_write", undefined],
       [{ readOnly: true, deny: "some" }, "safe_write", undefined],
@@ -321,17 +321,29 @@ describe("entries", () => {
   });
 });
 
-describe("writes", () => {
+describe("effects", () => {
+  const write = (targets: object, more: object = {}) => ({ kind: "write", mode: "truncate", targets, ...more });
   const rules = {
     foo: {
-      writes: [
-        { options: ["o", "output"], not_files: ["/dev/null", "-"], opaque: ["*#*"] },
-        { options: ["w"], not_files: ["*"], opaque: ["@*"] },
+      effects: [
+        write({ options: ["o", "output"] }, { not_files: ["/dev/null", "-"], opaque: ["*#*"] }),
+        write({ options: ["w"] }, { not_files: ["*"], opaque: ["@*"] }),
       ],
     },
-    qux: { writes: [{ options: ["o"] }, { options: ["D"] }], arity: { "*": { takers: ["-D", "-K"] } } },
+    qux: { effects: [write({ options: ["o"] }), write({ options: ["D"] })], arity: { "*": { takers: ["-D", "-K"] } } },
+    ed: {
+      effects: [
+        { ...write({ positionals: "2.." }), mode: "modify", when: { options: ["i"], unless: [{ options: ["e"] }] } },
+        { ...write({ positionals: "1.." }), mode: "modify", when: { options: ["i"], option_values: { options: ["e"], values: ["*"] } } },
+      ],
+      arity: { "*": { takers: ["-e"], booleans: ["-i", "-n"] } },
+    },
+    cp: { effects: [write({ positionals: "-1" })], arity: { "*": { booleans: ["-r"] } } },
+    ar: { effects: [write({ positionals: "..-2" }, { when: { positionals: ["x"] } })] },
+    sel: { effects: [write({ positionals: "--" })], arity: { "*": { booleans: ["-a"] } } },
   };
-  const writes = (name: string, words: string[]) => classify({ name, words: words.map(word) }, rulesFrom(rules)).writes;
+  const effects = (name: string, words: string[]) => classify({ name, words: words.map(word) }, rulesFrom(rules)).effects;
+  const values = (name: string, words: string[]) => effects(name, words).map((e) => e.target?.value);
 
   test("gives each value a listed option may get, with its word", () => {
     const cases: [string[], { value: string; word: number }[]][] = [
@@ -348,17 +360,41 @@ describe("writes", () => {
       [["--", "-o", "F"], []],
       [["-o", "/dev/null", "-w", "%{http_code}"], []],
     ];
-    for (const [words, expected] of cases) assert.deepEqual(writes("foo", words), expected, words.join(" "));
-    assert.deepEqual(writes("qux", ["-Do", "F"]), [{ value: "o", word: 0 }]);
-    assert.deepEqual(writes("qux", ["-Ko", "F"]), []);
+    for (const [words, expected] of cases) {
+      assert.deepEqual(
+        effects("foo", words),
+        expected.map((target) => ({ mode: "truncate", target })),
+        words.join(" "),
+      );
+    }
+    assert.deepEqual(values("qux", ["-Do", "F"]), ["o"]);
+    assert.deepEqual(values("qux", ["-Ko", "F"]), []);
   });
 
-  test("gives undefined when a written path cannot be named", () => {
-    assert.equal(writes("foo", ["-o", "f_#1"]), undefined);
-    assert.equal(writes("foo", ["-w", "@fmt"]), undefined);
-    assert.equal(writes("foo", ["-o", "F", "$x"]), undefined);
-    assert.equal(writes("foo", ["-o", '"a$x"']), undefined);
-    assert.deepEqual(writes("cat", ["-o", "$x"]), []);
+  test("gives an effect with no target when a written path cannot be named", () => {
+    const unknown = [{ mode: "truncate" }];
+    assert.deepEqual(effects("foo", ["-o", "f_#1"]), unknown);
+    assert.deepEqual(effects("foo", ["-w", "@fmt"]), unknown);
+    assert.deepEqual(effects("foo", ["-o", "F", "$x"]), unknown.concat(unknown));
+    assert.deepEqual(effects("foo", ["-o", '"a$x"']), unknown);
+    assert.deepEqual(effects("cat", ["-o", "$x"]), []);
+  });
+
+  test("selects positionals after the literal positionals of when, and only where when holds", () => {
+    const cases: [string, string[], (string | undefined)[]][] = [
+      ["ed", ["-i", "s/a/b/", "f", "g"], ["f", "g"]],
+      ["ed", ["-n", "-i", "-e", "s/a/b/", "f"], ["f"]],
+      ["ed", ["s/a/b/", "f"], []],
+      ["ed", ["-i", "-x", "s/a/b/", "f"], [undefined]],
+      ["cp", ["-r", "a", "b", "dir"], ["dir"]],
+      ["cp", [], []],
+      ["ar", ["x", "a", "b", "c"], ["a", "b"]],
+      ["ar", ["y", "a", "b", "c"], []],
+      ["sel", ["-a", "a", "--", "b", "c"], ["b", "c"]],
+      ["sel", ["a", "b"], []],
+    ];
+    for (const [name, words, expected] of cases) assert.deepEqual(values(name, words), expected, `${name} ${words.join(" ")}`);
+    assert.deepEqual(effects("ed", ["-i", "s/a/b/", "f"]), [{ mode: "modify", target: { value: "f", word: 2 } }]);
   });
 });
 

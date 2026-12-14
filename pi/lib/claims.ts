@@ -41,6 +41,32 @@ export function claimOf(ctx: ExtensionContext, type: string, key: string): strin
   return undefined;
 }
 
+/**
+ * Returns the keys that tool calls outside the assistant message of
+ * `toolCallId` claimed in the active context: a call of the same message
+ * does not see the claims of its siblings.
+ *
+ * @param ctx The handler context.
+ * @param type The custom entry type of the claims.
+ * @param toolCallId The id of the tool call that asks.
+ *
+ * @returns The claimed keys.
+ */
+export function claimedOutside(ctx: ExtensionContext, type: string, toolCallId: string): Set<string> {
+  const claims: Claim[] = [];
+  let siblings: string[] = [];
+  for (const entry of ctx.sessionManager.buildContextEntries()) {
+    if (entry.type === "custom" && entry.customType === type) {
+      const data = entry.data as Claim | undefined;
+      if (data) claims.push(data);
+    } else if (entry.type === "message" && entry.message.role === "assistant") {
+      const ids = entry.message.content.flatMap((block) => (block.type === "toolCall" ? [block.id] : []));
+      if (ids.includes(toolCallId)) siblings = ids;
+    }
+  }
+  return new Set(claims.filter((c) => !siblings.includes(c.toolCallId)).map((c) => c.key));
+}
+
 /** A line that opens a skill block, as pi writes it for a typed `/skill:name`; group 1 is the location. */
 const SKILL_BLOCK = /^<skill name="[^"]*" location="([^"]+)">$/gm;
 

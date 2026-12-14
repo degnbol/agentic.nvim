@@ -812,3 +812,56 @@ export function scriptFileSource(name: string, words: readonly Word[]): string |
   if (isSource && !word.text.includes("/")) return undefined;
   return word.text;
 }
+
+/** The names of CPython's command: `python`, `python3`, `python3.N`. */
+const PYTHON_NAME = /^python(3(\.\d+)?)?$/;
+
+/** Where a python command reads the code it runs. */
+export type PythonSource = { kind: "c"; word: number; offset: number } | { kind: "stdin" };
+
+/**
+ * Where CPython reads its code, by its argv rules: the value of `-c` (`-u`,
+ * `-X opt` and `-W arg` may come before it), or stdin for `-` or no script.
+ * The first value-taking letter of a short cluster (`c`, `m`, `W`, `X`)
+ * takes the rest of the cluster, or the next word when the cluster ends
+ * there.
+ *
+ * @param name The command name, without its directory.
+ * @param words The command's arguments.
+ *
+ * @returns For `-c`, the word that holds the code and the offset of the code
+ *          in it. `stdin` for `-` or no script. Undefined for another
+ *          command, `-m`, or a script file.
+ */
+export function pythonSource(name: string, words: readonly Word[]): PythonSource | undefined {
+  if (!PYTHON_NAME.test(name)) return undefined;
+  for (let i = 0; i < words.length; ) {
+    const text = words[i]!.text;
+    if (text === "-") break;
+    if (text === "--") {
+      const operand = words[i + 1];
+      if (operand !== undefined && operand.text !== "-") return undefined;
+      break;
+    }
+    if (!text.startsWith("-")) return undefined;
+    if (text === "--check-hash-based-pycs") {
+      i += 2;
+      continue;
+    }
+    if (text.startsWith("--")) {
+      i += 1;
+      continue;
+    }
+    const at = text.slice(1).search(/[cmWX]/) + 1;
+    if (at === 0) {
+      i += 1;
+      continue;
+    }
+    const attached = at + 1 < text.length;
+    const word = attached ? i : i + 1;
+    if (text[at] === "c") return word < words.length ? { kind: "c", word, offset: attached ? at + 1 : 0 } : undefined;
+    if (text[at] === "m") return undefined;
+    i = word + 1;
+  }
+  return { kind: "stdin" };
+}

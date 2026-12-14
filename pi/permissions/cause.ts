@@ -25,6 +25,7 @@ export type CauseCode =
   | "tier"
   | "opaque-write"
   | "gate"
+  | "steer"
   | "error";
 
 /** Text for the agent, per code, for a cause with no `detail`. */
@@ -55,6 +56,7 @@ const CAUSE_TEXT: Record<CauseCode, string> = {
   tier: "the auto-approval tier does not cover commands of its kind",
   "opaque-write": "it writes a file whose path the check cannot name",
   gate: "a gate of another extension blocked it",
+  steer: "prefer the edit tool for editing existing files; retry the command if it is one mechanical substitution across many files",
   error: "the permission check failed",
 };
 

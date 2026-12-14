@@ -6,7 +6,7 @@
  */
 import type { Word } from "../shell/words.ts";
 import { type Kinds, matchOptions, type OptionValue, optionCandidates, optionValue, sureIdentifiers, takesNext } from "./options.ts";
-import type { Arity, DenyGate, Gate, OptionValues, WriteGate } from "./schema.ts";
+import type { Arity, DenyGate, EffectItem, Gate, OptionValues } from "./schema.ts";
 
 const isStatic = (w: Word) => w.knowledge === "static";
 const isDashDash = (w: Word) => isStatic(w) && w.text === "--";
@@ -540,29 +540,76 @@ function possibleValues(options: readonly string[], exist: Exist): WordValue[] |
 }
 
 /**
- * The option values through which a command writes files: every value a
- * listed option may get in some parse, except those that match a `not_files`
- * glob. Over-approximated: a word that names a listed option in some parse gives a
- * write whether or not the command reads it so.
+ * The positionals that every parse reads.
  *
- * @param gates The write gates.
+ * @param forall The universal reading of the words.
+ *
+ * @returns The indices of the positionals, in order. Undefined when a word is
+ *          not static, or the parses disagree on a word: one takes it as a
+ *          positional and another as an option value or option.
+ */
+function surePositionals(forall: Forall): number[] | undefined {
+  const { words } = forall;
+  if (forall.nStatic < words.length) return undefined;
+  const { reached, absorbed } = walkStates(forall);
+  const indices: number[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]!;
+    const readings = new Set([...(reached[i]?.values() ?? [])].map((s) => isPositional(w, s.open)));
+    if (readings.size > 1 || (readings.has(true) && absorbed.has(i))) return undefined;
+    if (readings.has(true)) indices.push(i);
+  }
+  return indices;
+}
+
+/**
+ * The positionals that a selector picks (`PositionalSelector` in `schema.ts`).
+ *
+ * @param selector The selector.
+ * @param skip The number of leading positionals that the selector does not count.
+ * @param forall The universal reading of the words.
+ *
+ * @returns The indices of the picked words, or undefined when the positionals
+ *          are not the same in every parse.
+ */
+function selectPositionals(selector: string, skip: number, forall: Forall): number[] | undefined {
+  const all = surePositionals(forall);
+  if (!all) return undefined;
+  if (selector === "--") {
+    const end = forall.words.findIndex((w, i) => isDashDash(w) && !all.includes(i));
+    return end < 0 ? [] : all.filter((i) => i > end);
+  }
+  const list = all.slice(skip);
+  const n = Number(/\d+/.exec(selector)![0]);
+  if (selector.startsWith("..-")) return list.slice(0, Math.max(0, list.length - n + 1));
+  if (selector.endsWith("..")) return list.slice(n - 1);
+  const at = selector.startsWith("-") ? list.length - n : n - 1;
+  return at >= 0 && at < list.length ? [list[at]!] : [];
+}
+
+/**
+ * The files that one effect of a command names: every value a listed option
+ * may get in some parse, and the positionals that the selector picks, except
+ * those that match a `not_files` glob. Over-approximated: a word that names a
+ * listed option in some parse gives a target whether or not the command
+ * reads it so.
+ *
+ * @param item The effect.
  * @param ctx The context of the command's words.
  *
- * @returns The writes, in gate order and in word order per gate. Undefined when a
- *          value matches an `opaque` glob, a value word is not static, or a word
- *          may expand to an option.
+ * @returns The targets, option values first, each in word order. None when the
+ *          `when` gate holds in no parse. Undefined when a target matches an
+ *          `opaque` glob, a target word is not static, a word may expand to
+ *          an option, or the parses disagree on the positionals.
  */
-export function writeValues(gates: readonly WriteGate[], ctx: LeafContext): WordValue[] | undefined {
-  if (gates.length === 0) return [];
+export function effectTargets(item: EffectItem, ctx: LeafContext): WordValue[] | undefined {
+  if (item.when && !gateMay(item.when, ctx)) return [];
   if (ctx.exist.hasDynamic) return undefined;
-  const writes: WordValue[] = [];
-  for (const gate of gates) {
-    const values = possibleValues(gate.options, ctx.exist);
-    if (!values) return undefined;
-    for (const v of values) {
-      if (someGlob(gate.opaque ?? [], v.value)) return undefined;
-      if (!someGlob(gate.not_files ?? [], v.value)) writes.push(v);
-    }
-  }
-  return writes;
+  const { options, positionals } = item.targets;
+  const values = options ? possibleValues(options, ctx.exist) : [];
+  const picked = positionals === undefined ? [] : selectPositionals(positionals, item.when?.positionals?.length ?? 0, ctx.forall());
+  if (!values || !picked) return undefined;
+  const targets = [...values, ...picked.map((i) => ({ value: ctx.exist.words[i]!.text, word: i }))];
+  if (targets.some((t) => someGlob(item.opaque ?? [], t.value))) return undefined;
+  return targets.filter((t) => !someGlob(item.not_files ?? [], t.value));
 }

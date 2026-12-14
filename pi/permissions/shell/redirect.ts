@@ -1,4 +1,5 @@
 import type { Node } from "web-tree-sitter";
+import type { WriteMode } from "../rules/schema.ts";
 import { deliver, type Env } from "./words.ts";
 
 /**
@@ -6,17 +7,28 @@ import { deliver, type Env } from "./words.ts";
  * - `safe`: reads or writes no file other than `/dev/null` (descriptor
  *   duplication or close, herestring, heredoc).
  * - `read`: reads an input file, with the path when the target is static.
- * - `write`: writes a file at a static path, `truncate` for a plain `>`.
+ * - `write`: writes a file at a static path, in the operator's mode.
  * - `unmodelled`: a form that the check does not model.
  */
 export type Redirect =
   | { kind: "safe" }
   | { kind: "read"; path?: string }
-  | { kind: "write"; path: string; truncate: boolean }
+  | { kind: "write"; path: string; mode: WriteMode }
   | { kind: "unmodelled" };
 
-/** Operators that write their target file (`>&` only when the target is not a descriptor). */
-const WRITE_OPERATORS = new Set([">", ">>", ">|", ">>|", "&>", "&>|", "&>>", "&>>|", "<>", ">&"]);
+/** Operators that write their target file, with the mode of the write (`>&` only when the target is not a descriptor). */
+const WRITE_OPERATORS: ReadonlyMap<string, WriteMode> = new Map([
+  [">", "truncate"],
+  [">|", "truncate"],
+  ["&>", "truncate"],
+  ["&>|", "truncate"],
+  [">&", "truncate"],
+  [">>", "append"],
+  [">>|", "append"],
+  ["&>>", "append"],
+  ["&>>|", "append"],
+  ["<>", "modify"],
+]);
 
 /** Operators that duplicate or close a descriptor (`2>&1`, `<&0`, `>&-`). */
 const DESCRIPTOR_OPERATORS = new Set([">&", "<&"]);
@@ -50,7 +62,8 @@ export function classifyRedirect(node: Node, env: Env): Redirect {
   const word = deliver(target, env);
   const path = word?.knowledge === "static" ? word.text : undefined;
   if (operator === "<") return path === undefined ? { kind: "read" } : { kind: "read", path };
-  if (!WRITE_OPERATORS.has(operator) || path === undefined) return UNMODELLED;
+  const mode = WRITE_OPERATORS.get(operator);
+  if (mode === undefined || path === undefined) return UNMODELLED;
   if (path === "/dev/null") return { kind: "safe" };
-  return { kind: "write", path, truncate: operator === ">" };
+  return { kind: "write", path, mode };
 }

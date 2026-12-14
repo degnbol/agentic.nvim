@@ -1,21 +1,27 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after, describe, test } from "node:test";
 import { type DecideContext, decide, withoutPrompt } from "./decide.ts";
 import { compileScope } from "./grants/scope.ts";
 import { rulesFrom } from "./rules/load.ts";
-import { loadZsh } from "./shell/parse.ts";
+import { loadPython, loadZsh } from "./shell/parse.ts";
+import { nodeFileAccess } from "./shell/readers/index.ts";
+import { leafKey } from "./shell/walk.ts";
 import { SessionState } from "./state.ts";
+import type { SteerEnv } from "./steer.ts";
 
 const parser = await loadZsh(join(import.meta.dirname, "../dist"));
+const python = await loadPython(join(import.meta.dirname, "../dist"));
 const rules = rulesFrom({
   cat: { read_only: [{}] },
   echo: { read_only: [{}] },
   git: { read_only: [{ positionals: ["log"] }], ask: [{ positionals: ["push"] }] },
   rm: { ask: [{}], deny: [{ options: ["f"] }], arity: { "*": { booleans: ["-r", "-f"] } } },
   sed: { read_only: [{}], deny: [{ positionals: ["bad"] }] },
+  tee: { effects: [{ kind: "write", mode: "truncate", targets: { positionals: "1.." } }] },
 });
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "decide-")));
 after(() => rmSync(dir, { recursive: true }));
@@ -23,7 +29,7 @@ after(() => rmSync(dir, { recursive: true }));
 const ctx = (over: Partial<DecideContext> = {}): DecideContext => ({
   cwd: dir,
   options: { tier: "safe_write", approvedKinds: ["read"], tmpCleanup: true, classifier: true },
-  loadShell: async () => ({ parser, rules }),
+  loadShell: async () => ({ parser, python, rules }),
   tmpRoots: [],
   protectedPaths: [],
   ...over,
@@ -85,7 +91,7 @@ test("the classifier verdict decides what the rules leave undecided, except an a
   assert.equal(await outcome("bash", { command: "sed -x bad" }, new SessionState()), "undecided may-ask");
   // A user ask or deny gate that holds in some parse.
   const userRules = rulesFrom({ git: { read_only: [{}] }, sed: { read_only: [{}] } }, { git: { ask: [{ positionals: ["push"] }] }, sed: { deny: [{ positionals: ["bad"] }] } });
-  const user = { ...notFlagged, loadShell: async () => ({ parser, rules: userRules }) };
+  const user = { ...notFlagged, loadShell: async () => ({ parser, python, rules: userRules }) };
   assert.equal(await outcome("bash", { command: "git $sub" }, new SessionState(), user), "undecided ask");
   assert.equal(await outcome("bash", { command: "sed -x bad" }, new SessionState(), user), "undecided ask");
   assert.equal(await outcome("bash", { command: "frob" }, new SessionState(), { safeguard: { outcome: "flagged" } }), "reject classifier-reject");
@@ -140,4 +146,68 @@ test("withoutPrompt rejects an undecided verdict and keeps its causes", () => {
   const causes = [{ code: "kind" as const, text: "t" }];
   assert.deepEqual(withoutPrompt({ allow: undefined, causes }), { allow: false, causes });
   assert.deepEqual(withoutPrompt({ allow: true, causes }), { allow: true, causes });
+});
+
+test("a cached allow does not cover a refused leaf that writes a protected path", async () => {
+  mkdirSync(join(dir, "guard"), { recursive: true });
+  const state = new SessionState();
+  state.cache.set(`execute\0echo x | tee guard/p.json`, true);
+  state.cache.set(`execute\0echo x | tee other.json`, true);
+  const protectedPaths = [join(dir, "guard")];
+  assert.equal(await outcome("bash", { command: "echo x | tee guard/p.json" }, state, { protectedPaths }), "undecided no-allow");
+  assert.equal(await outcome("bash", { command: "echo x | tee other.json" }, state, { protectedPaths }), "allow session-allow");
+});
+
+test("the effects of pi's command prefix are dropped", async () => {
+  const { analysis } = await decide("bash", { command: "cat a" }, new SessionState(), ctx({ shellPrefix: "echo x > pre.txt" }));
+  assert.deepEqual(analysis!.effects, []);
+});
+
+test("the effects of a user-allowed leaf skip the grant check", async () => {
+  const state = new SessionState();
+  state.remembered.add(leafKey({ name: "tee", words: [{ text: "out.txt", knowledge: "static" }] }));
+  assert.equal(await outcome("bash", { command: "echo x | tee out.txt" }, state), "allow read-only session-allow");
+});
+
+describe("steer", () => {
+  const repo = join(dir, "repo");
+  mkdirSync(repo);
+  const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { stdio: "ignore" });
+  git("init", "-q");
+  writeFileSync(join(repo, "s.txt"), "x\n");
+  git("add", "s.txt");
+  git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x");
+  const steer = (claimed: string[] = []): SteerEnv => ({ kinds: new Map([["edit", "edit"]]), tmpRoots: [], fs: nodeFileAccess, claimed: new Set(claimed) });
+  const at = { cwd: repo };
+  const heredoc = { command: "cat > s.txt <<'EOF'\ny\nEOF" };
+
+  test("a steer rejection wins over a grant allow, a session allow and the classifier", async () => {
+    const state = new SessionState();
+    state.scopes.set(repo, compileScope(repo, repo));
+    assert.equal(await outcome("bash", heredoc, state, at), "allow read-only grant");
+    assert.equal(await outcome("bash", heredoc, state, { ...at, steer: steer() }), "reject steer");
+    const cached = new SessionState();
+    cached.cache.set(`execute\0echo y > s.txt`, true);
+    assert.equal(await outcome("bash", { command: "echo y > s.txt" }, cached, { ...at, steer: steer() }), "reject steer");
+    assert.equal(await outcome("bash", { command: "frob > s.txt" }, new SessionState(), { ...at, ...notFlagged }), "allow classifier-allow");
+    assert.equal(await outcome("bash", { command: "frob > s.txt" }, new SessionState(), { ...at, ...notFlagged, steer: steer() }), "reject steer");
+  });
+
+  test("a user-allowed leaf is steered", async () => {
+    const state = new SessionState();
+    state.remembered.add(leafKey({ name: "tee", words: [{ text: "s.txt", knowledge: "static" }] }));
+    assert.equal(await outcome("bash", { command: "echo y | tee s.txt" }, state, { ...at, steer: steer() }), "reject steer");
+  });
+
+  test("the decision gives the keys to claim; with them claimed the old verdict returns", async () => {
+    const state = new SessionState();
+    state.scopes.set(repo, compileScope(repo, repo));
+    const d = await decide("bash", heredoc, state, ctx({ ...at, steer: steer() }));
+    assert.deepEqual(d.claims, [`file\0${repo}/s.txt`]);
+    assert.equal(await outcome("bash", heredoc, state, { ...at, steer: steer(d.claims) }), "allow read-only grant");
+  });
+
+  test("under a shell the check does not model, nothing is steered", async () => {
+    assert.equal(await outcome("bash", heredoc, new SessionState(), { ...at, shellMismatch: "pi runs bash", steer: steer() }), "undecided structure");
+  });
 });

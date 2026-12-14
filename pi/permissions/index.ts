@@ -26,6 +26,7 @@ import {
   getAgentDir,
   type ToolCallEvent,
 } from "@earendil-works/pi-coding-agent";
+import { claim, claimedOutside } from "../lib/claims.ts";
 import { deepFreeze } from "../lib/object.ts";
 import { TARGET_CHANNEL, type TargetQuery } from "../lib/target.ts";
 import type { Safeguard } from "./automode.ts";
@@ -39,9 +40,11 @@ import { type EditRecord, editableText, editRecords, type Replacement } from "./
 import { resolvePath, tmpRoots } from "./grants/scope.ts";
 import { DECISION_ENTRY, decisionRecord, REQUEST_ENTRY, type RequestRecord, rejectReason } from "./records.ts";
 import bundledRules from "./rules.json" with { type: "json" };
-import { loadZsh } from "./shell/parse.ts";
+import { nodeFileAccess } from "./shell/readers/index.ts";
+import { loadPython, loadZsh } from "./shell/parse.ts";
 import { SessionState } from "./state.ts";
-import { approvedInput, toolTarget } from "./tools.ts";
+import type { SteerEnv } from "./steer.ts";
+import { approvedInput, type ToolKind, toolKind, toolTarget } from "./tools.ts";
 
 /** The prompt's options, by answer. */
 export const LABELS = {
@@ -51,7 +54,10 @@ export const LABELS = {
   reject_always: "Reject always",
 } as const;
 
-/** The directory of `web-tree-sitter.wasm` and `zsh.wasm`: `pi/dist/`, from the source and from the bundle in it. */
+/** The custom entry type of the keys that steer rejections claim. */
+export const STEER_CLAIM = "agentic-permission-steer";
+
+/** The directory of `web-tree-sitter.wasm`, `zsh.wasm` and `grammars/`: `pi/dist/`, from the source and from the bundle in it. */
 const WASM_DIR = fileURLToPath(new URL("../dist/", import.meta.url));
 
 /** The plugin's `pi/` directory, symlinks resolved: from the source and from the bundle in `pi/dist/`. */
@@ -150,6 +156,28 @@ function pendingEditRecords(input: Record<string, unknown>, cwd: string): EditRe
 }
 
 /**
+ * The steer check's environment of a tool call.
+ *
+ * @param pi The extension API.
+ * @param ctx The handler context.
+ * @param toolCallId The id of the tool call.
+ * @param tmpRoots The temp roots, in literal and resolved form.
+ *
+ * @returns The environment. Its claimed keys leave out the claims of the
+ *          call's own assistant message.
+ */
+function steerEnv(pi: ExtensionAPI, ctx: ExtensionContext, toolCallId: string, tmpRoots: readonly string[]): SteerEnv {
+  const all = pi.getAllTools();
+  const kinds = new Map<string, ToolKind>();
+  for (const name of pi.getActiveTools()) {
+    const tool = all.find((t) => t.name === name);
+    const kind = toolKind(name, tool !== undefined && isBundled(tool.sourceInfo.path));
+    if (kind !== undefined) kinds.set(name, kind);
+  }
+  return { kinds, tmpRoots, fs: nodeFileAccess, claimed: claimedOutside(ctx, STEER_CLAIM, toolCallId) };
+}
+
+/**
  * Registers the decision of every tool call and the `/grant` command.
  *
  * @param pi The extension API.
@@ -205,7 +233,7 @@ export default function (pi: ExtensionAPI) {
       decision = await decide(event.toolName, input, state, {
         cwd: ctx.cwd,
         options,
-        loadShell: async () => ({ parser: await loadZsh(WASM_DIR), rules }),
+        loadShell: async () => ({ parser: await loadZsh(WASM_DIR), python: await loadPython(WASM_DIR), rules }),
         shellMismatch: shellMismatch(settings.shellPath),
         shellPrefix: settings.shellCommandPrefix,
         tmpRoots: roots,
@@ -213,7 +241,9 @@ export default function (pi: ExtensionAPI) {
         safeguard,
         bundled: tool !== undefined && isBundled(tool.sourceInfo.path),
         declared: declaredTargets(pi, event, ctx, tool?.sourceInfo.path),
+        ...(event.toolName === "bash" ? { steer: steerEnv(pi, ctx, id, roots) } : {}),
       });
+      for (const key of decision.claims ?? []) claim(pi, STEER_CLAIM, key, id);
       state.flags = decision.flags;
       verdict = decision.verdict;
     } catch (error) {

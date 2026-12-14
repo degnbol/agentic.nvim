@@ -13,7 +13,7 @@ test("rulesFrom strips leading dashes from option identifiers", () => {
           unless: [{ option_values: { options: ["--method"], values: ["GET"] } }],
         },
       ],
-      writes: [{ options: ["--output"] }],
+      effects: [{ when: { options: ["--force"] }, kind: "write", mode: "truncate", targets: { options: ["--output"] } }],
     },
   });
   assert.deepEqual(rules.get("foo")!.entry, {
@@ -25,7 +25,7 @@ test("rulesFrom strips leading dashes from option identifiers", () => {
         unless: [{ option_values: { options: ["method"], values: ["GET"] } }],
       },
     ],
-    writes: [{ options: ["output"] }],
+    effects: [{ when: { options: ["force"] }, kind: "write", mode: "truncate", targets: { options: ["output"] } }],
   });
 });
 
@@ -35,13 +35,13 @@ test("rulesFrom merges a user entry over the bundled one", () => {
       read_only: [{ positionals: ["log"] }],
       ask: [{ positionals: ["push"] }],
       arity: { "": { takers: ["-C"] }, config: { booleans: ["--global"] } },
-      writes: [{ options: ["output"] }],
+      effects: [{ kind: "write", mode: "truncate", targets: { options: ["output"] } }],
       runs: [{ path: ".a" }],
     },
     ls: { read_only: [{}] },
   };
   const user = {
-    git: { ask: [], arity: { "": { takers: ["-c"] } }, writes: [{ options: ["o"] }], runs: [{ path: ".b" }] },
+    git: { ask: [], arity: { "": { takers: ["-c"] } }, effects: [{ kind: "write", mode: "append", targets: { options: ["o"] } }], runs: [{ path: ".b" }] },
     ls: null,
     make: { read_only: [{ positionals: ["test"] }] },
   };
@@ -51,7 +51,7 @@ test("rulesFrom merges a user entry over the bundled one", () => {
       read_only: [{ positionals: ["log"] }],
       ask: [],
       arity: { "": { takers: ["-c"] }, config: { booleans: ["--global"] } },
-      writes: [{ options: ["o"] }],
+      effects: [{ kind: "write", mode: "append", targets: { options: ["o"] } }],
       runs: [{ path: ".a" }, { path: ".b" }],
     },
     userKinds: new Set(["ask"]),
@@ -67,7 +67,10 @@ test("rulesFrom throws on a defect, naming the source and the place", () => {
     [{ foo: { arity: { "": { takers: ["--a=b"] } } } }, /\/foo\/arity\/\/takers\/0/],
     [{ foo: { read_only: [{ bundle: ["ab"] }] } }, /\/foo\/read_only\/0\/bundle\/0/],
     [{ "*": { arity: { "": { takers: ["-x"] } } } }, /\/\*: .*arity/],
-    [{ "*": { writes: [{ options: ["o"] }] } }, /\/\*: .*writes/],
+    [{ "*": { effects: [{ kind: "write", mode: "truncate", targets: { options: ["o"] } }] } }, /\/\*: .*effects/],
+    [{ foo: { effects: [{ kind: "write", mode: "truncate", targets: {} }] } }, /\/foo\/effects\/0\/targets: /],
+    [{ foo: { effects: [{ kind: "write", mode: "truncate", targets: { positionals: "0" } }] } }, /\/foo\/effects\/0\/targets\/positionals/],
+    [{ foo: { effects: [{ when: { unless: [{}] }, kind: "write", mode: "truncate", targets: { positionals: "1" } }] } }, /\/foo\/effects\/0\/when\/unless\/0: an empty unless/],
     [{ foo: { runs: [{ path: "/etc/x" }] } }, /\/foo\/runs\/0: .*relative/],
     [{ foo: { runs: [{ path: "a*/x" }] } }, /\/foo\/runs\/0: .*last segment/],
     [{ foo: { runs: [{ path: "x", keys: ["a"] }] } }, /\/foo\/runs\/0: .*format/],

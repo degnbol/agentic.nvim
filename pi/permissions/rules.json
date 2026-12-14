@@ -1001,11 +1001,15 @@
         ]
       }
     },
-    "writes": [
+    "effects": [
       {
-        "options": [
-          "output"
-        ],
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "output"
+          ]
+        },
         "not_files": [
           "/dev/null",
           "/dev/stdout",
@@ -1026,12 +1030,16 @@
         ]
       }
     ],
-    "writes": [
+    "effects": [
       {
-        "options": [
-          "o",
-          "output"
-        ]
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "o",
+            "output"
+          ]
+        }
       }
     ]
   },
@@ -1039,12 +1047,16 @@
     "read_only": [
       {}
     ],
-    "writes": [
+    "effects": [
       {
-        "options": [
-          "o",
-          "output"
-        ]
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "o",
+            "output"
+          ]
+        }
       }
     ]
   },
@@ -1144,12 +1156,16 @@
     "read_only": [
       {}
     ],
-    "writes": [
+    "effects": [
       {
-        "options": [
-          "o",
-          "output"
-        ]
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "o",
+            "output"
+          ]
+        }
       }
     ]
   },
@@ -1464,9 +1480,80 @@
           "--expression",
           "--file",
           "--line-length"
+        ],
+        "booleans": [
+          "-n",
+          "-E",
+          "-r",
+          "-s",
+          "-u",
+          "-z",
+          "-i",
+          "--in-place",
+          "--quiet",
+          "--silent",
+          "--regexp-extended",
+          "--separate",
+          "--unbuffered",
+          "--null-data",
+          "--posix",
+          "--debug",
+          "--sandbox",
+          "--follow-symlinks"
         ]
       }
-    }
+    },
+    "effects": [
+      {
+        "when": {
+          "options": [
+            "i",
+            "I",
+            "in-place"
+          ],
+          "unless": [
+            {
+              "options": [
+                "e",
+                "f",
+                "expression",
+                "file"
+              ]
+            }
+          ]
+        },
+        "kind": "write",
+        "mode": "modify",
+        "targets": {
+          "positionals": "2.."
+        }
+      },
+      {
+        "when": {
+          "options": [
+            "i",
+            "I",
+            "in-place"
+          ],
+          "option_values": {
+            "options": [
+              "e",
+              "f",
+              "expression",
+              "file"
+            ],
+            "values": [
+              "*"
+            ]
+          }
+        },
+        "kind": "write",
+        "mode": "modify",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
+    ]
   },
   "awk": {
     "read_only": [
@@ -1520,7 +1607,63 @@
           "--load"
         ]
       }
-    }
+    },
+    "effects": [
+      {
+        "when": {
+          "option_values": {
+            "options": [
+              "i",
+              "include"
+            ],
+            "values": [
+              "inplace",
+              "inplace.awk"
+            ]
+          },
+          "unless": [
+            {
+              "options": [
+                "f",
+                "file",
+                "e",
+                "source"
+              ]
+            }
+          ]
+        },
+        "kind": "write",
+        "mode": "modify",
+        "targets": {
+          "positionals": "2.."
+        }
+      },
+      {
+        "when": {
+          "options": [
+            "f",
+            "file",
+            "e",
+            "source"
+          ],
+          "option_values": {
+            "options": [
+              "i",
+              "include"
+            ],
+            "values": [
+              "inplace",
+              "inplace.awk"
+            ]
+          }
+        },
+        "kind": "write",
+        "mode": "modify",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
+    ]
   },
   "bc": {
     "read_only": [
@@ -1699,11 +1842,15 @@
     "read_only": [
       {}
     ],
-    "writes": [
+    "effects": [
       {
-        "options": [
-          "log-file"
-        ]
+        "kind": "write",
+        "mode": "append",
+        "targets": {
+          "options": [
+            "log-file"
+          ]
+        }
       }
     ]
   },
@@ -1711,11 +1858,15 @@
     "read_only": [
       {}
     ],
-    "writes": [
+    "effects": [
       {
-        "options": [
-          "log-file"
-        ]
+        "kind": "write",
+        "mode": "append",
+        "targets": {
+          "options": [
+            "log-file"
+          ]
+        }
       }
     ]
   },
@@ -3619,75 +3770,6 @@
         ]
       }
     ],
-    "writes": [
-      {
-        "options": [
-          "o",
-          "output"
-        ],
-        "not_files": [
-          "/dev/null",
-          "/dev/stdout",
-          "/dev/stderr",
-          "-"
-        ],
-        "opaque": [
-          "*#*"
-        ]
-      },
-      {
-        "options": [
-          "D",
-          "dump-header",
-          "c",
-          "cookie-jar",
-          "stderr"
-        ],
-        "not_files": [
-          "/dev/null",
-          "/dev/stdout",
-          "/dev/stderr",
-          "-"
-        ]
-      },
-      {
-        "options": [
-          "trace",
-          "trace-ascii"
-        ],
-        "not_files": [
-          "/dev/null",
-          "/dev/stdout",
-          "/dev/stderr",
-          "-",
-          "%"
-        ]
-      },
-      {
-        "options": [
-          "libcurl",
-          "etag-save"
-        ],
-        "not_files": [
-          "/dev/null",
-          "/dev/stdout",
-          "/dev/stderr"
-        ]
-      },
-      {
-        "options": [
-          "w",
-          "write-out"
-        ],
-        "not_files": [
-          "*"
-        ],
-        "opaque": [
-          "@*",
-          "*%output{*"
-        ]
-      }
-    ],
     "arity": {
       "*": {
         "takers": [
@@ -3736,7 +3818,96 @@
           "--compressed"
         ]
       }
-    }
+    },
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "o",
+            "output"
+          ]
+        },
+        "not_files": [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr",
+          "-"
+        ],
+        "opaque": [
+          "*#*"
+        ]
+      },
+      {
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "D",
+            "dump-header",
+            "c",
+            "cookie-jar",
+            "stderr"
+          ]
+        },
+        "not_files": [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr",
+          "-"
+        ]
+      },
+      {
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "trace",
+            "trace-ascii"
+          ]
+        },
+        "not_files": [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr",
+          "-",
+          "%"
+        ]
+      },
+      {
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "libcurl",
+            "etag-save"
+          ]
+        },
+        "not_files": [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr"
+        ]
+      },
+      {
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "w",
+            "write-out"
+          ]
+        },
+        "not_files": [
+          "*"
+        ],
+        "opaque": [
+          "@*",
+          "*%output{*"
+        ]
+      }
+    ]
   },
   "wget": {
     "read_only": [
@@ -3796,20 +3967,6 @@
               "hsts-file"
             ]
           }
-        ]
-      }
-    ],
-    "writes": [
-      {
-        "options": [
-          "O",
-          "output-document"
-        ],
-        "not_files": [
-          "/dev/null",
-          "/dev/stdout",
-          "/dev/stderr",
-          "-"
         ]
       }
     ],
@@ -3933,18 +4090,17 @@
           "--no-check-certificate"
         ]
       }
-    }
-  },
-  "http": {
-    "read_only": [
-      {}
-    ],
-    "writes": [
+    },
+    "effects": [
       {
-        "options": [
-          "o",
-          "output"
-        ],
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "O",
+            "output-document"
+          ]
+        },
         "not_files": [
           "/dev/null",
           "/dev/stdout",
@@ -3952,6 +4108,11 @@
           "-"
         ]
       }
+    ]
+  },
+  "http": {
+    "read_only": [
+      {}
     ],
     "ask": [
       {
@@ -3998,6 +4159,24 @@
       {
         "positionals": [
           "patch"
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "o",
+            "output"
+          ]
+        },
+        "not_files": [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr",
+          "-"
         ]
       }
     ]
@@ -4172,6 +4351,358 @@
           "MSL:*",
           "@*"
         ]
+      }
+    ]
+  },
+  "gsed": {
+    "arity": {
+      "*": {
+        "takers": [
+          "-e",
+          "-f",
+          "--expression",
+          "--file",
+          "--line-length"
+        ],
+        "booleans": [
+          "-n",
+          "-E",
+          "-r",
+          "-s",
+          "-u",
+          "-z",
+          "-i",
+          "--in-place",
+          "--quiet",
+          "--silent",
+          "--regexp-extended",
+          "--separate",
+          "--unbuffered",
+          "--null-data",
+          "--posix",
+          "--debug",
+          "--sandbox",
+          "--follow-symlinks"
+        ]
+      }
+    },
+    "effects": [
+      {
+        "when": {
+          "options": [
+            "i",
+            "I",
+            "in-place"
+          ],
+          "unless": [
+            {
+              "options": [
+                "e",
+                "f",
+                "expression",
+                "file"
+              ]
+            }
+          ]
+        },
+        "kind": "write",
+        "mode": "modify",
+        "targets": {
+          "positionals": "2.."
+        }
+      },
+      {
+        "when": {
+          "options": [
+            "i",
+            "I",
+            "in-place"
+          ],
+          "option_values": {
+            "options": [
+              "e",
+              "f",
+              "expression",
+              "file"
+            ],
+            "values": [
+              "*"
+            ]
+          }
+        },
+        "kind": "write",
+        "mode": "modify",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
+    ]
+  },
+  "perl": {
+    "arity": {
+      "*": {
+        "takers": [
+          "-e",
+          "-E",
+          "-I",
+          "-M",
+          "-m"
+        ],
+        "booleans": [
+          "-p",
+          "-n",
+          "-i",
+          "-a",
+          "-l",
+          "-w",
+          "-s",
+          "-c",
+          "-t",
+          "-T",
+          "-W",
+          "-X",
+          "-0",
+          "-F",
+          "-d",
+          "-D",
+          "-C",
+          "-S",
+          "-U",
+          "-v",
+          "-x"
+        ]
+      }
+    },
+    "effects": [
+      {
+        "when": {
+          "options": [
+            "i"
+          ],
+          "unless": [
+            {
+              "options": [
+                "e",
+                "E"
+              ]
+            }
+          ]
+        },
+        "kind": "write",
+        "mode": "modify",
+        "targets": {
+          "positionals": "2.."
+        }
+      },
+      {
+        "when": {
+          "options": [
+            "i"
+          ],
+          "option_values": {
+            "options": [
+              "e",
+              "E"
+            ],
+            "values": [
+              "*"
+            ]
+          }
+        },
+        "kind": "write",
+        "mode": "modify",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
+    ]
+  },
+  "ruby": {
+    "arity": {
+      "*": {
+        "takers": [
+          "-e",
+          "-r",
+          "-I",
+          "-C",
+          "-E"
+        ],
+        "booleans": [
+          "-p",
+          "-n",
+          "-i",
+          "-a",
+          "-l",
+          "-c",
+          "-d",
+          "-s",
+          "-S",
+          "-w",
+          "-W",
+          "-v",
+          "-x",
+          "-0",
+          "-F",
+          "-y"
+        ]
+      }
+    },
+    "effects": [
+      {
+        "when": {
+          "options": [
+            "i"
+          ],
+          "unless": [
+            {
+              "options": [
+                "e"
+              ]
+            }
+          ]
+        },
+        "kind": "write",
+        "mode": "modify",
+        "targets": {
+          "positionals": "2.."
+        }
+      },
+      {
+        "when": {
+          "options": [
+            "i"
+          ],
+          "option_values": {
+            "options": [
+              "e"
+            ],
+            "values": [
+              "*"
+            ]
+          }
+        },
+        "kind": "write",
+        "mode": "modify",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
+    ]
+  },
+  "gawk": {
+    "arity": {
+      "": {
+        "takers": [
+          "-v",
+          "--assign",
+          "-F",
+          "--field-separator",
+          "-i",
+          "--include",
+          "-l",
+          "--load"
+        ]
+      }
+    },
+    "effects": [
+      {
+        "when": {
+          "option_values": {
+            "options": [
+              "i",
+              "include"
+            ],
+            "values": [
+              "inplace",
+              "inplace.awk"
+            ]
+          },
+          "unless": [
+            {
+              "options": [
+                "f",
+                "file",
+                "e",
+                "source"
+              ]
+            }
+          ]
+        },
+        "kind": "write",
+        "mode": "modify",
+        "targets": {
+          "positionals": "2.."
+        }
+      },
+      {
+        "when": {
+          "options": [
+            "f",
+            "file",
+            "e",
+            "source"
+          ],
+          "option_values": {
+            "options": [
+              "i",
+              "include"
+            ],
+            "values": [
+              "inplace",
+              "inplace.awk"
+            ]
+          }
+        },
+        "kind": "write",
+        "mode": "modify",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
+    ]
+  },
+  "tee": {
+    "arity": {
+      "*": {
+        "booleans": [
+          "-a",
+          "-i",
+          "-p",
+          "--append",
+          "--ignore-interrupts"
+        ]
+      }
+    },
+    "effects": [
+      {
+        "when": {
+          "unless": [
+            {
+              "options": [
+                "a",
+                "append"
+              ]
+            }
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "positionals": "1.."
+        }
+      },
+      {
+        "when": {
+          "options": [
+            "a",
+            "append"
+          ]
+        },
+        "kind": "write",
+        "mode": "append",
+        "targets": {
+          "positionals": "1.."
+        }
       }
     ]
   }

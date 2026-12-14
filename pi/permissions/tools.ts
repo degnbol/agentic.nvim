@@ -45,6 +45,20 @@ const BUNDLED_TOOLS: Record<string, ToolKind> = {
 };
 
 /**
+ * The kind of a tool by its name: one of pi's tools that take a path, or a
+ * tool of the plugin's own extensions.
+ *
+ * @param toolName The tool's name.
+ * @param bundled The tool is registered by an extension under the plugin's `pi/`.
+ *
+ * @returns The kind, or undefined for a tool whose kind its name does not give.
+ */
+export function toolKind(toolName: string, bundled = false): ToolKind | undefined {
+  if (bundled && Object.hasOwn(BUNDLED_TOOLS, toolName)) return BUNDLED_TOOLS[toolName]!;
+  return Object.hasOwn(PATH_TOOLS, toolName) ? PATH_TOOLS[toolName]!.kind : undefined;
+}
+
+/**
  * The kind of a pi tool call and the paths it names.
  *
  * @param toolName The tool's name.
@@ -60,15 +74,16 @@ const BUNDLED_TOOLS: Record<string, ToolKind> = {
  *          that does not have the tool's fields.
  */
 export function toolTarget(toolName: string, input: Record<string, unknown>, cwd: string, bundled = false, declared: readonly unknown[] = []): ToolTarget {
-  if (bundled && Object.hasOwn(BUNDLED_TOOLS, toolName)) return { kind: BUNDLED_TOOLS[toolName]!, paths: [] };
+  const kind = toolKind(toolName, bundled);
+  const tool = Object.hasOwn(PATH_TOOLS, toolName) ? PATH_TOOLS[toolName] : undefined;
+  if (kind !== undefined && !tool) return { kind, paths: [] };
   if (toolName === "bash") {
     return typeof input.command === "string" ? { kind: "execute", command: input.command, paths: [] } : OTHER;
   }
-  const tool = Object.hasOwn(PATH_TOOLS, toolName) ? PATH_TOOLS[toolName] : undefined;
-  if (!tool) return declared.length > 0 && declared.every((d) => isDeepStrictEqual(d, FETCH_TARGET)) ? { kind: "fetch", paths: [] } : OTHER;
+  if (kind === undefined || !tool) return declared.length > 0 && declared.every((d) => isDeepStrictEqual(d, FETCH_TARGET)) ? { kind: "fetch", paths: [] } : OTHER;
   const path = input.path;
-  if (typeof path === "string") return { kind: tool.kind, paths: [resolveToolPath(path, cwd)] };
-  return path === undefined && tool.optional ? { kind: tool.kind, paths: [cwd] } : OTHER;
+  if (typeof path === "string") return { kind, paths: [resolveToolPath(path, cwd)] };
+  return path === undefined && tool.optional ? { kind, paths: [cwd] } : OTHER;
 }
 
 /**

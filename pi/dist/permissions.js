@@ -14,6 +14,48 @@ import {
   getAgentDir
 } from "@earendil-works/pi-coding-agent";
 
+// ../pi/lib/paths.ts
+import { execFile } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { promisify } from "node:util";
+var execFileAsync = promisify(execFile);
+function gitRoot(dir) {
+  for (let at = dir; ; at = dirname(at)) {
+    if (existsSync(join(at, ".git"))) return at;
+    if (dirname(at) === at) return void 0;
+  }
+}
+function isUnder(path, dir) {
+  return path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
+}
+function sameFile(a, b) {
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+
+// ../pi/lib/claims.ts
+function claim(pi, type, key, toolCallId) {
+  pi.appendEntry(type, { key, toolCallId });
+}
+function claimedOutside(ctx, type, toolCallId) {
+  const claims = [];
+  let siblings = [];
+  for (const entry of ctx.sessionManager.buildContextEntries()) {
+    if (entry.type === "custom" && entry.customType === type) {
+      const data = entry.data;
+      if (data) claims.push(data);
+    } else if (entry.type === "message" && entry.message.role === "assistant") {
+      const ids = entry.message.content.flatMap((block) => block.type === "toolCall" ? [block.id] : []);
+      if (ids.includes(toolCallId)) siblings = ids;
+    }
+  }
+  return new Set(claims.filter((c) => !siblings.includes(c.toolCallId)).map((c) => c.key));
+}
+
 // ../pi/lib/object.ts
 function deepFreeze(value) {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
@@ -54,6 +96,7 @@ var CAUSE_TEXT = {
   tier: "the auto-approval tier does not cover commands of its kind",
   "opaque-write": "it writes a file whose path the check cannot name",
   gate: "a gate of another extension blocked it",
+  steer: "prefer the edit tool for editing existing files; retry the command if it is one mechanical substitution across many files",
   error: "the permission check failed"
 };
 function cause(code, fields = {}) {
@@ -66,7 +109,7 @@ function utf8Range(text, start3, end) {
 
 // ../pi/permissions/config.ts
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join as join2 } from "node:path";
 
 // ../pi/node_modules/typebox/build/system/memory/memory.mjs
 var memory_exports = {};
@@ -1571,8 +1614,8 @@ function ExcludeUnion(left, right, result = []) {
 }
 function ExcludeOperation(left, right) {
   const evaluated = EvaluateType(left);
-  const canonical = IsUnion(evaluated) ? evaluated.anyOf : [evaluated];
-  const remaining = ExcludeUnion(canonical, right);
+  const canonical2 = IsUnion(evaluated) ? evaluated.anyOf : [evaluated];
+  const remaining = ExcludeUnion(canonical2, right);
   const result = EvaluateUnion(remaining);
   return result;
 }
@@ -3599,8 +3642,8 @@ function ExtractUnion(left, right, result = []) {
 }
 function ExtractOperation(left, right) {
   const evaluated = EvaluateType(left);
-  const canonical = IsUnion(evaluated) ? evaluated.anyOf : [evaluated];
-  const remaining = ExtractUnion(canonical, right);
+  const canonical2 = IsUnion(evaluated) ? evaluated.anyOf : [evaluated];
+  const remaining = ExtractUnion(canonical2, right);
   const result = EvaluateUnion(remaining);
   return result;
 }
@@ -6696,22 +6739,22 @@ function LegacyRetrievedResource(root, lexicalSchema, referenceBase, ref, schema
     return void 0;
   return { target: schema, base: targetBase, root: lexicalSchema };
 }
-function RemoteRetrievedResource(context, canonical, schema) {
-  const remoteRoot = context[canonical];
+function RemoteRetrievedResource(context, canonical2, schema) {
+  const remoteRoot = context[canonical2];
   if (!IsSchemaObject2(remoteRoot))
     return void 0;
-  return { target: schema, base: canonical, root: remoteRoot };
+  return { target: schema, base: canonical2, root: remoteRoot };
 }
-function FindRetrievedResource(stackframe, ref, schema, canonical, isRemote) {
-  const remote = isRemote ? RemoteRetrievedResource(stackframe.context, canonical, schema) : void 0;
+function FindRetrievedResource(stackframe, ref, schema, canonical2, isRemote) {
+  const remote = isRemote ? RemoteRetrievedResource(stackframe.context, canonical2, schema) : void 0;
   if (!guard_exports.IsUndefined(remote))
     return remote;
   return LegacyRetrievedResource(stackframe.root, stackframe.lexicalSchema, stackframe.referenceBase, ref, schema);
 }
-function FindResolvedResource(context, root, referenceBase, canonical, schema, ids) {
+function FindResolvedResource(context, root, referenceBase, canonical2, schema, ids) {
   if (IsId(schema))
     return void 0;
-  const resource = Resource(context, root, referenceBase, canonical);
+  const resource = Resource(context, root, referenceBase, canonical2);
   if (!resource || ids.includes(resource))
     return void 0;
   return { target: schema, resource };
@@ -6749,10 +6792,10 @@ function ResolveRef(stackframe, ref) {
   const schema = Ref2(stackframe.context, refRoot, stackframe.referenceBase, ref.$ref, false);
   if (!schema || !IsSchemaObject2(schema))
     return { schema };
-  const canonical = new URL(ref.$ref, stackframe.referenceBase).href.split("#")[0];
-  const isRemote = !guard_exports.IsEqual(canonical, stackframe.resourceBase);
-  const retrievedResource = FindRetrievedResource(stackframe, ref, schema, canonical, isRemote);
-  const resolvedResource = isRemote ? FindResolvedResource(stackframe.context, stackframe.root, stackframe.referenceBase, canonical, schema, stackframe.ids) : void 0;
+  const canonical2 = new URL(ref.$ref, stackframe.referenceBase).href.split("#")[0];
+  const isRemote = !guard_exports.IsEqual(canonical2, stackframe.resourceBase);
+  const retrievedResource = FindRetrievedResource(stackframe, ref, schema, canonical2, isRemote);
+  const resolvedResource = isRemote ? FindResolvedResource(stackframe.context, stackframe.root, stackframe.referenceBase, canonical2, schema, stackframe.ids) : void 0;
   return { schema, retrievedResource, resolvedResource };
 }
 function ResolveRecursiveRef(stackframe, recursiveRef) {
@@ -8606,13 +8649,26 @@ var ArityScope = build_default.Object(
 var Arity = build_default.Record(build_default.String(), ArityScope, {
   description: 'Arity hints per scope: `""` before the first positional, a literal first positional (`config`) after it, `"*"` every scope. A hint outside `""` also says that the command reads the token as an option after a positional. A token hinted as both kinds is read as unhinted.'
 });
-var WriteGate = build_default.Object(
+var PositionalSelector = build_default.String({
+  pattern: "^(--|-?[1-9][0-9]*|[1-9][0-9]*\\.\\.|\\.\\.-[1-9][0-9]*)$",
+  description: "Positionals counted from 1 after the literal positionals of `when`: `N` the Nth, `N..` the Nth and later, `-N` the Nth from the end, `..-N` all up to the Nth from the end, `--` all after a `--` that ends the options."
+});
+var EffectItem = build_default.Object(
   {
-    options: Identifiers("Identifiers."),
-    not_files: build_default.Optional(Strings("Value globs that name no file (`-`, `/dev/null`).")),
-    opaque: build_default.Optional(Strings("Value globs that hide the path written (`#1`, `%output{f}`). Checked before `not_files`."))
+    when: build_default.Optional(build_default.Ref("Gate")),
+    kind: build_default.Literal("write"),
+    mode: build_default.Enum(["truncate", "append", "modify", "delete"]),
+    targets: build_default.Object(
+      {
+        options: build_default.Optional(Identifiers("Identifiers whose values are targets.")),
+        positionals: build_default.Optional(PositionalSelector)
+      },
+      { additionalProperties: false, minProperties: 1, description: "At least one of the fields." }
+    ),
+    not_files: build_default.Optional(Strings("Target globs that name no file (`-`, `/dev/null`).")),
+    opaque: build_default.Optional(Strings("Target globs that hide the path written (`#1`, `%output{f}`). Checked before `not_files`."))
   },
-  { additionalProperties: false, description: "Options whose values are files the command writes." }
+  { additionalProperties: false, description: "Files that a call writes." }
 );
 var RunsItem = build_default.Object(
   {
@@ -8639,7 +8695,7 @@ var Entry = build_default.Object(
     ask: build_default.Optional(build_default.Array(build_default.Ref("Gate"), { description: "Prompt the user." })),
     deny: build_default.Optional(build_default.Array(DenyGate, { description: "Reject with no prompt when every parse matches, else prompt." })),
     arity: build_default.Optional(Arity),
-    writes: build_default.Optional(build_default.Array(WriteGate)),
+    effects: build_default.Optional(build_default.Array(EffectItem)),
     runs: build_default.Optional(build_default.Array(RunsItem, { description: "A match withholds the allow gates." }))
   },
   { additionalProperties: false }
@@ -8669,14 +8725,15 @@ ${errors.join("\n")}`);
 function entryDefects(name2, entry) {
   const defects = [];
   if (name2 === "*" && entry.arity) defects.push(": the * entry takes no arity");
-  if (name2 === "*" && entry.writes) defects.push(": the * entry takes no writes");
-  const emptyUnless = (gates, at) => (gates ?? []).forEach((g, i2) => {
-    (g.unless ?? []).forEach((u, j) => {
-      if (Object.keys(u).length === 0) defects.push(`${at}/${i2}/unless/${j}: an empty unless gate cancels its gate`);
-    });
-    emptyUnless(g.unless, `${at}/${i2}/unless`);
+  if (name2 === "*" && entry.effects) defects.push(": the * entry takes no effects");
+  const emptyUnless = (gate, at) => (gate.unless ?? []).forEach((u, j) => {
+    if (Object.keys(u).length === 0) defects.push(`${at}/unless/${j}: an empty unless gate cancels its gate`);
+    emptyUnless(u, `${at}/unless/${j}`);
   });
-  for (const kind of ["read_only", "safe_write", "ask"]) emptyUnless(entry[kind], `/${kind}`);
+  for (const kind of ["read_only", "safe_write", "ask"]) {
+    for (const [i2, g] of (entry[kind] ?? []).entries()) emptyUnless(g, `/${kind}/${i2}`);
+  }
+  for (const [i2, item] of (entry.effects ?? []).entries()) if (item.when) emptyUnless(item.when, `/effects/${i2}/when`);
   (entry.runs ?? []).forEach((item, i2) => {
     if (item.path.startsWith("/")) defects.push(`/runs/${i2}: the path must be relative`);
     if (item.path.slice(0, Math.max(0, item.path.lastIndexOf("/"))).includes("*")) {
@@ -8701,7 +8758,13 @@ function normaliseEntry(entry) {
   for (const kind of GATE_KINDS) {
     if (entry[kind]) out2[kind] = entry[kind].map(normaliseGate);
   }
-  if (entry.writes) out2.writes = entry.writes.map((w) => ({ ...w, options: dashless(w.options) }));
+  if (entry.effects) {
+    out2.effects = entry.effects.map((item) => ({
+      ...item,
+      ...item.when ? { when: normaliseGate(item.when) } : {},
+      targets: { ...item.targets, ...item.targets.options ? { options: dashless(item.targets.options) } : {} }
+    }));
+  }
   return out2;
 }
 function rulesFrom(bundled, user = {}, sources = { bundled: "bundled rules", user: "user rules" }) {
@@ -8724,7 +8787,7 @@ function rulesFrom(bundled, user = {}, sources = { bundled: "bundled rules", use
       }
     }
     if (entry.arity) merged.arity = { ...base.arity, ...entry.arity };
-    if (entry.writes) merged.writes = entry.writes;
+    if (entry.effects) merged.effects = entry.effects;
     if (entry.runs) merged.runs = [...base.runs ?? [], ...entry.runs];
     rules.set(name2, { entry: merged, userKinds });
   }
@@ -8772,7 +8835,7 @@ var DEFAULT_OPTIONS = {
   classifier: true
 };
 function configPath(agentDir) {
-  return join(agentDir, "agentic", "permissions.json");
+  return join2(agentDir, "agentic", "permissions.json");
 }
 function readJson(path) {
   let text;
@@ -8829,29 +8892,6 @@ function autoModeVerdict(safeguard, counts) {
 // ../pi/permissions/grants/check.ts
 import { lstatSync as lstatSync3, readFileSync as readFileSync2 } from "node:fs";
 import { posix as posix2 } from "node:path";
-
-// ../pi/lib/paths.ts
-import { execFile } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
-import { basename, dirname, join as join2, resolve } from "node:path";
-import { promisify } from "node:util";
-var execFileAsync = promisify(execFile);
-function gitRoot(dir) {
-  for (let at = dir; ; at = dirname(at)) {
-    if (existsSync(join2(at, ".git"))) return at;
-    if (dirname(at) === at) return void 0;
-  }
-}
-function isUnder(path, dir) {
-  return path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
-}
-function sameFile(a, b) {
-  try {
-    return realpathSync(a) === realpathSync(b);
-  } catch {
-    return false;
-  }
-}
 
 // ../pi/permissions/util/git.ts
 import { execFile as execFile2 } from "node:child_process";
@@ -9565,19 +9605,43 @@ function possibleValues(options, exist) {
   }
   return unknown ? void 0 : values;
 }
-function writeValues(gates, ctx) {
-  if (gates.length === 0) return [];
-  if (ctx.exist.hasDynamic) return void 0;
-  const writes = [];
-  for (const gate of gates) {
-    const values = possibleValues(gate.options, ctx.exist);
-    if (!values) return void 0;
-    for (const v of values) {
-      if (someGlob(gate.opaque ?? [], v.value)) return void 0;
-      if (!someGlob(gate.not_files ?? [], v.value)) writes.push(v);
-    }
+function surePositionals(forall) {
+  const { words: words2 } = forall;
+  if (forall.nStatic < words2.length) return void 0;
+  const { reached, absorbed } = walkStates(forall);
+  const indices = [];
+  for (let i2 = 0; i2 < words2.length; i2++) {
+    const w = words2[i2];
+    const readings = new Set([...reached[i2]?.values() ?? []].map((s) => isPositional(w, s.open)));
+    if (readings.size > 1 || readings.has(true) && absorbed.has(i2)) return void 0;
+    if (readings.has(true)) indices.push(i2);
   }
-  return writes;
+  return indices;
+}
+function selectPositionals(selector, skip, forall) {
+  const all = surePositionals(forall);
+  if (!all) return void 0;
+  if (selector === "--") {
+    const end = forall.words.findIndex((w, i2) => isDashDash(w) && !all.includes(i2));
+    return end < 0 ? [] : all.filter((i2) => i2 > end);
+  }
+  const list = all.slice(skip);
+  const n = Number(/\d+/.exec(selector)[0]);
+  if (selector.startsWith("..-")) return list.slice(0, Math.max(0, list.length - n + 1));
+  if (selector.endsWith("..")) return list.slice(n - 1);
+  const at = selector.startsWith("-") ? list.length - n : n - 1;
+  return at >= 0 && at < list.length ? [list[at]] : [];
+}
+function effectTargets(item, ctx) {
+  if (item.when && !gateMay(item.when, ctx)) return [];
+  if (ctx.exist.hasDynamic) return void 0;
+  const { options, positionals } = item.targets;
+  const values = options ? possibleValues(options, ctx.exist) : [];
+  const picked = positionals === void 0 ? [] : selectPositionals(positionals, item.when?.positionals?.length ?? 0, ctx.forall());
+  if (!values || !picked) return void 0;
+  const targets = [...values, ...picked.map((i2) => ({ value: ctx.exist.words[i2].text, word: i2 }))];
+  if (targets.some((t) => someGlob(item.opaque ?? [], t.value))) return void 0;
+  return targets.filter((t) => !someGlob(item.not_files ?? [], t.value));
 }
 
 // ../pi/permissions/rules/classify.ts
@@ -9602,9 +9666,17 @@ function classify(leaf, rules) {
     readOnly: readOnly.length > 0,
     safeWrite: safeWrite.length > 0,
     userAllow: [...readOnly, ...safeWrite].includes(true),
-    writes: writeValues(own2?.entry.writes ?? [], ctx),
+    effects: leafEffects(own2?.entry.effects ?? [], ctx),
     runs: own2?.entry.runs ?? []
   };
+}
+function leafEffects(items, ctx) {
+  const certain = items.some((item) => !item.when || gateMust({ ...item.when, unless: void 0 }, ctx));
+  const possible = certain ? {} : { possible: true };
+  return items.flatMap((item) => {
+    const targets = effectTargets(item, ctx);
+    return targets ? targets.map((target) => ({ mode: item.mode, target, ...possible })) : [{ mode: item.mode, ...possible }];
+  });
 }
 function allowKind(c, tier) {
   if (c.deny || c.ask || tier === void 0) return void 0;
@@ -10126,6 +10198,39 @@ function scriptFileSource(name2, words2) {
   if (!word || !isStatic2(word) || word.text.startsWith("-") || !isSource && word.text.startsWith("+")) return void 0;
   if (isSource && !word.text.includes("/")) return void 0;
   return word.text;
+}
+var PYTHON_NAME = /^python(3(\.\d+)?)?$/;
+function pythonSource(name2, words2) {
+  if (!PYTHON_NAME.test(name2)) return void 0;
+  for (let i2 = 0; i2 < words2.length; ) {
+    const text = words2[i2].text;
+    if (text === "-") break;
+    if (text === "--") {
+      const operand = words2[i2 + 1];
+      if (operand !== void 0 && operand.text !== "-") return void 0;
+      break;
+    }
+    if (!text.startsWith("-")) return void 0;
+    if (text === "--check-hash-based-pycs") {
+      i2 += 2;
+      continue;
+    }
+    if (text.startsWith("--")) {
+      i2 += 1;
+      continue;
+    }
+    const at = text.slice(1).search(/[cmWX]/) + 1;
+    if (at === 0) {
+      i2 += 1;
+      continue;
+    }
+    const attached = at + 1 < text.length;
+    const word = attached ? i2 : i2 + 1;
+    if (text[at] === "c") return word < words2.length ? { kind: "c", word, offset: attached ? at + 1 : 0 } : void 0;
+    if (text[at] === "m") return void 0;
+    i2 = word + 1;
+  }
+  return { kind: "stdin" };
 }
 
 // ../pi/node_modules/smol-toml/dist/error.js
@@ -11565,7 +11670,8 @@ var nodeFileAccess = {
   },
   exists: (path) => statSync2(path, { throwIfNoEntry: false }) !== void 0,
   readFile: readRegularFile,
-  isDirectory: (path) => statSync2(path, { throwIfNoEntry: false })?.isDirectory() ?? false
+  isDirectory: (path) => statSync2(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
+  isFile: (path) => statSync2(path, { throwIfNoEntry: false })?.isFile() ?? false
 };
 function run2(cmd, args2, cwd) {
   const result = spawnSync(cmd, args2, { cwd, encoding: "utf8", timeout: SUBPROCESS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
@@ -11706,6 +11812,126 @@ function runsCode(items, words2, cwd) {
 
 // ../pi/permissions/shell/walk.ts
 import { posix as posix5 } from "node:path";
+
+// ../pi/lib/python-writes.ts
+var MODULE_OPEN = /* @__PURE__ */ new Set(["gzip", "bz2", "lzma", "io", "codecs"]);
+var PARSE_TIMEOUT_MS = 1e3;
+var MAX_RESOLVE_DEPTH = 4;
+function openMode(mode) {
+  if (mode.includes("a")) return "append";
+  if (mode.includes("w") || mode.includes("x")) return "truncate";
+  return "modify";
+}
+function stringValue(node) {
+  if (node?.type !== "string") return void 0;
+  const parts2 = node.children.filter((c) => c.type !== "string_start" && c.type !== "string_end");
+  if (parts2.length === 0) return "";
+  return parts2.length === 1 && parts2[0].type === "string_content" ? parts2[0].text : void 0;
+}
+function callArgs(call) {
+  const positional = [];
+  const keyword = /* @__PURE__ */ new Map();
+  for (const arg of call.childForFieldName("arguments")?.namedChildren ?? []) {
+    if (arg.type === "keyword_argument") {
+      const name2 = arg.childForFieldName("name");
+      const value = arg.childForFieldName("value");
+      if (name2 && value) keyword.set(name2.text, value);
+    } else if (arg.type !== "comment") {
+      positional.push(arg);
+    }
+  }
+  return { positional, keyword };
+}
+function callee(call) {
+  const fn = call.childForFieldName("function");
+  if (fn?.type === "identifier") return { name: fn.text };
+  if (fn?.type === "attribute") return { name: fn.childForFieldName("attribute")?.text, object: fn.childForFieldName("object") ?? void 0 };
+  return {};
+}
+function scan(root) {
+  const bindings2 = /* @__PURE__ */ new Map();
+  const calls = [];
+  const bind = (name2, value) => {
+    if (name2?.type !== "identifier") return;
+    const values = bindings2.get(name2.text) ?? [];
+    values.push(value ?? void 0);
+    bindings2.set(name2.text, values);
+  };
+  const stack = [[root, false]];
+  while (stack.length) {
+    const [node, inFunction] = stack.pop();
+    const t = node.type;
+    if (t === "assignment" || t === "augmented_assignment") {
+      bind(node.childForFieldName("left"), t === "assignment" && !inFunction ? node.childForFieldName("right") : void 0);
+    } else if (t === "for_statement") {
+      bind(node.childForFieldName("left"));
+    } else if (t === "as_pattern_target") {
+      bind(node.namedChild(0));
+    } else if (t === "function_definition" || t === "lambda") {
+      for (const param of node.childForFieldName("parameters")?.namedChildren ?? []) {
+        bind(param.type === "identifier" ? param : param.childForFieldName("name") ?? param.namedChild(0));
+      }
+    } else if (t === "call") {
+      calls.push(node);
+    }
+    const inner2 = inFunction || t === "function_definition" || t === "lambda";
+    for (const child of node.namedChildren) stack.push([child, inner2]);
+  }
+  return { bindings: bindings2, calls };
+}
+function pythonWrites(parser, code, dynamic) {
+  const start3 = Date.now();
+  const tree = parser.parse(code, null, { progressCallback: () => Date.now() - start3 > PARSE_TIMEOUT_MS });
+  if (!tree) return { targets: [], reads: false };
+  try {
+    if (tree.rootNode.hasError) return { targets: [], reads: false };
+    const { bindings: bindings2, calls } = scan(tree.rootNode);
+    const resolve3 = (node, depth) => {
+      if (!node || depth > MAX_RESOLVE_DEPTH) return void 0;
+      if (node.type === "string") return stringValue(node);
+      if (node.type === "call") {
+        const { name: name2 } = callee(node);
+        return name2 === "Path" || name2 === "PurePath" ? resolve3(callArgs(node).positional[0], depth + 1) : void 0;
+      }
+      if (node.type === "identifier") {
+        const values = bindings2.get(node.text);
+        return values?.length === 1 ? resolve3(values[0], depth + 1) : void 0;
+      }
+      return void 0;
+    };
+    const targets = [];
+    let reads = false;
+    for (const call of calls.sort((a, b) => a.startIndex - b.startIndex)) {
+      const { name: name2, object } = callee(call);
+      let target;
+      let mode;
+      if (name2 === "write_text" || name2 === "write_bytes") {
+        target = object;
+        mode = "truncate";
+      } else if (name2 === "read_text" || name2 === "read_bytes") {
+        reads = true;
+      } else if (name2 === "open") {
+        const { positional, keyword } = callArgs(call);
+        const builtin = !object || MODULE_OPEN.has(object.text);
+        target = builtin ? positional[0] : object;
+        const modeNode = keyword.get("mode") ?? (builtin ? positional[1] : positional[0]);
+        const text = stringValue(modeNode);
+        const isMode = text !== void 0 && /^[rwaxbtU+]+$/.test(text);
+        const writes = isMode && /[wax+]/.test(text);
+        if (writes) mode = openMode(text);
+        reads ||= !modeNode || isMode && !writes;
+      }
+      if (mode === void 0) continue;
+      let path = resolve3(target, 0);
+      if (path !== void 0 && dynamic && /[$`]/.test(path)) path = void 0;
+      if (path?.startsWith("~")) path = `./${path}`;
+      targets.push(path === void 0 ? { mode } : { path, mode });
+    }
+    return { targets, reads };
+  } finally {
+    tree.delete();
+  }
+}
 
 // ../pi/node_modules/web-tree-sitter/web-tree-sitter.js
 var __defProp2 = Object.defineProperty;
@@ -15136,9 +15362,9 @@ function parseAnyPredicate(steps2, index, operator, textPredicates) {
     });
   } else {
     const captureName = steps2[1].name;
-    const stringValue = steps2[2].value;
-    const matches = /* @__PURE__ */ __name((n) => n.text === stringValue, "matches");
-    const doesNotMatch = /* @__PURE__ */ __name((n) => n.text !== stringValue, "doesNotMatch");
+    const stringValue2 = steps2[2].value;
+    const matches = /* @__PURE__ */ __name((n) => n.text === stringValue2, "matches");
+    const doesNotMatch = /* @__PURE__ */ __name((n) => n.text !== stringValue2, "doesNotMatch");
     textPredicates[index].push((captures) => {
       const nodes = [];
       for (const c of captures) {
@@ -15726,23 +15952,33 @@ var Query = class {
 };
 
 // ../pi/permissions/shell/parse.ts
-var PARSE_TIMEOUT_MS = 1e3;
+var PARSE_TIMEOUT_MS2 = 1e3;
+var runtimes = /* @__PURE__ */ new Map();
 var parsers = /* @__PURE__ */ new Map();
-function loadZsh(wasmDir) {
-  let parser = parsers.get(wasmDir);
+function loadGrammar(wasmDir, grammar) {
+  const key = `${wasmDir}/${grammar}`;
+  let parser = parsers.get(key);
   if (!parser) {
     parser = (async () => {
-      await Parser2.init({ locateFile: (name2) => `${wasmDir}/${name2}` });
-      const zsh = new Parser2();
-      zsh.setLanguage(await Language.load(`${wasmDir}/zsh.wasm`));
-      return zsh;
+      let runtime = runtimes.get(wasmDir);
+      if (!runtime) {
+        runtime = Parser2.init({ locateFile: (name2) => `${wasmDir}/${name2}` });
+        runtimes.set(wasmDir, runtime);
+        runtime.catch(() => runtimes.delete(wasmDir));
+      }
+      await runtime;
+      const loaded = new Parser2();
+      loaded.setLanguage(await Language.load(key));
+      return loaded;
     })();
-    parsers.set(wasmDir, parser);
-    parser.catch(() => parsers.delete(wasmDir));
+    parsers.set(key, parser);
+    parser.catch(() => parsers.delete(key));
   }
   return parser;
 }
-function parse3(parser, src, timeoutMs = PARSE_TIMEOUT_MS) {
+var loadZsh = (wasmDir) => loadGrammar(wasmDir, "zsh.wasm");
+var loadPython = (wasmDir) => loadGrammar(wasmDir, "grammars/python.wasm");
+function parse3(parser, src, timeoutMs = PARSE_TIMEOUT_MS2) {
   const start3 = Date.now();
   const tree = parser.parse(src, null, { progressCallback: () => Date.now() - start3 > timeoutMs });
   if (!tree) return { ok: false, cause: misparseCause("unparsed", src, 0, src.length, "the parse timed out") };
@@ -15950,6 +16186,29 @@ function deliver(node, env, arithmeticStatic = false) {
   const text = literalText(node);
   return text === void 0 ? void 0 : { text, knowledge: "static" };
 }
+function unquotedText(node) {
+  switch (node.type) {
+    case "word":
+      return unescapeUnquoted(node.text);
+    case "raw_string":
+      return node.text.slice(1, -1);
+    case "ansi_c_string":
+      return ansiCText(node.text) ?? node.text;
+    case "string":
+      return node.text.startsWith('"') && node.text.endsWith('"') ? unescapeDoubleQuoted(node.text.slice(1, -1)) : node.text;
+    case "concatenation": {
+      let text = "";
+      let at = node.startIndex;
+      for (const part of node.namedChildren) {
+        text += node.text.slice(at - node.startIndex, part.startIndex - node.startIndex) + unquotedText(part);
+        at = part.endIndex;
+      }
+      return text + node.text.slice(at - node.startIndex);
+    }
+    default:
+      return node.text;
+  }
+}
 var DYNAMIC_TYPES = /* @__PURE__ */ new Set([
   "glob_pattern",
   "brace_expression",
@@ -16093,7 +16352,18 @@ function ansiCText(text) {
 }
 
 // ../pi/permissions/shell/redirect.ts
-var WRITE_OPERATORS = /* @__PURE__ */ new Set([">", ">>", ">|", ">>|", "&>", "&>|", "&>>", "&>>|", "<>", ">&"]);
+var WRITE_OPERATORS = /* @__PURE__ */ new Map([
+  [">", "truncate"],
+  [">|", "truncate"],
+  ["&>", "truncate"],
+  ["&>|", "truncate"],
+  [">&", "truncate"],
+  [">>", "append"],
+  [">>|", "append"],
+  ["&>>", "append"],
+  ["&>>|", "append"],
+  ["<>", "modify"]
+]);
 var DESCRIPTOR_OPERATORS = /* @__PURE__ */ new Set([">&", "<&"]);
 var UNMODELLED = { kind: "unmodelled" };
 function classifyRedirect(node, env) {
@@ -16108,9 +16378,10 @@ function classifyRedirect(node, env) {
   const word = deliver(target, env);
   const path = word?.knowledge === "static" ? word.text : void 0;
   if (operator === "<") return path === void 0 ? { kind: "read" } : { kind: "read", path };
-  if (!WRITE_OPERATORS.has(operator) || path === void 0) return UNMODELLED;
+  const mode = WRITE_OPERATORS.get(operator);
+  if (mode === void 0 || path === void 0) return UNMODELLED;
   if (path === "/dev/null") return { kind: "safe" };
-  return { kind: "write", path, truncate: operator === ">" };
+  return { kind: "write", path, mode };
 }
 
 // ../pi/permissions/shell/redirected.ts
@@ -16291,10 +16562,16 @@ var Walker = class _Walker {
     const c = cause(code, { range: this.range(node, frame), ...detail ? { detail } : {}, ...subject ? { subject } : {} });
     this.results.refusals.set(JSON.stringify([c.code, c.range, c.detail, c.subject]), c);
   }
-  /** Records an effect on `path` from each of `cwds`. A relative path stays as written when the cwds are unknown. */
-  effect(kind, path, cwds) {
-    const paths = path.startsWith("/") ? [posix5.normalize(path)] : cwds === void 0 ? [path] : cwds.map((d) => posix5.join(d, path));
-    for (const p of paths) this.results.effects.set(`${kind}\0${p}`, { kind, path: p });
+  /**
+   * Records an effect on `path` from each of `cwds`. A relative path stays as
+   * written when the cwds are unknown. Equal effects are recorded once.
+   */
+  effect(fields, path, cwds) {
+    const paths = path === void 0 ? [void 0] : path.startsWith("/") ? [posix5.normalize(path)] : cwds === void 0 ? [path] : cwds.map((d) => posix5.join(d, path));
+    for (const p of paths) {
+      const effect = { kind: "write", ...fields, ...p === void 0 ? {} : { path: p } };
+      this.results.effects.set(JSON.stringify([effect.mode, effect.via, effect.path, effect.range, effect.userAllowed, effect.possible]), effect);
+    }
   }
   /**
    * The canonical form of a path: the parent resolved by the file system, the
@@ -16369,7 +16646,7 @@ var Walker = class _Walker {
    * that the walk does not model is refused, and the commands in it are still
    * walked.
    */
-  statement(node, frame, scope, cwds) {
+  statement(node, frame, scope, cwds, stdin) {
     if (++this.budget.steps > MAX_STEPS) {
       this.refuse("structure", node, frame, "a command too large to check");
       return { ok: void 0, fail: void 0 };
@@ -16381,7 +16658,7 @@ var Walker = class _Walker {
     }
     switch (node.type) {
       case "command":
-        return this.command(node, frame, scope, cwds);
+        return this.command(node, frame, scope, cwds, stdin);
       case "redirected_statement":
         return this.redirected(node, frame, scope, cwds);
       case "variable_assignment":
@@ -16646,19 +16923,19 @@ var Walker = class _Walker {
   // ── Redirected statements ──────────────────────────────────────────────────
   /**
    * Walks the substitutions of one redirect and refuses an unmodelled one.
-   * Returns the written path and whether the redirect truncates it, or
-   * undefined when it does not write.
+   * Returns the written path, the mode of the write and the redirect's range,
+   * or undefined when it does not write.
    */
   redirect(r, frame, scope, cwds) {
     const expanded = r.type === "heredoc_redirect" ? r.children.filter((c2) => c2.type === "heredoc_body") : [r];
     for (const e of expanded) this.substitutions(e, frame, scope, cwds);
     const c = classifyRedirect(r, scope.env);
     if (c.kind === "unmodelled") this.refuse("redirect", r, frame);
-    return c.kind === "write" ? { path: c.path, truncate: c.truncate } : void 0;
+    return c.kind === "write" ? { path: c.path, mode: c.mode, range: this.range(r, frame) } : void 0;
   }
-  /** Adds a write effect for each written path, and marks the command's files as changed (`taint`) when there is one. */
+  /** Adds a write effect for each redirect that writes, and marks the command's files as changed (`taint`) when there is one. */
   addWrites(writes, cwds) {
-    for (const w of writes) this.effect("write", w.path, cwds);
+    for (const w of writes) this.effect({ mode: w.mode, via: "redirect", range: w.range }, w.path, cwds);
     if (writes.length > 0) this.taint = true;
   }
   /**
@@ -16708,20 +16985,23 @@ var Walker = class _Walker {
   }
   /**
    * Walks the redirects of a redirected statement, then `body`, which they
-   * apply to. For `cat > f <<'EOF'`, records the heredoc as the bytes of f.
+   * apply to, with the stdin of its one heredoc or herestring. For
+   * `cat > f <<'EOF'`, records the heredoc as the bytes of f.
    */
   redirectedBody(parts2, body2, frame, scope, cwds) {
     const writes = parts2.redirects.flatMap((r) => this.redirect(r, frame, scope, cwds) ?? []);
     const heredocs = parts2.redirects.filter((r) => r.type === "heredoc_redirect");
     const only = heredocs.length === 1 && parts2.redirects.length === 2 && writes.length === 1 ? heredocContent(heredocs[0], frame.src) : void 0;
     const catIsCat = !scope.funcs.has("cat") && !this.shadowed.has("cat");
-    const content = only !== void 0 && catIsCat && writes[0].truncate && parts2.words.length === 0 && parts2.restOp !== "||" && parts2.restOp !== "|" && isBareCat(body2) ? only : void 0;
+    const content = only !== void 0 && catIsCat && writes[0].mode === "truncate" && parts2.words.length === 0 && parts2.restOp !== "||" && parts2.restOp !== "|" && isBareCat(body2) ? only : void 0;
     this.recordWrites(
       writes.map((w) => w.path),
       content,
       cwds
     );
-    const exit = body2 ? this.statement(body2, frame, scope, cwds) : { ok: cwds, fail: cwds };
+    const inputs = parts2.redirects.filter((r) => r.type === "heredoc_redirect" || r.type === "herestring_redirect");
+    const stdin = inputs.length === 1 ? stdinOf(inputs[0], frame.src, scope.env) : void 0;
+    const exit = body2 ? this.statement(body2, frame, scope, cwds, stdin) : { ok: cwds, fail: cwds };
     this.addWrites(writes, cwds);
     return exit;
   }
@@ -16795,7 +17075,7 @@ var Walker = class _Walker {
    * the command is judged and recorded as a leaf, after the walk of an action
    * host's actions.
    */
-  command(node, frame, scope, cwds) {
+  command(node, frame, scope, cwds, stdin = frame.stdin) {
     const unknown = { ok: void 0, fail: void 0 };
     const nameNode = node.childForFieldName("name")?.namedChild(0) ?? null;
     if (nameNode) this.substitutions(nameNode, frame, scope, cwds);
@@ -16824,7 +17104,8 @@ var Walker = class _Walker {
     if (frame.depth < NESTED_MAX_DEPTH) {
       const inner2 = this.innerSource(name2, node, words2, nodes, frame);
       if (inner2) {
-        const exit = this.nested(inner2.src, inner2.place, frame, node, name2 === "time" ? inner2.scope(scope) : newScope(), cwds, frame.readFiles);
+        const innerScope = name2 === "time" ? inner2.scope(scope) : newScope();
+        const exit = this.nested(inner2.src, inner2.place, frame, node, innerScope, cwds, frame.readFiles, inner2.wrapped ? stdin : void 0);
         return name2 === "time" ? exit : { ok: cwds, fail: cwds };
       }
     }
@@ -16861,34 +17142,89 @@ var Walker = class _Walker {
         c = this.options.classify({ name: name2, words: hostWords });
       }
     }
-    const approved = this.judge(name2, hostWords, hostWords === words2, c, userAllow, remembered, node, frame, cwds, text);
-    const record = { name: name2, words: hostWords, class: c, range: this.range(node, frame), readCode: frame.readCode, approved, key };
     const shows = name2 === "uv" ? wrapperOperands(name2, words2, true) : void 0;
     const shown = shows && !shows.code ? words2[shows.inner] : void 0;
-    if (shown && isStatic3(shown)) record.shows = { name: stripCommandPath(shown.text), words: words2.slice(shows.inner + 1) };
+    const runs = shown && isStatic3(shown) ? { name: stripCommandPath(shown.text), words: words2.slice(shows.inner + 1), nodes: nodes.slice(shows.inner + 1) } : void 0;
+    const unknownTarget = this.leafEffects(c, runs ?? (hostWords === words2 ? { name: name2, words: words2, nodes } : void 0), userAllow, node, frame, cwds, stdin);
+    const approved = this.judge(name2, hostWords, hostWords === words2, c, unknownTarget, userAllow, remembered, node, frame, cwds, text);
+    const record = { name: name2, words: hostWords, class: c, range: this.range(node, frame), readCode: frame.readCode, approved, key };
+    if (runs) record.shows = { name: runs.name, words: runs.words };
     this.results.leaves.set(JSON.stringify([record.range, key]), record);
     if (name2 === "cd" || name2 === "chdir" || name2 === "pushd") return { ok: enter(cwds, cdTarget(name2, words2)), fail: cwds };
     if (name2 === "popd") return unknown;
     return { ok: cwds, fail: cwds };
   }
   /**
-   * Judges a classified simple command: refuses it, or approves it and adds
-   * its effects. An `rm` of literal files is a delete effect per operand,
-   * not a refusal. A user allow skips the `rm` and `writes` effects and the
-   * `runs` check. A command that is not read-only marks the command's files as
-   * changed (`taint`), approved or not.
+   * Records the writes that a simple command declares, whatever its verdict:
+   * the effects of its rule entry, the literal files of an `rm` that is not
+   * recursive, and the files that its inline python writes (a `-c` word, or
+   * its stdin). A python target that is not a
+   * literal counts only when the code also reads a file: code that reads
+   * nothing generates its output rather than rewriting an input. Marks the
+   * command's files as changed (`taint`) when it writes a known path.
+   *
+   * @param c The command's class.
+   * @param runs The command that may be python, with the node of each word:
+   *             the command itself, or the command that `uv run` runs.
+   * @param userAllow A user rule or a session allow approves the command: its effects are marked `userAllowed`.
+   * @param node The command's node.
+   * @param frame The frame of the source that holds the command.
+   * @param cwds The directories the command may run in.
+   * @param stdin The command's stdin from a heredoc or herestring.
+   *
+   * @returns Whether a rule or python target is not known before the command runs.
+   */
+  leafEffects(c, runs, userAllow, node, frame, cwds, stdin) {
+    const range = this.range(node, frame);
+    const marks = userAllow ? { userAllowed: true } : {};
+    const paths = [];
+    let unknown = false;
+    if (runs?.name === "rm") {
+      const { operands, recursive } = rmOperands(runs.words);
+      if (!recursive && operands.every((o) => !o.dynamic && !o.path.endsWith("/"))) {
+        for (const o of operands) this.effect({ mode: "delete", via: "rm", range, ...marks }, o.path, cwds);
+      }
+    }
+    for (const e of c.effects) {
+      const path = e.target && (e.target.value.startsWith("~") ? `./${e.target.value}` : e.target.value);
+      this.effect({ mode: e.mode, via: "rule", range, ...marks, ...e.possible ? { possible: true } : {} }, path, cwds);
+      if (path !== void 0) paths.push(path);
+      else unknown = true;
+    }
+    const python = this.options.pythonParser && runs ? inlinePython(runs.name, runs.words, runs.nodes, stdin) : void 0;
+    if (python) {
+      const found = pythonWrites(this.options.pythonParser, python.text, python.dynamic);
+      for (const t of found.targets) {
+        if (t.path === void 0 && !found.reads) continue;
+        this.effect({ mode: t.mode, via: "python", range, ...marks }, t.path, cwds);
+        if (t.path !== void 0) paths.push(t.path);
+        else unknown = true;
+      }
+    }
+    this.recordWrites(paths, void 0, cwds);
+    if (paths.length > 0) this.taint = true;
+    return unknown;
+  }
+  /**
+   * Judges a classified simple command: refuses it, or approves it. An `rm`
+   * of literal files is approved: its deletes go to the grants. A user allow
+   * skips the `runs` check and the check of the declared effects. A command
+   * that is not read-only marks the command's files as changed (`taint`),
+   * approved or not.
+   *
+   * @param unknownTarget A rule or python target of the command is not known before it runs.
    *
    * @returns Whether the command is approved.
    */
-  judge(name2, words2, ownWords, c, userAllow, remembered, node, frame, cwds, text) {
+  judge(name2, words2, ownWords, c, unknownTarget, userAllow, remembered, node, frame, cwds, text) {
     try {
-      return this.verdict(name2, words2, ownWords, c, userAllow, remembered, node, frame, cwds, text);
+      return this.verdict(name2, words2, ownWords, c, unknownTarget, userAllow, remembered, node, frame, cwds, text);
     } finally {
       if (!c.readOnly) this.taint = true;
     }
   }
   /** `judge` without its taint update for a command that is not read-only. */
-  verdict(name2, words2, ownWords, c, userAllow, remembered, node, frame, cwds, text) {
+  verdict(name2, words2, ownWords, c, unknownTarget, userAllow, remembered, node, frame, cwds, text) {
     if (c.deny === "every") {
       if (frame.readCode) this.refuse("ask", node, frame, "a deny rule matches code it runs", text);
       else this.refuse("deny", node, frame, void 0, text);
@@ -16897,7 +17233,6 @@ var Walker = class _Walker {
     if (name2 === "rm" && !userAllow && c.deny === void 0 && !c.userGated) {
       const { operands, recursive } = rmOperands(words2);
       if (!recursive && operands.length > 0 && operands.every((o) => !o.dynamic && !o.path.endsWith("/"))) {
-        for (const o of operands) this.effect("delete", o.path, cwds);
         this.taint = true;
         return true;
       }
@@ -16919,18 +17254,14 @@ var Walker = class _Walker {
       this.refuse("inner-code", node, frame, "a config file may make it run code", text);
       return false;
     }
-    if (c.writes === void 0) {
+    if (unknownTarget) {
       this.refuse(words2.some((w) => !isStatic3(w)) ? "dynamic" : "opaque-write", node, frame, void 0, text);
       return false;
     }
-    if (c.writes.length > 0 && !ownWords) {
+    if (c.effects.length > 0 && !ownWords) {
       this.refuse("opaque-write", node, frame, "a write option beside find -exec actions", text);
       return false;
     }
-    const paths = c.writes.map((w) => w.value.startsWith("~") ? `./${w.value}` : w.value);
-    this.recordWrites(paths, void 0, cwds);
-    for (const p of paths) this.effect("write", p, cwds);
-    if (paths.length > 0) this.taint = true;
     return true;
   }
   /**
@@ -16955,7 +17286,8 @@ var Walker = class _Walker {
    * in the source; any other quoting changes the body's text from the source,
    * so its parts map to the whole command.
    *
-   * @returns The source, its place, and the scope it runs in. Undefined when the
+   * @returns The source, its place, the scope it runs in, and whether it is a
+   *          wrapped command, which reads the command's stdin. Undefined when the
    *          command runs no such code, the code word is not static, or xargs
    *          replaces a string in the command.
    */
@@ -16966,7 +17298,7 @@ var Walker = class _Walker {
       if (!w || !isStatic3(w)) return void 0;
       const n = nodes[i2];
       const place = n.type === "raw_string" ? this.shift(frame, n.startIndex + 1, node) : host;
-      return { src: w.text, place, scope: () => newScope() };
+      return { src: w.text, place, scope: () => newScope(), wrapped: false };
     };
     const shell = shellCodeIndex(name2, words2);
     if (shell !== void 0) return code(shell);
@@ -16978,7 +17310,7 @@ var Walker = class _Walker {
     if (!first) return void 0;
     let src = frame.src.slice(first.startIndex, node.endIndex);
     if (name2 === "xargs") src += ` ${XARGS_STDIN}`;
-    return { src, place: this.shift(frame, first.startIndex, node), scope: (s) => inner(s) };
+    return { src, place: this.shift(frame, first.startIndex, node), scope: (s) => inner(s), wrapped: name2 !== "xargs" };
   }
   /** The place of a nested source that starts at index `start` of the frame's source, clipped to `node`. */
   shift(frame, start3, node) {
@@ -16987,15 +17319,18 @@ var Walker = class _Walker {
     const clip = (i2) => Math.min(Math.max(place.offset + i2, place.clip[0]), place.clip[1]);
     return { offset: place.offset + start3, clip: [clip(node.startIndex), clip(node.endIndex)] };
   }
-  /** Parses and walks a nested source one level deeper. A source that does not parse is refused at `node`. */
-  nested(src, place, frame, node, scope, cwds, readFiles) {
+  /**
+   * Parses and walks a nested source one level deeper. A source that does not
+   * parse is refused at `node`. `stdin`: the stdin of a wrapped command.
+   */
+  nested(src, place, frame, node, scope, cwds, readFiles, stdin) {
     const parsed = parse3(this.options.parser, src);
     if (!parsed.ok) {
       this.refuse("unparsed", node, frame, parsed.cause.detail);
       return { ok: void 0, fail: void 0 };
     }
     try {
-      const child = { src, place, depth: frame.depth + 1, readCode: frame.readCode, readFiles };
+      const child = { src, place, depth: frame.depth + 1, readCode: frame.readCode, readFiles, ...stdin ? { stdin } : {} };
       return this.sequence(parsed.tree.rootNode, child, scope, cwds);
     } finally {
       parsed.tree.delete();
@@ -17045,6 +17380,27 @@ function heredocContent(hr, src) {
   const quoted = /['"\\]/.test(hr.children.find((c) => c.type === "heredoc_start")?.text ?? "");
   if (dynamic || !quoted && text.includes("\\")) return void 0;
   return hr.children.some((c) => c.type === "<<-") ? text.replace(/^\t+/gm, "") : text;
+}
+function stdinOf(r, src, env) {
+  if (r.type === "heredoc_redirect") {
+    const heredoc = heredocText(r, src);
+    return r.children.some((c) => c.type === "<<-") ? { ...heredoc, text: heredoc.text.replace(/^\t+/gm, "") } : heredoc;
+  }
+  const word = r.namedChildren.at(-1);
+  if (!word) return void 0;
+  const delivered = deliver(word, env);
+  return delivered?.knowledge === "static" ? { text: `${delivered.text}
+`, dynamic: false } : { text: `${unquotedText(word)}
+`, dynamic: true };
+}
+function inlinePython(name2, words2, nodes, stdin) {
+  const source = pythonSource(posix5.basename(name2), words2);
+  if (source?.kind === "stdin") return stdin;
+  if (source === void 0) return void 0;
+  const word = words2[source.word];
+  if (isStatic3(word)) return { text: word.text.slice(source.offset), dynamic: false };
+  const node = nodes[source.word];
+  return node.text === word.text ? { text: unquotedText(node).slice(source.offset), dynamic: true } : void 0;
 }
 function isBackground(node) {
   const next = node.nextSibling;
@@ -17171,6 +17527,41 @@ function updateEnv(scope, node, shadowed) {
   else env.clear();
 }
 
+// ../pi/permissions/steer.ts
+import { posix as posix6 } from "node:path";
+var INPLACE_KEY = "inplace";
+var PYTHON_KEY = "python";
+function isExempt(path, env) {
+  if (!path.startsWith("/") || posix6.normalize(path).startsWith("/dev/")) return true;
+  const real = env.fs.realpath(path);
+  return real === void 0 || !env.fs.isFile(real) || isBelowAny(real, env.tmpRoots);
+}
+function steerKey(effect, env) {
+  if (effect.mode !== "truncate" && effect.mode !== "modify" || effect.possible) return void 0;
+  if (effect.path !== void 0 && isExempt(effect.path, env)) return void 0;
+  if (effect.via === "rule" && effect.mode === "modify") return INPLACE_KEY;
+  if (effect.path === void 0) return effect.via === "python" ? PYTHON_KEY : void 0;
+  return `file\0${env.fs.realpath(effect.path)}`;
+}
+function steerRejection(analysis, env) {
+  const tool = [...env.kinds].find(([, kind]) => kind === "edit")?.[0];
+  if (tool === void 0) return void 0;
+  const claims = /* @__PURE__ */ new Set();
+  const paths = /* @__PURE__ */ new Set();
+  let first;
+  for (const effect of analysis.effects) {
+    const key = steerKey(effect, env);
+    if (key === void 0 || env.claimed.has(key)) continue;
+    claims.add(key);
+    if (effect.path !== void 0) paths.add(effect.path);
+    first ??= effect;
+  }
+  if (!first) return void 0;
+  const detail = `prefer the ${tool} tool for editing existing files; retry the command if it is one mechanical substitution across many files`;
+  const subject = paths.size > 0 ? { subject: [...paths].join(", ") } : {};
+  return { cause: cause("steer", { detail, range: first.range, ...subject }), claims: [...claims] };
+}
+
 // ../pi/permissions/tools.ts
 import { homedir as homedir4 } from "node:os";
 import { isAbsolute as isAbsolute2, join as join4, resolve as resolve2 } from "node:path";
@@ -17190,16 +17581,21 @@ var BUNDLED_TOOLS = {
   plan_edit: "plan",
   usage_info: "read"
 };
+function toolKind(toolName, bundled = false) {
+  if (bundled && Object.hasOwn(BUNDLED_TOOLS, toolName)) return BUNDLED_TOOLS[toolName];
+  return Object.hasOwn(PATH_TOOLS, toolName) ? PATH_TOOLS[toolName].kind : void 0;
+}
 function toolTarget(toolName, input, cwd, bundled = false, declared = []) {
-  if (bundled && Object.hasOwn(BUNDLED_TOOLS, toolName)) return { kind: BUNDLED_TOOLS[toolName], paths: [] };
+  const kind = toolKind(toolName, bundled);
+  const tool = Object.hasOwn(PATH_TOOLS, toolName) ? PATH_TOOLS[toolName] : void 0;
+  if (kind !== void 0 && !tool) return { kind, paths: [] };
   if (toolName === "bash") {
     return typeof input.command === "string" ? { kind: "execute", command: input.command, paths: [] } : OTHER;
   }
-  const tool = Object.hasOwn(PATH_TOOLS, toolName) ? PATH_TOOLS[toolName] : void 0;
-  if (!tool) return declared.length > 0 && declared.every((d) => isDeepStrictEqual(d, FETCH_TARGET)) ? { kind: "fetch", paths: [] } : OTHER;
+  if (kind === void 0 || !tool) return declared.length > 0 && declared.every((d) => isDeepStrictEqual(d, FETCH_TARGET)) ? { kind: "fetch", paths: [] } : OTHER;
   const path = input.path;
-  if (typeof path === "string") return { kind: tool.kind, paths: [resolveToolPath(path, cwd)] };
-  return path === void 0 && tool.optional ? { kind: tool.kind, paths: [cwd] } : OTHER;
+  if (typeof path === "string") return { kind, paths: [resolveToolPath(path, cwd)] };
+  return path === void 0 && tool.optional ? { kind, paths: [cwd] } : OTHER;
 }
 function approvedInput(toolName, input) {
   return toolName === "bash" ? input.command : input;
@@ -17256,11 +17652,14 @@ async function decide(toolName, input, state, ctx) {
         remembered: state.remembered,
         readers: READERS,
         runsCode,
-        fs: nodeFileAccess
+        fs: nodeFileAccess,
+        pythonParser: shell.python
       });
       if (prefix) analysis = withoutPrefix(analysis, Buffer.byteLength(prefix));
       const denied = analysis.refusals.filter((r) => r.code === "deny");
       if (denied.length > 0) return done({ allow: false, causes: denied });
+      const steer = ctx.steer && steerRejection(analysis, ctx.steer);
+      if (steer) return { ...done({ allow: false, causes: [steer.cause] }), claims: steer.claims };
     }
     verdict = await checkVerdict(target, input, key, analysis, state, ctx);
   } catch (error) {
@@ -17275,14 +17674,14 @@ function withoutPrefix(analysis, offset) {
   const shift = (r) => [Math.max(0, r[0] - offset), Math.max(0, r[1] - offset)];
   return {
     leaves: analysis.leaves.filter((l) => l.range[0] >= offset).map((l) => ({ ...l, range: shift(l.range) })),
-    effects: analysis.effects,
+    effects: analysis.effects.filter((e) => e.range[0] >= offset).map((e) => ({ ...e, range: shift(e.range) })),
     refusals: analysis.refusals.filter((c) => !c.range || c.range[1] > offset).map((c) => c.range ? { ...c, range: shift(c.range) } : c)
   };
 }
 async function checkVerdict(target, input, key, analysis, state, ctx) {
   const cached = state.cache.get(key);
   if (cached === false) return { allow: false, causes: [cause("session-reject")] };
-  const changed = [...target.paths, ...analysis?.effects.map((e) => e.path) ?? []];
+  const changed = [...target.paths, ...analysis?.effects.flatMap((e) => e.path ?? []) ?? []];
   if (cached && !changed.some((p) => isProtectedPath(p, ctx.protectedPaths))) return { allow: true, causes: [cause("session-allow")] };
   if (ctx.options.approvedKinds.includes(target.kind)) return { allow: true, causes: [cause("kind", { subject: target.kind })] };
   const env = {
@@ -17294,7 +17693,13 @@ async function checkVerdict(target, input, key, analysis, state, ctx) {
   };
   if (analysis) {
     if (analysis.refusals.length > 0) return undecided(analysis.refusals);
-    const refusal = await grantRefusal(analysis.effects, env);
+    const checked = analysis.effects.filter((e) => !e.userAllowed);
+    const changes = [];
+    for (const e of checked) {
+      if (e.path === void 0) return undecided([cause("opaque-write")]);
+      changes.push({ kind: e.mode === "delete" ? "delete" : "write", path: e.path });
+    }
+    const refusal = await grantRefusal(changes, env);
     if (refusal) return undecided([refusal]);
     const codes = /* @__PURE__ */ new Set();
     for (const leaf of analysis.leaves) {
@@ -17303,7 +17708,8 @@ async function checkVerdict(target, input, key, analysis, state, ctx) {
       if (kind) codes.add(kind === "read_only" ? "read-only" : "safe-write");
     }
     const causes = ALLOW_CODES.filter((c) => codes.has(c)).map((c) => cause(c));
-    return { allow: true, causes: [...causes, ...analysis.effects.map((e) => cause("grant", { subject: e.path }))] };
+    const granted = [...new Set(changes.map((c) => c.path))];
+    return { allow: true, causes: [...causes, ...granted.map((path) => cause("grant", { subject: path }))] };
   }
   if (target.kind === "edit" || target.kind === "write") {
     const path = target.paths[0];
@@ -18419,11 +18825,15 @@ var rules_default = {
         ]
       }
     },
-    writes: [
+    effects: [
       {
-        options: [
-          "output"
-        ],
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "output"
+          ]
+        },
         not_files: [
           "/dev/null",
           "/dev/stdout",
@@ -18444,12 +18854,16 @@ var rules_default = {
         ]
       }
     ],
-    writes: [
+    effects: [
       {
-        options: [
-          "o",
-          "output"
-        ]
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "o",
+            "output"
+          ]
+        }
       }
     ]
   },
@@ -18457,12 +18871,16 @@ var rules_default = {
     read_only: [
       {}
     ],
-    writes: [
+    effects: [
       {
-        options: [
-          "o",
-          "output"
-        ]
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "o",
+            "output"
+          ]
+        }
       }
     ]
   },
@@ -18562,12 +18980,16 @@ var rules_default = {
     read_only: [
       {}
     ],
-    writes: [
+    effects: [
       {
-        options: [
-          "o",
-          "output"
-        ]
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "o",
+            "output"
+          ]
+        }
       }
     ]
   },
@@ -18882,9 +19304,80 @@ var rules_default = {
           "--expression",
           "--file",
           "--line-length"
+        ],
+        booleans: [
+          "-n",
+          "-E",
+          "-r",
+          "-s",
+          "-u",
+          "-z",
+          "-i",
+          "--in-place",
+          "--quiet",
+          "--silent",
+          "--regexp-extended",
+          "--separate",
+          "--unbuffered",
+          "--null-data",
+          "--posix",
+          "--debug",
+          "--sandbox",
+          "--follow-symlinks"
         ]
       }
-    }
+    },
+    effects: [
+      {
+        when: {
+          options: [
+            "i",
+            "I",
+            "in-place"
+          ],
+          unless: [
+            {
+              options: [
+                "e",
+                "f",
+                "expression",
+                "file"
+              ]
+            }
+          ]
+        },
+        kind: "write",
+        mode: "modify",
+        targets: {
+          positionals: "2.."
+        }
+      },
+      {
+        when: {
+          options: [
+            "i",
+            "I",
+            "in-place"
+          ],
+          option_values: {
+            options: [
+              "e",
+              "f",
+              "expression",
+              "file"
+            ],
+            values: [
+              "*"
+            ]
+          }
+        },
+        kind: "write",
+        mode: "modify",
+        targets: {
+          positionals: "1.."
+        }
+      }
+    ]
   },
   awk: {
     read_only: [
@@ -18938,7 +19431,63 @@ var rules_default = {
           "--load"
         ]
       }
-    }
+    },
+    effects: [
+      {
+        when: {
+          option_values: {
+            options: [
+              "i",
+              "include"
+            ],
+            values: [
+              "inplace",
+              "inplace.awk"
+            ]
+          },
+          unless: [
+            {
+              options: [
+                "f",
+                "file",
+                "e",
+                "source"
+              ]
+            }
+          ]
+        },
+        kind: "write",
+        mode: "modify",
+        targets: {
+          positionals: "2.."
+        }
+      },
+      {
+        when: {
+          options: [
+            "f",
+            "file",
+            "e",
+            "source"
+          ],
+          option_values: {
+            options: [
+              "i",
+              "include"
+            ],
+            values: [
+              "inplace",
+              "inplace.awk"
+            ]
+          }
+        },
+        kind: "write",
+        mode: "modify",
+        targets: {
+          positionals: "1.."
+        }
+      }
+    ]
   },
   bc: {
     read_only: [
@@ -19117,11 +19666,15 @@ var rules_default = {
     read_only: [
       {}
     ],
-    writes: [
+    effects: [
       {
-        options: [
-          "log-file"
-        ]
+        kind: "write",
+        mode: "append",
+        targets: {
+          options: [
+            "log-file"
+          ]
+        }
       }
     ]
   },
@@ -19129,11 +19682,15 @@ var rules_default = {
     read_only: [
       {}
     ],
-    writes: [
+    effects: [
       {
-        options: [
-          "log-file"
-        ]
+        kind: "write",
+        mode: "append",
+        targets: {
+          options: [
+            "log-file"
+          ]
+        }
       }
     ]
   },
@@ -21037,75 +21594,6 @@ var rules_default = {
         ]
       }
     ],
-    writes: [
-      {
-        options: [
-          "o",
-          "output"
-        ],
-        not_files: [
-          "/dev/null",
-          "/dev/stdout",
-          "/dev/stderr",
-          "-"
-        ],
-        opaque: [
-          "*#*"
-        ]
-      },
-      {
-        options: [
-          "D",
-          "dump-header",
-          "c",
-          "cookie-jar",
-          "stderr"
-        ],
-        not_files: [
-          "/dev/null",
-          "/dev/stdout",
-          "/dev/stderr",
-          "-"
-        ]
-      },
-      {
-        options: [
-          "trace",
-          "trace-ascii"
-        ],
-        not_files: [
-          "/dev/null",
-          "/dev/stdout",
-          "/dev/stderr",
-          "-",
-          "%"
-        ]
-      },
-      {
-        options: [
-          "libcurl",
-          "etag-save"
-        ],
-        not_files: [
-          "/dev/null",
-          "/dev/stdout",
-          "/dev/stderr"
-        ]
-      },
-      {
-        options: [
-          "w",
-          "write-out"
-        ],
-        not_files: [
-          "*"
-        ],
-        opaque: [
-          "@*",
-          "*%output{*"
-        ]
-      }
-    ],
     arity: {
       "*": {
         takers: [
@@ -21154,7 +21642,96 @@ var rules_default = {
           "--compressed"
         ]
       }
-    }
+    },
+    effects: [
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "o",
+            "output"
+          ]
+        },
+        not_files: [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr",
+          "-"
+        ],
+        opaque: [
+          "*#*"
+        ]
+      },
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "D",
+            "dump-header",
+            "c",
+            "cookie-jar",
+            "stderr"
+          ]
+        },
+        not_files: [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr",
+          "-"
+        ]
+      },
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "trace",
+            "trace-ascii"
+          ]
+        },
+        not_files: [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr",
+          "-",
+          "%"
+        ]
+      },
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "libcurl",
+            "etag-save"
+          ]
+        },
+        not_files: [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr"
+        ]
+      },
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "w",
+            "write-out"
+          ]
+        },
+        not_files: [
+          "*"
+        ],
+        opaque: [
+          "@*",
+          "*%output{*"
+        ]
+      }
+    ]
   },
   wget: {
     read_only: [
@@ -21214,20 +21791,6 @@ var rules_default = {
               "hsts-file"
             ]
           }
-        ]
-      }
-    ],
-    writes: [
-      {
-        options: [
-          "O",
-          "output-document"
-        ],
-        not_files: [
-          "/dev/null",
-          "/dev/stdout",
-          "/dev/stderr",
-          "-"
         ]
       }
     ],
@@ -21351,18 +21914,17 @@ var rules_default = {
           "--no-check-certificate"
         ]
       }
-    }
-  },
-  http: {
-    read_only: [
-      {}
-    ],
-    writes: [
+    },
+    effects: [
       {
-        options: [
-          "o",
-          "output"
-        ],
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "O",
+            "output-document"
+          ]
+        },
         not_files: [
           "/dev/null",
           "/dev/stdout",
@@ -21370,6 +21932,11 @@ var rules_default = {
           "-"
         ]
       }
+    ]
+  },
+  http: {
+    read_only: [
+      {}
     ],
     ask: [
       {
@@ -21416,6 +21983,24 @@ var rules_default = {
       {
         positionals: [
           "patch"
+        ]
+      }
+    ],
+    effects: [
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "o",
+            "output"
+          ]
+        },
+        not_files: [
+          "/dev/null",
+          "/dev/stdout",
+          "/dev/stderr",
+          "-"
         ]
       }
     ]
@@ -21592,6 +22177,358 @@ var rules_default = {
         ]
       }
     ]
+  },
+  gsed: {
+    arity: {
+      "*": {
+        takers: [
+          "-e",
+          "-f",
+          "--expression",
+          "--file",
+          "--line-length"
+        ],
+        booleans: [
+          "-n",
+          "-E",
+          "-r",
+          "-s",
+          "-u",
+          "-z",
+          "-i",
+          "--in-place",
+          "--quiet",
+          "--silent",
+          "--regexp-extended",
+          "--separate",
+          "--unbuffered",
+          "--null-data",
+          "--posix",
+          "--debug",
+          "--sandbox",
+          "--follow-symlinks"
+        ]
+      }
+    },
+    effects: [
+      {
+        when: {
+          options: [
+            "i",
+            "I",
+            "in-place"
+          ],
+          unless: [
+            {
+              options: [
+                "e",
+                "f",
+                "expression",
+                "file"
+              ]
+            }
+          ]
+        },
+        kind: "write",
+        mode: "modify",
+        targets: {
+          positionals: "2.."
+        }
+      },
+      {
+        when: {
+          options: [
+            "i",
+            "I",
+            "in-place"
+          ],
+          option_values: {
+            options: [
+              "e",
+              "f",
+              "expression",
+              "file"
+            ],
+            values: [
+              "*"
+            ]
+          }
+        },
+        kind: "write",
+        mode: "modify",
+        targets: {
+          positionals: "1.."
+        }
+      }
+    ]
+  },
+  perl: {
+    arity: {
+      "*": {
+        takers: [
+          "-e",
+          "-E",
+          "-I",
+          "-M",
+          "-m"
+        ],
+        booleans: [
+          "-p",
+          "-n",
+          "-i",
+          "-a",
+          "-l",
+          "-w",
+          "-s",
+          "-c",
+          "-t",
+          "-T",
+          "-W",
+          "-X",
+          "-0",
+          "-F",
+          "-d",
+          "-D",
+          "-C",
+          "-S",
+          "-U",
+          "-v",
+          "-x"
+        ]
+      }
+    },
+    effects: [
+      {
+        when: {
+          options: [
+            "i"
+          ],
+          unless: [
+            {
+              options: [
+                "e",
+                "E"
+              ]
+            }
+          ]
+        },
+        kind: "write",
+        mode: "modify",
+        targets: {
+          positionals: "2.."
+        }
+      },
+      {
+        when: {
+          options: [
+            "i"
+          ],
+          option_values: {
+            options: [
+              "e",
+              "E"
+            ],
+            values: [
+              "*"
+            ]
+          }
+        },
+        kind: "write",
+        mode: "modify",
+        targets: {
+          positionals: "1.."
+        }
+      }
+    ]
+  },
+  ruby: {
+    arity: {
+      "*": {
+        takers: [
+          "-e",
+          "-r",
+          "-I",
+          "-C",
+          "-E"
+        ],
+        booleans: [
+          "-p",
+          "-n",
+          "-i",
+          "-a",
+          "-l",
+          "-c",
+          "-d",
+          "-s",
+          "-S",
+          "-w",
+          "-W",
+          "-v",
+          "-x",
+          "-0",
+          "-F",
+          "-y"
+        ]
+      }
+    },
+    effects: [
+      {
+        when: {
+          options: [
+            "i"
+          ],
+          unless: [
+            {
+              options: [
+                "e"
+              ]
+            }
+          ]
+        },
+        kind: "write",
+        mode: "modify",
+        targets: {
+          positionals: "2.."
+        }
+      },
+      {
+        when: {
+          options: [
+            "i"
+          ],
+          option_values: {
+            options: [
+              "e"
+            ],
+            values: [
+              "*"
+            ]
+          }
+        },
+        kind: "write",
+        mode: "modify",
+        targets: {
+          positionals: "1.."
+        }
+      }
+    ]
+  },
+  gawk: {
+    arity: {
+      "": {
+        takers: [
+          "-v",
+          "--assign",
+          "-F",
+          "--field-separator",
+          "-i",
+          "--include",
+          "-l",
+          "--load"
+        ]
+      }
+    },
+    effects: [
+      {
+        when: {
+          option_values: {
+            options: [
+              "i",
+              "include"
+            ],
+            values: [
+              "inplace",
+              "inplace.awk"
+            ]
+          },
+          unless: [
+            {
+              options: [
+                "f",
+                "file",
+                "e",
+                "source"
+              ]
+            }
+          ]
+        },
+        kind: "write",
+        mode: "modify",
+        targets: {
+          positionals: "2.."
+        }
+      },
+      {
+        when: {
+          options: [
+            "f",
+            "file",
+            "e",
+            "source"
+          ],
+          option_values: {
+            options: [
+              "i",
+              "include"
+            ],
+            values: [
+              "inplace",
+              "inplace.awk"
+            ]
+          }
+        },
+        kind: "write",
+        mode: "modify",
+        targets: {
+          positionals: "1.."
+        }
+      }
+    ]
+  },
+  tee: {
+    arity: {
+      "*": {
+        booleans: [
+          "-a",
+          "-i",
+          "-p",
+          "--append",
+          "--ignore-interrupts"
+        ]
+      }
+    },
+    effects: [
+      {
+        when: {
+          unless: [
+            {
+              options: [
+                "a",
+                "append"
+              ]
+            }
+          ]
+        },
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          positionals: "1.."
+        }
+      },
+      {
+        when: {
+          options: [
+            "a",
+            "append"
+          ]
+        },
+        kind: "write",
+        mode: "append",
+        targets: {
+          positionals: "1.."
+        }
+      }
+    ]
   }
 };
 
@@ -21661,6 +22598,7 @@ var LABELS = {
   reject_once: "Reject once",
   reject_always: "Reject always"
 };
+var STEER_CLAIM = "agentic-permission-steer";
 var WASM_DIR = fileURLToPath2(new URL("../dist/", import.meta.url));
 var PI_DIR = realpathSync4(fileURLToPath2(new URL("../", import.meta.url)));
 function isBundled(sourcePath) {
@@ -21702,6 +22640,16 @@ function pendingEditRecords(input, cwd) {
   } catch {
     return [];
   }
+}
+function steerEnv(pi, ctx, toolCallId, tmpRoots2) {
+  const all = pi.getAllTools();
+  const kinds = /* @__PURE__ */ new Map();
+  for (const name2 of pi.getActiveTools()) {
+    const tool = all.find((t) => t.name === name2);
+    const kind = toolKind(name2, tool !== void 0 && isBundled(tool.sourceInfo.path));
+    if (kind !== void 0) kinds.set(name2, kind);
+  }
+  return { kinds, tmpRoots: tmpRoots2, fs: nodeFileAccess, claimed: claimedOutside(ctx, STEER_CLAIM, toolCallId) };
 }
 function index_default(pi) {
   const agentDir = getAgentDir();
@@ -21746,15 +22694,17 @@ function index_default(pi) {
       decision = await decide(event.toolName, input, state, {
         cwd: ctx.cwd,
         options,
-        loadShell: async () => ({ parser: await loadZsh(WASM_DIR), rules }),
+        loadShell: async () => ({ parser: await loadZsh(WASM_DIR), python: await loadPython(WASM_DIR), rules }),
         shellMismatch: shellMismatch(settings2.shellPath),
         shellPrefix: settings2.shellCommandPrefix,
         tmpRoots: roots,
         protectedPaths: [agentDir, settingsPath],
         safeguard,
         bundled: tool !== void 0 && isBundled(tool.sourceInfo.path),
-        declared: declaredTargets(pi, event, ctx, tool?.sourceInfo.path)
+        declared: declaredTargets(pi, event, ctx, tool?.sourceInfo.path),
+        ...event.toolName === "bash" ? { steer: steerEnv(pi, ctx, id, roots) } : {}
       });
+      for (const key of decision.claims ?? []) claim(pi, STEER_CLAIM, key, id);
       state.flags = decision.flags;
       verdict = decision.verdict;
     } catch (error) {
@@ -21838,6 +22788,7 @@ function index_default(pi) {
 }
 export {
   LABELS,
+  STEER_CLAIM,
   declaredTargets,
   index_default as default,
   isBundled,

@@ -69,6 +69,39 @@ export function deliver(node: Node, env: Env, arithmeticStatic = false): Word | 
   return text === undefined ? undefined : { text, knowledge: "static" };
 }
 
+/**
+ * The text of a word with its quotes removed and its expansions kept as
+ * written: `"open('$f')"` gives `open('$f')`.
+ *
+ * @param node A word node.
+ *
+ * @returns The text. A part that is neither a literal, a quoted string nor a
+ *          concatenation of them keeps its source text.
+ */
+export function unquotedText(node: Node): string {
+  switch (node.type) {
+    case "word":
+      return unescapeUnquoted(node.text);
+    case "raw_string":
+      return node.text.slice(1, -1);
+    case "ansi_c_string":
+      return ansiCText(node.text) ?? node.text;
+    case "string":
+      return node.text.startsWith('"') && node.text.endsWith('"') ? unescapeDoubleQuoted(node.text.slice(1, -1)) : node.text;
+    case "concatenation": {
+      let text = "";
+      let at = node.startIndex;
+      for (const part of node.namedChildren) {
+        text += node.text.slice(at - node.startIndex, part.startIndex - node.startIndex) + unquotedText(part);
+        at = part.endIndex;
+      }
+      return text + node.text.slice(at - node.startIndex);
+    }
+    default:
+      return node.text;
+  }
+}
+
 /** Node types whose value is only known at runtime. */
 const DYNAMIC_TYPES = new Set([
   "glob_pattern",

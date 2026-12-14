@@ -27,7 +27,7 @@ _G.pi:answer_setup("sid")
         child.stop()
     end)
 
-    it("records the paths its decision record gives, once it ran", function()
+    it("records the known paths of its decision record, once it ran", function()
         child.lua([[
 _G.pi:emit({ {
     type = "tool_execution_start", toolCallId = "b1", toolName = "bash",
@@ -37,8 +37,9 @@ _G.pi:decide({
     toolCallId = "b1",
     input = { command = "rm x; rm y" },
     effects = {
-        { kind = "delete", path = _G.session_dir .. "/x" },
-        { kind = "delete", path = "y" },
+        { kind = "write", mode = "delete", path = _G.session_dir .. "/x" },
+        { kind = "write", mode = "delete", path = "y" },
+        { kind = "write", mode = "modify" },
     },
 })
 _G.pi:emit({ {
