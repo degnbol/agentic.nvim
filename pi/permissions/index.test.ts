@@ -20,7 +20,7 @@ mkdirSync(join(agentDir, "agentic"), { recursive: true });
 mkdirSync(cwd);
 process.env.PI_CODING_AGENT_DIR = agentDir;
 // No default grants, so a write prompts unless a test grants it.
-writeFileSync(join(agentDir, "agentic/permissions.json"), JSON.stringify({ options: { defaultGrant: [], autoMode: true } }));
+writeFileSync(join(agentDir, "agentic/permissions.json"), JSON.stringify({ options: { defaultGrant: [], classifier: true } }));
 
 /** The plans bundle, a file of the plugin's `pi/` directory. */
 const plansBundle = fileURLToPath(new URL("../dist/plans.js", import.meta.url));

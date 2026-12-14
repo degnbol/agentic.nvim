@@ -127,7 +127,7 @@ several absorption parses; `arity` hints cut them.
 reads, an `ask` refusal), `rm` of literal files as delete effects, an
 `ask` refusal (an ask gate in every parse, a user ask or deny gate in
 some parse, or any of these in code a command reads) or a `may-ask` refusal (a bundled ask or deny gate in some
-parse only, which the auto mode verdict decides), the tier (`allowKind`),
+parse only, which the classifier verdict decides), the tier (`allowKind`),
 the `runs` withhold, and `writes` effects.
 
 ## Executed code (`shell/readers/`)

@@ -28,7 +28,7 @@ type Outcome = "allow" | "reject" | "undecided";
 
 type Setup = {
   approved_kinds?: string[];
-  auto_mode?: boolean;
+  classifier?: boolean;
   bundled_rules?: boolean;
   cache?: Record<string, "allow" | "reject">;
   cwd?: string;
@@ -207,7 +207,7 @@ async function run(c: Case): Promise<{ outcome: Outcome; verdict: Verdict }> {
   }
   const ctx: DecideContext = {
     cwd,
-    options: { tier, approvedKinds: (setup.approved_kinds ?? []).map((k) => k.toLowerCase()), tmpCleanup: true, autoMode: setup.auto_mode ?? false },
+    options: { tier, approvedKinds: (setup.approved_kinds ?? []).map((k) => k.toLowerCase()), tmpCleanup: true, classifier: setup.classifier ?? false },
     loadShell: async (): Promise<Shell> => {
       if (rules instanceof Error) throw rules;
       return { parser, rules };

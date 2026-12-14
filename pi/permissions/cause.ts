@@ -10,8 +10,8 @@ export type CauseCode =
   | "prompt-allow"
   | "prompt-reject"
   | "prompt-cancel"
-  | "auto-mode-allow"
-  | "auto-mode-reject"
+  | "classifier-allow"
+  | "classifier-reject"
   | "no-allow"
   | "ask"
   | "may-ask"
@@ -39,8 +39,8 @@ const CAUSE_TEXT: Record<CauseCode, string> = {
   "prompt-allow": "the user allowed it",
   "prompt-reject": "the user rejected it",
   "prompt-cancel": "the prompt closed with no answer",
-  "auto-mode-allow": "the auto mode classifier did not flag it",
-  "auto-mode-reject": "the auto mode classifier flagged it",
+  "classifier-allow": "the classifier did not flag it",
+  "classifier-reject": "the classifier flagged it",
   "no-allow": "no allow rule matches it",
   ask: "an ask rule matches it",
   "may-ask": "an ask or deny rule matches it in some parse only",

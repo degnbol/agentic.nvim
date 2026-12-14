@@ -18,8 +18,8 @@ export type DecideOptions = {
   approvedKinds: readonly string[];
   /** A command may delete scratch files that it wrote earlier. */
   tmpCleanup: boolean;
-  /** Apply Claude Code's auto mode verdict to calls that no rule decides. */
-  autoMode: boolean;
+  /** Apply a classifier's verdict to calls that no rule decides. */
+  classifier: boolean;
 };
 
 /** The session state that the decision reads. */
@@ -68,7 +68,7 @@ export type Decision = {
   key: string;
   /** The shell command's analysis. */
   analysis?: Analysis;
-  /** The auto mode flags after the call. */
+  /** The classifier's flags after the call. */
   flags: FlagCounts;
 };
 
@@ -124,10 +124,10 @@ const failed = (error: unknown) => cause("error", { detail: `the permission chec
  * 4. A shell command is allowed when the shell rules approve every part and
  *    the grants clear every file it changes. An edit or write is allowed
  *    when the grants clear it.
- * 5. Claude Code's auto mode verdict, when `autoMode` is on and no cause is `ask`.
+ * 5. The classifier's verdict (Claude Code's auto mode), when `classifier` is on and no cause is `ask`.
  * Otherwise the call is undecided: the user is asked. Under a shell that the
  * check does not model, a shell call is undecided. A check that fails
- * leaves the call undecided, with an `error` cause and no auto mode verdict.
+ * leaves the call undecided, with an `error` cause and no classifier verdict.
  *
  * @param toolName The tool's name.
  * @param input The call's input, as the tool would run it.
@@ -167,7 +167,7 @@ export async function decide(toolName: string, input: Record<string, unknown>, s
   } catch (error) {
     return done(undecided([failed(error)]));
   }
-  if (verdict.allow !== undefined || !ctx.options.autoMode || verdict.causes.some((c) => c.code === "ask")) return done(verdict);
+  if (verdict.allow !== undefined || !ctx.options.classifier || verdict.causes.some((c) => c.code === "ask")) return done(verdict);
   const auto: AutoModeResult = autoModeVerdict(ctx.safeguard, state.flags);
   const causes = auto.allow === undefined ? [...verdict.causes, ...(auto.cause ? [auto.cause] : [])] : [auto.cause!];
   return { verdict: { allow: auto.allow, causes }, key, analysis, flags: auto.counts };
@@ -193,7 +193,7 @@ function withoutPrefix(analysis: Analysis, offset: number): Analysis {
   };
 }
 
-/** The checks of `decide` after the deny check, up to the auto mode verdict. */
+/** The checks of `decide` after the deny check, up to the classifier verdict. */
 async function checkVerdict(
   target: ToolTarget,
   input: Record<string, unknown>,

@@ -882,11 +882,12 @@ decides wins:
   grants (`grant`).
 - It is a recoverable change under a granted path
   (|agentic-permissions-grant|). `grant`
-- No rule above decides it, no `ask` rule matches it, and Claude Code's auto
-  mode classifier returns not flagged (`autoMode`). Requires a
-  pi-claude-bridge that sends auto mode verdicts. `auto-mode-allow`
+- No rule above decides it, no `ask` rule matches it, and the classifier
+  returns not flagged (`classifier`). The classifier is Claude Code's auto
+  mode classifier; it requires a pi-claude-bridge that sends auto mode
+  verdicts. `classifier-allow`
   A flagged call is rejected with Claude Code's denial text
-  (`auto-mode-reject`); after 3 flags in a row or 20 in the session, a
+  (`classifier-reject`); after 3 flags in a row or 20 in the session, a
   flagged call prompts. With no verdict, the call prompts.
   A bundled `ask` or `deny` rule that matches only in some readings of the
   command (a word with no value until it runs, an option of unknown arity)
@@ -894,9 +895,9 @@ decides wins:
   command runs, and a user `ask` or `deny` rule always counts.
 
 A check that fails, or a shell other than zsh (pi's `shellPath`), leaves a
-call undecided, and the auto mode classifier does not decide it. A shell
-construct the check does not model leaves a call undecided, and the auto
-mode verdict then applies, unless an `ask` rule stops it, as above. pi's
+call undecided, and the classifier does not decide it. A shell
+construct the check does not model leaves a call undecided, and the
+classifier verdict then applies, unless an `ask` rule stops it, as above. pi's
 `shellCommandPrefix` is analysed with each command, as pi runs it, but the
 check does not judge the prefix: it is the user's own code. A
 prompted call shows `prompt-allow` or `prompt-reject`, or `prompt-cancel` when its prompt closed unanswered. A
@@ -1005,8 +1006,8 @@ scope replaces the bundled one, `runs` items add to the bundled ones, and
         skipped.
     `tmpCleanup`     boolean (default: true)
         See |agentic-permissions-grant|.
-    `autoMode`       boolean (default: true)
-        Apply Claude Code's auto mode verdict (|agentic-permissions-auto|).
+    `classifier`     boolean (default: true)
+        Apply the classifier verdict (|agentic-permissions-auto|).
 
 ==============================================================================
 9. CHAT BEHAVIOUR                                               *agentic-chat*

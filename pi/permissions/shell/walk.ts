@@ -993,7 +993,7 @@ class Walker {
       }
     }
     if (c.deny === "some" || c.ask) {
-      // No rule or grant approves it. The auto mode verdict decides it, unless
+      // No rule or grant approves it. The classifier verdict decides it, unless
       // an ask gate holds in every parse, a user gate holds in some parse, or
       // it is in code a command reads, which the classifier does not see.
       const code = c.ask === "every" || c.userGated || frame.readCode ? "ask" : "may-ask";

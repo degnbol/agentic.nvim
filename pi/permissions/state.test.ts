@@ -10,7 +10,7 @@ const parser = await loadZsh(join(import.meta.dirname, "../dist"));
 const rules = rulesFrom({ cat: { read_only: [{}] }, git: { ask: [{ positionals: ["push"] }] } });
 const ctx: DecideContext = {
   cwd: "/",
-  options: { tier: "safe_write", approvedKinds: [], tmpCleanup: true, autoMode: false },
+  options: { tier: "safe_write", approvedKinds: [], tmpCleanup: true, classifier: false },
   loadShell: async () => ({ parser, rules }),
   tmpRoots: [],
   protectedPaths: [],

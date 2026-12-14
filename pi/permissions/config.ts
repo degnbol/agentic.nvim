@@ -32,8 +32,8 @@ const Options = Type.Object(
       }),
     ),
     tmpCleanup: Type.Optional(Type.Boolean({ description: "A shell command may delete an untracked scratch file that it wrote earlier." })),
-    autoMode: Type.Optional(
-      Type.Boolean({ description: "Apply Claude Code's auto mode verdict to a call that no rule decides and no ask rule matches." }),
+    classifier: Type.Optional(
+      Type.Boolean({ description: "Apply a classifier's verdict to a call that no rule decides and no ask rule matches. The classifier is Claude Code's auto mode, through pi-claude-bridge." }),
     ),
   },
   { additionalProperties: false },
@@ -53,7 +53,7 @@ export const DEFAULT_OPTIONS: PermissionOptions = {
   approvedKinds: ["read", "search", "plan", "fetch"],
   defaultGrant: ["/tmp", "$TMPDIR", ".", "root"],
   tmpCleanup: true,
-  autoMode: true,
+  classifier: true,
 };
 
 /** The loaded config. */

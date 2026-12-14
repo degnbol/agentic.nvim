@@ -52,13 +52,13 @@ export type AutoModeResult = {
  */
 export function autoModeVerdict(safeguard: Safeguard | undefined, counts: FlagCounts): AutoModeResult {
   if (safeguard?.outcome === "not_flagged") {
-    return { allow: true, cause: cause("auto-mode-allow"), counts: { ...counts, consecutive: 0 } };
+    return { allow: true, cause: cause("classifier-allow"), counts: { ...counts, consecutive: 0 } };
   }
   if (safeguard?.outcome !== "flagged") return { allow: undefined, counts };
   const after = { consecutive: counts.consecutive + 1, total: counts.total + 1 };
   if (counts.consecutive >= MAX_CONSECUTIVE || counts.total >= MAX_TOTAL) {
-    return { allow: undefined, cause: cause("auto-mode-reject", { detail: "the auto mode classifier flagged it, and the flag limit is reached" }), counts: after };
+    return { allow: undefined, cause: cause("classifier-reject", { detail: "the auto mode classifier flagged it, and the flag limit is reached" }), counts: after };
   }
   const reason = safeguard.citedRule ? DENIAL.replace(NO_EXPLANATION, () => safeguard.citedRule!) : DENIAL;
-  return { allow: false, cause: cause("auto-mode-reject", { detail: reason }), counts: after };
+  return { allow: false, cause: cause("classifier-reject", { detail: reason }), counts: after };
 }

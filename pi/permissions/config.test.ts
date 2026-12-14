@@ -25,11 +25,11 @@ test("a missing file gives the bundled rules and the default options", () => {
 
 test("the file's rules merge over the bundled rules, and its options over the defaults", () => {
   const path = join(dir, "permissions.json");
-  write(path, JSON.stringify({ rules: { cat: { read_only: [{}] } }, options: { tier: null, autoMode: false } }));
+  write(path, JSON.stringify({ rules: { cat: { read_only: [{}] } }, options: { tier: null, classifier: false } }));
   const config = loadConfig(bundled, path);
   assert.deepEqual([...config.rules.keys()], ["ls", "cat"]);
   assert.equal(config.options.tier, undefined);
-  assert.equal(config.options.autoMode, false);
+  assert.equal(config.options.classifier, false);
   assert.deepEqual(config.options.approvedKinds, DEFAULT_OPTIONS.approvedKinds);
   assert.equal(loadConfig(bundled, path), config);
 });

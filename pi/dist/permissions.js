@@ -39,8 +39,8 @@ var CAUSE_TEXT = {
   "prompt-allow": "the user allowed it",
   "prompt-reject": "the user rejected it",
   "prompt-cancel": "the prompt closed with no answer",
-  "auto-mode-allow": "the auto mode classifier did not flag it",
-  "auto-mode-reject": "the auto mode classifier flagged it",
+  "classifier-allow": "the classifier did not flag it",
+  "classifier-reject": "the classifier flagged it",
   "no-allow": "no allow rule matches it",
   ask: "an ask rule matches it",
   "may-ask": "an ask or deny rule matches it in some parse only",
@@ -8757,8 +8757,8 @@ var Options = build_default.Object(
       })
     ),
     tmpCleanup: build_default.Optional(build_default.Boolean({ description: "A shell command may delete an untracked scratch file that it wrote earlier." })),
-    autoMode: build_default.Optional(
-      build_default.Boolean({ description: "Apply Claude Code's auto mode verdict to a call that no rule decides and no ask rule matches." })
+    classifier: build_default.Optional(
+      build_default.Boolean({ description: "Apply a classifier's verdict to a call that no rule decides and no ask rule matches. The classifier is Claude Code's auto mode, through pi-claude-bridge." })
     )
   },
   { additionalProperties: false }
@@ -8769,7 +8769,7 @@ var DEFAULT_OPTIONS = {
   approvedKinds: ["read", "search", "plan", "fetch"],
   defaultGrant: ["/tmp", "$TMPDIR", ".", "root"],
   tmpCleanup: true,
-  autoMode: true
+  classifier: true
 };
 function configPath(agentDir) {
   return join(agentDir, "agentic", "permissions.json");
@@ -8815,15 +8815,15 @@ var NO_EXPLANATION = "it gave no explanation";
 var DENIAL = "Permission for this action was denied by the Claude Code auto mode classifier. Reason: The server-side auto mode classifier judged this action dangerous (" + NO_EXPLANATION + "). If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.";
 function autoModeVerdict(safeguard, counts) {
   if (safeguard?.outcome === "not_flagged") {
-    return { allow: true, cause: cause("auto-mode-allow"), counts: { ...counts, consecutive: 0 } };
+    return { allow: true, cause: cause("classifier-allow"), counts: { ...counts, consecutive: 0 } };
   }
   if (safeguard?.outcome !== "flagged") return { allow: void 0, counts };
   const after = { consecutive: counts.consecutive + 1, total: counts.total + 1 };
   if (counts.consecutive >= MAX_CONSECUTIVE || counts.total >= MAX_TOTAL) {
-    return { allow: void 0, cause: cause("auto-mode-reject", { detail: "the auto mode classifier flagged it, and the flag limit is reached" }), counts: after };
+    return { allow: void 0, cause: cause("classifier-reject", { detail: "the auto mode classifier flagged it, and the flag limit is reached" }), counts: after };
   }
   const reason = safeguard.citedRule ? DENIAL.replace(NO_EXPLANATION, () => safeguard.citedRule) : DENIAL;
-  return { allow: false, cause: cause("auto-mode-reject", { detail: reason }), counts: after };
+  return { allow: false, cause: cause("classifier-reject", { detail: reason }), counts: after };
 }
 
 // ../pi/permissions/grants/check.ts
@@ -17266,7 +17266,7 @@ async function decide(toolName, input, state, ctx) {
   } catch (error) {
     return done(undecided([failed(error)]));
   }
-  if (verdict.allow !== void 0 || !ctx.options.autoMode || verdict.causes.some((c) => c.code === "ask")) return done(verdict);
+  if (verdict.allow !== void 0 || !ctx.options.classifier || verdict.causes.some((c) => c.code === "ask")) return done(verdict);
   const auto = autoModeVerdict(ctx.safeguard, state.flags);
   const causes = auto.allow === void 0 ? [...verdict.causes, ...auto.cause ? [auto.cause] : []] : [auto.cause];
   return { verdict: { allow: auto.allow, causes }, key, analysis, flags: auto.counts };

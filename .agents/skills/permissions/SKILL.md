@@ -59,10 +59,10 @@ on the block, held until the block exists.
 
 `decide`'s docstring is canonical: deny → session cache (a cached reject
 wins; a cached allow does not cover a protected path) → approved kinds →
-shell rules with the grants, or the grants for an edit/write → auto mode
+shell rules with the grants, or the grants for an edit/write → classifier
 verdict → prompt. A check that throws leaves the call undecided with an
-`error` cause and no auto mode verdict. An `ask` cause keeps it undecided
-with no auto mode verdict; a `may-ask` cause goes to the auto mode verdict
+`error` cause and no classifier verdict. An `ask` cause keeps it undecided
+with no classifier verdict; a `may-ask` cause goes to the classifier verdict
 (which refusal gets which: [references/parsing.md](references/parsing.md)).
 Under a shell the walk does not model (`shellMismatch`: `shellPath` not
 zsh) every shell call is undecided. A `shellCommandPrefix` is analysed with
@@ -100,7 +100,7 @@ Known limits: an opaque token hides a write or exec in `sed` `e`/`w` and an
 ## Session state
 
 `SessionState` (`state.ts`): `*_always` answers, remembered leaves, grant
-scopes, edit records, auto mode flag counts. It resets on `session_start`;
+scopes, edit records, classifier flag counts. It resets on `session_start`;
 the default grants then apply again.
 
 `callKey`: the command of a shell call, the file of an edit or write, else
@@ -131,9 +131,9 @@ sufficient:
 9. **Protected paths** — pi's agent dir, with the config file
    (`isProtectedPath`).
 
-## Auto mode verdict
+## Classifier verdict
 
-The patched pi-claude-bridge emits `claude-bridge:safeguard` before
+The classifier is Claude Code's auto mode. The patched pi-claude-bridge emits `claude-bridge:safeguard` before
 `tool_call`. `autoModeVerdict`: `not_flagged` allows; `flagged` rejects with
 Claude Code's denial text; after 3 consecutive or 20 total flags a flag
 prompts; no verdict prompts.
@@ -156,7 +156,7 @@ copy.
 
 `<pi agent dir>/agentic/permissions.json` (`config.ts`): `rules` over the
 bundled rules, and `options` (`tier`, `approvedKinds`, `defaultGrant`,
-`tmpCleanup`, `autoMode`). No project file. User docs:
+`tmpCleanup`, `classifier`). No project file. User docs:
 `:h agentic-permissions`.
 
 ## Permission response keys
