@@ -7342,23 +7342,60 @@ var require_dist = __commonJS({
 });
 
 // ../pi/triggers/cli.ts
-import { readFileSync as readFileSync2 } from "node:fs";
+import { readFileSync as readFileSync3 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
-import { join as join3, resolve } from "node:path";
+import { join as join4, resolve } from "node:path";
 
 // ../pi/triggers/core.ts
 import { existsSync as existsSync2 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname as dirname3, join as join2 } from "node:path";
+import { dirname as dirname4, join as join3 } from "node:path";
 
 // ../pi/lib/settings.ts
 var DEFAULT_LIMITS = { fileLimit: 5e3, totalLimit: 8e3 };
 
+// ../pi/triggers/listing.ts
+import { readFileSync as readFileSync2 } from "node:fs";
+import { dirname as dirname3, relative } from "node:path";
+
+// ../pi/lib/dir-walk.ts
+import { readdirSync, realpathSync, statSync } from "node:fs";
+import { join } from "node:path";
+function walkDir(dir, keep) {
+  const dirs = [dir];
+  const visited = /* @__PURE__ */ new Set([realpathSync(dir)]);
+  const files = [];
+  for (let i = 0; i < dirs.length; i++) {
+    for (const entry of readdirSync(dirs[i], { withFileTypes: true })) {
+      if (entry.name.startsWith(".")) continue;
+      const path = join(dirs[i], entry.name);
+      const stat = entry.isSymbolicLink() ? statSync(path, { throwIfNoEntry: false }) : entry;
+      if (stat?.isDirectory()) {
+        const real = realpathSync(path);
+        if (!visited.has(real)) dirs.push(path);
+        visited.add(real);
+      } else if (stat?.isFile() && keep(entry.name)) files.push(path);
+    }
+  }
+  return { dirs, files: files.sort() };
+}
+
+// ../pi/lib/markdown-lines.ts
+function markdownTitle(text2) {
+  let body;
+  try {
+    body = splitFrontmatter(text2).body;
+  } catch {
+    return void 0;
+  }
+  return body.split("\n").find((line) => /\S/.test(line))?.replace(/\r$/, "").match(/^# (.+)$/)?.[1];
+}
+
 // ../pi/triggers/match.ts
 var import_yaml = __toESM(require_dist(), 1);
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname as dirname2, join } from "node:path";
+import { existsSync, readFileSync, statSync as statSync2 } from "node:fs";
+import { basename, dirname as dirname2, join as join2 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // ../pi/lib/write-atomic.ts
@@ -7407,85 +7444,84 @@ function triggerRegex(kind, resolved) {
   return new RegExp(RegExp.escape(resolved));
 }
 var KEYS = ["triggers", "require", "inject", "scratch"];
-function fileTriggers(file, fileLimit, base) {
-  const fail = (msg) => {
-    throw new Error(`${file}: ${msg}`);
-  };
-  let split;
+var TOPIC_FILE = "triggers.yaml";
+function fail(file, msg) {
+  throw new Error(`${file}: ${msg}`);
+}
+function parseYaml(file, text2) {
   try {
-    split = splitFrontmatter(readFileSync(file, "utf8"));
+    return (0, import_yaml.parse)(text2, { uniqueKeys: false });
   } catch (err) {
-    return fail(err.message);
+    return fail(file, err.message.split("\n")[0]);
   }
-  const { frontmatter: text2, body } = split;
-  if (text2 === void 0) return [];
-  let data;
-  try {
-    data = (0, import_yaml.parse)(text2, { uniqueKeys: false });
-  } catch (err) {
-    fail(err.message.split("\n")[0]);
-  }
-  if (typeof data !== "object" || data === null || Array.isArray(data)) return [];
-  const fm = data;
-  if (!KEYS.some((k) => k in fm)) return [];
-  if (fm.require !== void 0 && fm.require !== "edit") fail("require is not edit");
-  if (fm.inject !== void 0 && typeof fm.inject !== "boolean") fail("inject is not true or false");
-  if (fm.scratch !== void 0 && typeof fm.scratch !== "boolean") fail("scratch is not true or false");
-  const inject = fm.inject === true;
-  if (inject && body.length > fileLimit) fail(`body is ${body.length} chars, more than injection.fileLimit (${fileLimit})`);
-  const triggers = fm.triggers;
+}
+function parseTriggers(file, triggers, base) {
   if (typeof triggers !== "object" || triggers === null || Array.isArray(triggers) || !Object.keys(triggers).length)
-    fail("triggers is not a mapping of trigger lists");
-  const skill = basename(file) === "SKILL.md" ? typeof fm.name === "string" ? fm.name : basename(dirname2(file)) : void 0;
+    fail(file, "triggers is not a mapping of trigger lists");
   const out = [];
   for (const [kind, value] of Object.entries(triggers)) {
-    if (!KINDS.includes(kind)) fail(`unknown trigger kind ${kind}`);
+    if (!KINDS.includes(kind)) fail(file, `unknown trigger kind ${kind}`);
     if (!Array.isArray(value) || !value.length || !value.every((v) => typeof v === "string"))
-      fail(`triggers.${kind} is not a non-empty list of strings`);
+      fail(file, `triggers.${kind} is not a non-empty list of strings`);
     const entries = value.map((pattern) => ({ pattern, exclude: pattern.startsWith("!") }));
-    if (kind !== "paths" && entries.some((e) => e.exclude)) fail(`triggers.${kind} has a ! entry`);
-    if (entries.every((e) => e.exclude)) fail("triggers.paths has only ! entries");
+    if (kind !== "paths" && entries.some((e) => e.exclude)) fail(file, `triggers.${kind} has a ! entry`);
+    if (entries.every((e) => e.exclude)) fail(file, "triggers.paths has only ! entries");
     for (const { pattern, exclude } of entries) {
       let resolved = pattern;
       if (kind === "paths") {
         const glob = exclude ? pattern.slice(1) : pattern;
         if (isRelative(glob) && base === void 0) continue;
-        resolved = canonicalGlob(isRelative(glob) ? join(base, glob) : glob);
+        resolved = canonicalGlob(isRelative(glob) ? join2(base, glob) : glob);
       }
-      out.push({
-        file,
-        ...skill === void 0 ? {} : { skill },
-        kind,
-        pattern,
-        resolved,
-        exclude,
-        require: fm.require === "edit",
-        scratch: fm.scratch === true,
-        inject,
-        regex: triggerRegex(kind, resolved)
-      });
+      out.push({ kind, pattern, resolved, exclude, regex: triggerRegex(kind, resolved) });
     }
   }
   return out;
 }
-function walk(dir) {
-  const isTriggerName = (name) => name.endsWith(".md") && name !== "EDITING.md" && !name.endsWith(".editing.md");
-  const dirs = [dir];
-  const visited = /* @__PURE__ */ new Set([realpathSync(dir)]);
-  const files = [];
-  for (let i = 0; i < dirs.length; i++) {
-    for (const entry of readdirSync(dirs[i], { withFileTypes: true })) {
-      if (entry.name.startsWith(".")) continue;
-      const path = join(dirs[i], entry.name);
-      const stat = entry.isSymbolicLink() ? statSync(path, { throwIfNoEntry: false }) : entry;
-      if (stat?.isDirectory()) {
-        const real = realpathSync(path);
-        if (!visited.has(real)) dirs.push(path);
-        visited.add(real);
-      } else if (stat?.isFile() && isTriggerName(entry.name)) files.push(path);
-    }
+function topicTriggers(file, base) {
+  return parseTriggers(file, parseYaml(file, readFileSync(file, "utf8")), base).map((entry) => ({
+    file,
+    topic: true,
+    ...entry,
+    require: false,
+    scratch: false,
+    inject: false
+  }));
+}
+function fileTriggers(file, fileLimit, base) {
+  let split;
+  try {
+    split = splitFrontmatter(readFileSync(file, "utf8"));
+  } catch (err) {
+    return fail(file, err.message);
   }
-  return { dirs, files: files.sort() };
+  const { frontmatter: text2, body } = split;
+  if (text2 === void 0) return [];
+  const data = parseYaml(file, text2);
+  if (typeof data !== "object" || data === null || Array.isArray(data)) return [];
+  const fm = data;
+  if (!KEYS.some((k) => k in fm)) return [];
+  if (fm.require !== void 0 && fm.require !== "edit") fail(file, "require is not edit");
+  if (fm.inject !== void 0 && typeof fm.inject !== "boolean") fail(file, "inject is not true or false");
+  if (fm.scratch !== void 0 && typeof fm.scratch !== "boolean") fail(file, "scratch is not true or false");
+  const inject = fm.inject === true;
+  if (inject && body.length > fileLimit) fail(file, `body is ${body.length} chars, more than injection.fileLimit (${fileLimit})`);
+  const skill = basename(file) === "SKILL.md" ? typeof fm.name === "string" ? fm.name : basename(dirname2(file)) : void 0;
+  return parseTriggers(file, fm.triggers, base).map((entry) => ({
+    file,
+    topic: false,
+    ...skill === void 0 ? {} : { skill },
+    ...entry,
+    require: fm.require === "edit",
+    scratch: fm.scratch === true,
+    inject
+  }));
+}
+function isEditingSidecar(name) {
+  return name === "EDITING.md" || name.endsWith(".editing.md");
+}
+function isTriggerFileName(name) {
+  return name === TOPIC_FILE || name.endsWith(".md") && !isEditingSidecar(name);
 }
 var memory = /* @__PURE__ */ new Map();
 function readCache(file) {
@@ -7498,16 +7534,18 @@ function readCache(file) {
 }
 async function rootTable(root, fileLimit, cache) {
   if (!existsSync(root.dir)) return [];
-  const { dirs, files } = walk(root.dir);
-  const stamp = createHash("sha1").update([...dirs, ...files].map((p) => `${p}\0${statSync(p).mtimeMs}`).join("\n")).digest("hex");
-  const key = `${root.dir}\0${root.base ?? ""}\0${fileLimit}\0${statSync(fileURLToPath(import.meta.url)).mtimeMs}`;
-  const cacheFile = cache && join(cache.dir, `${createHash("sha1").update(key).digest("hex")}.json`);
+  const { dirs, files } = walkDir(root.dir, isTriggerFileName);
+  const stamp = createHash("sha1").update([...dirs, ...files].map((p) => `${p}\0${statSync2(p).mtimeMs}`).join("\n")).digest("hex");
+  const key = `${root.dir}\0${root.base ?? ""}\0${fileLimit}\0${statSync2(fileURLToPath(import.meta.url)).mtimeMs}`;
+  const cacheFile = cache && join2(cache.dir, `${createHash("sha1").update(key).digest("hex")}.json`);
   const hit = memory.get(key) ?? (cacheFile ? readCache(cacheFile) : void 0);
   if (hit?.stamp === stamp) {
     memory.set(key, hit);
     return hit.table;
   }
-  const table = [...new Set(files.map(canonical))].flatMap((file) => fileTriggers(file, fileLimit, root.base));
+  const table = [...new Set(files.map(canonical))].flatMap(
+    (file) => basename(file) === TOPIC_FILE ? topicTriggers(file, root.base) : fileTriggers(file, fileLimit, root.base)
+  );
   memory.set(key, { stamp, table });
   if (cacheFile) {
     const stored = table.map((t) => ({ ...t, regex: { source: t.regex.source, flags: t.regex.flags } }));
@@ -7574,25 +7612,36 @@ function matchCommands(table, command) {
   return firstPerFile(table, "commands", (t) => segments.some((s) => runsCommand(s, t.regex)));
 }
 
+// ../pi/triggers/listing.ts
+function topicHint(t) {
+  const dir = dirname3(t.file);
+  const { files } = walkDir(dir, (name) => name !== TOPIC_FILE && !isEditingSidecar(name));
+  const entries = files.map((file) => {
+    const title = file.endsWith(".md") ? markdownTitle(readFileSync2(file, "utf8")) : void 0;
+    return `- ${relative(dir, file)}${title === void 0 ? "" : `: ${title}`}`;
+  });
+  return [`Docs: ${dir}/ (matched ${t.kind.slice(0, -1)} "${t.pattern}").`, ...entries].join("\n");
+}
+
 // ../pi/triggers/core.ts
 function ancestorRoots(cwd, sub) {
   const stop = gitRoot(cwd);
   const roots = [];
-  for (let at = cwd; ; at = dirname3(at)) {
-    if (existsSync2(join2(at, sub))) roots.push({ dir: canonical(join2(at, sub)), base: at });
-    if (at === stop || dirname3(at) === at) return roots;
+  for (let at = cwd; ; at = dirname4(at)) {
+    if (existsSync2(join3(at, sub))) roots.push({ dir: canonical(join3(at, sub)), base: at });
+    if (at === stop || dirname4(at) === at) return roots;
   }
 }
 function docRoots(cwd) {
-  const user = join2(homedir(), ".agents", "docs");
+  const user = join3(homedir(), ".agents", "docs");
   const roots = [
     ...existsSync2(user) ? [{ dir: canonical(user), base: gitRoot(cwd) }] : [],
-    ...ancestorRoots(cwd, join2(".agents", "docs"))
+    ...ancestorRoots(cwd, join3(".agents", "docs"))
   ];
   return roots.filter((root, i) => roots.findIndex((r) => r.dir === root.dir) === i);
 }
 function defaultExpandOptions() {
-  return { trustedDirs: [canonical(join2(homedir(), ".agents", "docs"))], ...DEFAULT_LIMITS };
+  return { trustedDirs: [canonical(join3(homedir(), ".agents", "docs"))], ...DEFAULT_LIMITS };
 }
 function matchEvent(table, event) {
   const cwd = matchCwd(table, event.cwd);
@@ -7619,6 +7668,9 @@ function selectTriggers(matched, event, state) {
 function pointerLine(t) {
   return `Doc: ${t.file} (matched ${t.kind.slice(0, -1)} "${t.pattern}").`;
 }
+function hintText(t) {
+  return t.topic ? topicHint(t) : pointerLine(t);
+}
 
 // ../pi/triggers/cli.ts
 function options() {
@@ -7639,17 +7691,17 @@ async function text(t, kind, opts) {
     return `${pointerLine(t)}
 ${await guidanceText(t.file, opts)}`;
   }
-  return kind === "required" ? `${pointerLine(t)} Read it before this edit.` : pointerLine(t);
+  return kind === "required" ? `${pointerLine(t)} Read it before this edit.` : hintText(t);
 }
 async function run(input) {
   const cwd = canonical(input.event.cwd);
   const event = { ...input.event, cwd };
   if (event.type === "tool" && event.path !== void 0) event.path = canonical(resolve(cwd, event.path));
   const home = canonical(homedir2());
-  const claudeSkills = join3(process.env.CLAUDE_CONFIG_DIR ?? join3(home, ".claude"), "skills");
+  const claudeSkills = join4(process.env.CLAUDE_CONFIG_DIR ?? join4(home, ".claude"), "skills");
   const opts = options();
-  const roots = [...docRoots(cwd), { dir: claudeSkills, base: gitRoot(cwd) }, ...ancestorRoots(cwd, join3(".claude", "skills"))];
-  const cache = { dir: join3(xdgCacheHome(), "agent-triggers"), onError: (err) => process.stderr.write(`The trigger cache is not written: ${err.message}
+  const roots = [...docRoots(cwd), { dir: claudeSkills, base: gitRoot(cwd) }, ...ancestorRoots(cwd, join4(".claude", "skills"))];
+  const cache = { dir: join4(xdgCacheHome(), "agent-triggers"), onError: (err) => process.stderr.write(`The trigger cache is not written: ${err.message}
 `) };
   const table = await loadTable(roots, opts.fileLimit, cache);
   const skillFiles = (states) => {
@@ -7676,7 +7728,7 @@ async function run(input) {
 }
 if (import.meta.main) {
   try {
-    const outputs = await run(JSON.parse(readFileSync2(0, "utf8")));
+    const outputs = await run(JSON.parse(readFileSync3(0, "utf8")));
     for (const output of outputs) process.stdout.write(`${JSON.stringify(output)}
 `);
   } catch (err) {

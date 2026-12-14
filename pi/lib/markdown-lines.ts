@@ -1,5 +1,7 @@
 // Line-wise reading of markdown: the lines outside fenced code, and the
-// headings and PDF page markers that place a line in a document.
+// headings and PDF page markers that place a line in a document, and the
+// title of a document.
+import { splitFrontmatter } from "./frontmatter.ts";
 
 /** A line of markdown. */
 export interface MarkdownLine {
@@ -43,4 +45,26 @@ export function landmark(line: string): string | undefined {
   if (heading) return heading.replace(/(\*\*|__|\*|_)(.+?)\1/g, "$2");
   const page = line.match(/^<!-- page (\d+) -->$/)?.[1];
   return page && `page ${page}`;
+}
+
+/**
+ * Returns the title of markdown: the text of the H1 heading (`# <text>`) when
+ * it is the first non-blank line after the frontmatter, without a trailing `\r`.
+ *
+ * @param text The whole text of a markdown file.
+ *
+ * @returns The title. Undefined when that line is no H1, or the frontmatter has no closing `---`.
+ */
+export function markdownTitle(text: string): string | undefined {
+  let body: string;
+  try {
+    body = splitFrontmatter(text).body;
+  } catch {
+    return undefined;
+  }
+  return body
+    .split("\n")
+    .find((line) => /\S/.test(line))
+    ?.replace(/\r$/, "")
+    .match(/^# (.+)$/)?.[1];
 }

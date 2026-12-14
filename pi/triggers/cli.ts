@@ -15,7 +15,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ExpandOptions } from "../lib/expand.ts";
 import { canonical, expandHome, gitRoot, xdgCacheHome } from "../lib/paths.ts";
-import { ancestorRoots, defaultExpandOptions, docRoots, matchEvent, pointerLine, selectTriggers, type TriggerEvent } from "./core.ts";
+import { ancestorRoots, defaultExpandOptions, docRoots, hintText, matchEvent, pointerLine, selectTriggers, type TriggerEvent } from "./core.ts";
 import { loadTable, type Trigger } from "./match.ts";
 
 /** The input of {@link run}. */
@@ -53,7 +53,8 @@ function options(): ExpandOptions {
  * Returns the text that the agent gets for `t`. For a skill: a reminder to
  * load it, or for `stale` to load it again. For a doc file: its pointer line,
  * followed by its guidance text when it has `inject` and is required or has
- * no `require`.
+ * no `require`. Else for a required file, its pointer line and a request to
+ * read it before the edit. For another file, its hint.
  *
  * @param t The trigger.
  * @param kind How the agent gets the file of `t`.
@@ -72,7 +73,7 @@ async function text(t: Trigger, kind: Output["kind"], opts: ExpandOptions): Prom
     const { guidanceText } = await import("../lib/guidance-text.ts");
     return `${pointerLine(t)}\n${await guidanceText(t.file, opts)}`;
   }
-  return kind === "required" ? `${pointerLine(t)} Read it before this edit.` : pointerLine(t);
+  return kind === "required" ? `${pointerLine(t)} Read it before this edit.` : hintText(t);
 }
 
 /**

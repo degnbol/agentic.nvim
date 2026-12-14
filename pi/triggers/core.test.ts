@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { docRoots, matchEvent, pointerLine, selectTriggers, skillBase, type TriggerEvent } from "./core.ts";
-import { loadTable, type Trigger } from "./match.ts";
+import { docRoots, hintText, matchEvent, pointerLine, selectTriggers, skillBase, type TriggerEvent } from "./core.ts";
+import { loadTable, matchWords, type Trigger } from "./match.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "triggers-core-")));
 after(() => rmSync(root, { recursive: true }));
@@ -67,6 +67,10 @@ writeFileSync(required, '---\ntriggers:\n  paths: ["*.req"]\n  words: [reqword]\
 writeFileSync(scratch, '---\ntriggers:\n  paths: ["*.scr"]\nrequire: edit\nscratch: true\n---\n');
 // A require doc that the cwd matches, as a ~ or / pattern does.
 writeFileSync(repoDoc, `---\ntriggers:\n  paths: ["${repo}/**"]\nrequire: edit\n---\n`);
+const topic = join(homeDocs, "topic");
+mkdirSync(topic);
+writeFileSync(join(topic, "triggers.yaml"), "words: [topicword]\n");
+writeFileSync(join(topic, "a.md"), "# A\n");
 const table = await loadTable(docRoots(sub), LIMIT);
 const files = (triggers: Trigger[]) => triggers.map((t) => t.file);
 const tool = (path: string, edit = false): TriggerEvent => ({ type: "tool", cwd: "/", path, edit });
@@ -129,6 +133,13 @@ describe("selectTriggers", () => {
     assert.deepEqual(select(edit(join(root, "other.txt"), sub)), { hints: [gateway, repoDoc], required: [], stale: [] });
     assert.deepEqual(select(edit(join(repo, "x.txt"), sub)).required, [repoDoc]);
   });
+});
+
+describe("hintText", () => {
+  test("a topic trigger gives the listing", () =>
+    assert.equal(hintText(matchWords(table, "topicword")[0]), `Docs: ${topic}/ (matched word "topicword").\n- a.md: A`));
+  test("another trigger gives the pointer line", () =>
+    assert.equal(hintText(matchWords(table, "reqword")[0]), `Doc: ${required} (matched word "reqword").`));
 });
 
 describe("a parent directory's docs", () => {

@@ -19,14 +19,9 @@ symlinkSync(docs, join(root, "docs-link"));
 // A ~ pattern needs the tree under the home directory; elsewhere the absolute
 // pattern exercises the same matcher.
 const projPattern = proj.startsWith(homedir()) ? `~${proj.slice(homedir().length)}/**` : `${proj}/**`;
-const alpha = join(docs, "alpha", "README.md");
+const alpha = join(docs, "alpha", "triggers.yaml");
 const usage = join(docs, "alpha", "usage.md");
-writeFileSync(alpha, `---
-triggers:
-  words: [alphatool, "c++", ".typ", ALPHA]
----
-- [usage](usage.md)
-`);
+writeFileSync(alpha, `words: [alphatool, "c++", ".typ", ALPHA]\n`);
 writeFileSync(usage, `---
 triggers:
   paths: ["${projPattern}", "*.alpha", "${root}/single/*.md"]
@@ -62,6 +57,12 @@ describe("loadTable", () => {
   test("require on the content file", () =>
     assert.ok(docsTable.some((t) => t.file === usage && t.kind === "paths" && t.pattern === "*.alpha" && t.require)));
   test("a file without frontmatter has no triggers", () => assert.ok(!docsTable.some((t) => t.file.startsWith(join(docs, "beta")))));
+  test("triggers.yaml gives topic triggers", () => {
+    const t = matchWords(docsTable, "alphatool")[0];
+    assert.equal(t.topic, true);
+    assert.equal(t.require || t.inject || t.scratch || t.skill !== undefined, false);
+  });
+  test("a markdown file gives no topic triggers", () => assert.equal(matchCommands(docsTable, "alphacmd")[0].topic, false));
 });
 
 describe("loadTable with two roots", async () => {
@@ -201,6 +202,41 @@ describe("frontmatter errors", () => {
     writeFileSync(file, "---\ntriggers:\n  words: [x]\nbody\n");
     await assert.rejects(loadTable([{ dir }], LIMIT), (err: Error) => err.message.includes(file));
   });
+});
+
+/** Writes `text` to `<dir>/t/triggers.yaml` under the test root, and returns `dir` and the file. */
+function topicFile(name: string, text: string): { dir: string; file: string } {
+  const dir = join(root, name);
+  mkdirSync(join(dir, "t"), { recursive: true });
+  const file = join(dir, "t", "triggers.yaml");
+  writeFileSync(file, text);
+  return { dir, file };
+}
+
+describe("triggers.yaml errors", () => {
+  const cases = [
+    "",
+    "words: []",
+    "[words]",
+    "words: [x]\nrequire: edit",
+    "words: [x]\ninject: true",
+    "words: [x]\nscratch: true",
+    "triggers:\n  words: [x]",
+    "words: [",
+  ];
+  cases.forEach((text, i) => {
+    test(`error names the file: ${JSON.stringify(text)}`, async () => {
+      const { dir, file } = topicFile(`bad-topic-${i}`, text);
+      await assert.rejects(loadTable([{ dir }], LIMIT), (err: Error) => err.message.includes(file));
+    });
+  });
+});
+
+describe("triggers.yaml relative paths entries", () => {
+  const { dir } = topicFile("topic-rel", 'paths: ["services/**", "*.x"]\n');
+  test("resolve against the base", async () =>
+    assert.deepEqual((await loadTable([{ dir, base: "/base" }], LIMIT)).map((t) => t.resolved), ["/base/services/**", "*.x"]));
+  test("are left out without a base", async () => assert.deepEqual((await loadTable([{ dir }], LIMIT)).map((t) => t.pattern), ["*.x"]));
 });
 
 describe("frontmatter of other readers", () => {

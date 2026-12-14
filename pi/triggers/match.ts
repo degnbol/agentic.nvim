@@ -1,10 +1,12 @@
-// The triggers that markdown files declare in YAML frontmatter, and matchers
-// over them. Frontmatter form: agents/docs/EDITING.md in the dotfiles repo.
+// The triggers that markdown files declare in YAML frontmatter and topic
+// directories in a `triggers.yaml`, and matchers over them. Form of both:
+// agents/docs/EDITING.md in the dotfiles repo.
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+import { walkDir } from "../lib/dir-walk.ts";
 import { splitFrontmatter } from "../lib/frontmatter.ts";
 import { canonical, expandHome } from "../lib/paths.ts";
 import { writeAtomic } from "../lib/write-atomic.ts";
@@ -28,6 +30,8 @@ export interface Root {
 export interface Trigger {
   /** Canonical path of the file. */
   file: string;
+  /** Whether the file is a topic file (`triggers.yaml`), whose topic is its directory. */
+  topic: boolean;
   /** For a `SKILL.md`, the skill name: its frontmatter `name`, else the name of its directory. */
   skill?: string;
   kind: Kind;
@@ -105,6 +109,88 @@ function triggerRegex(kind: Kind, resolved: string): RegExp {
 }
 
 const KEYS: readonly string[] = ["triggers", "require", "inject", "scratch"];
+/** The name of the file that holds the triggers of a topic: the directory that holds the file. */
+export const TOPIC_FILE = "triggers.yaml";
+
+/** A trigger entry of a file, without the keys that apply to the whole file. */
+type TriggerEntry = Pick<Trigger, "kind" | "pattern" | "resolved" | "exclude" | "regex">;
+
+/** Throws an error with the message `msg` that names `file`. */
+function fail(file: string, msg: string): never {
+  throw new Error(`${file}: ${msg}`);
+}
+
+/**
+ * Returns the YAML value of `text`; of duplicate keys the last wins, as in yq.
+ *
+ * @param file The file that `text` is from.
+ * @param text YAML.
+ *
+ * @throws {Error} Naming `file`, with the first line of the parse error, when `text` is not YAML.
+ */
+function parseYaml(file: string, text: string): unknown {
+  try {
+    return parse(text, { uniqueKeys: false });
+  } catch (err) {
+    return fail(file, (err as Error).message.split("\n")[0]);
+  }
+}
+
+/**
+ * Returns the entries of the trigger mapping `triggers`: kind to a non-empty
+ * list of strings.
+ *
+ * @param file The canonical path of the file that holds the mapping, for errors.
+ * @param triggers The mapping.
+ * @param base The canonical directory that relative `paths` entries resolve
+ *             against. Without it, they are left out.
+ *
+ * @throws {Error} Naming `file`, when `triggers` is not of the form.
+ */
+function parseTriggers(file: string, triggers: unknown, base: string | undefined): TriggerEntry[] {
+  if (typeof triggers !== "object" || triggers === null || Array.isArray(triggers) || !Object.keys(triggers).length)
+    fail(file, "triggers is not a mapping of trigger lists");
+  const out: TriggerEntry[] = [];
+  for (const [kind, value] of Object.entries(triggers as Record<string, unknown>)) {
+    if (!KINDS.includes(kind)) fail(file, `unknown trigger kind ${kind}`);
+    if (!Array.isArray(value) || !value.length || !value.every((v) => typeof v === "string"))
+      fail(file, `triggers.${kind} is not a non-empty list of strings`);
+    const entries = (value as string[]).map((pattern) => ({ pattern, exclude: pattern.startsWith("!") }));
+    if (kind !== "paths" && entries.some((e) => e.exclude)) fail(file, `triggers.${kind} has a ! entry`);
+    if (entries.every((e) => e.exclude)) fail(file, "triggers.paths has only ! entries");
+    for (const { pattern, exclude } of entries) {
+      let resolved = pattern;
+      if (kind === "paths") {
+        const glob = exclude ? pattern.slice(1) : pattern;
+        if (isRelative(glob) && base === undefined) continue;
+        resolved = canonicalGlob(isRelative(glob) ? join(base as string, glob) : glob);
+      }
+      out.push({ kind: kind as Kind, pattern, resolved, exclude, regex: triggerRegex(kind as Kind, resolved) });
+    }
+  }
+  return out;
+}
+
+/**
+ * Returns the triggers of the topic file `file`, a `triggers.yaml`: a trigger
+ * mapping (see {@link parseTriggers}) without other keys.
+ *
+ * @param file The canonical path of the file.
+ * @param base The canonical directory that relative `paths` entries resolve
+ *             against. Without it, they are left out.
+ *
+ * @throws {Error} Naming `file`, when it is not YAML or not of the form.
+ */
+function topicTriggers(file: string, base: string | undefined): Trigger[] {
+  return parseTriggers(file, parseYaml(file, readFileSync(file, "utf8")), base).map((entry) => ({
+    file,
+    topic: true,
+    ...entry,
+    require: false,
+    scratch: false,
+    inject: false,
+  }));
+}
 
 /**
  * Returns the triggers of the markdown file `file`, or none without a
@@ -121,94 +207,43 @@ const KEYS: readonly string[] = ["triggers", "require", "inject", "scratch"];
  *                 `fileLimit` in a file with `inject: true`.
  */
 function fileTriggers(file: string, fileLimit: number, base: string | undefined): Trigger[] {
-  const fail = (msg: string): never => {
-    throw new Error(`${file}: ${msg}`);
-  };
   let split: ReturnType<typeof splitFrontmatter>;
   try {
     split = splitFrontmatter(readFileSync(file, "utf8"));
   } catch (err) {
-    return fail((err as Error).message);
+    return fail(file, (err as Error).message);
   }
   const { frontmatter: text, body } = split;
   if (text === undefined) return [];
-  let data: unknown;
-  try {
-    // The last of duplicate keys wins, as in yq.
-    data = parse(text, { uniqueKeys: false });
-  } catch (err) {
-    fail((err as Error).message.split("\n")[0]);
-  }
+  const data = parseYaml(file, text);
   if (typeof data !== "object" || data === null || Array.isArray(data)) return [];
   const fm = data as Record<string, unknown>;
   if (!KEYS.some((k) => k in fm)) return [];
-  if (fm.require !== undefined && fm.require !== "edit") fail("require is not edit");
-  if (fm.inject !== undefined && typeof fm.inject !== "boolean") fail("inject is not true or false");
-  if (fm.scratch !== undefined && typeof fm.scratch !== "boolean") fail("scratch is not true or false");
+  if (fm.require !== undefined && fm.require !== "edit") fail(file, "require is not edit");
+  if (fm.inject !== undefined && typeof fm.inject !== "boolean") fail(file, "inject is not true or false");
+  if (fm.scratch !== undefined && typeof fm.scratch !== "boolean") fail(file, "scratch is not true or false");
   const inject = fm.inject === true;
-  if (inject && body.length > fileLimit) fail(`body is ${body.length} chars, more than injection.fileLimit (${fileLimit})`);
-  const triggers = fm.triggers;
-  if (typeof triggers !== "object" || triggers === null || Array.isArray(triggers) || !Object.keys(triggers).length)
-    fail("triggers is not a mapping of trigger lists");
+  if (inject && body.length > fileLimit) fail(file, `body is ${body.length} chars, more than injection.fileLimit (${fileLimit})`);
   const skill = basename(file) === "SKILL.md" ? (typeof fm.name === "string" ? fm.name : basename(dirname(file))) : undefined;
-  const out: Trigger[] = [];
-  for (const [kind, value] of Object.entries(triggers as Record<string, unknown>)) {
-    if (!KINDS.includes(kind)) fail(`unknown trigger kind ${kind}`);
-    if (!Array.isArray(value) || !value.length || !value.every((v) => typeof v === "string"))
-      fail(`triggers.${kind} is not a non-empty list of strings`);
-    const entries = (value as string[]).map((pattern) => ({ pattern, exclude: pattern.startsWith("!") }));
-    if (kind !== "paths" && entries.some((e) => e.exclude)) fail(`triggers.${kind} has a ! entry`);
-    if (entries.every((e) => e.exclude)) fail("triggers.paths has only ! entries");
-    for (const { pattern, exclude } of entries) {
-      let resolved = pattern;
-      if (kind === "paths") {
-        const glob = exclude ? pattern.slice(1) : pattern;
-        if (isRelative(glob) && base === undefined) continue;
-        resolved = canonicalGlob(isRelative(glob) ? join(base as string, glob) : glob);
-      }
-      out.push({
-        file,
-        ...(skill === undefined ? {} : { skill }),
-        kind: kind as Kind,
-        pattern,
-        resolved,
-        exclude,
-        require: fm.require === "edit",
-        scratch: fm.scratch === true,
-        inject,
-        regex: triggerRegex(kind as Kind, resolved),
-      });
-    }
-  }
-  return out;
+  return parseTriggers(file, fm.triggers, base).map((entry) => ({
+    file,
+    topic: false,
+    ...(skill === undefined ? {} : { skill }),
+    ...entry,
+    require: fm.require === "edit",
+    scratch: fm.scratch === true,
+    inject,
+  }));
 }
 
-/**
- * Lists the directories and `.md` files under `dir`, through symlinks,
- * skipping hidden names and editing sidecars (`EDITING.md`, `*.editing.md`).
- * A directory reached twice is listed once.
- *
- * @returns `dirs`, `dir` first, and `files`, sorted: each path joined from
- *          `dir` and the names under it, not canonical.
- */
-function walk(dir: string): { dirs: string[]; files: string[] } {
-  const isTriggerName = (name: string) => name.endsWith(".md") && name !== "EDITING.md" && !name.endsWith(".editing.md");
-  const dirs = [dir];
-  const visited = new Set([realpathSync(dir)]);
-  const files: string[] = [];
-  for (let i = 0; i < dirs.length; i++) {
-    for (const entry of readdirSync(dirs[i], { withFileTypes: true })) {
-      if (entry.name.startsWith(".")) continue;
-      const path = join(dirs[i], entry.name);
-      const stat = entry.isSymbolicLink() ? statSync(path, { throwIfNoEntry: false }) : entry;
-      if (stat?.isDirectory()) {
-        const real = realpathSync(path);
-        if (!visited.has(real)) dirs.push(path);
-        visited.add(real);
-      } else if (stat?.isFile() && isTriggerName(entry.name)) files.push(path);
-    }
-  }
-  return { dirs, files: files.sort() };
+/** Whether a file of the name is an editing sidecar (`EDITING.md`, `*.editing.md`): notes for the editors of its directory, never a trigger file. */
+export function isEditingSidecar(name: string): boolean {
+  return name === "EDITING.md" || name.endsWith(".editing.md");
+}
+
+/** Whether a file of the name can hold triggers: a topic file, or a `.md` file other than an editing sidecar. */
+function isTriggerFileName(name: string): boolean {
+  return name === TOPIC_FILE || (name.endsWith(".md") && !isEditingSidecar(name));
 }
 
 /** A trigger table with the stamp of the files it was built from. */
@@ -230,7 +265,7 @@ function readCache(file: string): Cached | undefined {
 }
 
 /**
- * Returns the triggers of the markdown files under the root, or none when its
+ * Returns the triggers of the trigger files under the root, or none when its
  * directory does not exist. Cached in memory, and in `cache` when given,
  * per directory, base and `fileLimit`, until a file or a directory under the
  * root, or the code of this module (its file, or the bundle that holds it),
@@ -243,7 +278,7 @@ function readCache(file: string): Cached | undefined {
  */
 async function rootTable(root: Root, fileLimit: number, cache: DiskCache | undefined): Promise<Trigger[]> {
   if (!existsSync(root.dir)) return [];
-  const { dirs, files } = walk(root.dir);
+  const { dirs, files } = walkDir(root.dir, isTriggerFileName);
   const stamp = createHash("sha1")
     .update([...dirs, ...files].map((p) => `${p}\0${statSync(p).mtimeMs}`).join("\n"))
     .digest("hex");
@@ -254,7 +289,9 @@ async function rootTable(root: Root, fileLimit: number, cache: DiskCache | undef
     memory.set(key, hit);
     return hit.table;
   }
-  const table = [...new Set(files.map(canonical))].flatMap((file) => fileTriggers(file, fileLimit, root.base));
+  const table = [...new Set(files.map(canonical))].flatMap((file) =>
+    basename(file) === TOPIC_FILE ? topicTriggers(file, root.base) : fileTriggers(file, fileLimit, root.base),
+  );
   memory.set(key, { stamp, table });
   if (cacheFile) {
     const stored = table.map((t) => ({ ...t, regex: { source: t.regex.source, flags: t.regex.flags } }));
@@ -268,10 +305,10 @@ async function rootTable(root: Root, fileLimit: number, cache: DiskCache | undef
 }
 
 /**
- * Returns the triggers of every markdown file under the directories of
- * `roots`, in root order. Roots with the same canonical directory count once,
- * with the base of the first. Editing sidecars, hidden names and missing
- * directories are skipped.
+ * Returns the triggers of every markdown file and topic file (`triggers.yaml`)
+ * under the directories of `roots`, in root order. Roots with the same
+ * canonical directory count once, with the base of the first. Editing
+ * sidecars, hidden names and missing directories are skipped.
  *
  * @param roots The directories, and the bases of their relative `paths` entries.
  * @param fileLimit The size limit of the body of an `inject` file, in characters.
@@ -279,8 +316,9 @@ async function rootTable(root: Root, fileLimit: number, cache: DiskCache | undef
  *              directory, and what to call on an error of a write, which does
  *              not stop the load.
  *
- * @throws {Error} Naming the file, on a frontmatter not of the form, or a
- *                 body longer than `fileLimit` in a file with `inject: true`.
+ * @throws {Error} Naming the file, on a frontmatter or topic file not of the
+ *                 form, or a body longer than `fileLimit` in a file with
+ *                 `inject: true`.
  */
 export async function loadTable(roots: Root[], fileLimit: number, cache?: DiskCache): Promise<Trigger[]> {
   const unique = new Map<string, Root>();

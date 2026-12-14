@@ -24,6 +24,10 @@ writeFileSync(inj, "---\ntriggers:\n  words: [injword]\n  paths: ['*.inj']\ninje
 writeFileSync(join(docs, "t", "part.md"), "Part text\n");
 writeFileSync(req, "---\ntriggers:\n  paths: ['*.req', '*.both']\nrequire: edit\ninject: true\n---\nRequired guidance\n");
 writeFileSync(ptr, "---\ntriggers:\n  paths: ['*.both']\nrequire: edit\n---\nPointer doc\n");
+const topic = join(docs, "topic");
+mkdirSync(topic);
+writeFileSync(join(topic, "triggers.yaml"), "words: [topicword]\n");
+writeFileSync(join(topic, "a.md"), "# A\n");
 
 /** A `tool_call` block. */
 type Block = { block: boolean; reason: string };
@@ -83,6 +87,16 @@ describe("inject with require", () => {
     const stub = load();
     await stub.emit("tool_call", { toolName: "read", toolCallId: "r", input: { path: "y.req" } });
     assert.match(stub.sent[0].content, /^Doc: .*req\.md \(matched path "\*\.req"\)\.$/);
+  });
+});
+
+describe("topic", () => {
+  test("the hint lists the topic, also after a read of a topic file", async () => {
+    const stub = load();
+    stub.readCall("r", join(topic, "a.md"));
+    await stub.emit("input", { text: "use topicword", source: "interactive", streamingBehavior: "steer" });
+    assert.equal(stub.sent.length, 1);
+    assert.equal(stub.sent[0].content, `Docs: ${topic}/ (matched word "topicword").\n- a.md: A`);
   });
 });
 

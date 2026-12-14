@@ -2,8 +2,9 @@
 // session to each file whose triggers match the cwd, the typed prompt, a
 // tool's path or the commands of a bash call, and blocks an edit or write of
 // a path that a `require: edit` file matches until the agent has read that
-// file. Trigger files are the markdown files under the doc directories
-// (docRoots) and the directories of the skills that pi loaded. A file with
+// file. Trigger files are the markdown files and topic files under the doc
+// directories (docRoots) and the directories of the skills that pi loaded. A
+// topic's hint lists its directory. A file with
 // `inject: true` sends its text and inclusions instead of the pointer: in the
 // block of the first edit with `require: edit`, else in its hints.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -15,16 +16,16 @@ import { guidanceText } from "../../lib/guidance-text.ts";
 import { canonical, toolPath } from "../../lib/paths.ts";
 import { expandOptions } from "../../lib/settings.ts";
 import { registerGate } from "../../permissions/gate.ts";
-import { defaultExpandOptions, docRoots, matchEvent, skillBase, pointerLine, selectTriggers, type TriggerEvent } from "../../triggers/core.ts";
+import { defaultExpandOptions, docRoots, hintText, matchEvent, skillBase, selectTriggers, type TriggerEvent } from "../../triggers/core.ts";
 import { loadTable, type Trigger } from "../../triggers/match.ts";
 
 const CUSTOM_TYPE = "trigger";
 const CLAIM_TYPE = "trigger-claim";
 const PATH_TOOLS = new Set(["read", "edit", "write", "grep", "find", "ls"]);
 
-/** Returns the line that names the file of `t`: for a skill, its command and path; else the pointer line. */
-function headerLine(t: Trigger): string {
-  if (t.skill === undefined) return pointerLine(t);
+/** Returns the text that names the file of `t`: for a skill, its command and path; else its hint. */
+function triggerText(t: Trigger): string {
+  if (t.skill === undefined) return hintText(t);
   return `Skill /skill:${t.skill}: ${t.file} (matched ${t.kind.slice(0, -1)} "${t.pattern}").`;
 }
 
@@ -102,7 +103,7 @@ export default function (pi: ExtensionAPI) {
   async function hintMessage(triggers: Trigger[]) {
     for (const t of triggers) sent.add(t.file);
     const texts = await Promise.all(
-      triggers.map(async (t) => (t.inject && !t.require ? `${headerLine(t)}\n${await guidanceText(t.file, currentOptions())}` : headerLine(t))),
+      triggers.map(async (t) => (t.inject && !t.require ? `${triggerText(t)}\n${await guidanceText(t.file, currentOptions())}` : triggerText(t))),
     );
     return {
       customType: CUSTOM_TYPE,
@@ -156,7 +157,7 @@ export default function (pi: ExtensionAPI) {
       pi,
       ctx,
       event.toolCallId,
-      selected.required.map((t) => ({ file: t.file, header: headerLine(t), inject: t.inject })),
+      selected.required.map((t) => ({ file: t.file, header: triggerText(t), inject: t.inject })),
       { ...currentOptions(), claimType: CLAIM_TYPE },
     );
     if (selected.hints.length) pi.sendMessage(await hintMessage(selected.hints), { deliverAs: "steer" });

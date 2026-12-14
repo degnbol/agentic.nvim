@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import type { ExpandOptions } from "../lib/expand.ts";
 import { canonical, gitRoot, isUnder, isUnderTmp } from "../lib/paths.ts";
 import { DEFAULT_LIMITS } from "../lib/settings.ts";
+import { topicHint } from "./listing.ts";
 import { matchCommands, matchCwd, matchPath, matchWords, type Root, type Trigger } from "./match.ts";
 
 /**
@@ -144,4 +145,9 @@ export function selectTriggers(
 /** Returns the line that points to the file of `t`, with the entry as written. */
 export function pointerLine(t: Trigger): string {
   return `Doc: ${t.file} (matched ${t.kind.slice(0, -1)} "${t.pattern}").`;
+}
+
+/** Returns the hint of the doc trigger `t`: for a topic, the listing of its directory, else its pointer line. */
+export function hintText(t: Trigger): string {
+  return t.topic ? topicHint(t) : pointerLine(t);
 }
