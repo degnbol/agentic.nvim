@@ -1,8 +1,9 @@
 // The pi adapter of triggers (pi/triggers/core.ts): points the agent once per
 // session to each file whose triggers match the cwd, the typed prompt, a
-// tool's path or the commands of a bash call, and blocks an edit or write of
-// a path that a `require: edit` file matches until the agent has read that
-// file. Trigger files are the markdown files and topic files under the doc
+// tool's path, the new text of an edit or write (`edits[].newText`,
+// `content`) or the commands of a bash call, and blocks an edit or write
+// that a `require: edit` file matches by path or new text until the agent
+// has read that file. Trigger files are the markdown files and topic files under the doc
 // directories (docRoots) and the directories of the skills that pi loaded. A
 // topic's hint lists its directory. A file with
 // `inject: true` sends its text and inclusions instead of the pointer: in the
@@ -17,7 +18,7 @@ import { canonical, toolPath } from "../../lib/paths.ts";
 import { expandOptions } from "../../lib/settings.ts";
 import { registerGate } from "../../permissions/gate.ts";
 import { defaultExpandOptions, docRoots, hintText, matchEvent, skillBase, selectTriggers, type TriggerEvent } from "../../triggers/core.ts";
-import { loadTable, type Trigger } from "../../triggers/match.ts";
+import { loadTable, matchedText, type Trigger } from "../../triggers/match.ts";
 
 const CUSTOM_TYPE = "trigger";
 const CLAIM_TYPE = "trigger-claim";
@@ -26,7 +27,21 @@ const PATH_TOOLS = new Set(["read", "edit", "write", "grep", "find", "ls"]);
 /** Returns the text that names the file of `t`: for a skill, its command and path; else its hint. */
 function triggerText(t: Trigger): string {
   if (t.skill === undefined) return hintText(t);
-  return `Skill /skill:${t.skill}: ${t.file} (matched ${t.kind.slice(0, -1)} "${t.pattern}").`;
+  return `Skill /skill:${t.skill}: ${t.file} (${matchedText(t)}).`;
+}
+
+/**
+ * Returns the new text of a write or edit call: the content of a write, the
+ * replacement strings of an edit joined by newlines, or undefined for
+ * another tool or input.
+ *
+ * @param toolName The tool.
+ * @param input The tool input.
+ */
+function newText(toolName: string, input: { content?: unknown; edits?: unknown }): string | undefined {
+  if (toolName === "write") return typeof input.content === "string" ? input.content : undefined;
+  if (toolName !== "edit" || !Array.isArray(input.edits)) return undefined;
+  return input.edits.flatMap((e) => (typeof e?.newText === "string" ? [e.newText] : [])).join("\n");
 }
 
 /** Returns the files that the trigger messages in the active context of the session point to. */
@@ -140,14 +155,14 @@ export default function (pi: ExtensionAPI) {
   });
 
   registerGate(pi, async (event, ctx) => {
-    const input = event.input as { path?: unknown; command?: unknown };
+    const input = event.input as { path?: unknown; command?: unknown; content?: unknown; edits?: unknown };
     const cwd = canonical(ctx.cwd);
     let triggerEvent: TriggerEvent;
     if (event.toolName === "bash" && typeof input.command === "string") {
       triggerEvent = { type: "tool", cwd, command: input.command, edit: false };
     } else if (PATH_TOOLS.has(event.toolName)) {
       const path = canonical(toolPath(typeof input.path === "string" ? input.path : "", ctx.cwd));
-      triggerEvent = { type: "tool", cwd, path, edit: event.toolName === "edit" || event.toolName === "write" };
+      triggerEvent = { type: "tool", cwd, path, text: newText(event.toolName, input), edit: event.toolName === "edit" || event.toolName === "write" };
     } else {
       return;
     }

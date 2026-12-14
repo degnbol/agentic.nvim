@@ -10,19 +10,21 @@ import type { ExpandOptions } from "../lib/expand.ts";
 import { canonical, gitRoot, isUnder, isUnderTmp } from "../lib/paths.ts";
 import { DEFAULT_LIMITS } from "../lib/settings.ts";
 import { topicHint } from "./listing.ts";
-import { matchCommands, matchCwd, matchPath, matchWords, type Root, type Trigger } from "./match.ts";
+import { matchCommands, matchCwd, matchedText, matchPath, matchText, type Root, type Trigger } from "./match.ts";
 
 /**
  * An event that triggers can match. `cwd` and `path` are canonical absolute
  * paths. A `tool` event has a `path` (a file tool's target), or a `command`
- * (a shell call), or neither; `edit` tells whether it changes `path`.
+ * (a shell call), or neither; `edit` tells whether it changes `path`, and
+ * `text` is the new text of an edit: a write's content, or an edit's
+ * replacement strings.
  */
 export type TriggerEvent =
   | { type: "start"; cwd: string }
   | { type: "prompt"; cwd: string; text: string }
-  | { type: "tool"; cwd: string; path?: string; command?: string; edit: boolean };
+  | { type: "tool"; cwd: string; path?: string; command?: string; text?: string; edit: boolean };
 
-/** The triggers of an event: of its cwd, and of its target (prompt text, path or command). */
+/** The triggers of an event: of its cwd, and of its target (prompt text, path, new text or command). */
 export interface Matched {
   cwd: Trigger[];
   target: Trigger[];
@@ -94,17 +96,22 @@ export function defaultExpandOptions(): ExpandOptions {
  * @param event The event.
  *
  * @returns `cwd`: the `paths` triggers of the cwd (see {@link matchCwd}). `target`:
- *          the `words` triggers of a prompt, the `commands` triggers of a
+ *          the `prompt` triggers of a prompt, the `commands` triggers of a
  *          command, or the `paths` triggers of a path, without those of the
- *          file at the path itself unless the event edits it.
+ *          file at the path itself unless the event edits it. For an edit,
+ *          then the `content` triggers of its text, of the files that no
+ *          `paths` trigger matched.
  */
 export function matchEvent(table: Trigger[], event: TriggerEvent): Matched {
   const cwd = matchCwd(table, event.cwd);
-  if (event.type === "prompt") return { cwd, target: matchWords(table, event.text) };
+  if (event.type === "prompt") return { cwd, target: matchText(table, "prompt", event.text) };
   if (event.type !== "tool") return { cwd, target: [] };
   if (event.command !== undefined) return { cwd, target: matchCommands(table, event.command) };
   const { path } = event;
-  return { cwd, target: path === undefined ? [] : matchPath(table, path).filter((t) => event.edit || t.file !== path) };
+  const byPath = path === undefined ? [] : matchPath(table, path).filter((t) => event.edit || t.file !== path);
+  if (!event.edit || event.text === undefined) return { cwd, target: byPath };
+  const pathFiles = new Set(byPath.map((t) => t.file));
+  return { cwd, target: [...byPath, ...matchText(table, "content", event.text).filter((t) => !pathFiles.has(t.file))] };
 }
 
 /**
@@ -144,7 +151,7 @@ export function selectTriggers(
 
 /** Returns the line that points to the file of `t`, with the entry as written. */
 export function pointerLine(t: Trigger): string {
-  return `Doc: ${t.file} (matched ${t.kind.slice(0, -1)} "${t.pattern}").`;
+  return `Doc: ${t.file} (${matchedText(t)}).`;
 }
 
 /** Returns the hint of the doc trigger `t`: for a topic, the listing of its directory, else its pointer line. */

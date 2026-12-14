@@ -16,7 +16,7 @@ import { join, resolve } from "node:path";
 import type { ExpandOptions } from "../lib/expand.ts";
 import { canonical, expandHome, gitRoot, xdgCacheHome } from "../lib/paths.ts";
 import { ancestorRoots, defaultExpandOptions, docRoots, hintText, matchEvent, pointerLine, selectTriggers, type TriggerEvent } from "./core.ts";
-import { loadTable, type Trigger } from "./match.ts";
+import { loadTable, matchedText, type Trigger } from "./match.ts";
 
 /** The input of {@link run}. */
 export interface Input {
@@ -50,8 +50,8 @@ function options(): ExpandOptions {
 }
 
 /**
- * Returns the text that the agent gets for `t`. For a skill: a reminder to
- * load it, or for `stale` to load it again. For a doc file: its pointer line,
+ * Returns the text that the agent gets for `t`. For a skill: its name, a
+ * request to load it when required, or for `stale` to load it again. For a doc file: its pointer line,
  * followed by its guidance text when it has `inject` and is required or has
  * no `require`. Else for a required file, its pointer line and a request to
  * read it before the edit. For another file, its hint.
@@ -61,12 +61,12 @@ function options(): ExpandOptions {
  * @param opts The expansion options of the guidance text.
  */
 async function text(t: Trigger, kind: Output["kind"], opts: ExpandOptions): Promise<string> {
-  const match = `matched ${t.kind.slice(0, -1)} "${t.pattern}"`;
+  const match = matchedText(t);
   if (t.skill !== undefined) {
     if (kind === "stale")
       return `/${t.skill} was loaded before the last compaction — only the head of SKILL.md (up to 5k tokens) is preserved. Re-invoke the Skill tool if you need the full content.`;
     if (kind === "required") return `Load /${t.skill} skill first (${match}).`;
-    return t.kind === "paths" ? `Skill /${t.skill} (${match}): load it before editing files like this.` : `Skill /${t.skill} (${match}).`;
+    return `Skill /${t.skill} (${match}).`;
   }
   if (t.inject && (kind === "required" || !t.require)) {
     // Imported here: its dependencies load only for an injected text.

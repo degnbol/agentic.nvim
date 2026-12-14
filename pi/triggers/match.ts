@@ -11,7 +11,9 @@ import { splitFrontmatter } from "../lib/frontmatter.ts";
 import { canonical, expandHome } from "../lib/paths.ts";
 import { writeAtomic } from "../lib/write-atomic.ts";
 
-export type Kind = "words" | "paths" | "commands";
+export type Kind = "prompt" | "content" | "paths" | "commands";
+/** The kinds whose entries match text (see {@link Trigger.regex}). */
+export type TextKind = "prompt" | "content";
 
 /** A disk cache of trigger tables. */
 export interface DiskCache {
@@ -45,21 +47,24 @@ export interface Trigger {
   resolved: string;
   /** Whether the entry is a `paths` exclusion (starts with `!`): its file matches no path that it matches. */
   exclude: boolean;
-  /** Whether an edit of a matching path needs the file read first. */
+  /** Whether an edit of a matching path, or whose new text matches, needs the file read first. */
   require: boolean;
   /** Whether `require` holds for paths under /tmp too. */
   scratch: boolean;
   /** Whether the file text, not a pointer to the file, goes to the agent. */
   inject: boolean;
   /**
-   * For `words`, matches the entry between non-word characters,
-   * case-insensitive unless it has an uppercase letter. For `paths`, matches
-   * a whole path (`resolved`). For `commands`, matches the command name.
+   * For `prompt` and `content`, matches the entry between non-word
+   * characters, case-insensitive unless it has an uppercase letter. For
+   * `paths`, matches a whole path (`resolved`). For `commands`, matches the
+   * command name.
    */
   regex: RegExp;
 }
 
-const KINDS: readonly string[] = ["words", "paths", "commands"];
+const KINDS: readonly string[] = ["prompt", "content", "paths", "commands"];
+/** The name of each kind in a pointer line. */
+const LABELS: Record<Kind, string> = { prompt: "prompt", content: "content", paths: "path", commands: "command" };
 const NON_WORD = "[^A-Za-z0-9_]";
 
 /**
@@ -103,7 +108,7 @@ function isRelative(glob: string): boolean {
 /** Returns the regular expression of the trigger entry `resolved` of `kind` (see {@link Trigger.regex}). */
 function triggerRegex(kind: Kind, resolved: string): RegExp {
   if (kind === "paths") return globRegex(resolved);
-  if (kind === "words")
+  if (kind === "prompt" || kind === "content")
     return new RegExp(`(^|${NON_WORD})${RegExp.escape(resolved)}(${NON_WORD}|$)`, /\p{Lu}/u.test(resolved) ? "u" : "iu");
   return new RegExp(RegExp.escape(resolved));
 }
@@ -344,9 +349,21 @@ function firstPerFile(table: Trigger[], kind: Kind, test: (t: Trigger) => boolea
   });
 }
 
-/** Returns the `words` triggers in `text`, one per file. */
-export function matchWords(table: Trigger[], text: string): Trigger[] {
-  return firstPerFile(table, "words", (t) => t.regex.test(text));
+/**
+ * Returns the triggers of `kind` in `text`, one per file.
+ *
+ * @param table The triggers.
+ * @param kind `prompt` for the text that the user typed, `content` for the
+ *             text that an edit or write adds.
+ * @param text The text.
+ */
+export function matchText(table: Trigger[], kind: TextKind, text: string): Trigger[] {
+  return firstPerFile(table, kind, (t) => t.regex.test(text));
+}
+
+/** Returns `matched <kind> "<entry>"` for `t`: its kind in the singular and its entry as written. */
+export function matchedText(t: Trigger): string {
+  return `matched ${LABELS[t.kind]} "${t.pattern}"`;
 }
 
 /**

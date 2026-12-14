@@ -9,7 +9,7 @@ import type { Trigger } from "./match.ts";
 const root = realpathSync(mkdtempSync(join(tmpdir(), "triggers-listing-")));
 const topic = join(root, "docs", "topic");
 const files: Record<string, string> = {
-  "triggers.yaml": "words: [topicword]\n",
+  "triggers.yaml": "prompt: [topicword]\n",
   "fm.md": "---\nname: x\n---\n\n# FM title\nbody\n",
   "notitle.md": "text\n# Late\n",
   "unclosed.md": "---\nname: x\n# T\n",
@@ -23,7 +23,7 @@ const files: Record<string, string> = {
   "x.editing.md": "# Sidecar\n",
   ".hidden.md": "# Hidden\n",
   ".git/y.md": "# In hidden dir\n",
-  "sub/triggers.yaml": "words: [subword]\n",
+  "sub/triggers.yaml": "prompt: [subword]\n",
   "sub/y.md": "# Y\n",
 };
 for (const [name, text] of Object.entries(files)) {
@@ -33,19 +33,19 @@ for (const [name, text] of Object.entries(files)) {
 writeFileSync(join(root, "outside.md"), "# Linked\n");
 symlinkSync(join(root, "outside.md"), join(topic, "link.md"));
 mkdirSync(join(root, "docs", "bare"));
-writeFileSync(join(root, "docs", "bare", "triggers.yaml"), "words: [bareword]\n");
+writeFileSync(join(root, "docs", "bare", "triggers.yaml"), "prompt: [bareword]\n");
 
 after(() => rmSync(root, { recursive: true }));
 
-/** Returns a `words` topic trigger of `<dir>/triggers.yaml` with the entry `word`. */
+/** Returns a `prompt` topic trigger of `<dir>/triggers.yaml` with the entry `word`. */
 const trigger = (dir: string, word: string) =>
-  ({ file: join(dir, "triggers.yaml"), topic: true, kind: "words", pattern: word, resolved: word, exclude: false, require: false, scratch: false, inject: false, regex: /x/ }) satisfies Trigger;
+  ({ file: join(dir, "triggers.yaml"), topic: true, kind: "prompt", pattern: word, resolved: word, exclude: false, require: false, scratch: false, inject: false, regex: /x/ }) satisfies Trigger;
 
 test("a topic hint lists the topic files in C order, with the title of each markdown file", () => {
   assert.equal(
     topicHint(trigger(topic, "topicword")),
     [
-      `Docs: ${topic}/ (matched word "topicword").`,
+      `Docs: ${topic}/ (matched prompt "topicword").`,
       "- Upper.md: Upper",
       "- a-b.md: Dash",
       "- a.md: A title",
@@ -62,4 +62,4 @@ test("a topic hint lists the topic files in C order, with the title of each mark
 });
 
 test("a topic with only triggers.yaml gives the Docs: line", () =>
-  assert.equal(topicHint(trigger(join(root, "docs", "bare"), "bareword")), `Docs: ${join(root, "docs", "bare")}/ (matched word "bareword").`));
+  assert.equal(topicHint(trigger(join(root, "docs", "bare"), "bareword")), `Docs: ${join(root, "docs", "bare")}/ (matched prompt "bareword").`));

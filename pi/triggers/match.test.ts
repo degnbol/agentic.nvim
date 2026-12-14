@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSyn
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { loadTable, matchCommands, matchCwd, matchPath, matchWords, type Trigger } from "./match.ts";
+import { loadTable, matchCommands, matchCwd, matchPath, matchText, type Trigger } from "./match.ts";
 
 const LIMIT = 5000;
 const root = realpathSync(mkdtempSync(join(tmpdir(), "triggers-match-")));
@@ -21,7 +21,7 @@ symlinkSync(docs, join(root, "docs-link"));
 const projPattern = proj.startsWith(homedir()) ? `~${proj.slice(homedir().length)}/**` : `${proj}/**`;
 const alpha = join(docs, "alpha", "triggers.yaml");
 const usage = join(docs, "alpha", "usage.md");
-writeFileSync(alpha, `words: [alphatool, "c++", ".typ", ALPHA]\n`);
+writeFileSync(alpha, `prompt: [alphatool, "c++", ".typ", ALPHA]\n`);
 writeFileSync(usage, `---
 triggers:
   paths: ["${projPattern}", "*.alpha", "${root}/single/*.md"]
@@ -38,7 +38,7 @@ const skills = join(root, "skills");
 const skill = join(skills, "s", "SKILL.md");
 const guide = join(skills, "s", "references", "guide.md");
 mkdirSync(join(skills, "s", "references"), { recursive: true });
-writeFileSync(skill, "---\nname: sname\ntriggers:\n  words: [skillword]\n---\nSkill.\n");
+writeFileSync(skill, "---\nname: sname\ntriggers:\n  prompt: [skillword]\n---\nSkill.\n");
 writeFileSync(join(skills, "s", "references", "other.md"), "---\nname: other\n---\nNo trigger keys.\n");
 writeFileSync(guide, `---
 triggers:
@@ -58,7 +58,7 @@ describe("loadTable", () => {
     assert.ok(docsTable.some((t) => t.file === usage && t.kind === "paths" && t.pattern === "*.alpha" && t.require)));
   test("a file without frontmatter has no triggers", () => assert.ok(!docsTable.some((t) => t.file.startsWith(join(docs, "beta")))));
   test("triggers.yaml gives topic triggers", () => {
-    const t = matchWords(docsTable, "alphatool")[0];
+    const t = matchText(docsTable, "prompt", "alphatool")[0];
     assert.equal(t.topic, true);
     assert.equal(t.require || t.inject || t.scratch || t.skill !== undefined, false);
   });
@@ -69,10 +69,10 @@ describe("loadTable with two roots", async () => {
   const table = await loadTable([{ dir: docs }, { dir: skills }], LIMIT);
   test("the triggers of both roots", () => assert.equal(table.length, 13));
   test("SKILL.md is read, with its skill name", () => {
-    assert.deepEqual(files(matchWords(table, "skillword")), [skill]);
-    assert.equal(matchWords(table, "skillword")[0].skill, "sname");
+    assert.deepEqual(files(matchText(table, "prompt", "skillword")), [skill]);
+    assert.equal(matchText(table, "prompt", "skillword")[0].skill, "sname");
   });
-  test("other files have no skill name", () => assert.equal(matchWords(table, "alphatool")[0].skill, undefined));
+  test("other files have no skill name", () => assert.equal(matchText(table, "prompt", "alphatool")[0].skill, undefined));
   test("exclude entries are marked", () =>
     assert.deepEqual(table.filter((t) => t.exclude).map((t) => t.pattern), ["!*.skip.gg", `!${root}/gam/no/**`]));
   test("a root given twice counts once", async () =>
@@ -82,7 +82,7 @@ describe("loadTable with two roots", async () => {
 describe("loadTable with editing sidecars", async () => {
   const sidecars = join(root, "sidecars");
   mkdirSync(sidecars);
-  for (const name of ["EDITING.md", "x.editing.md"]) writeFileSync(join(sidecars, name), "---\ntriggers:\n  words: [sidecarword]\n---\nLocal.\n");
+  for (const name of ["EDITING.md", "x.editing.md"]) writeFileSync(join(sidecars, name), "---\ntriggers:\n  prompt: [sidecarword]\n---\nLocal.\n");
   test("an editing sidecar is not a trigger file", async () => assert.deepEqual(await loadTable([{ dir: sidecars }], LIMIT), []));
 });
 
@@ -108,8 +108,8 @@ describe("paths exclusions", async () => {
   test("cwd excluded", () => assert.deepEqual(files(matchCwd(table, join(root, "gam", "no"))), []));
 });
 
-describe("matchWords", () => {
-  const w = (text: string) => files(matchWords(docsTable, text));
+describe("matchText prompt", () => {
+  const w = (text: string) => files(matchText(docsTable, "prompt", text));
   test("plain", () => assert.deepEqual(w("use alphatool here"), [alpha]));
   test("case-insensitive entry", () => assert.deepEqual(w("AlphaTool"), [alpha]));
   test("inside a longer word", () => assert.deepEqual(w("alphatools"), []));
@@ -120,6 +120,17 @@ describe("matchWords", () => {
   test("uppercase entry is case-sensitive", () => assert.deepEqual(w("alpha"), []));
   test("uppercase entry matches its case", () => assert.deepEqual(w("ALPHA mode"), [alpha]));
   test("one trigger per file", () => assert.deepEqual(w("alphatool c++"), [alpha]));
+});
+
+describe("matchText content", async () => {
+  const { dir, file } = frontmatterFile("content", "triggers:\n  content: [pymol]\n  prompt: [promptonly]");
+  const table = await loadTable([{ dir }], LIMIT);
+  const c = (text: string) => files(matchText(table, "content", text));
+  test("an import", () => assert.deepEqual(c("import pymol\n"), [file]));
+  test("a from import with a submodule", () => assert.deepEqual(c("from pymol.cgo import BEGIN"), [file]));
+  test("inside a longer word", () => assert.deepEqual(c("import pymolx"), []));
+  test("a prompt entry does not match content", () => assert.deepEqual(c("promptonly"), []));
+  test("a content entry does not match a prompt", () => assert.deepEqual(files(matchText(table, "prompt", "import pymol")), []));
 });
 
 describe("matchPath", () => {
@@ -176,17 +187,18 @@ function frontmatterFile(name: string, frontmatter: string, body = "body\n"): { 
 
 describe("frontmatter errors", () => {
   const cases = [
-    "triggers:\n  words: []",
-    "triggers:\n  words: neovim",
+    "triggers:\n  prompt: []",
+    "triggers:\n  prompt: neovim",
     "triggers:\n  files: [x]",
-    'triggers:\n  words: ["!x"]',
+    'triggers:\n  prompt: ["!x"]',
+    'triggers:\n  content: ["!x"]',
     'triggers:\n  commands: ["!x"]',
     'triggers:\n  paths: ["!*.x"]',
     "require: edit",
-    'trigers:\n  words: [x]\ninject: maybe',
+    'trigers:\n  prompt: [x]\ninject: maybe',
     'require: always\ntriggers:\n  paths: ["*.x"]',
     'scratch: yes please\ntriggers:\n  paths: ["*.x"]',
-    "triggers:\n  words: [1]",
+    "triggers:\n  prompt: [1]",
     "triggers: [",
   ];
   cases.forEach((frontmatter, i) => {
@@ -199,8 +211,12 @@ describe("frontmatter errors", () => {
     const dir = join(root, "bad-open");
     mkdirSync(join(dir, "t"), { recursive: true });
     const file = join(dir, "t", "README.md");
-    writeFileSync(file, "---\ntriggers:\n  words: [x]\nbody\n");
+    writeFileSync(file, "---\ntriggers:\n  prompt: [x]\nbody\n");
     await assert.rejects(loadTable([{ dir }], LIMIT), (err: Error) => err.message.includes(file));
+  });
+  test("words is an unknown kind", async () => {
+    const { dir } = frontmatterFile("bad-words", "triggers:\n  words: [x]");
+    await assert.rejects(loadTable([{ dir }], LIMIT), /unknown trigger kind words/);
   });
 });
 
@@ -216,13 +232,13 @@ function topicFile(name: string, text: string): { dir: string; file: string } {
 describe("triggers.yaml errors", () => {
   const cases = [
     "",
-    "words: []",
+    "prompt: []",
     "[words]",
-    "words: [x]\nrequire: edit",
-    "words: [x]\ninject: true",
-    "words: [x]\nscratch: true",
-    "triggers:\n  words: [x]",
-    "words: [",
+    "prompt: [x]\nrequire: edit",
+    "prompt: [x]\ninject: true",
+    "prompt: [x]\nscratch: true",
+    "triggers:\n  prompt: [x]",
+    "prompt: [",
   ];
   cases.forEach((text, i) => {
     test(`error names the file: ${JSON.stringify(text)}`, async () => {
@@ -243,12 +259,12 @@ describe("frontmatter of other readers", () => {
   const count = async (name: string, frontmatter: string) => (await loadTable([{ dir: frontmatterFile(name, frontmatter).dir }], LIMIT)).length;
   test("no trigger keys", async () => assert.equal(await count("foreign-1", "name: x\ndescription: y"), 0));
   test("empty", async () => assert.equal(await count("foreign-2", ""), 0));
-  test("other keys beside the trigger keys", async () => assert.equal(await count("foreign-3", "name: x\ntriggers:\n  words: [w]"), 1));
+  test("other keys beside the trigger keys", async () => assert.equal(await count("foreign-3", "name: x\ntriggers:\n  prompt: [w]"), 1));
 });
 
 describe("inject and scratch", () => {
   const first = async (name: string, keys: string, body = "body", limit = LIMIT) =>
-    (await loadTable([{ dir: frontmatterFile(name, `triggers:\n  words: [x]\n${keys}`, body).dir }], limit))[0];
+    (await loadTable([{ dir: frontmatterFile(name, `triggers:\n  prompt: [x]\n${keys}`, body).dir }], limit))[0];
   test("absent", async () => {
     const t = await first("keys-1", "");
     assert.equal(t.inject, false);

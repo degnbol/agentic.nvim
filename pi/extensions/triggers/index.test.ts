@@ -20,13 +20,17 @@ after(() => rmSync(root, { recursive: true }));
 const inj = join(docs, "t", "inj.md");
 const req = join(docs, "t", "req.md");
 const ptr = join(docs, "t", "ptr.md");
-writeFileSync(inj, "---\ntriggers:\n  words: [injword]\n  paths: ['*.inj']\ninject: true\n---\nInject body\n@part.md\n");
+writeFileSync(inj, "---\ntriggers:\n  prompt: [injword]\n  paths: ['*.inj']\ninject: true\n---\nInject body\n@part.md\n");
 writeFileSync(join(docs, "t", "part.md"), "Part text\n");
 writeFileSync(req, "---\ntriggers:\n  paths: ['*.req', '*.both']\nrequire: edit\ninject: true\n---\nRequired guidance\n");
 writeFileSync(ptr, "---\ntriggers:\n  paths: ['*.both']\nrequire: edit\n---\nPointer doc\n");
+const lib = join(docs, "t", "lib.md");
+const guard = join(docs, "t", "guard.md");
+writeFileSync(lib, "---\ntriggers:\n  content: [libword]\n---\nLib doc\n");
+writeFileSync(guard, "---\ntriggers:\n  content: [guardword]\nrequire: edit\n---\nGuard doc\n");
 const topic = join(docs, "topic");
 mkdirSync(topic);
-writeFileSync(join(topic, "triggers.yaml"), "words: [topicword]\n");
+writeFileSync(join(topic, "triggers.yaml"), "prompt: [topicword]\n");
 writeFileSync(join(topic, "a.md"), "# A\n");
 
 /** A `tool_call` block. */
@@ -48,7 +52,7 @@ describe("inject without require", () => {
     const stub = load();
     await stub.emit("input", { text: "use injword", source: "interactive", streamingBehavior: "steer" });
     assert.equal(stub.sent.length, 1);
-    assert.match(stub.sent[0].content, /^Doc: .*inj\.md \(matched word "injword"\)\.\nInject body\n@part\.md\n\n==> .*@part\.md \(.*\) <==\nPart text$/);
+    assert.match(stub.sent[0].content, /^Doc: .*inj\.md \(matched prompt "injword"\)\.\nInject body\n@part\.md\n\n==> .*@part\.md \(.*\) <==\nPart text$/);
     assert.deepEqual(stub.sent[0].details, { files: [inj] });
   });
   test("body and inclusions within totalLimit", async () => {
@@ -96,7 +100,48 @@ describe("topic", () => {
     stub.readCall("r", join(topic, "a.md"));
     await stub.emit("input", { text: "use topicword", source: "interactive", streamingBehavior: "steer" });
     assert.equal(stub.sent.length, 1);
-    assert.equal(stub.sent[0].content, `Docs: ${topic}/ (matched word "topicword").\n- a.md: A`);
+    assert.equal(stub.sent[0].content, `Docs: ${topic}/ (matched prompt "topicword").\n- a.md: A`);
+  });
+});
+
+describe("content", () => {
+  const write = (id: string, content: string) => ({ toolName: "write", toolCallId: id, input: { path: "a.py", content } });
+  const editText = (id: string, oldText: string, newText: string) => ({
+    toolName: "edit",
+    toolCallId: id,
+    input: { path: "a.py", edits: [{ oldText: "x", newText: "y" }, { oldText, newText }] },
+  });
+  test("a write's content hints once", async () => {
+    const stub = load();
+    await stub.emit("tool_call", write("w1", "import libword\n"));
+    await stub.emit("tool_call", write("w2", "import libword\n"));
+    assert.equal(stub.sent.length, 1);
+    assert.equal(stub.sent[0].content, `Doc: ${lib} (matched content "libword").`);
+  });
+  test("an edit's new text hints", async () => {
+    const stub = load();
+    await stub.emit("tool_call", editText("e1", "a", "import libword"));
+    assert.deepEqual(stub.sent[0]?.details, { files: [lib] });
+  });
+  test("an edit's old text does not", async () => {
+    const stub = load();
+    await stub.emit("tool_call", editText("e1", "import libword", "a"));
+    assert.equal(stub.sent.length, 0);
+  });
+  test("require blocks a write whose content matches", async () => {
+    const stub = load();
+    stub.assistantMessage("w1");
+    const { reason } = (await gate(stub, write("w1", "guardword"))) as Block;
+    assert.equal(reason, `Doc: ${guard} (matched content "guardword"). Read it.\n\n${NEXT_STEP}`);
+  });
+  test("words is reported as an unknown kind", async () => {
+    const old = join(root, "old");
+    mkdirSync(join(old, ".agents", "docs"), { recursive: true });
+    writeFileSync(join(old, ".agents", "docs", "x.md"), "---\ntriggers:\n  words: [x]\n---\n");
+    const stub = stubPi(old, {});
+    triggers(stub.pi);
+    await stub.emit("input", { text: "x", source: "interactive", streamingBehavior: "steer" });
+    assert.match(stub.notes[0], /^Triggers are off: .*x\.md: unknown trigger kind words$/);
   });
 });
 
@@ -105,7 +150,7 @@ describe("skill directories", () => {
   for (const name of ["loaded", "unloaded"]) {
     mkdirSync(join(skills, name, "references"), { recursive: true });
     writeFileSync(join(skills, name, "SKILL.md"), `---\nname: ${name}\ndescription: d\ntriggers:\n  paths: ['*.${name}']\nrequire: edit\n---\n`);
-    writeFileSync(join(skills, name, "references", "r.md"), `---\ntriggers:\n  words: [${name}word]\n---\nRef\n`);
+    writeFileSync(join(skills, name, "references", "r.md"), `---\ntriggers:\n  prompt: [${name}word]\n---\nRef\n`);
   }
   const loaded = join(skills, "loaded", "SKILL.md");
   test("the references of a loaded skill only", async () => {
