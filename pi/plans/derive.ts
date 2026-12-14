@@ -2,7 +2,7 @@
 // whose list segments are item ids: `/decisions/d2/changes/c5/path`.
 import { createHash } from "node:crypto";
 import { findTokens } from "../lib/markdown-paths.ts";
-import { components, topoOrder } from "./graph.ts";
+import { changeKey, components, splitNeed, topoOrder } from "./graph.ts";
 import type { Change, Decision, Plan } from "./schema.ts";
 
 /** A path in a plan: a path field, or an `@path` inclusion in a prose field. */
@@ -114,28 +114,68 @@ export function size(plan: Plan): { decisions: number; changes: number; paths: n
   };
 }
 
+/** The facts of a plan, beyond its content, that decide the states of its changes. */
+export interface ChangeCtx {
+  /** The plan key. */
+  key: string;
+  /** What keeps the plan from starting, such as the targets of its `after` relations. Empty when it can start. */
+  gates: string[];
+  /** Whether the change with a change key `<plan key>/<change id>` is done. */
+  isDone: (changeKey: string) => boolean;
+  /** Returns the change key that a need of a change of another plan, `[<repo>:]<plan>/<id>`, names, or undefined when it names none. */
+  needKey: (need: string) => string | undefined;
+}
+
+/** The state of a change: `done`, `ready` to start, or `blocked` by what it `waits` on. */
+export interface ChangeState {
+  state: "done" | "ready" | "blocked";
+  /**
+   * For a blocked change, what it needs directly or through the undone
+   * changes of this plan it needs: the plan's gates, the open decisions, and
+   * the undone changes of other plans, as change keys, or as written when
+   * they name no change.
+   */
+  waits: string[];
+}
+
 /**
- * Returns the changes that wait on an open decision: change id to the ids
- * of the open decisions it needs, directly or through the changes it needs,
- * transitively. Needs that name no change or open decision are ignored.
+ * Returns the state of each change of a plan. A change is done when
+ * `ctx.isDone`; else blocked when the plan has gates, or it needs an open
+ * decision or an undone change of another plan, directly or through the
+ * undone changes of this plan it needs, transitively; else ready. A need on a
+ * change of this plan orders the changes but does not block. Needs that
+ * name no change or decision of this plan are ignored, unless they name a
+ * change of another plan.
+ *
+ * @param plan The plan.
+ * @param ctx The plan's key, gates, the done changes, and the resolution of needs on other plans.
+ *
+ * @returns Change id to its state, in plan order.
  */
-export function blocked(plan: Plan): Map<string, string[]> {
+export function changeStates(plan: Plan, ctx: ChangeCtx): Map<string, ChangeState> {
   const open = new Set(openDecisions(plan).map((d) => d.id));
   const needs = new Map(changes(plan).map(({ change }) => [change.id, change.needs ?? []]));
-  const found = new Map<string, string[]>();
+  const found = new Map<string, ChangeState>();
   for (const id of needs.keys()) {
-    const waits = new Set<string>();
+    if (ctx.isDone(changeKey(ctx.key, id))) {
+      found.set(id, { state: "done", waits: [] });
+      continue;
+    }
+    const waits = new Set(ctx.gates);
     const seen = new Set([id]);
     const stack = [id];
     while (stack.length)
       for (const target of needs.get(stack.pop()!) ?? []) {
         if (open.has(target)) waits.add(target);
-        else if (needs.has(target) && !seen.has(target)) {
+        else if (splitNeed(target) !== undefined) {
+          const key = ctx.needKey(target);
+          if (key === undefined || !ctx.isDone(key)) waits.add(key ?? target);
+        } else if (needs.has(target) && !seen.has(target) && !ctx.isDone(changeKey(ctx.key, target))) {
           seen.add(target);
           stack.push(target);
         }
       }
-    if (waits.size) found.set(id, [...waits].sort(naturalOrder));
+    found.set(id, { state: waits.size ? "blocked" : "ready", waits: [...waits].sort(naturalOrder) });
   }
   return found;
 }

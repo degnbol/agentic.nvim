@@ -77,6 +77,9 @@ test("an op without a field it needs is an error that names the op", async () =>
 
 test("plan_query answers ready bugs by priority in one call", async () => {
   await run("plan_edit", { op: "create", id: "later", fields: { title: "Later", summary: "less urgent", kind: "bug", priority: 3 } });
+  await run("plan_edit", { op: "add", id: "later", list: "decisions", item: { what: "w" } });
+  await run("plan_edit", { op: "add", id: "later", list: "changes", parent: "d1", item: { what: "x" } });
+  await run("plan_edit", { op: "create", id: "empty", fields: { title: "E", summary: "no changes", kind: "bug", priority: 1 } });
   await run("plan_edit", { op: "create", id: "feature", fields: { title: "F", summary: "not a bug", kind: "feature" } });
   const rows = (await run("plan_query", { op: "list", filter: { kind: "bug", ready: true }, sort: "priority" })).split("\n");
   assert.deepEqual(rows.slice(1).map((row) => row.split("\t")[0]), ["fix", "later"]);

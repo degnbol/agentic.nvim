@@ -1,7 +1,8 @@
 // The relation graph of plans. A plan is named by its key: `<id>` in the
-// global store, `<repo>:<id>` in a repo store.
+// global store, `<repo>:<id>` in a repo store. A change is named by its
+// change key: `<plan key>/<change id>`.
 import { Value } from "typebox/value";
-import { type Plan, Relation, type RelationType } from "./schema.ts";
+import { Change, type Plan, Relation, type RelationType } from "./schema.ts";
 
 /** A problem in a plan or a store, at a JSON pointer whose list segments are item ids. */
 export interface Issue {
@@ -25,6 +26,20 @@ export interface Edge {
   relation: string;
 }
 
+/** A need of a change on a change of another plan: change `change` of plan `from` needs change `target` of plan `to`. */
+export interface NeedEdge {
+  from: string;
+  change: string;
+  /** The pointer of change `change` in plan `from`. */
+  pointer: string;
+  /** The need as written: `[<repo>:]<plan>/<id>`. */
+  need: string;
+  /** A plan key, or the plan target as written when it does not resolve. */
+  to: string;
+  /** The id of the needed change. */
+  target: string;
+}
+
 export interface Graph {
   plans: Map<string, Plan>;
   /** Relations to a loaded plan. */
@@ -33,6 +48,12 @@ export interface Graph {
   external: Edge[];
   /** Relations to a plan that does not exist in a loaded store. */
   unknown: Edge[];
+  /**
+   * The needs of changes on changes of other plans. `resolved`: to a change
+   * of a loaded plan. `external`: to a plan in a repo whose store is not
+   * loaded. `unknown`: to a plan or change that does not exist.
+   */
+  needs: { resolved: NeedEdge[]; external: NeedEdge[]; unknown: NeedEdge[] };
 }
 
 /** An edit to a plan that follows when another plan is completed or dropped. */
@@ -41,6 +62,8 @@ export interface Effect {
   plan: string;
   /** The id of the relation to remove. Absent when the completed or dropped plan stores the relation. */
   removeRelation?: string;
+  /** The need to remove from a change of the plan. With `openIssue`, the id of the open decision takes its place. */
+  removeNeed?: { change: string; need: string };
   /** The issue of the open decision to add. */
   openIssue?: string;
 }
@@ -54,6 +77,37 @@ export function planKey(id: string, repo?: string): string {
 export function ownerOf(key: string): string | undefined {
   const colon = key.indexOf(":");
   return colon < 0 ? undefined : key.slice(0, colon);
+}
+
+/** Returns the change key of change `id` of plan `plan`. */
+export function changeKey(plan: string, id: string): string {
+  return `${plan}/${id}`;
+}
+
+/**
+ * Splits a need of a change into the plan target and the item id.
+ *
+ * @param need A need: an item id of the plan, or `[<repo>:]<plan>/<id>`.
+ *
+ * @returns The plan target as written and the id, or undefined for an item id of the plan.
+ */
+export function splitNeed(need: string): { plan: string; id: string } | undefined {
+  const slash = need.lastIndexOf("/");
+  return slash < 0 ? undefined : { plan: need.slice(0, slash), id: need.slice(slash + 1) };
+}
+
+/**
+ * Returns the changes of a plan that pass the schema, with their pointers.
+ * A plan that fails the schema can hold anything in place of its decisions
+ * and changes.
+ */
+function validChanges(plan: Plan): { pointer: string; change: Change }[] {
+  const decisions: unknown[] = Array.isArray(plan.decisions) ? plan.decisions : [];
+  return decisions.flatMap((d) => {
+    const { id, changes } = (d ?? {}) as { id?: unknown; changes?: unknown };
+    if (typeof id !== "string" || !Array.isArray(changes)) return [];
+    return changes.filter((c): c is Change => Value.Check(Change, c)).map((change) => ({ pointer: `/decisions/${id}/changes/${change.id}`, change }));
+  });
 }
 
 /**
@@ -82,7 +136,9 @@ export function resolveTarget(target: string, from: string, plans: Map<string, P
 }
 
 /**
- * Builds the relation graph. Relations that fail the schema are left out.
+ * Builds the relation graph, with the needs of changes on changes of other
+ * plans. Relations and changes that fail the schema are left out. A need
+ * resolves as a relation target does, from its plan target.
  *
  * @param plans The loaded plans by key.
  * @param repos The repos whose store is loaded.
@@ -90,7 +146,18 @@ export function resolveTarget(target: string, from: string, plans: Map<string, P
  * @returns The graph. It holds `plans` by reference.
  */
 export function buildGraph(plans: Map<string, Plan>, repos: Set<string>): Graph {
-  const graph: Graph = { plans, edges: [], external: [], unknown: [] };
+  const graph: Graph = { plans, edges: [], external: [], unknown: [], needs: { resolved: [], external: [], unknown: [] } };
+  for (const [from, plan] of plans)
+    for (const { pointer, change } of validChanges(plan))
+      for (const need of change.needs ?? []) {
+        const split = splitNeed(need);
+        if (split === undefined) continue;
+        const target = resolveTarget(split.plan, from, plans, repos);
+        const edge = { from, change: change.id, pointer, need, target: split.id };
+        if (!("key" in target)) graph.needs[target.missing === "repo" ? "external" : "unknown"].push({ ...edge, to: split.plan });
+        else if (validChanges(plans.get(target.key)!).some((c) => c.change.id === split.id)) graph.needs.resolved.push({ ...edge, to: target.key });
+        else graph.needs.unknown.push({ ...edge, to: target.key });
+      }
   for (const [from, plan] of plans) {
     const relations = Array.isArray(plan.relations) ? plan.relations : [];
     for (const relation of relations.filter((r) => Value.Check(Relation, r))) {
@@ -104,21 +171,67 @@ export function buildGraph(plans: Map<string, Plan>, repos: Set<string>): Graph 
 }
 
 /** Returns the edges of `graph` of the given types as pairs: `X after Y` gives `[Y, X]`, another relation `[from, to]`. */
-function pairs(graph: Graph, types: RelationType[]): [string, string][] {
+function pairsOf(graph: Graph, types: RelationType[]): [string, string][] {
   return graph.edges.filter((e) => types.includes(e.type)).map((e) => (e.type === "after" ? [e.to, e.from] : [e.from, e.to]));
+}
+
+/** Returns the pairs `[needed, needing]` of the plans that a need of a change of another plan connects. */
+function needPairs(graph: Graph): [string, string][] {
+  return graph.needs.resolved.map((e) => [e.to, e.from]);
+}
+
+/**
+ * Returns the cycles of changes that a need of a change of another plan
+ * closes. `X after Y` counts as each change of X needing each change of Y.
+ * A cycle within one plan, or of `after` relations only, is not returned.
+ *
+ * @returns Each cycle as its change keys, in key order, with the need that
+ *          closes it.
+ */
+function crossNeedCycles(graph: Graph): { members: string[]; edge: NeedEdge }[] {
+  const nodes: string[] = [];
+  const pairs: [string, string][] = [];
+  for (const [key, plan] of graph.plans) {
+    // The node `key` stands for "every change of plan `key` is done".
+    nodes.push(key);
+    const own = validChanges(plan).map(({ change }) => change);
+    const ids = new Set(own.map((c) => c.id));
+    for (const change of own) {
+      nodes.push(changeKey(key, change.id));
+      pairs.push([changeKey(key, change.id), key]);
+      for (const need of change.needs ?? []) if (ids.has(need)) pairs.push([changeKey(key, need), changeKey(key, change.id)]);
+    }
+  }
+  for (const e of graph.needs.resolved) pairs.push([changeKey(e.to, e.target), changeKey(e.from, e.change)]);
+  for (const [needed, needing] of pairsOf(graph, ["after"]))
+    for (const { change } of validChanges(graph.plans.get(needing)!)) pairs.push([needed, changeKey(needing, change.id)]);
+  const { cycles } = topoOrder(nodes, pairs, (a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return cycles.flatMap((cycle) => {
+    const members = new Set(cycle);
+    const edge = graph.needs.resolved.find((e) => members.has(changeKey(e.from, e.change)) && members.has(changeKey(e.to, e.target)));
+    return edge ? [{ members: cycle.filter((node) => node.includes("/")), edge }] : [];
+  });
 }
 
 /**
  * Returns the problems of the graph: unknown targets, targets in repos whose
  * store is not loaded (warnings), self relations, `conflicts` stored on both
- * plans, and `after` cycles.
+ * plans, `after` cycles, and the same for the needs of changes on changes of
+ * other plans, whose cycles count `after` relations as needs.
  */
 export function graphIssues(graph: Graph): Issue[] {
   const at = (e: Edge) => ({ plan: e.from, pointer: `/relations/${e.relation}` });
+  const needAt = (e: NeedEdge) => ({ plan: e.from, pointer: `${e.pointer}/needs/${e.need}` });
   const issues: Issue[] = [
     ...graph.unknown.map((e): Issue => ({ ...at(e), severity: "error", message: `No plan "${e.to}"` })),
     ...graph.external.map(
       (e): Issue => ({ ...at(e), severity: "warning", message: `The repo of "${e.to}" is not registered or its root is missing; the relation is skipped` }),
+    ),
+    ...graph.needs.unknown.map(
+      (e): Issue => ({ ...needAt(e), severity: "error", message: graph.plans.has(e.to) ? `Plan ${e.to} has no change ${e.target}` : `No plan "${e.to}"` }),
+    ),
+    ...graph.needs.external.map(
+      (e): Issue => ({ ...needAt(e), severity: "warning", message: `The repo of "${e.to}" is not registered or its root is missing; the need is unchecked` }),
     ),
     ...graph.edges.filter((e) => e.from === e.to).map((e): Issue => ({ ...at(e), severity: "error", message: "A plan cannot relate to itself" })),
   ];
@@ -126,36 +239,44 @@ export function graphIssues(graph: Graph): Issue[] {
   for (const e of conflicts)
     if (e.from > e.to && conflicts.some((f) => f.from === e.to && f.to === e.from))
       issues.push({ ...at(e), severity: "error", message: `"conflicts" with ${e.to} is stored on both plans. Keep one`, related: [e.to] });
-  const { cycles } = topoOrder([...graph.plans.keys()], pairs(graph, ["after"]), (a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const { cycles } = topoOrder([...graph.plans.keys()], pairsOf(graph, ["after"]), (a, b) => (a < b ? -1 : a > b ? 1 : 0));
   for (const cycle of cycles)
     issues.push({ plan: cycle[0], pointer: "/relations", severity: "error", message: `"after" cycle: ${cycle.join(", ")}`, related: cycle.slice(1) });
+  for (const { members, edge } of crossNeedCycles(graph)) {
+    const related = [...new Set(members.map((member) => member.slice(0, member.lastIndexOf("/"))))].filter((key) => key !== edge.from);
+    issues.push({ ...needAt(edge), severity: "error", message: `needs cycle across plans, "after" relations included: ${members.join(", ")}`, related });
+  }
   return issues;
 }
 
 /**
- * Returns the plans that can start: no `after` relation of their own, and no
- * `conflicts` relation in either direction. A relation to a plan in a repo
- * whose store is not loaded counts.
+ * Returns what keeps plan `key` from starting: the targets of its `after`
+ * and `conflicts` relations, and the plans with a `conflicts` relation to
+ * it. A relation to a plan in a repo whose store is not loaded counts.
+ *
+ * @returns Plan keys, or targets as written for a repo whose store is not loaded, without repeats.
  */
-export function ready(graph: Graph): string[] {
-  const gated = new Set<string>();
+export function gates(graph: Graph, key: string): string[] {
+  const found = new Set<string>();
   for (const e of [...graph.edges, ...graph.external]) {
-    if (e.type === "after" || e.type === "conflicts") gated.add(e.from);
-    if (e.type === "conflicts") gated.add(e.to);
+    if (e.from === key && (e.type === "after" || e.type === "conflicts")) found.add(e.to);
+    if (e.to === key && e.type === "conflicts") found.add(e.from);
   }
-  return [...graph.plans.keys()].filter((key) => !gated.has(key));
+  return [...found];
 }
 
-/** Returns the plans that depend on plan `key` through `after` and `only_with`, transitively. */
+/** Returns the plans that depend on plan `key` through `after`, `only_with` and the needs of their changes, transitively. */
 export function dependents(graph: Graph, key: string): string[] {
+  const relations = graph.edges.filter((e) => e.type === "after" || e.type === "only_with").map((e): [string, string] => [e.to, e.from]);
+  const depends = [...relations, ...needPairs(graph)];
   const found = new Set<string>();
   const stack = [key];
   while (stack.length) {
     const current = stack.pop()!;
-    for (const e of graph.edges)
-      if (e.to === current && (e.type === "after" || e.type === "only_with") && !found.has(e.from) && e.from !== key) {
-        found.add(e.from);
-        stack.push(e.from);
+    for (const [needed, needing] of depends)
+      if (needed === current && !found.has(needing) && needing !== key) {
+        found.add(needing);
+        stack.push(needing);
       }
   }
   return [...found].sort();
@@ -179,16 +300,16 @@ export function influence(graph: Graph, key: string): { dependents: number; affe
 }
 
 /**
- * Returns the tracks: the groups of two or more plans connected by `after` and
- * `only_with`, each in `after` order, ties by priority (missing last), then
- * key.
+ * Returns the tracks: the groups of two or more plans connected by `after`,
+ * `only_with` and the needs of changes on changes of other plans, each in
+ * `after` and needs order, ties by priority (missing last), then key.
  */
 export function tracks(graph: Graph): string[][] {
   const priority = (key: string) => graph.plans.get(key)?.priority ?? 4;
   const compare = (a: string, b: string) => priority(a) - priority(b) || (a < b ? -1 : a > b ? 1 : 0);
   const nodes = [...graph.plans.keys()].sort(compare);
-  const after = pairs(graph, ["after"]);
-  return components(nodes, pairs(graph, ["after", "only_with"])).map((members) => topoOrder(members, after, compare).order);
+  const ordered = [...pairsOf(graph, ["after"]), ...needPairs(graph)];
+  return components(nodes, [...ordered, ...pairsOf(graph, ["only_with"])]).map((members) => topoOrder(members, ordered, compare).order);
 }
 
 /**
@@ -301,18 +422,24 @@ const OPEN_ISSUES: Partial<Record<`${RelationType}/${"complete" | "drop"}`, (x: 
   "only_with/drop": (x) => `${x}, without which this plan does not apply, was dropped. Drop this plan?`,
 };
 
+/** The issue of the open decision that a drop of plan `x` adds to a plan whose changes need changes of `x`. */
+const NEED_DROPPED = (x: string) => `${x}, whose changes changes of this plan need, was dropped. Do those changes still apply?`;
+
 /**
  * Returns the edits to other plans that follow when plan `key` is completed
  * or dropped: each relation to it is removed, and some relation types add an
  * open decision whose issue names the plan and its summary. A `conflicts`
- * relation that `key` stores adds the open decision to its target.
+ * relation that `key` stores adds the open decision to its target. Each need
+ * of a change on a change of `key` is removed; on a drop, an open decision
+ * takes its place.
  *
  * @param graph The relation graph.
  * @param key The completed or dropped plan.
  * @param outcome Whether the plan was completed or dropped.
  *
- * @returns One edit for each relation to `key` and each `conflicts` relation of
- *          `key`. Self relations are skipped.
+ * @returns One edit for each relation to `key`, each `conflicts` relation of
+ *          `key`, and each need on a change of `key`. Self relations are
+ *          skipped.
  */
 export function effects(graph: Graph, key: string, outcome: "complete" | "drop"): Effect[] {
   const plan = graph.plans.get(key);
@@ -325,5 +452,8 @@ export function effects(graph: Graph, key: string, outcome: "complete" | "drop")
     else if (e.from === key && e.type === "conflicts" && !graph.edges.some((f) => f.from === e.to && f.to === key && f.type === "conflicts"))
       found.push({ plan: e.to, ...(openIssue && { openIssue }) });
   }
+  for (const e of graph.needs.resolved)
+    if (e.to === key && e.from !== key)
+      found.push({ plan: e.from, removeNeed: { change: e.change, need: e.need }, ...(outcome === "drop" && { openIssue: NEED_DROPPED(name) }) });
   return found;
 }

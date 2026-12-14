@@ -3,7 +3,7 @@
 import { existsSync, statSync } from "node:fs";
 import { Value } from "typebox/value";
 import { changes, naturalOrder, openDecisions, pathRefs, proseFields } from "./derive.ts";
-import { type Graph, type Issue, ownerOf, resolveTarget, topoOrder } from "./graph.ts";
+import { changeKey, type Graph, type Issue, ownerOf, resolveTarget, splitNeed, topoOrder } from "./graph.ts";
 import { fromStored, type Registry, storedFormProblem } from "./repos.ts";
 import { type Change, Plan } from "./schema.ts";
 import type { Definition } from "./symbols.ts";
@@ -27,6 +27,8 @@ export interface ValidateCtx {
    * not checked.
    */
   definitions: Map<string, Definition[] | undefined>;
+  /** The change keys of the done changes. The paths and symbols of a done change are not checked. */
+  done: Set<string>;
 }
 
 /**
@@ -72,6 +74,11 @@ function schemaAt(schema: unknown, path: string): unknown {
     .reduce((node, segment) => (node as Record<string, unknown>)?.[segment], schema);
 }
 
+/** Returns the changes of a plan that are not in `ctx.done`, with their pointers. */
+function undoneChanges(plan: Plan, ctx: ValidateCtx): ReturnType<typeof changes> {
+  return changes(plan).filter(({ change }) => !ctx.done.has(changeKey(ctx.key, change.id)));
+}
+
 /** Whether the item at `pointer` is one of the `changed` items or inside one. */
 function isChanged(pointer: string, changed: Set<string>): boolean {
   return [...changed].some((item) => pointer === item || pointer.startsWith(`${item}/`));
@@ -79,25 +86,30 @@ function isChanged(pointer: string, changed: Set<string>): boolean {
 
 /**
  * Returns the absolute paths that file `add` changes create: changes of `add`
- * kind without a symbol, in `plan` and in the plans it comes after,
- * transitively.
+ * kind without a symbol, in `plan` and in the plans it comes after or whose
+ * changes its changes need, transitively.
  *
  * @param plan The plan.
  * @param ctx The key of `plan`, its store, and the relation graph.
  */
 function createdPaths(plan: Plan, ctx: ValidateCtx): Set<string> {
   const reached = new Set<string>();
-  const stack = (plan.relations ?? [])
-    .filter((r) => r.type === "after")
-    .flatMap((r) => {
-      const target = resolveTarget(r.plan, ctx.key, ctx.graph.plans, new Set());
-      return "key" in target ? [target.key] : [];
-    });
+  const targets = [
+    ...(plan.relations ?? []).filter((r) => r.type === "after").map((r) => r.plan),
+    ...changes(plan).flatMap(({ change }) => (change.needs ?? []).flatMap((need) => splitNeed(need)?.plan ?? [])),
+  ];
+  const stack = targets.flatMap((written) => {
+    const target = resolveTarget(written, ctx.key, ctx.graph.plans, new Set());
+    return "key" in target ? [target.key] : [];
+  });
   while (stack.length) {
     const key = stack.pop()!;
     if (reached.has(key) || key === ctx.key) continue;
     reached.add(key);
-    stack.push(...ctx.graph.edges.filter((e) => e.from === key && e.type === "after").map((e) => e.to));
+    stack.push(
+      ...ctx.graph.edges.filter((e) => e.from === key && e.type === "after").map((e) => e.to),
+      ...ctx.graph.needs.resolved.filter((e) => e.from === key).map((e) => e.to),
+    );
   }
   const plans: [string | undefined, Plan][] = [[ctx.owner, plan], ...[...reached].map((k): [string | undefined, Plan] => [ownerOf(k), ctx.graph.plans.get(k)!])];
   return new Set(
@@ -250,13 +262,18 @@ function duplicateIdIssues(plan: Plan, key: string): Issue[] {
   );
 }
 
-/** Returns the issues of `needs`: self targets, targets that are not a change or decision, and cycles among changes. */
+/**
+ * Returns the issues of the `needs` on items of the plan: self targets,
+ * targets that are not a change or decision, and cycles among changes. Needs
+ * on changes of other plans are not checked.
+ */
 function needsIssues(plan: Plan, key: string): Issue[] {
   const all = changes(plan);
   const changeIds = new Set(all.map(({ change }) => change.id));
   const decisionIds = new Set((plan.decisions ?? []).map((d) => d.id));
   const issues: Issue[] = all.flatMap(({ pointer, change }) =>
     (change.needs ?? []).flatMap((target): Issue[] => {
+      if (splitNeed(target) !== undefined) return [];
       const at = { plan: key, pointer: `${pointer}/needs/${target}`, severity: "error" as const };
       if (target === change.id) return [{ ...at, message: "A change cannot need itself" }];
       if (!changeIds.has(target) && !decisionIds.has(target)) return [{ ...at, message: `${target} is not a change or decision of this plan` }];
@@ -284,9 +301,10 @@ function storedFormIssues(plan: Plan, key: string, owner: string | undefined): I
  * the changed items. A change with a symbol needs its `path` and `to`. A
  * `remove`, `modify` or `move` change of a file needs its `path`. An outcome
  * test and a relative `@path` inclusion need their path. A path that an
- * `add` change of a file creates, in this plan or a plan it comes after,
- * counts as existing. The symbol of a changed `remove`, `modify` or `move`
- * change must be defined in its `path`.
+ * `add` change of a file creates, in this plan, a plan it comes after, or a
+ * plan whose changes its changes need, counts as existing. The symbol of a changed `remove`, `modify` or `move`
+ * change must be defined in its `path`. A done change is not checked for
+ * paths and symbols.
  *
  * @param plan The plan after the write.
  * @param ctx The plan's key and store, the changed items, and the definitions.
@@ -298,7 +316,7 @@ export function validateWrite(plan: Plan, ctx: ValidateCtx): Issue[] {
   if (schema.length) return schema;
   const created = createdPaths(plan, ctx);
   const existence = [
-    ...changes(plan)
+    ...undoneChanges(plan, ctx)
       .filter(({ pointer }) => isChanged(pointer, ctx.changed))
       .flatMap(({ pointer, change }) => [
         ...changeExistence(pointer, change, created, ctx, "error"),
@@ -324,17 +342,17 @@ export function validateWrite(plan: Plan, ctx: ValidateCtx): Issue[] {
 }
 
 /**
- * Returns a warning for each `path` of a `remove`, `modify` or `move` change
- * that no longer exists and that no `add` change creates, and for each
- * symbol of such a change that its path no longer defines.
+ * Returns a warning for each `path` of an undone `remove`, `modify` or
+ * `move` change that no longer exists and that no `add` change creates, and
+ * for each symbol of such a change that its path no longer defines.
  *
  * @param plan A plan that passes the schema.
- * @param ctx The key and store of the plan, and the definitions. `changed` is
- *            not used.
+ * @param ctx The key and store of the plan, the definitions, and the done
+ *            changes. `changed` is not used.
  */
 export function checkStale(plan: Plan, ctx: ValidateCtx): Issue[] {
   const created = createdPaths(plan, ctx);
-  return changes(plan)
+  return undoneChanges(plan, ctx)
     .filter(({ change: c }) => c.path !== undefined && changesExisting(c))
     .flatMap(({ pointer, change }) => [...existenceIssue(change.path!, `${pointer}/path`, created, ctx, "warning"), ...symbolIssue(pointer, change, ctx, "warning")]);
 }

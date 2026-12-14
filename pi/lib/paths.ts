@@ -111,7 +111,7 @@ export type Resolution =
  *
  * @throws When git cannot run, is killed, or exceeds the output limit.
  */
-async function git(dir: string, args: string[]): Promise<string | undefined> {
+export async function git(dir: string, args: string[]): Promise<string | undefined> {
   try {
     return (await execFileAsync("git", ["-C", dir, ...args], { maxBuffer: 64 * 1024 * 1024 })).stdout;
   } catch (error) {

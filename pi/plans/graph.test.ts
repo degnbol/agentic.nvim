@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { buildGraph, dependents, effects, graphIssues, influence, ready, topoOrder, tracks } from "./graph.ts";
-import type { Plan, Relation } from "./schema.ts";
+import { buildGraph, dependents, effects, graphIssues, gates, influence, topoOrder, tracks } from "./graph.ts";
+import type { Change, Plan, Relation } from "./schema.ts";
+
+/** Returns a plan with decision `d1` holding the changes `[id, needs]`, and the relations of {@link plan}. */
+function withNeeds(needs: [string, string[]][], relations: [Relation["type"], string][] = []): Plan {
+  const changes = needs.map(([id, n]): Change => ({ id, what: "x", ...(n.length && { needs: n }) }));
+  return { ...plan(relations), decisions: [{ id: "d1", what: "w", changes }] };
+}
 
 /** Returns a plan with the relations `[type, target]`, ids r1, r2, … */
 function plan(relations: [Relation["type"], string][] = [], priority?: 1 | 2 | 3): Plan {
@@ -84,8 +90,8 @@ describe("queries", () => {
   ]);
   const graph = buildGraph(plans, new Set());
 
-  test("ready: no after, no conflicts either way, unregistered targets gate", () => {
-    assert.deepEqual(ready(graph), ["a", "d"]);
+  test("gates: after, conflicts either way, unregistered targets", () => {
+    assert.deepEqual([...plans.keys()].filter((key) => !gates(graph, key).length), ["a", "d"]);
   });
   test("dependents are transitive over after and only_with", () => {
     assert.deepEqual(dependents(graph, "a"), ["b", "c", "d", "h"]);
@@ -97,6 +103,58 @@ describe("queries", () => {
   });
   test("tracks: after order, ties by priority then key; only_with does not order", () => {
     assert.deepEqual(tracks(graph), [["d", "a", "b", "h", "c"]]);
+  });
+});
+
+describe("needs on changes of other plans", () => {
+  const issues = (plans: [string, Plan][], repos: string[] = []) =>
+    graphIssues(buildGraph(new Map(plans), new Set(repos))).map((i) => [i.plan, i.pointer, i.severity, i.message]);
+
+  test("a need resolves as a relation target; a missing plan or change is an error; an unloaded repo warns", () => {
+    const got = issues(
+      [
+        ["r:a", withNeeds([["c1", ["b/c1", "b/c9", "zz/c1", "gone:x/c1", "r:b/c1"]]])],
+        ["r:b", withNeeds([["c1", []]])],
+      ],
+      ["r"],
+    );
+    assert.deepEqual(got, [
+      ["r:a", "/decisions/d1/changes/c1/needs/b/c9", "error", "Plan r:b has no change c9"],
+      ["r:a", "/decisions/d1/changes/c1/needs/zz/c1", "error", 'No plan "zz"'],
+      ["r:a", "/decisions/d1/changes/c1/needs/gone:x/c1", "warning", 'The repo of "gone:x" is not registered or its root is missing; the need is unchecked'],
+    ]);
+  });
+  test("a cycle of needs across plans is an error; needs both ways between other changes are not", () => {
+    const cyclic = issues([
+      ["a", withNeeds([["c1", ["b/c1"]], ["c2", ["b/c2"]]])],
+      ["b", withNeeds([["c1", ["c2"]], ["c2", ["a/c1"]]])],
+    ]);
+    assert.equal(cyclic.length, 1);
+    assert.match(String(cyclic[0][3]), /needs cycle across plans.*: a\/c1, b\/c1, b\/c2$/);
+    assert.deepEqual(issues([["a", withNeeds([["c1", ["b/c1"]], ["c2", []]])], ["b", withNeeds([["c1", []], ["c2", ["a/c2"]]])]]), []);
+  });
+  test("after counts as needing every change: a need against it is a deadlock", () => {
+    const got = issues([
+      ["a", withNeeds([["c1", []]], [["after", "b"]])],
+      ["b", withNeeds([["c1", ["a/c1"]]])],
+    ]);
+    assert.deepEqual(got.map((i) => [i[0], i[1]]), [["b", "/decisions/d1/changes/c1/needs/a/c1"]]);
+  });
+  test("dependents and tracks count needs", () => {
+    const graph = buildGraph(new Map([["a", withNeeds([["c1", ["b/c1"]]])], ["b", withNeeds([["c1", []]])], ["c", withNeeds([["c1", ["a/c1"]]])]]), new Set());
+    assert.deepEqual(dependents(graph, "b"), ["a", "c"]);
+    assert.deepEqual(tracks(graph), [["b", "a", "c"]]);
+  });
+  test("complete removes the needs on the plan; drop also opens a decision", () => {
+    const graph = buildGraph(new Map([["a", withNeeds([["c1", ["b/c1"]], ["c2", ["b/c1", "c1"]]])], ["b", { ...withNeeds([["c1", []]]), summary: "the b plan" }]]), new Set());
+    const removed = [
+      { plan: "a", removeNeed: { change: "c1", need: "b/c1" } },
+      { plan: "a", removeNeed: { change: "c2", need: "b/c1" } },
+    ];
+    assert.deepEqual(effects(graph, "b", "complete"), removed);
+    const dropped = effects(graph, "b", "drop");
+    assert.deepEqual(dropped.map(({ openIssue: _, ...rest }) => rest), removed);
+    for (const effect of dropped) assert.match(effect.openIssue!, /b \(the b plan\).*dropped/);
   });
 });
 

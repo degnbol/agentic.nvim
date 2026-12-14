@@ -167,10 +167,10 @@
                   "type": "array",
                   "items": {
                     "type": "string",
-                    "pattern": "^[A-Za-z0-9_.-]{1,32}$"
+                    "pattern": "^(([^\\s:/]+:)?[a-z0-9]+(-[a-z0-9]+)*/)?[A-Za-z0-9_.-]{1,32}$"
                   },
                   "uniqueItems": true,
-                  "description": "The ids of the changes or decisions that this change waits on. Only an open decision blocks."
+                  "description": "What this change waits on: the id of a change or decision of this plan, or [<repo>:]<plan>/<id> for a change of another plan. A change of this plan orders the changes; an open decision blocks; a change of another plan blocks until it is done."
                 }
               },
               "additionalProperties": false

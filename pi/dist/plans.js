@@ -2692,8 +2692,8 @@ ${cn.comment}` : item.comment;
     }
     function createPairs(schema, iterable, ctx) {
       const { replacer } = ctx;
-      const pairs3 = new YAMLSeq.YAMLSeq(schema);
-      pairs3.tag = "tag:yaml.org,2002:pairs";
+      const pairs2 = new YAMLSeq.YAMLSeq(schema);
+      pairs2.tag = "tag:yaml.org,2002:pairs";
       let i2 = 0;
       if (iterable && Symbol.iterator in Object(iterable))
         for (let it of iterable) {
@@ -2717,11 +2717,11 @@ ${cn.comment}` : item.comment;
           } else {
             key = it;
           }
-          pairs3.items.push(Pair.createPair(key, value2, ctx));
+          pairs2.items.push(Pair.createPair(key, value2, ctx));
         }
-      return pairs3;
+      return pairs2;
     }
-    var pairs2 = {
+    var pairs = {
       collection: "seq",
       default: false,
       tag: "tag:yaml.org,2002:pairs",
@@ -2729,7 +2729,7 @@ ${cn.comment}` : item.comment;
       createNode: createPairs
     };
     exports.createPairs = createPairs;
-    exports.pairs = pairs2;
+    exports.pairs = pairs;
     exports.resolvePairs = resolvePairs;
   }
 });
@@ -2742,7 +2742,7 @@ var require_omap = __commonJS({
     var toJS = require_toJS();
     var YAMLMap = require_YAMLMap();
     var YAMLSeq = require_YAMLSeq();
-    var pairs2 = require_pairs();
+    var pairs = require_pairs();
     var YAMLOMap = class _YAMLOMap extends YAMLSeq.YAMLSeq {
       constructor() {
         super();
@@ -2778,7 +2778,7 @@ var require_omap = __commonJS({
         return map;
       }
       static from(schema, iterable, ctx) {
-        const pairs$1 = pairs2.createPairs(schema, iterable, ctx);
+        const pairs$1 = pairs.createPairs(schema, iterable, ctx);
         const omap2 = new this();
         omap2.items = pairs$1.items;
         return omap2;
@@ -2792,7 +2792,7 @@ var require_omap = __commonJS({
       default: false,
       tag: "tag:yaml.org,2002:omap",
       resolve(seq, onError) {
-        const pairs$1 = pairs2.resolvePairs(seq, onError);
+        const pairs$1 = pairs.resolvePairs(seq, onError);
         const seenKeys = [];
         for (const { key } of pairs$1.items) {
           if (identity.isScalar(key)) {
@@ -3163,7 +3163,7 @@ var require_schema3 = __commonJS({
     var int = require_int2();
     var merge2 = require_merge();
     var omap = require_omap();
-    var pairs2 = require_pairs();
+    var pairs = require_pairs();
     var set2 = require_set();
     var timestamp = require_timestamp();
     var schema = [
@@ -3183,7 +3183,7 @@ var require_schema3 = __commonJS({
       binary2.binary,
       merge2.merge,
       omap.omap,
-      pairs2.pairs,
+      pairs.pairs,
       set2.set,
       timestamp.intTime,
       timestamp.floatTime,
@@ -3209,7 +3209,7 @@ var require_tags = __commonJS({
     var binary2 = require_binary();
     var merge2 = require_merge();
     var omap = require_omap();
-    var pairs2 = require_pairs();
+    var pairs = require_pairs();
     var schema$2 = require_schema3();
     var set2 = require_set();
     var timestamp = require_timestamp();
@@ -3235,7 +3235,7 @@ var require_tags = __commonJS({
       merge: merge2.merge,
       null: _null.nullTag,
       omap: omap.omap,
-      pairs: pairs2.pairs,
+      pairs: pairs.pairs,
       seq: seq.seq,
       set: set2.set,
       timestamp: timestamp.timestamp
@@ -3244,7 +3244,7 @@ var require_tags = __commonJS({
       "tag:yaml.org,2002:binary": binary2.binary,
       "tag:yaml.org,2002:merge": merge2.merge,
       "tag:yaml.org,2002:omap": omap.omap,
-      "tag:yaml.org,2002:pairs": pairs2.pairs,
+      "tag:yaml.org,2002:pairs": pairs.pairs,
       "tag:yaml.org,2002:set": set2.set,
       "tag:yaml.org,2002:timestamp": timestamp.timestamp
     };
@@ -13783,6 +13783,44 @@ function xdgStateHome() {
 // ../pi/plans/check.ts
 import { resolve as resolve2 } from "node:path";
 
+// ../pi/lib/git-trailers.ts
+var cache = /* @__PURE__ */ new Map();
+function escapeRegex(text4) {
+  return text4.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+async function trailerCommits(root, key) {
+  const head = (await git(root, ["rev-parse", "-q", "--verify", "HEAD"]))?.trim();
+  if (!head) return [];
+  const id = `${root}\0${key}`;
+  const cached = cache.get(id);
+  if (cached?.head === head) return cached.commits;
+  const format = `%H%x1f%(trailers:key=${key},valueonly=true,separator=%x1e)%x1f%B`;
+  const out2 = await git(root, ["log", "-z", "-i", "-E", `--grep=^${escapeRegex(key)}:`, "--grep=^This reverts commit ", `--format=${format}`, head]);
+  if (out2 === void 0) throw new Error(`git log failed in ${root}`);
+  const commits = out2.split("\0").filter(Boolean).map((record) => {
+    const [sha, values, ...body2] = record.split("");
+    const reverts = [...body2.join("").matchAll(/^This reverts commit ([0-9a-f]{40,64})\b/gm)].map((match) => match[1]);
+    return { sha, values: values.split("").map((v) => v.trim()).filter(Boolean), reverts };
+  });
+  cache.set(id, { head, commits });
+  return commits;
+}
+
+// ../pi/plans/done.ts
+var PLAN_CHANGE_TRAILER = "Plan-Change";
+async function doneChanges(roots) {
+  const done = /* @__PURE__ */ new Set();
+  for (const commits of await Promise.all([...new Set(roots)].map((root) => trailerCommits(root, PLAN_CHANGE_TRAILER)))) {
+    const reverted = /* @__PURE__ */ new Set();
+    for (const commit of commits) {
+      if (reverted.has(commit.sha)) continue;
+      for (const sha of commit.reverts) reverted.add(sha);
+      for (const value2 of commit.values) done.add(value2);
+    }
+  }
+  return done;
+}
+
 // ../pi/node_modules/typebox/build/schema/types/_refine.mjs
 function IsRefine2(value2) {
   return guard_exports.HasPropertyKey(value2, "~refine") && guard_exports.IsArray(value2["~refine"]) && guard_exports.Every(value2["~refine"], 0, (value3) => guard_exports.IsObject(value3) && guard_exports.HasPropertyKey(value3, "check") && guard_exports.HasPropertyKey(value3, "error") && guard_exports.IsFunction(value3.check) && guard_exports.IsFunction(value3.error));
@@ -17642,7 +17680,10 @@ var OneLine = (n) => build_default.String({
   description: `One line of at most ${n} words.`
 });
 var Path = build_default.String({ minLength: 1 });
-var ItemId = build_default.String({ pattern: "^[A-Za-z0-9_.-]{1,32}$" });
+var ITEM_ID = "[A-Za-z0-9_.-]{1,32}";
+var TARGET = "([^\\s:/]+:)?[a-z0-9]+(-[a-z0-9]+)*";
+var ItemId = build_default.String({ pattern: `^${ITEM_ID}$` });
+var Need = build_default.String({ pattern: `^(${TARGET}/)?${ITEM_ID}$` });
 var ChangeKind = build_default.Enum(["add", "remove", "modify", "move"]);
 var Change = build_default.Object(
   {
@@ -17653,7 +17694,12 @@ var Change = build_default.Object(
     symbol: build_default.Optional(build_default.String({ minLength: 1 })),
     signature: build_default.Optional(build_default.String({ minLength: 1 })),
     to: build_default.Optional(Path),
-    needs: build_default.Optional(build_default.Array(ItemId, { uniqueItems: true, description: "The ids of the changes or decisions that this change waits on. Only an open decision blocks." }))
+    needs: build_default.Optional(
+      build_default.Array(Need, {
+        uniqueItems: true,
+        description: "What this change waits on: the id of a change or decision of this plan, or [<repo>:]<plan>/<id> for a change of another plan. A change of this plan orders the changes; an open decision blocks; a change of another plan blocks until it is done."
+      })
+    )
   },
   { additionalProperties: false }
 );
@@ -17676,7 +17722,7 @@ var Decision = build_default.Object(
   { additionalProperties: false }
 );
 var RelationType = build_default.Enum(["after", "affected_by", "conflicts", "superseded_by", "only_with", "discovered_from"]);
-var Target = build_default.String({ pattern: "^([^\\s:/]+:)?[a-z0-9]+(-[a-z0-9]+)*$" });
+var Target = build_default.String({ pattern: `^${TARGET}$` });
 var Relation = build_default.Object(
   { id: ItemId, type: RelationType, plan: Target, reason: build_default.Optional(Words(50)) },
   { additionalProperties: false }
@@ -17727,6 +17773,21 @@ function ownerOf(key) {
   const colon = key.indexOf(":");
   return colon < 0 ? void 0 : key.slice(0, colon);
 }
+function changeKey(plan, id) {
+  return `${plan}/${id}`;
+}
+function splitNeed(need) {
+  const slash = need.lastIndexOf("/");
+  return slash < 0 ? void 0 : { plan: need.slice(0, slash), id: need.slice(slash + 1) };
+}
+function validChanges(plan) {
+  const decisions = Array.isArray(plan.decisions) ? plan.decisions : [];
+  return decisions.flatMap((d) => {
+    const { id, changes: changes2 } = d ?? {};
+    if (typeof id !== "string" || !Array.isArray(changes2)) return [];
+    return changes2.filter((c) => value_exports.Check(Change, c)).map((change) => ({ pointer: `/decisions/${id}/changes/${change.id}`, change }));
+  });
+}
 function resolveTarget(target, from, plans, repos) {
   const repo = ownerOf(target);
   if (repo !== void 0) {
@@ -17739,7 +17800,18 @@ function resolveTarget(target, from, plans, repos) {
   return { missing: "plan" };
 }
 function buildGraph(plans, repos) {
-  const graph = { plans, edges: [], external: [], unknown: [] };
+  const graph = { plans, edges: [], external: [], unknown: [], needs: { resolved: [], external: [], unknown: [] } };
+  for (const [from, plan] of plans)
+    for (const { pointer, change } of validChanges(plan))
+      for (const need of change.needs ?? []) {
+        const split = splitNeed(need);
+        if (split === void 0) continue;
+        const target = resolveTarget(split.plan, from, plans, repos);
+        const edge = { from, change: change.id, pointer, need, target: split.id };
+        if (!("key" in target)) graph.needs[target.missing === "repo" ? "external" : "unknown"].push({ ...edge, to: split.plan });
+        else if (validChanges(plans.get(target.key)).some((c) => c.change.id === split.id)) graph.needs.resolved.push({ ...edge, to: target.key });
+        else graph.needs.unknown.push({ ...edge, to: target.key });
+      }
   for (const [from, plan] of plans) {
     const relations = Array.isArray(plan.relations) ? plan.relations : [];
     for (const relation of relations.filter((r) => value_exports.Check(Relation, r))) {
@@ -17751,15 +17823,48 @@ function buildGraph(plans, repos) {
   }
   return graph;
 }
-function pairs(graph, types) {
+function pairsOf(graph, types) {
   return graph.edges.filter((e) => types.includes(e.type)).map((e) => e.type === "after" ? [e.to, e.from] : [e.from, e.to]);
+}
+function needPairs(graph) {
+  return graph.needs.resolved.map((e) => [e.to, e.from]);
+}
+function crossNeedCycles(graph) {
+  const nodes = [];
+  const pairs = [];
+  for (const [key, plan] of graph.plans) {
+    nodes.push(key);
+    const own4 = validChanges(plan).map(({ change }) => change);
+    const ids = new Set(own4.map((c) => c.id));
+    for (const change of own4) {
+      nodes.push(changeKey(key, change.id));
+      pairs.push([changeKey(key, change.id), key]);
+      for (const need of change.needs ?? []) if (ids.has(need)) pairs.push([changeKey(key, need), changeKey(key, change.id)]);
+    }
+  }
+  for (const e of graph.needs.resolved) pairs.push([changeKey(e.to, e.target), changeKey(e.from, e.change)]);
+  for (const [needed, needing] of pairsOf(graph, ["after"]))
+    for (const { change } of validChanges(graph.plans.get(needing))) pairs.push([needed, changeKey(needing, change.id)]);
+  const { cycles } = topoOrder(nodes, pairs, (a, b) => a < b ? -1 : a > b ? 1 : 0);
+  return cycles.flatMap((cycle) => {
+    const members = new Set(cycle);
+    const edge = graph.needs.resolved.find((e) => members.has(changeKey(e.from, e.change)) && members.has(changeKey(e.to, e.target)));
+    return edge ? [{ members: cycle.filter((node2) => node2.includes("/")), edge }] : [];
+  });
 }
 function graphIssues(graph) {
   const at = (e) => ({ plan: e.from, pointer: `/relations/${e.relation}` });
+  const needAt = (e) => ({ plan: e.from, pointer: `${e.pointer}/needs/${e.need}` });
   const issues = [
     ...graph.unknown.map((e) => ({ ...at(e), severity: "error", message: `No plan "${e.to}"` })),
     ...graph.external.map(
       (e) => ({ ...at(e), severity: "warning", message: `The repo of "${e.to}" is not registered or its root is missing; the relation is skipped` })
+    ),
+    ...graph.needs.unknown.map(
+      (e) => ({ ...needAt(e), severity: "error", message: graph.plans.has(e.to) ? `Plan ${e.to} has no change ${e.target}` : `No plan "${e.to}"` })
+    ),
+    ...graph.needs.external.map(
+      (e) => ({ ...needAt(e), severity: "warning", message: `The repo of "${e.to}" is not registered or its root is missing; the need is unchecked` })
     ),
     ...graph.edges.filter((e) => e.from === e.to).map((e) => ({ ...at(e), severity: "error", message: "A plan cannot relate to itself" }))
   ];
@@ -17767,28 +17872,34 @@ function graphIssues(graph) {
   for (const e of conflicts)
     if (e.from > e.to && conflicts.some((f) => f.from === e.to && f.to === e.from))
       issues.push({ ...at(e), severity: "error", message: `"conflicts" with ${e.to} is stored on both plans. Keep one`, related: [e.to] });
-  const { cycles } = topoOrder([...graph.plans.keys()], pairs(graph, ["after"]), (a, b) => a < b ? -1 : a > b ? 1 : 0);
+  const { cycles } = topoOrder([...graph.plans.keys()], pairsOf(graph, ["after"]), (a, b) => a < b ? -1 : a > b ? 1 : 0);
   for (const cycle of cycles)
     issues.push({ plan: cycle[0], pointer: "/relations", severity: "error", message: `"after" cycle: ${cycle.join(", ")}`, related: cycle.slice(1) });
+  for (const { members, edge } of crossNeedCycles(graph)) {
+    const related = [...new Set(members.map((member) => member.slice(0, member.lastIndexOf("/"))))].filter((key) => key !== edge.from);
+    issues.push({ ...needAt(edge), severity: "error", message: `needs cycle across plans, "after" relations included: ${members.join(", ")}`, related });
+  }
   return issues;
 }
-function ready(graph) {
-  const gated = /* @__PURE__ */ new Set();
+function gates(graph, key) {
+  const found = /* @__PURE__ */ new Set();
   for (const e of [...graph.edges, ...graph.external]) {
-    if (e.type === "after" || e.type === "conflicts") gated.add(e.from);
-    if (e.type === "conflicts") gated.add(e.to);
+    if (e.from === key && (e.type === "after" || e.type === "conflicts")) found.add(e.to);
+    if (e.to === key && e.type === "conflicts") found.add(e.from);
   }
-  return [...graph.plans.keys()].filter((key) => !gated.has(key));
+  return [...found];
 }
 function dependents(graph, key) {
+  const relations = graph.edges.filter((e) => e.type === "after" || e.type === "only_with").map((e) => [e.to, e.from]);
+  const depends = [...relations, ...needPairs(graph)];
   const found = /* @__PURE__ */ new Set();
   const stack = [key];
   while (stack.length) {
     const current = stack.pop();
-    for (const e of graph.edges)
-      if (e.to === current && (e.type === "after" || e.type === "only_with") && !found.has(e.from) && e.from !== key) {
-        found.add(e.from);
-        stack.push(e.from);
+    for (const [needed, needing] of depends)
+      if (needed === current && !found.has(needing) && needing !== key) {
+        found.add(needing);
+        stack.push(needing);
       }
   }
   return [...found].sort();
@@ -17805,8 +17916,8 @@ function tracks(graph) {
   const priority = (key) => graph.plans.get(key)?.priority ?? 4;
   const compare = (a, b) => priority(a) - priority(b) || (a < b ? -1 : a > b ? 1 : 0);
   const nodes = [...graph.plans.keys()].sort(compare);
-  const after = pairs(graph, ["after"]);
-  return components(nodes, pairs(graph, ["after", "only_with"])).map((members) => topoOrder(members, after, compare).order);
+  const ordered = [...pairsOf(graph, ["after"]), ...needPairs(graph)];
+  return components(nodes, [...ordered, ...pairsOf(graph, ["only_with"])]).map((members) => topoOrder(members, ordered, compare).order);
 }
 function components(nodes, edges) {
   const parent = new Map(nodes.map((n) => [n, n]));
@@ -17881,6 +17992,7 @@ var OPEN_ISSUES = {
   "superseded_by/complete": (x) => `${x}, which supersedes this plan, was completed. Delete this plan?`,
   "only_with/drop": (x) => `${x}, without which this plan does not apply, was dropped. Drop this plan?`
 };
+var NEED_DROPPED = (x) => `${x}, whose changes changes of this plan need, was dropped. Do those changes still apply?`;
 function effects(graph, key, outcome) {
   const plan = graph.plans.get(key);
   const name2 = plan ? `${key} (${plan.summary})` : key;
@@ -17892,6 +18004,9 @@ function effects(graph, key, outcome) {
     else if (e.from === key && e.type === "conflicts" && !graph.edges.some((f) => f.from === e.to && f.to === key && f.type === "conflicts"))
       found.push({ plan: e.to, ...openIssue && { openIssue } });
   }
+  for (const e of graph.needs.resolved)
+    if (e.to === key && e.from !== key)
+      found.push({ plan: e.from, removeNeed: { change: e.change, need: e.need }, ...outcome === "drop" && { openIssue: NEED_DROPPED(name2) } });
   return found;
 }
 
@@ -25564,23 +25679,30 @@ function size(plan) {
     paths: new Set(pathRefs(plan).map((ref) => ref.path)).size
   };
 }
-function blocked(plan) {
+function changeStates(plan, ctx) {
   const open3 = new Set(openDecisions(plan).map((d) => d.id));
   const needs = new Map(changes(plan).map(({ change }) => [change.id, change.needs ?? []]));
   const found = /* @__PURE__ */ new Map();
   for (const id of needs.keys()) {
-    const waits = /* @__PURE__ */ new Set();
+    if (ctx.isDone(changeKey(ctx.key, id))) {
+      found.set(id, { state: "done", waits: [] });
+      continue;
+    }
+    const waits = new Set(ctx.gates);
     const seen = /* @__PURE__ */ new Set([id]);
     const stack = [id];
     while (stack.length)
       for (const target of needs.get(stack.pop()) ?? []) {
         if (open3.has(target)) waits.add(target);
-        else if (needs.has(target) && !seen.has(target)) {
+        else if (splitNeed(target) !== void 0) {
+          const key = ctx.needKey(target);
+          if (key === void 0 || !ctx.isDone(key)) waits.add(key ?? target);
+        } else if (needs.has(target) && !seen.has(target) && !ctx.isDone(changeKey(ctx.key, target))) {
           seen.add(target);
           stack.push(target);
         }
       }
-    if (waits.size) found.set(id, [...waits].sort(naturalOrder));
+    found.set(id, { state: waits.size ? "blocked" : "ready", waits: [...waits].sort(naturalOrder) });
   }
   return found;
 }
@@ -25627,20 +25749,30 @@ function schemaIssues(plan, key) {
 function schemaAt(schema, path) {
   return path.replace(/^#\/?/, "").split("/").filter(Boolean).reduce((node2, segment) => node2?.[segment], schema);
 }
+function undoneChanges(plan, ctx) {
+  return changes(plan).filter(({ change }) => !ctx.done.has(changeKey(ctx.key, change.id)));
+}
 function isChanged(pointer, changed) {
   return [...changed].some((item) => pointer === item || pointer.startsWith(`${item}/`));
 }
 function createdPaths(plan, ctx) {
   const reached = /* @__PURE__ */ new Set();
-  const stack = (plan.relations ?? []).filter((r) => r.type === "after").flatMap((r) => {
-    const target = resolveTarget(r.plan, ctx.key, ctx.graph.plans, /* @__PURE__ */ new Set());
+  const targets = [
+    ...(plan.relations ?? []).filter((r) => r.type === "after").map((r) => r.plan),
+    ...changes(plan).flatMap(({ change }) => (change.needs ?? []).flatMap((need) => splitNeed(need)?.plan ?? []))
+  ];
+  const stack = targets.flatMap((written) => {
+    const target = resolveTarget(written, ctx.key, ctx.graph.plans, /* @__PURE__ */ new Set());
     return "key" in target ? [target.key] : [];
   });
   while (stack.length) {
     const key = stack.pop();
     if (reached.has(key) || key === ctx.key) continue;
     reached.add(key);
-    stack.push(...ctx.graph.edges.filter((e) => e.from === key && e.type === "after").map((e) => e.to));
+    stack.push(
+      ...ctx.graph.edges.filter((e) => e.from === key && e.type === "after").map((e) => e.to),
+      ...ctx.graph.needs.resolved.filter((e) => e.from === key).map((e) => e.to)
+    );
   }
   const plans = [[ctx.owner, plan], ...[...reached].map((k) => [ownerOf(k), ctx.graph.plans.get(k)])];
   return new Set(
@@ -25731,6 +25863,7 @@ function needsIssues(plan, key) {
   const decisionIds = new Set((plan.decisions ?? []).map((d) => d.id));
   const issues = all2.flatMap(
     ({ pointer, change }) => (change.needs ?? []).flatMap((target) => {
+      if (splitNeed(target) !== void 0) return [];
       const at = { plan: key, pointer: `${pointer}/needs/${target}`, severity: "error" };
       if (target === change.id) return [{ ...at, message: "A change cannot need itself" }];
       if (!changeIds.has(target) && !decisionIds.has(target)) return [{ ...at, message: `${target} is not a change or decision of this plan` }];
@@ -25754,7 +25887,7 @@ function validateWrite(plan, ctx) {
   if (schema.length) return schema;
   const created = createdPaths(plan, ctx);
   const existence = [
-    ...changes(plan).filter(({ pointer }) => isChanged(pointer, ctx.changed)).flatMap(({ pointer, change }) => [
+    ...undoneChanges(plan, ctx).filter(({ pointer }) => isChanged(pointer, ctx.changed)).flatMap(({ pointer, change }) => [
       ...changeExistence(pointer, change, created, ctx, "error"),
       ...symbolIssue(pointer, change, ctx, "error"),
       ...uncheckedSymbol(pointer, change, ctx)
@@ -25774,7 +25907,7 @@ function validateWrite(plan, ctx) {
 }
 function checkStale(plan, ctx) {
   const created = createdPaths(plan, ctx);
-  return changes(plan).filter(({ change: c }) => c.path !== void 0 && changesExisting(c)).flatMap(({ pointer, change }) => [...existenceIssue(change.path, `${pointer}/path`, created, ctx, "warning"), ...symbolIssue(pointer, change, ctx, "warning")]);
+  return undoneChanges(plan, ctx).filter(({ change: c }) => c.path !== void 0 && changesExisting(c)).flatMap(({ pointer, change }) => [...existenceIssue(change.path, `${pointer}/path`, created, ctx, "warning"), ...symbolIssue(pointer, change, ctx, "warning")]);
 }
 
 // ../pi/plans/store.ts
@@ -29959,8 +30092,9 @@ async function checkAll(cwd) {
   const shown = (issue) => issue.plan === void 0 || [issue.plan, ...issue.related ?? []].some((key) => plans.get(key)?.visible);
   const checked = [...plans.values()].filter((stored) => stored.visible && !stored.issues.length);
   const definitions2 = await definitionsByPath(checked.flatMap((stored) => symbolFiles(stored.plan, stored.repo, registry)));
+  const done = await doneChanges([...registry.values()]);
   const planIssues = checked.flatMap((stored) => {
-    const ctx = { key: stored.key, owner: stored.repo, registry, changed: /* @__PURE__ */ new Set(), graph, definitions: definitions2 };
+    const ctx = { key: stored.key, owner: stored.repo, registry, changed: /* @__PURE__ */ new Set(), graph, definitions: definitions2, done };
     return [...validateWrite(stored.plan, ctx), ...checkStale(stored.plan, ctx)];
   });
   return [...issues.filter(shown), ...planIssues, ...graphIssues(graph).filter(shown)];
@@ -30002,6 +30136,13 @@ async function removeFile(path) {
 }
 
 // ../pi/plans/ops.ts
+async function loadState(cwd) {
+  const loaded2 = await loadAll(cwd);
+  return { ...loaded2, done: await doneChanges([...loaded2.registry.values()]) };
+}
+function isDoneChange(state, key, id) {
+  return state.done.has(changeKey(key, id));
+}
 var Refusal = class extends Error {
   issues;
   constructor(issues) {
@@ -30051,15 +30192,17 @@ function locate(plan, key, itemId) {
   }
   return refuse(`No item ${itemId}`, key);
 }
-function nextId(plan, prefix) {
+function nextId(plan, prefix, taken) {
   const numbers = itemLists(plan).flatMap(({ list: list3, owner }) => owner[list3] ?? []).flatMap(({ id }) => id.startsWith(prefix) && /^\d+$/.test(id.slice(prefix.length)) ? [Number(id.slice(prefix.length))] : []).filter(Number.isSafeInteger);
-  return `${prefix}${Math.max(0, ...numbers) + 1}`;
+  let n = Math.max(0, ...numbers) + 1;
+  while (taken(`${prefix}${n}`)) n++;
+  return `${prefix}${n}`;
 }
 function removeAt(at) {
   at.owner[at.list].splice(at.index, 1);
   if (!at.owner[at.list].length) delete at.owner[at.list];
 }
-async function withStoredPaths(state, stored, list3, item, pointer) {
+async function storedItem(state, stored, list3, item, pointer) {
   const ctx = {
     root: state.repo === void 0 ? void 0 : state.registry.get(state.repo),
     repo: state.repo,
@@ -30080,13 +30223,22 @@ async function withStoredPaths(state, stored, list3, item, pointer) {
   }
   if (issues.length) throw new Refusal(issues);
   for (const [name2, root] of await readRegistry()) if (!state.registry.has(name2)) state.registry.set(name2, root);
+  if (list3 === "changes" && Array.isArray(item.needs)) {
+    const plans = parsedPlans(state.plans);
+    converted.needs = item.needs.map((need) => {
+      const split = typeof need === "string" ? splitNeed(need) : void 0;
+      if (split === void 0) return need;
+      const target = resolveTarget(split.plan, stored.key, plans, state.repos);
+      return "key" in target && target.key === stored.key ? split.id : need;
+    });
+  }
   return converted;
 }
 function issuesOf(plans, state, changed, definitions2) {
   const graph = buildGraph(plans, state.repos);
   const own4 = [...changed].flatMap(([key, items]) => {
     const plan = plans.get(key);
-    return plan ? validateWrite(plan, { key, owner: ownerOf(key), registry: state.registry, changed: items, graph, definitions: definitions2 }) : [];
+    return plan ? validateWrite(plan, { key, owner: ownerOf(key), registry: state.registry, changed: items, graph, definitions: definitions2, done: state.done }) : [];
   });
   return [...own4, ...graphIssues(graph)];
 }
@@ -30101,7 +30253,7 @@ async function write(cwd, apply) {
   const release = await lockStores((error) => lost = error);
   try {
     if (await gitRoots(cwd)) await registerRepo(cwd);
-    const state = await loadAll(cwd);
+    const state = await loadState(cwd);
     const edits = /* @__PURE__ */ new Map();
     let itemId;
     try {
@@ -30147,6 +30299,8 @@ function create2(cwd, id, fields, opts = {}) {
     const taken = [...state.plans.values()].filter((s) => s.key === key || s.id === id && (store === "global" || s.store === "global")).map((s) => s.file);
     if (existsSync5(file) && !taken.includes(file)) taken.push(file);
     if (taken.length) refuse(`Plan id ${id} is taken: ${taken.join(", ")}`);
+    if ([...state.done].some((done) => done.startsWith(changeKey(key, ""))))
+      refuse(`Plan id ${id} is taken: commits record changes of ${key} as done, which a new plan ${key} would get`);
     const plan = {};
     applyFields(plan, fields);
     edits.set(key, { file, plan, changed: /* @__PURE__ */ new Set([""]) });
@@ -30170,8 +30324,10 @@ function add(cwd, id, list3, item, parent, itemId) {
     if (!nested && parent !== void 0) refuse(`An item of ${list3} takes no parent`, stored.key);
     const at = itemLists(plan).find((found) => found.list === list3 && (!nested || found.pointer === `/decisions/${parent}/${list3}`));
     if (!at) return refuse(`No decision ${parent}`, stored.key);
-    const newId = itemId ?? nextId(plan, ID_PREFIX[list3]);
-    const { id: _, ...fields } = await withStoredPaths(state, stored, list3, item, `${at.pointer}/${newId}`);
+    if (itemId !== void 0 && isDoneChange(state, stored.key, itemId))
+      refuse(`Item id ${itemId} is taken: a commit records ${changeKey(stored.key, itemId)} as done`, stored.key);
+    const newId = itemId ?? nextId(plan, ID_PREFIX[list3], (candidate) => isDoneChange(state, stored.key, candidate));
+    const { id: _, ...fields } = await storedItem(state, stored, list3, item, `${at.pointer}/${newId}`);
     at.owner[list3] = [...at.owner[list3] ?? [], { id: newId, ...fields }];
     for (const pointer of changedPointers(list3, at.pointer, newId)) changed.add(pointer);
     return newId;
@@ -30183,7 +30339,7 @@ function update(cwd, id, itemId, item) {
     const at = locate(plan, stored.key, itemId);
     const old = at.owner[at.list][at.index];
     const kept = at.list === "decisions" ? Object.fromEntries(NESTED.flatMap((field) => field in old ? [[field, old[field]]] : [])) : {};
-    const { id: _, ...fields } = await withStoredPaths(state, stored, at.list, item, `${at.pointer}/${itemId}`);
+    const { id: _, ...fields } = await storedItem(state, stored, at.list, item, `${at.pointer}/${itemId}`);
     at.owner[at.list][at.index] = { id: itemId, ...fields, ...kept };
     for (const pointer of changedPointers(at.list, at.pointer, itemId)) changed.add(pointer);
   });
@@ -30207,9 +30363,13 @@ function remove(cwd, id, itemId) {
     const at = locate(plan, stored.key, itemId);
     const item = at.owner[at.list][at.index];
     const removedChanges = new Set(at.list === "changes" ? [itemId] : at.list === "decisions" ? (item.changes ?? []).map((change) => change.id) : []);
+    const what = at.list === "changes" ? "it" : "its changes";
     const dependents2 = dependentChanges(plan, removedChanges);
     if (dependents2.length)
-      refuse(`${itemId} is not removed: ${dependents2.join(", ")} need${dependents2.length > 1 ? "" : "s"} ${at.list === "changes" ? "it" : "its changes"}, directly or through other changes. Update or remove those first`, stored.key);
+      refuse(`${itemId} is not removed: ${dependents2.join(", ")} need${dependents2.length > 1 ? "" : "s"} ${what}, directly or through other changes. Update or remove those first`, stored.key);
+    const outside = buildGraph(parsedPlans(state.plans), state.repos).needs.resolved.filter((e) => e.to === stored.key && e.from !== stored.key && removedChanges.has(e.target)).map((e) => changeKey(e.from, e.change));
+    if (outside.length)
+      refuse(`${itemId} is not removed: ${[...new Set(outside)].sort(naturalOrder).join(", ")} of other plans need ${what}. Update or remove those needs first`, stored.key);
     removeAt(at);
     if (at.list === "decisions")
       for (const change of (plan.decisions ?? []).flatMap((decision) => decision.changes ?? [])) {
@@ -30241,10 +30401,18 @@ function finish(cwd, id, outcome, archive) {
     for (const effect of effects(graph, finished.key, outcome)) {
       const { plan, changed } = draft(edits, state.plans.get(effect.plan));
       if (effect.removeRelation !== void 0) removeAt(locate(plan, effect.plan, effect.removeRelation));
-      if (effect.openIssue !== void 0 && !plan.decisions?.some((decision) => decision.issue === effect.openIssue)) {
-        const decisionId = nextId(plan, ID_PREFIX.decisions);
-        plan.decisions = [...plan.decisions ?? [], { id: decisionId, issue: effect.openIssue }];
-        changed.add(`/decisions/${decisionId}`);
+      let opened = effect.openIssue === void 0 ? void 0 : plan.decisions?.find((decision) => decision.issue === effect.openIssue)?.id;
+      if (effect.openIssue !== void 0 && opened === void 0) {
+        opened = nextId(plan, ID_PREFIX.decisions, (candidate) => isDoneChange(state, effect.plan, candidate));
+        plan.decisions = [...plan.decisions ?? [], { id: opened, issue: effect.openIssue }];
+        changed.add(`/decisions/${opened}`);
+      }
+      if (effect.removeNeed !== void 0) {
+        const { change, need } = effect.removeNeed;
+        const needing = changes(plan).find((found) => found.change.id === change).change;
+        const needs = [...new Set(needing.needs.map((n) => n === need ? opened : n).filter((n) => n !== void 0))];
+        if (needs.length) needing.needs = needs;
+        else delete needing.needs;
       }
     }
     const edit = draft(edits, finished);
@@ -30258,8 +30426,13 @@ function complete(cwd, id, opts = {}) {
 function drop(cwd, id) {
   return finish(cwd, id, "drop", false);
 }
-function rowOf(stored, graph) {
+function statesOf(stored, graph, done) {
+  const needKeys = new Map(graph.needs.resolved.filter((e) => e.from === stored.key).map((e) => [e.need, changeKey(e.to, e.target)]));
+  return changeStates(stored.plan, { key: stored.key, gates: gates(graph, stored.key), isDone: (key) => done.has(key), needKey: (need) => needKeys.get(need) });
+}
+function rowOf(stored, graph, done) {
   const { title, summary, kind, priority } = stored.plan;
+  const states = [...statesOf(stored, graph, done).values()];
   return {
     id: stored.id,
     title,
@@ -30269,7 +30442,11 @@ function rowOf(stored, graph) {
     stage: stage(stored.plan),
     reviewed: reviewed(stored.plan),
     size: size(stored.plan),
-    influence: influence(graph, stored.key)
+    influence: influence(graph, stored.key),
+    progress: {
+      done: states.filter((s) => s.state === "done").length,
+      ready: states.filter((s) => s.state === "ready").length
+    }
   };
 }
 async function touchedPath(cwd, input) {
@@ -30281,15 +30458,14 @@ async function touchedPath(cwd, input) {
   throw new Error(`${input} ${UNRESOLVED[resolved.reason]}${resolved.candidates.length ? ` (${resolved.candidates.join(", ")})` : ""}`);
 }
 async function list2(cwd, filter = {}, sort) {
-  const state = await loadAll(cwd);
+  const state = await loadState(cwd);
   const graph = buildGraph(parsedPlans(state.plans), state.repos);
-  const readyKeys = new Set(ready(graph));
   const touched = filter.touches === void 0 ? void 0 : await touchedPath(cwd, filter.touches);
   const touches = (stored) => pathRefs(stored.plan).some((ref) => {
     const path = fromStored(ref.path, stored.repo, state.registry);
     return path !== void 0 && isUnder(canonical(path), touched);
   });
-  const rows = [...state.plans.values()].filter((stored) => stored.visible && !stored.issues.length).filter((stored) => filter.store === void 0 || stored.store === filter.store).filter((stored) => filter.ready === void 0 || readyKeys.has(stored.key) === filter.ready).filter((stored) => touched === void 0 || touches(stored)).map((stored) => rowOf(stored, graph)).filter((row) => ["kind", "priority", "stage", "reviewed"].every((field) => filter[field] === void 0 || row[field] === filter[field]));
+  const rows = [...state.plans.values()].filter((stored) => stored.visible && !stored.issues.length).filter((stored) => filter.store === void 0 || stored.store === filter.store).filter((stored) => touched === void 0 || touches(stored)).map((stored) => rowOf(stored, graph, state.done)).filter((row) => filter.ready === void 0 || row.progress.ready > 0 === filter.ready).filter((row) => ["kind", "priority", "stage", "reviewed"].every((field) => filter[field] === void 0 || row[field] === filter[field]));
   const compare = {
     priority: (a, b) => (a.priority ?? 4) - (b.priority ?? 4),
     dependents: (a, b) => b.influence.dependents - a.influence.dependents,
@@ -30298,7 +30474,7 @@ async function list2(cwd, filter = {}, sort) {
   return rows.sort((a, b) => (sort ? compare[sort](a, b) : 0) || naturalOrder(a.id, b.id));
 }
 async function brief(cwd, id) {
-  const state = await loadAll(cwd);
+  const state = await loadState(cwd);
   const stored = resolvePlan(state, id);
   if (stored.issues.length) refuse(`Plan ${stored.key} fails the schema`, stored.key);
   const graph = buildGraph(parsedPlans(state.plans), state.repos);
@@ -30308,16 +30484,19 @@ async function brief(cwd, id) {
     return "key" in resolved ? graph.plans.get(resolved.key).summary : void 0;
   };
   const definitions2 = await definitionsByPath(symbolFiles(plan, stored.repo, state.registry));
-  const stale = checkStale(plan, { key: stored.key, owner: stored.repo, registry: state.registry, changed: /* @__PURE__ */ new Set(), graph, definitions: definitions2 });
-  const waiting = blocked(plan);
+  const stale = checkStale(plan, { key: stored.key, owner: stored.repo, registry: state.registry, changed: /* @__PURE__ */ new Set(), graph, definitions: definitions2, done: state.done });
+  const states = [...statesOf(stored, graph, state.done)];
   const present = (items) => items?.length ? items : void 0;
+  const ids = (kind) => present(states.filter(([, s]) => s.state === kind).map(([changeId]) => changeId));
+  const blocked = present(states.filter(([, s]) => s.state === "blocked"));
+  const changeParts = { ready: ids("ready"), blocked: blocked && Object.fromEntries(blocked.map(([changeId, s]) => [changeId, s.waits])), done: ids("done") };
   const open3 = openDecisions(plan);
   return (0, import_yaml4.stringify)({
-    ...rowOf(stored, graph),
+    ...rowOf(stored, graph, state.done),
     relations: present(plan.relations)?.map(({ type, plan: target, reason }) => ({ type, plan: target, summary: summaryOf(target), reason })),
     open_decisions: present(open3) && Object.fromEntries(open3.map((decision) => [decision.id, decision.issue])),
     stale: present(stale)?.map((issue) => `${issue.pointer}: ${issue.message}`),
-    blocked: waiting.size ? Object.fromEntries(waiting) : void 0,
+    changes: states.length ? changeParts : void 0,
     order: present(order(plan))
   });
 }
@@ -30345,13 +30524,15 @@ async function tree(cwd, id) {
     const summary = graph.plans.get(key)?.summary;
     return summary === void 0 ? key : `${key}: ${summary}`;
   };
+  const needEdges = (all2) => [...new Map(all2.filter((e) => e.from !== e.to).map((e) => [`${e.from}\0${e.to}`, { from: e.from, to: e.to, type: "needs" }])).values()];
   if (id !== void 0) {
     const { key } = resolvePlan(state, id);
-    const stores = [...graph.edges, ...graph.external, ...graph.unknown].filter((edge) => edge.from === key).map((edge) => `  \u2192 ${edge.type} ${label(edge.to)}`);
-    const targeted = graph.edges.filter((edge) => edge.to === key && edge.from !== key).map((edge) => `  \u2190 ${edge.type} ${label(edge.from)}`);
+    const stored = [...graph.edges, ...graph.external, ...graph.unknown, ...needEdges([...graph.needs.resolved, ...graph.needs.external, ...graph.needs.unknown])];
+    const stores = stored.filter((edge) => edge.from === key).map((edge) => `  \u2192 ${edge.type} ${label(edge.to)}`);
+    const targeted = [...graph.edges, ...needEdges(graph.needs.resolved)].filter((edge) => edge.to === key && edge.from !== key).map((edge) => `  \u2190 ${edge.type} ${label(edge.from)}`);
     return [label(key), ...stores, ...targeted].join("\n");
   }
-  const depends = graph.edges.filter((edge) => (edge.type === "after" || edge.type === "only_with") && edge.from !== edge.to);
+  const depends = [...graph.edges.filter((edge) => (edge.type === "after" || edge.type === "only_with") && edge.from !== edge.to), ...needEdges(graph.needs.resolved)];
   const lines = (key, above, type) => [
     `${"  ".repeat(above.length)}${type === void 0 ? "" : `${type} `}${label(key)}`,
     // A plan above this one is a cycle; it is not repeated.
@@ -30378,7 +30559,7 @@ function withoutMessagePatterns(schema) {
 var PLAN_ARG = "A plan: its id, or <repo>:<id> for a plan in the store of another repo.";
 var QueryParams = build_default.Object({
   op: build_default.Enum(["list", "brief", "read", "tree", "check"], {
-    description: "list: one row of computed values for each plan visible from the cwd. brief: one plan's row, relations, open decisions, stale paths, blocked changes and change order. read: fields of one plan as YAML. For a plan that fails the schema: its fields as stored, and its issues. tree: the tracks, which are groups of plans connected by after and only_with relations, or with id the relations of one plan. check: the issues of the visible plans."
+    description: "list: one row of computed values for each plan visible from the cwd. brief: one plan's row, relations, open decisions, stale paths, change states (ready, blocked with what each waits on, done) and change order. read: fields of one plan as YAML. For a plan that fails the schema: its fields as stored, and its issues. tree: the tracks, which are groups of plans connected by after and only_with relations and by the needs of changes on changes of other plans, or with id the relations of one plan. check: the issues of the visible plans."
   }),
   id: build_default.Optional(build_default.String({ description: `${PLAN_ARG} Needed by brief and read.` })),
   filter: build_default.Optional(
@@ -30391,7 +30572,11 @@ var QueryParams = build_default.Object({
             description: "problem: no changes. draft: an open decision or a change without path. settled: no open decision and every change has a path, but an add change with a symbol has no signature. spec: no open decision, every change has a path, and every add change with a symbol has a signature."
           })
         ),
-        ready: build_default.Optional(build_default.Boolean({ description: "Whether the plan can start: it has no after relation of its own and no conflicts relation in either direction." })),
+        ready: build_default.Optional(
+          build_default.Boolean({
+            description: "Whether the plan has a ready change: one that is not done, of a plan with no after relation of its own and no conflicts relation in either direction, that needs no open decision and no undone change of another plan."
+          })
+        ),
         reviewed: build_default.Optional(build_default.Boolean({ description: "Whether the plan is unchanged since its review." })),
         store: build_default.Optional(build_default.Enum(["repo", "global"])),
         touches: build_default.Optional(build_default.String({ description: "A file or directory: the plan names it or a path under it." }))
@@ -30438,9 +30623,24 @@ function requireFields(tool, params) {
   if (missing.length) throw new Error(`${tool} op "${params.op}" needs ${missing.join(", ")}`);
 }
 function table(rows) {
-  const header = ["id", "kind", "priority", "stage", "reviewed", "decisions", "changes", "paths", "dependents", "affected", "title", "summary"];
+  const header = ["id", "kind", "priority", "stage", "reviewed", "decisions", "changes", "done", "ready", "paths", "dependents", "affected", "title", "summary"];
   const lines = rows.map(
-    (row) => [row.id, row.kind ?? "", row.priority ?? "", row.stage, row.reviewed, row.size.decisions, row.size.changes, row.size.paths, row.influence.dependents, row.influence.affected, row.title, row.summary].join("	")
+    (row) => [
+      row.id,
+      row.kind ?? "",
+      row.priority ?? "",
+      row.stage,
+      row.reviewed,
+      row.size.decisions,
+      row.size.changes,
+      row.progress.done,
+      row.progress.ready,
+      row.size.paths,
+      row.influence.dependents,
+      row.influence.affected,
+      row.title,
+      row.summary
+    ].join("	")
   );
   return [header.join("	"), ...lines].join("\n");
 }
@@ -30467,7 +30667,7 @@ function index_default(pi) {
   pi.registerTool({
     name: "plan_query",
     label: "Plan query",
-    description: "Read the plan store: list plans with computed values (stage, readiness, size, dependents), or get the brief, the fields, the relation tree or the issues of plans.",
+    description: "Read the plan store: list plans with computed values (stage, size, dependents, progress: done and ready changes), or get the brief, the fields, the relation tree or the issues of plans. A change is done when a commit in the history of HEAD has the trailer `Plan-Change: <repo>:<plan>/<change id>` (`<plan>/<change id>` for a plan of the global store).",
     promptSnippet: "Query the plan store: list, brief, read, tree, check",
     promptGuidelines: [
       "Plans live in the plan store. Read them with plan_query and change them with plan_edit; never edit plan files directly.",

@@ -1340,9 +1340,9 @@ a call that stops a background job, it jumps to that job's block.
 With `pi.extensions = { "plans" }` (|agentic-config-pi|), each pi process
 gets two tools for plans of changes, kept as YAML files:
 
-    `plan_query`  Lists plans with computed values (stage, readiness,
-                  size, dependents), or gives the brief, the fields, the
-                  relation tree or the issues of plans.
+    `plan_query`  Lists plans with computed values (stage, size,
+                  dependents, progress), or gives the brief, the fields,
+                  the relation tree or the issues of plans.
     `plan_edit`   Creates a plan, sets its fields, adds, updates or
                   removes list items, records a review, completes or drops
                   a plan. A write that introduces an error fails with the
@@ -1366,6 +1366,13 @@ command is on `$PATH`, else it deletes the file. With
 `--plans-remove-completed` in `pi.args`, complete removes the plan as drop
 does; the flag needs `pi.extensions = { "plans" }`, as pi exits on an
 unknown flag.
+
+A change of a plan is done when a commit in the history of `HEAD` of a
+registered repo has the trailer `Plan-Change: <repo>:<plan>/<change-id>`
+(`<plan>/<change-id>` for a plan of the global store), unless a commit
+reverts that commit. The plan file stays as it is. A change that needs a
+change of another plan, `[<repo>:]<plan>/<change-id>`, is blocked until
+that change is done.
 
 ==============================================================================
 10. HIGHLIGHT GROUPS                                      *agentic-highlights*

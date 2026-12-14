@@ -5,8 +5,8 @@ import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { parse } from "yaml";
 import { git, makeRepo } from "../test/git-fixture.ts";
-import { blocked, order } from "./derive.ts";
-import { add, brief, complete, create, drop, list, read, remove, review, set, tree, update } from "./ops.ts";
+import { order } from "./derive.ts";
+import { add, brief, complete, create, drop, list, read, remove, resolveChangeKeys, review, set, tree, update } from "./ops.ts";
 import { registerRepo } from "./repos.ts";
 import type { Plan } from "./schema.ts";
 
@@ -181,9 +181,9 @@ describe("set, update, remove, review", () => {
     await planWithDecision("settling");
     await add(app, "settling", "decisions", { issue: "which?" });
     await add(app, "settling", "changes", { what: "a", needs: ["d2"] }, "d1");
-    assert.deepEqual(blocked(load(repoFile(app, "settling"))), new Map([["c1", ["d2"]]]));
+    assert.deepEqual(parse(await brief(app, "settling")).changes, { blocked: { c1: ["d2"] } });
     assert.equal((await update(app, "settling", "d2", { what: "this", issue: "which?" })).ok, true);
-    assert.deepEqual(blocked(load(repoFile(app, "settling"))), new Map());
+    assert.deepEqual(parse(await brief(app, "settling")).changes, { ready: ["c1"] });
     assert.deepEqual(load(repoFile(app, "settling")).decisions![0].changes, [{ id: "c1", what: "a", needs: ["d2"] }]);
   });
   test("remove of a decision clears it from needs lists", async () => {
@@ -319,7 +319,7 @@ describe("queries", async () => {
     assert.deepEqual(await ids({ stage: "problem" }), ["bug-a", "bug-c"]);
     assert.deepEqual(await ids({ stage: "draft" }), ["bug-b"]);
     assert.deepEqual(await ids({ stage: "spec" }), ["base", "bug-d"]);
-    assert.deepEqual(await ids({ ready: false }), ["bug-a", "bug-b"]);
+    assert.deepEqual(await ids({ ready: false }), ["bug-a", "bug-b", "bug-c"]);
     assert.deepEqual(await ids({ reviewed: true }), ["base"]);
     assert.deepEqual(await ids({ touches: "src" }), ["base", "bug-b"]);
     assert.deepEqual(await ids({ touches: "x.ts" }), ["base"]);
@@ -328,7 +328,7 @@ describe("queries", async () => {
     await assert.rejects(list(repo, { touches: "no/such/path" }), /no\/such\/path/);
   });
   test("list sorts: priority, most dependents first, smallest first", async () => {
-    assert.deepEqual(await ids({ kind: "bug", ready: true }, "priority"), ["bug-d", "bug-c"]);
+    assert.deepEqual(await ids({ kind: "bug" }, "priority"), ["bug-a", "bug-d", "bug-c", "bug-b"]);
     assert.deepEqual(await ids({}, "dependents"), ["base", "bug-a", "bug-b", "bug-c", "bug-d"]);
     assert.deepEqual(await ids({}, "size"), ["bug-a", "bug-c", "base", "bug-d", "bug-b"]);
   });
@@ -344,6 +344,7 @@ describe("queries", async () => {
       reviewed: true,
       size: { decisions: 1, changes: 1, paths: 1 },
       influence: { dependents: 2, affected: 0 },
+      progress: { done: 0, ready: 1 },
     });
   });
   test("read leaves out review and the alternatives of settled decisions unless asked for", async () => {
@@ -371,22 +372,93 @@ describe("queries", async () => {
     assert.deepEqual(parse(await read(repo, "outdated", ["questions", "alternatives"])), { questions: outdated.questions, issues: outdated.issues });
     await assert.rejects(brief(repo, "outdated"), /fails the schema/);
   });
-  test("brief has the relations, open decisions, stale paths, blocked changes and change order", async () => {
+  test("brief has the relations, open decisions, stale paths, change states and change order", async () => {
     const text = parse(await brief(repo, "bug-b"));
     assert.deepEqual(text.relations, [{ type: "after", plan: "bug-a", summary: "about bug-a" }]);
     assert.deepEqual(text.open_decisions, { d2: "how?" });
-    assert.deepEqual(text.blocked, { c2: ["d2"] });
+    assert.deepEqual(text.changes, { blocked: { c1: ["listed:bug-a"], c2: ["d2", "listed:bug-a"] } });
     assert.deepEqual(text.order, [["c1", "c2"]]);
     assert.equal(text.stage, "draft");
     assert.ok(!("stale" in text));
     const stale = parse(await brief(repo, "bug-d"));
     assert.match(stale.stale[0], /^\/decisions\/d1\/changes\/c1\/path: doc\/gone\.md/);
-    assert.deepEqual(Object.keys(stale).filter((k) => ["relations", "open_decisions", "blocked", "order"].includes(k)), []);
+    assert.deepEqual(Object.keys(stale).filter((k) => ["relations", "open_decisions", "order"].includes(k)), []);
+    assert.deepEqual(stale.changes, { ready: ["c1"] });
   });
   test("tree shows the tracks, or the relations of one plan both ways", async () => {
     const track = "listed:base: about base\n  after listed:bug-a: about bug-a\n    after listed:bug-b: about bug-b";
     assert.ok((await tree(repo)).split("\n\n").includes(track));
     assert.equal(await tree(repo, "bug-a"), "listed:bug-a: about bug-a\n  → after listed:base: about base\n  ← after listed:bug-b: about bug-b");
+  });
+});
+
+describe("done changes and needs on other plans", async () => {
+  const repo = join(tmp, "done");
+  makeRepo(repo, { "src/x.ts": "" });
+  /** Commits nothing with one `Plan-Change` trailer per value. */
+  const commit = (...values: string[]) => git(repo, "commit", "-q", "--allow-empty", "-m", "work", ...values.flatMap((value) => ["--trailer", `Plan-Change: ${value}`]));
+  const changesOf = async (id: string) => parse(await brief(repo, id)).changes;
+  assert.equal((await create(repo, "lower", base)).ok, true);
+  assert.equal((await add(repo, "lower", "decisions", { what: "w" })).ok, true);
+  assert.equal((await add(repo, "lower", "changes", { kind: "modify", path: "src/x.ts" }, "d1")).ok, true);
+  assert.equal((await add(repo, "lower", "changes", { what: "second" }, "d1")).ok, true);
+  assert.equal((await create(repo, "upper", base)).ok, true);
+  assert.equal((await add(repo, "upper", "decisions", { what: "w" })).ok, true);
+  assert.equal((await add(repo, "upper", "changes", { what: "own" }, "d1")).ok, true);
+  assert.equal((await add(repo, "upper", "changes", { what: "uses", needs: ["lower/c1", "upper/c1"] }, "d1")).ok, true);
+
+  test("a need on the plan itself is stored as the bare id; a need on a missing change is refused", async () => {
+    assert.deepEqual(load(repoFile(repo, "upper")).decisions![0].changes![1].needs, ["lower/c1", "c1"]);
+    const refused = await add(repo, "upper", "changes", { what: "x", needs: ["lower/c9"] }, "d1");
+    assert.deepEqual([refused.ok, refused.issues.map((i) => i.message)], [false, ["Plan done:lower has no change c9"]]);
+  });
+  test("a trailer marks a change done with no edit of the plan, and unblocks the changes that need it", async () => {
+    assert.deepEqual(await changesOf("upper"), { ready: ["c1"], blocked: { c2: ["done:lower/c1"] } });
+    const before = readFileSync(repoFile(repo, "lower"), "utf8");
+    commit("done:lower/c1");
+    assert.equal(readFileSync(repoFile(repo, "lower"), "utf8"), before);
+    assert.deepEqual(await changesOf("lower"), { ready: ["c2"], done: ["c1"] });
+    assert.deepEqual(await changesOf("upper"), { ready: ["c1", "c2"] });
+    assert.deepEqual((await list(repo, { store: "repo" })).map((row) => [row.id, row.progress]), [
+      ["lower", { done: 1, ready: 1 }],
+      ["upper", { done: 0, ready: 2 }],
+    ]);
+  });
+  test("tree and dependents count needs", async () => {
+    assert.equal(await tree(repo, "lower"), "done:lower: s\n  ← needs done:upper: s");
+    assert.deepEqual((await list(repo, { store: "repo" }, "dependents")).map((row) => [row.id, row.influence.dependents]), [["lower", 1], ["upper", 0]]);
+  });
+  test("remove of a change that another plan needs is refused", async () => {
+    const refused = await remove(repo, "lower", "c1");
+    assert.equal(refused.ok, false);
+    assert.match(refused.issues[0].message, /done:upper\/c2 of other plans need it/);
+  });
+  test("an id that a commit records is not reused: create, the default item id, an explicit item id", async () => {
+    commit("done:lower/c3", "done:gone/c1");
+    assert.match((await create(repo, "gone", base)).issues[0].message, /commits record changes of done:gone/);
+    assert.equal((await add(repo, "lower", "changes", { what: "third" }, "d1")).itemId, "c4");
+    commit("done:upper/c9");
+    assert.match((await add(repo, "upper", "changes", { what: "x" }, "d1", "c9")).issues[0].message, /Item id c9 is taken/);
+    assert.equal((await add(repo, "upper", "changes", { what: "x" }, "d1", "c8")).ok, true);
+  });
+  test("resolveChangeKeys gives change keys, or one error for each bad input", async () => {
+    assert.deepEqual(await resolveChangeKeys(repo, ["lower/c2", "done:upper/c1"]), ["done:lower/c2", "done:upper/c1"]);
+    await assert.rejects(resolveChangeKeys(repo, ["lower", "nope/c1", "lower/c99"]), /lower is not <plan>\/<change id>\nNo plan "nope"\nPlan done:lower has no change c99/);
+  });
+  test("complete of the needed plan removes the needs on it", async () => {
+    assert.equal((await complete(repo, "lower")).ok, true);
+    assert.deepEqual(load(repoFile(repo, "upper")).decisions![0].changes![1].needs, ["c1"]);
+  });
+  test("drop of the needed plan puts an open decision in place of the needs on it", async () => {
+    assert.equal((await create(repo, "dropped", base)).ok, true);
+    assert.equal((await add(repo, "dropped", "decisions", { what: "w" })).ok, true);
+    assert.equal((await add(repo, "dropped", "changes", { what: "x" }, "d1")).ok, true);
+    assert.equal((await add(repo, "upper", "changes", { what: "waits", needs: ["dropped/c1", "c1"] }, "d1", "c20")).ok, true);
+    assert.equal((await drop(repo, "dropped")).ok, true);
+    const upper = load(repoFile(repo, "upper"));
+    assert.match(upper.decisions![1].issue!, /done:dropped \(s\), whose changes/);
+    assert.deepEqual(upper.decisions![0].changes!.find((c) => c.id === "c20")!.needs, ["d2", "c1"]);
+    assert.deepEqual((await changesOf("upper")).blocked, { c20: ["d2"] });
   });
 });
 

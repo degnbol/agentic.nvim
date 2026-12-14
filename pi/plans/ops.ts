@@ -8,8 +8,24 @@ import lockfile from "proper-lockfile";
 import { type Document, stringify } from "yaml";
 import { canonical, expandHome, fileIndex, gitRoots, isUnder, resolvePath } from "../lib/paths.ts";
 import { removeFile } from "../lib/remove-file.ts";
-import { blocked, naturalOrder, openDecisions, order, pathRefs, planHash, reviewed, size, stage } from "./derive.ts";
-import { buildGraph, effects, type Graph, graphIssues, influence, type Issue, ownerOf, planKey, ready, resolveTarget, tracks } from "./graph.ts";
+import { type ChangeState, changes, changeStates, naturalOrder, openDecisions, order, pathRefs, planHash, reviewed, size, stage } from "./derive.ts";
+import { doneChanges } from "./done.ts";
+import {
+  buildGraph,
+  changeKey,
+  effects,
+  gates,
+  type Graph,
+  graphIssues,
+  influence,
+  type Issue,
+  type NeedEdge,
+  ownerOf,
+  planKey,
+  resolveTarget,
+  splitNeed,
+  tracks,
+} from "./graph.ts";
 import { fromStored, type PathCtx, readRegistry, registerRepo, stateDir, toStored } from "./repos.ts";
 import { type Fields, ITEMS, type ListName, PLAN_ID, Plan } from "./schema.ts";
 import { loadAll, type Stored, storeDirs, writePlan } from "./store.ts";
@@ -40,6 +56,8 @@ export interface Row {
   reviewed: boolean;
   size: ReturnType<typeof size>;
   influence: ReturnType<typeof influence>;
+  /** The number of changes that are done and that are ready to start, see {@link changeStates}. */
+  progress: { done: number; ready: number };
 }
 
 /** The values a plan must have. An absent field matches every plan. */
@@ -47,7 +65,7 @@ export interface Filter {
   kind?: Plan["kind"];
   priority?: Plan["priority"];
   stage?: Row["stage"];
-  /** Whether the plan can start, see {@link ready}. */
+  /** Whether the plan has a change that is ready to start, see {@link changeStates}. */
   ready?: boolean;
   reviewed?: boolean;
   store?: Stored["store"];
@@ -59,6 +77,19 @@ export interface Filter {
 export type Sort = "priority" | "dependents" | "size";
 
 type Loaded = Awaited<ReturnType<typeof loadAll>>;
+/** The loaded stores and the change keys of the done changes. */
+type State = Loaded & { done: Set<string> };
+
+/** Loads the stores visible from `cwd` and the done changes of the registered repos, see {@link doneChanges}. */
+async function loadState(cwd: string): Promise<State> {
+  const loaded = await loadAll(cwd);
+  return { ...loaded, done: await doneChanges([...loaded.registry.values()]) };
+}
+
+/** Whether a commit records change `id` of plan `key` as done. */
+function isDoneChange(state: State, key: string, id: string): boolean {
+  return state.done.has(changeKey(key, id));
+}
 
 /** The new state of one plan in a write. */
 interface Edit {
@@ -170,13 +201,23 @@ function locate(plan: Plan, key: string, itemId: string): ItemList & { index: nu
   return refuse(`No item ${itemId}`, key);
 }
 
-/** Returns an unused item id: `prefix` plus one more than the highest safe integer that follows `prefix` in an item id of the plan. */
-function nextId(plan: Plan, prefix: string): string {
+/**
+ * Returns an unused item id: `prefix` plus the lowest number above the
+ * highest safe integer that follows `prefix` in an item id of the plan, for
+ * which `taken` is false.
+ *
+ * @param plan The plan.
+ * @param prefix The prefix of the id.
+ * @param taken Whether an id is unavailable although the plan does not hold it.
+ */
+function nextId(plan: Plan, prefix: string, taken: (id: string) => boolean): string {
   const numbers = itemLists(plan)
     .flatMap(({ list, owner }) => owner[list] ?? [])
     .flatMap(({ id }) => (id.startsWith(prefix) && /^\d+$/.test(id.slice(prefix.length)) ? [Number(id.slice(prefix.length))] : []))
     .filter(Number.isSafeInteger);
-  return `${prefix}${Math.max(0, ...numbers) + 1}`;
+  let n = Math.max(0, ...numbers) + 1;
+  while (taken(`${prefix}${n}`)) n++;
+  return `${prefix}${n}`;
 }
 
 /** Removes the item at `at.index`, and the list when it was the last item. */
@@ -186,19 +227,21 @@ function removeAt(at: ItemList & { index: number }): void {
 }
 
 /**
- * Returns `item` with its path fields in stored form (`toStored`). A path
- * that does not exist is taken as written, relative to the repo root.
+ * Returns `item` in stored form: its path fields as `toStored` gives them,
+ * and each need of a change on a change of its own plan, `<plan>/<id>`, as
+ * the bare id. A path that does not exist is taken as written, relative to
+ * the repo root.
  *
  * @param state The loaded stores. Mutated: a repo that a path registers is
  *              added to its registry.
  * @param stored The plan that gets the item.
  * @param list The list of the item.
- * @param item The item, with paths as written.
+ * @param item The item, with paths and needs as written.
  * @param pointer The pointer of the item.
  *
  * @throws {Refusal} With one issue for each path that does not resolve.
  */
-async function withStoredPaths(state: Loaded, stored: Stored, list: ListName, item: Item, pointer: string): Promise<Item> {
+async function storedItem(state: Loaded, stored: Stored, list: ListName, item: Item, pointer: string): Promise<Item> {
   const ctx: PathCtx = {
     root: state.repo === undefined ? undefined : state.registry.get(state.repo),
     repo: state.repo,
@@ -219,6 +262,15 @@ async function withStoredPaths(state: Loaded, stored: Stored, list: ListName, it
   }
   if (issues.length) throw new Refusal(issues);
   for (const [name, root] of await readRegistry()) if (!state.registry.has(name)) state.registry.set(name, root);
+  if (list === "changes" && Array.isArray(item.needs)) {
+    const plans = parsedPlans(state.plans);
+    converted.needs = item.needs.map((need: unknown) => {
+      const split = typeof need === "string" ? splitNeed(need) : undefined;
+      if (split === undefined) return need;
+      const target = resolveTarget(split.plan, stored.key, plans, state.repos);
+      return "key" in target && target.key === stored.key ? split.id : need;
+    });
+  }
   return converted;
 }
 
@@ -231,11 +283,11 @@ async function withStoredPaths(state: Loaded, stored: Stored, list: ListName, it
  *                its added or replaced items. A key not in `plans` is skipped.
  * @param definitions The definitions of source files by absolute path.
  */
-function issuesOf(plans: Map<string, Plan>, state: Loaded, changed: Map<string, Set<string>>, definitions: ValidateCtx["definitions"]): Issue[] {
+function issuesOf(plans: Map<string, Plan>, state: State, changed: Map<string, Set<string>>, definitions: ValidateCtx["definitions"]): Issue[] {
   const graph = buildGraph(plans, state.repos);
   const own = [...changed].flatMap(([key, items]) => {
     const plan = plans.get(key);
-    return plan ? validateWrite(plan, { key, owner: ownerOf(key), registry: state.registry, changed: items, graph, definitions }) : [];
+    return plan ? validateWrite(plan, { key, owner: ownerOf(key), registry: state.registry, changed: items, graph, definitions, done: state.done }) : [];
   });
   return [...own, ...graphIssues(graph)];
 }
@@ -258,20 +310,20 @@ async function lockStores(onCompromised: (error: Error) => void): Promise<() => 
 
 /**
  * Makes one write to the plan stores under their lock: registers the cwd's
- * repo, loads every store, applies `apply`, and writes the edited plans when
- * the edits introduce no error. An issue is introduced when no issue with its
+ * repo, loads every store and the done changes, applies `apply`, and writes
+ * the edited plans when the edits introduce no error. An issue is introduced when no issue with its
  * plan, pointer and message was there before.
  *
  * @param cwd The current directory.
  * @param apply Fills the edits from the loaded stores. Returns the id of an
  *              added item, if any. A `Refusal` it throws becomes the result.
  */
-async function write(cwd: string, apply: (state: Loaded, edits: Edits) => Promise<string | undefined> | string | undefined): Promise<Result> {
+async function write(cwd: string, apply: (state: State, edits: Edits) => Promise<string | undefined> | string | undefined): Promise<Result> {
   let lost: Error | undefined;
   const release = await lockStores((error) => (lost = error));
   try {
     if (await gitRoots(cwd)) await registerRepo(cwd);
-    const state = await loadAll(cwd);
+    const state = await loadState(cwd);
     const edits: Edits = new Map();
     let itemId: string | undefined;
     try {
@@ -321,8 +373,9 @@ function applyFields(plan: Plan, fields: Fields): void {
  *
  * @returns Not `ok` for a bad id, an id that is taken (in the store, or between
  *          the global store and any loaded store, or by a file that is not
- *          loaded, such as a tracked plan of the main worktree), the repo
- *          store outside a git repo, and fields that fail validation.
+ *          loaded, such as a tracked plan of the main worktree), an id whose
+ *          changes commits record as done, the repo store outside a git
+ *          repo, and fields that fail validation.
  */
 export function create(cwd: string, id: string, fields: Fields, opts: { store?: Stored["store"] } = {}): Promise<Result> {
   return write(cwd, async (state, edits) => {
@@ -334,6 +387,8 @@ export function create(cwd: string, id: string, fields: Fields, opts: { store?: 
     const taken = [...state.plans.values()].filter((s) => s.key === key || (s.id === id && (store === "global" || s.store === "global"))).map((s) => s.file);
     if (existsSync(file) && !taken.includes(file)) taken.push(file);
     if (taken.length) refuse(`Plan id ${id} is taken: ${taken.join(", ")}`);
+    if ([...state.done].some((done) => done.startsWith(changeKey(key, ""))))
+      refuse(`Plan id ${id} is taken: commits record changes of ${key} as done, which a new plan ${key} would get`);
     const plan = {} as Plan;
     applyFields(plan, fields);
     edits.set(key, { file, plan, changed: new Set([""]) });
@@ -363,7 +418,8 @@ function changedPointers(list: ListName, pointer: string, id: string): string[] 
 /**
  * Adds an item to a list of a plan with id `itemId`, by default the prefix of
  * the list (`d` decisions, `c` changes, `a` alternatives, `o` outcome, `n`
- * non_goals, `r` relations) and a number.
+ * non_goals, `r` relations) and a number. The id of a change of the plan
+ * that a commit records as done is not used.
  *
  * @param cwd The current directory.
  * @param id The plan: a bare id or `<repo>:<id>`.
@@ -372,7 +428,9 @@ function changedPointers(list: ListName, pointer: string, id: string): string[] 
  *             `toStored`. A decision has no `changes` or `alternatives`.
  * @param parent The id of the decision that gets the item, for `changes` and
  *               `alternatives` only.
- * @param itemId The id of the new item. A taken or invalid id is refused.
+ * @param itemId The id of the new item. A taken or invalid id, or the id of
+ *               a change of the plan that a commit records as done, is
+ *               refused.
  *
  * @returns `itemId`: the id of the new item.
  */
@@ -384,8 +442,10 @@ export function add(cwd: string, id: string, list: ListName, item: Item, parent?
     if (!nested && parent !== undefined) refuse(`An item of ${list} takes no parent`, stored.key);
     const at = itemLists(plan).find((found) => found.list === list && (!nested || found.pointer === `/decisions/${parent}/${list}`));
     if (!at) return refuse(`No decision ${parent}`, stored.key);
-    const newId = itemId ?? nextId(plan, ID_PREFIX[list]);
-    const { id: _, ...fields } = await withStoredPaths(state, stored, list, item, `${at.pointer}/${newId}`);
+    if (itemId !== undefined && isDoneChange(state, stored.key, itemId))
+      refuse(`Item id ${itemId} is taken: a commit records ${changeKey(stored.key, itemId)} as done`, stored.key);
+    const newId = itemId ?? nextId(plan, ID_PREFIX[list], (candidate) => isDoneChange(state, stored.key, candidate));
+    const { id: _, ...fields } = await storedItem(state, stored, list, item, `${at.pointer}/${newId}`);
     at.owner[list] = [...(at.owner[list] ?? []), { id: newId, ...fields }];
     for (const pointer of changedPointers(list, at.pointer, newId)) changed.add(pointer);
     return newId;
@@ -408,7 +468,7 @@ export function update(cwd: string, id: string, itemId: string, item: Item): Pro
     const at = locate(plan, stored.key, itemId);
     const old = at.owner[at.list]![at.index] as Item;
     const kept = at.list === "decisions" ? Object.fromEntries(NESTED.flatMap((field) => (field in old ? [[field, old[field]]] : []))) : {};
-    const { id: _, ...fields } = await withStoredPaths(state, stored, at.list, item, `${at.pointer}/${itemId}`);
+    const { id: _, ...fields } = await storedItem(state, stored, at.list, item, `${at.pointer}/${itemId}`);
     at.owner[at.list]![at.index] = { id: itemId, ...fields, ...kept };
     for (const pointer of changedPointers(at.list, at.pointer, itemId)) changed.add(pointer);
   });
@@ -438,7 +498,8 @@ function dependentChanges(plan: Plan, removed: Set<string>): string[] {
  * @param itemId The id of the item.
  *
  * @returns Not `ok` when a change that stays needs a removed change, directly or
- *          through other changes; the issue lists each such change.
+ *          through other changes, or a change of another plan needs a
+ *          removed change; the issue lists each such change.
  */
 export function remove(cwd: string, id: string, itemId: string): Promise<Result> {
   return write(cwd, (state, edits) => {
@@ -446,9 +507,15 @@ export function remove(cwd: string, id: string, itemId: string): Promise<Result>
     const at = locate(plan, stored.key, itemId);
     const item = at.owner[at.list]![at.index] as { id: string; changes?: { id: string }[] };
     const removedChanges = new Set(at.list === "changes" ? [itemId] : at.list === "decisions" ? (item.changes ?? []).map((change) => change.id) : []);
+    const what = at.list === "changes" ? "it" : "its changes";
     const dependents = dependentChanges(plan, removedChanges);
     if (dependents.length)
-      refuse(`${itemId} is not removed: ${dependents.join(", ")} need${dependents.length > 1 ? "" : "s"} ${at.list === "changes" ? "it" : "its changes"}, directly or through other changes. Update or remove those first`, stored.key);
+      refuse(`${itemId} is not removed: ${dependents.join(", ")} need${dependents.length > 1 ? "" : "s"} ${what}, directly or through other changes. Update or remove those first`, stored.key);
+    const outside = buildGraph(parsedPlans(state.plans), state.repos)
+      .needs.resolved.filter((e) => e.to === stored.key && e.from !== stored.key && removedChanges.has(e.target))
+      .map((e) => changeKey(e.from, e.change));
+    if (outside.length)
+      refuse(`${itemId} is not removed: ${[...new Set(outside)].sort(naturalOrder).join(", ")} of other plans need ${what}. Update or remove those needs first`, stored.key);
     removeAt(at);
     if (at.list === "decisions")
       for (const change of (plan.decisions ?? []).flatMap((decision) => decision.changes ?? [])) {
@@ -503,10 +570,19 @@ function finish(cwd: string, id: string, outcome: "complete" | "drop", archive: 
     for (const effect of effects(graph, finished.key, outcome)) {
       const { plan, changed } = draft(edits, state.plans.get(effect.plan)!);
       if (effect.removeRelation !== undefined) removeAt(locate(plan!, effect.plan, effect.removeRelation));
-      if (effect.openIssue !== undefined && !plan!.decisions?.some((decision) => decision.issue === effect.openIssue)) {
-        const decisionId = nextId(plan!, ID_PREFIX.decisions);
-        plan!.decisions = [...(plan!.decisions ?? []), { id: decisionId, issue: effect.openIssue }];
-        changed.add(`/decisions/${decisionId}`);
+      let opened = effect.openIssue === undefined ? undefined : plan!.decisions?.find((decision) => decision.issue === effect.openIssue)?.id;
+      if (effect.openIssue !== undefined && opened === undefined) {
+        opened = nextId(plan!, ID_PREFIX.decisions, (candidate) => isDoneChange(state, effect.plan, candidate));
+        plan!.decisions = [...(plan!.decisions ?? []), { id: opened, issue: effect.openIssue }];
+        changed.add(`/decisions/${opened}`);
+      }
+      if (effect.removeNeed !== undefined) {
+        // The open decision takes the place of the need, so the change stays blocked until the decision is settled.
+        const { change, need } = effect.removeNeed;
+        const needing = changes(plan!).find((found) => found.change.id === change)!.change;
+        const needs = [...new Set(needing.needs!.map((n) => (n === need ? opened : n)).filter((n) => n !== undefined))];
+        if (needs.length) needing.needs = needs;
+        else delete needing.needs;
       }
     }
     // Last: `write` writes the edits in order, so after a failed write the plan still exists and the call can be repeated.
@@ -550,9 +626,16 @@ export function drop(cwd: string, id: string): Promise<Result> {
   return finish(cwd, id, "drop", false);
 }
 
+/** Returns the state of each change of a plan that passes the schema, see {@link changeStates}. */
+function statesOf(stored: Stored, graph: Graph, done: Set<string>): Map<string, ChangeState> {
+  const needKeys = new Map(graph.needs.resolved.filter((e) => e.from === stored.key).map((e) => [e.need, changeKey(e.to, e.target)]));
+  return changeStates(stored.plan, { key: stored.key, gates: gates(graph, stored.key), isDone: (key) => done.has(key), needKey: (need) => needKeys.get(need) });
+}
+
 /** Returns the row of a plan that passes the schema. */
-function rowOf(stored: Stored, graph: Graph): Row {
+function rowOf(stored: Stored, graph: Graph, done: Set<string>): Row {
   const { title, summary, kind, priority } = stored.plan;
+  const states = [...statesOf(stored, graph, done).values()];
   return {
     id: stored.id,
     title,
@@ -563,6 +646,10 @@ function rowOf(stored: Stored, graph: Graph): Row {
     reviewed: reviewed(stored.plan),
     size: size(stored.plan),
     influence: influence(graph, stored.key),
+    progress: {
+      done: states.filter((s) => s.state === "done").length,
+      ready: states.filter((s) => s.state === "ready").length,
+    },
   };
 }
 
@@ -591,9 +678,8 @@ async function touchedPath(cwd: string, input: string): Promise<string> {
  * @param sort The order. Without it, and for ties, rows are in natural id order.
  */
 export async function list(cwd: string, filter: Filter = {}, sort?: Sort): Promise<Row[]> {
-  const state = await loadAll(cwd);
+  const state = await loadState(cwd);
   const graph = buildGraph(parsedPlans(state.plans), state.repos);
-  const readyKeys = new Set(ready(graph));
   const touched = filter.touches === undefined ? undefined : await touchedPath(cwd, filter.touches);
   const touches = (stored: Stored) =>
     pathRefs(stored.plan).some((ref) => {
@@ -603,9 +689,9 @@ export async function list(cwd: string, filter: Filter = {}, sort?: Sort): Promi
   const rows = [...state.plans.values()]
     .filter((stored) => stored.visible && !stored.issues.length)
     .filter((stored) => filter.store === undefined || stored.store === filter.store)
-    .filter((stored) => filter.ready === undefined || readyKeys.has(stored.key) === filter.ready)
     .filter((stored) => touched === undefined || touches(stored))
-    .map((stored) => rowOf(stored, graph))
+    .map((stored) => rowOf(stored, graph, state.done))
+    .filter((row) => filter.ready === undefined || row.progress.ready > 0 === filter.ready)
     .filter((row) => (["kind", "priority", "stage", "reviewed"] as const).every((field) => filter[field] === undefined || row[field] === filter[field]));
   const compare: Record<Sort, (a: Row, b: Row) => number> = {
     priority: (a, b) => (a.priority ?? 4) - (b.priority ?? 4),
@@ -618,8 +704,10 @@ export async function list(cwd: string, filter: Filter = {}, sort?: Sort): Promi
 /**
  * Returns a summary of a plan as YAML: its row, its relations with the
  * summaries of their targets, the issues of its open decisions, its stale
- * paths, the changes that wait on an open decision (`blocked`), and the
- * change order (`order`). An empty part is left out.
+ * paths, the state of each change (`changes`: the ids of the `ready`
+ * changes, the `blocked` changes with what each waits on, and the ids of the
+ * `done` changes, see {@link changeStates}), and the change order (`order`).
+ * An empty part is left out.
  *
  * @param cwd The current directory.
  * @param id The plan: a bare id or `<repo>:<id>`.
@@ -627,7 +715,7 @@ export async function list(cwd: string, filter: Filter = {}, sort?: Sort): Promi
  * @throws {Error} For an unknown plan or one that fails the schema.
  */
 export async function brief(cwd: string, id: string): Promise<string> {
-  const state = await loadAll(cwd);
+  const state = await loadState(cwd);
   const stored = resolvePlan(state, id);
   if (stored.issues.length) refuse(`Plan ${stored.key} fails the schema`, stored.key);
   const graph = buildGraph(parsedPlans(state.plans), state.repos);
@@ -637,18 +725,57 @@ export async function brief(cwd: string, id: string): Promise<string> {
     return "key" in resolved ? graph.plans.get(resolved.key)!.summary : undefined;
   };
   const definitions = await definitionsByPath(symbolFiles(plan, stored.repo, state.registry));
-  const stale = checkStale(plan, { key: stored.key, owner: stored.repo, registry: state.registry, changed: new Set(), graph, definitions });
-  const waiting = blocked(plan);
+  const stale = checkStale(plan, { key: stored.key, owner: stored.repo, registry: state.registry, changed: new Set(), graph, definitions, done: state.done });
+  const states = [...statesOf(stored, graph, state.done)];
   const present = <T>(items: T[] | undefined) => (items?.length ? items : undefined);
+  const ids = (kind: ChangeState["state"]) => present(states.filter(([, s]) => s.state === kind).map(([changeId]) => changeId));
+  const blocked = present(states.filter(([, s]) => s.state === "blocked"));
+  const changeParts = { ready: ids("ready"), blocked: blocked && Object.fromEntries(blocked.map(([changeId, s]) => [changeId, s.waits])), done: ids("done") };
   const open = openDecisions(plan);
   return stringify({
-    ...rowOf(stored, graph),
+    ...rowOf(stored, graph, state.done),
     relations: present(plan.relations)?.map(({ type, plan: target, reason }) => ({ type, plan: target, summary: summaryOf(target), reason })),
     open_decisions: present(open) && Object.fromEntries(open.map((decision) => [decision.id, decision.issue])),
     stale: present(stale)?.map((issue) => `${issue.pointer}: ${issue.message}`),
-    blocked: waiting.size ? Object.fromEntries(waiting) : undefined,
+    changes: states.length ? changeParts : undefined,
     order: present(order(plan)),
   });
+}
+
+/**
+ * Returns the change keys, `<plan key>/<change id>`, of changes named as
+ * `<plan>/<change id>`, where `<plan>` is an id argument: `<repo>:<id>`, or a
+ * bare id, which names the plan in the store of the cwd's repo if it holds
+ * one, else the plan in the global store.
+ *
+ * @param cwd The current directory.
+ * @param inputs The changes as written.
+ *
+ * @returns The change keys, in input order.
+ *
+ * @throws {Error} With one line for each input that is not of that form, names
+ *                 no plan or a plan that fails the schema, or names no change of
+ *                 its plan.
+ */
+export async function resolveChangeKeys(cwd: string, inputs: string[]): Promise<string[]> {
+  const state = await loadAll(cwd);
+  const keys: string[] = [];
+  const problems: Issue[] = [];
+  for (const input of inputs) {
+    const split = splitNeed(input);
+    try {
+      if (split === undefined) refuse(`${input} is not <plan>/<change id>`);
+      const stored = resolvePlan(state, split.plan);
+      if (stored.issues.length) refuse(`Plan ${stored.key} fails the schema`, stored.key);
+      if (!changes(stored.plan).some(({ change }) => change.id === split.id)) refuse(`Plan ${stored.key} has no change ${split.id}`, stored.key);
+      keys.push(changeKey(stored.key, split.id));
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      problems.push(...error.issues);
+    }
+  }
+  if (problems.length) throw new Refusal(problems);
+  return keys;
 }
 
 /**
@@ -696,10 +823,12 @@ export async function read(cwd: string, id: string, sections?: string[]): Promis
  * @param id A plan: a bare id or `<repo>:<id>`.
  *
  * @returns With `id`: the plan, then one line for each relation it stores (`→`)
- *          and each relation to it (`←`): `<type> <key>: <summary>`. Without: the
- *          tracks with a plan visible from `cwd`, a blank line between them. A
- *          track starts with the plans that depend on no other; under each plan
- *          come the plans that depend on it, as `<type> <key>: <summary>`.
+ *          and each relation to it (`←`): `<type> <key>: <summary>`, and one
+ *          `needs` line for each other plan that its changes need a change of
+ *          or whose changes need a change of it. Without: the tracks with a plan
+ *          visible from `cwd`, a blank line between them. A track starts with
+ *          the plans that depend on no other; under each plan come the plans
+ *          that depend on it, as `<type> <key>: <summary>`.
  */
 export async function tree(cwd: string, id?: string): Promise<string> {
   const state = await loadAll(cwd);
@@ -708,13 +837,16 @@ export async function tree(cwd: string, id?: string): Promise<string> {
     const summary = graph.plans.get(key)?.summary;
     return summary === undefined ? key : `${key}: ${summary}`;
   };
+  // One `needs` edge for each pair of plans that needs of changes connect.
+  const needEdges = (all: NeedEdge[]) => [...new Map(all.filter((e) => e.from !== e.to).map((e) => [`${e.from}\0${e.to}`, { from: e.from, to: e.to, type: "needs" }])).values()];
   if (id !== undefined) {
     const { key } = resolvePlan(state, id);
-    const stores = [...graph.edges, ...graph.external, ...graph.unknown].filter((edge) => edge.from === key).map((edge) => `  → ${edge.type} ${label(edge.to)}`);
-    const targeted = graph.edges.filter((edge) => edge.to === key && edge.from !== key).map((edge) => `  ← ${edge.type} ${label(edge.from)}`);
+    const stored = [...graph.edges, ...graph.external, ...graph.unknown, ...needEdges([...graph.needs.resolved, ...graph.needs.external, ...graph.needs.unknown])];
+    const stores = stored.filter((edge) => edge.from === key).map((edge) => `  → ${edge.type} ${label(edge.to)}`);
+    const targeted = [...graph.edges, ...needEdges(graph.needs.resolved)].filter((edge) => edge.to === key && edge.from !== key).map((edge) => `  ← ${edge.type} ${label(edge.from)}`);
     return [label(key), ...stores, ...targeted].join("\n");
   }
-  const depends = graph.edges.filter((edge) => (edge.type === "after" || edge.type === "only_with") && edge.from !== edge.to);
+  const depends = [...graph.edges.filter((edge) => (edge.type === "after" || edge.type === "only_with") && edge.from !== edge.to), ...needEdges(graph.needs.resolved)];
   const lines = (key: string, above: string[], type?: string): string[] => [
     `${"  ".repeat(above.length)}${type === undefined ? "" : `${type} `}${label(key)}`,
     // A plan above this one is a cycle; it is not repeated.

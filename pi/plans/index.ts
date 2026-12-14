@@ -37,7 +37,7 @@ const PLAN_ARG = "A plan: its id, or <repo>:<id> for a plan in the store of anot
 const QueryParams = Type.Object({
   op: Type.Enum(["list", "brief", "read", "tree", "check"], {
     description:
-      "list: one row of computed values for each plan visible from the cwd. brief: one plan's row, relations, open decisions, stale paths, blocked changes and change order. read: fields of one plan as YAML. For a plan that fails the schema: its fields as stored, and its issues. tree: the tracks, which are groups of plans connected by after and only_with relations, or with id the relations of one plan. check: the issues of the visible plans.",
+      "list: one row of computed values for each plan visible from the cwd. brief: one plan's row, relations, open decisions, stale paths, change states (ready, blocked with what each waits on, done) and change order. read: fields of one plan as YAML. For a plan that fails the schema: its fields as stored, and its issues. tree: the tracks, which are groups of plans connected by after and only_with relations and by the needs of changes on changes of other plans, or with id the relations of one plan. check: the issues of the visible plans.",
   }),
   id: Type.Optional(Type.String({ description: `${PLAN_ARG} Needed by brief and read.` })),
   filter: Type.Optional(
@@ -51,7 +51,12 @@ const QueryParams = Type.Object({
               "problem: no changes. draft: an open decision or a change without path. settled: no open decision and every change has a path, but an add change with a symbol has no signature. spec: no open decision, every change has a path, and every add change with a symbol has a signature.",
           }),
         ),
-        ready: Type.Optional(Type.Boolean({ description: "Whether the plan can start: it has no after relation of its own and no conflicts relation in either direction." })),
+        ready: Type.Optional(
+          Type.Boolean({
+            description:
+              "Whether the plan has a ready change: one that is not done, of a plan with no after relation of its own and no conflicts relation in either direction, that needs no open decision and no undone change of another plan.",
+          }),
+        ),
         reviewed: Type.Optional(Type.Boolean({ description: "Whether the plan is unchanged since its review." })),
         store: Type.Optional(Type.Enum(["repo", "global"])),
         touches: Type.Optional(Type.String({ description: "A file or directory: the plan names it or a path under it." })),
@@ -107,9 +112,24 @@ function requireFields(tool: string, params: { op: string } & Record<string, unk
 
 /** Returns rows as tab-separated lines under a header line. */
 function table(rows: Row[]): string {
-  const header = ["id", "kind", "priority", "stage", "reviewed", "decisions", "changes", "paths", "dependents", "affected", "title", "summary"];
+  const header = ["id", "kind", "priority", "stage", "reviewed", "decisions", "changes", "done", "ready", "paths", "dependents", "affected", "title", "summary"];
   const lines = rows.map((row) =>
-    [row.id, row.kind ?? "", row.priority ?? "", row.stage, row.reviewed, row.size.decisions, row.size.changes, row.size.paths, row.influence.dependents, row.influence.affected, row.title, row.summary].join("\t"),
+    [
+      row.id,
+      row.kind ?? "",
+      row.priority ?? "",
+      row.stage,
+      row.reviewed,
+      row.size.decisions,
+      row.size.changes,
+      row.progress.done,
+      row.progress.ready,
+      row.size.paths,
+      row.influence.dependents,
+      row.influence.affected,
+      row.title,
+      row.summary,
+    ].join("\t"),
   );
   return [header.join("\t"), ...lines].join("\n");
 }
@@ -143,7 +163,8 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "plan_query",
     label: "Plan query",
-    description: "Read the plan store: list plans with computed values (stage, readiness, size, dependents), or get the brief, the fields, the relation tree or the issues of plans.",
+    description:
+      "Read the plan store: list plans with computed values (stage, size, dependents, progress: done and ready changes), or get the brief, the fields, the relation tree or the issues of plans. A change is done when a commit in the history of HEAD has the trailer `Plan-Change: <repo>:<plan>/<change id>` (`<plan>/<change id>` for a plan of the global store).",
     promptSnippet: "Query the plan store: list, brief, read, tree, check",
     promptGuidelines: [
       "Plans live in the plan store. Read them with plan_query and change them with plan_edit; never edit plan files directly.",

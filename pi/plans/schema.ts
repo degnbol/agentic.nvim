@@ -28,8 +28,13 @@ const OneLine = (n: number): TString =>
   });
 /** A path field: `<path>` relative to a repo root, `<repo>:<path>`, or `~/<path>`. */
 const Path = Type.String({ minLength: 1 });
-/** A list item id: safe as a JSON pointer segment. */
-const ItemId = Type.String({ pattern: "^[A-Za-z0-9_.-]{1,32}$" });
+/** The regex of a list item id: safe as a JSON pointer segment. */
+const ITEM_ID = "[A-Za-z0-9_.-]{1,32}";
+/** The regex of a plan target: `<id>`, or `<repo>:<id>`. */
+const TARGET = "([^\\s:/]+:)?[a-z0-9]+(-[a-z0-9]+)*";
+const ItemId = Type.String({ pattern: `^${ITEM_ID}$` });
+/** A need of a change: an item id of the plan, or `<target>/<item id>` for a change of another plan. */
+const Need = Type.String({ pattern: `^(${TARGET}/)?${ITEM_ID}$` });
 
 export const ChangeKind = Type.Enum(["add", "remove", "modify", "move"]);
 
@@ -42,7 +47,13 @@ export const Change = Type.Object(
     symbol: Type.Optional(Type.String({ minLength: 1 })),
     signature: Type.Optional(Type.String({ minLength: 1 })),
     to: Type.Optional(Path),
-    needs: Type.Optional(Type.Array(ItemId, { uniqueItems: true, description: "The ids of the changes or decisions that this change waits on. Only an open decision blocks." })),
+    needs: Type.Optional(
+      Type.Array(Need, {
+        uniqueItems: true,
+        description:
+          "What this change waits on: the id of a change or decision of this plan, or [<repo>:]<plan>/<id> for a change of another plan. A change of this plan orders the changes; an open decision blocks; a change of another plan blocks until it is done.",
+      }),
+    ),
   },
   { additionalProperties: false },
 );
@@ -72,7 +83,7 @@ export const Decision = Type.Object(
 export const RelationType = Type.Enum(["after", "affected_by", "conflicts", "superseded_by", "only_with", "discovered_from"]);
 
 /** A relation target: `<id>`, or `<repo>:<id>`. */
-const Target = Type.String({ pattern: "^([^\\s:/]+:)?[a-z0-9]+(-[a-z0-9]+)*$" });
+const Target = Type.String({ pattern: `^${TARGET}$` });
 
 export const Relation = Type.Object(
   { id: ItemId, type: RelationType, plan: Target, reason: Type.Optional(Words(50)) },

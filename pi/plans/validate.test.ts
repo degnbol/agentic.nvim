@@ -20,10 +20,10 @@ writeFileSync(join(other, "b.ts"), "");
 const base = { title: "t", summary: "s" };
 const withChanges = (changes: Change[], extra: Partial<Plan> = {}): Plan => ({ ...base, decisions: [{ id: "d1", what: "w", changes }], ...extra });
 
-/** Returns the context of plan `repo:p`, with `plans` loaded besides it, and every item changed unless `changed` is given. */
-function ctx(changed: string[] = [""], plans: [string, Plan][] = [], definitions: ValidateCtx["definitions"] = new Map()): ValidateCtx {
+/** Returns the context of plan `repo:p`, with `plans` loaded besides it, every item changed unless `changed` is given, and the `done` change keys. */
+function ctx(changed: string[] = [""], plans: [string, Plan][] = [], definitions: ValidateCtx["definitions"] = new Map(), done: string[] = []): ValidateCtx {
   const registry = new Map([["repo", root], ["other", other]]);
-  return { key: "repo:p", owner: "repo", registry, changed: new Set(changed), graph: buildGraph(new Map(plans), new Set(["repo", "other"])), definitions };
+  return { key: "repo:p", owner: "repo", registry, changed: new Set(changed), graph: buildGraph(new Map(plans), new Set(["repo", "other"])), definitions, done: new Set(done) };
 }
 
 /** Returns `[pointer, severity]` of each issue. */
@@ -62,7 +62,7 @@ describe("needs", () => {
       ...base,
       outcome: [{ id: "o1", behaviour: "b" }],
       decisions: [
-        { id: "d1", what: "w", alternatives: [{ id: "a1", option: "o" }], changes: [{ id: "c1", what: "x", needs: ["d2", "c1", "zz", "d1", "o1", "a1"] }] },
+        { id: "d1", what: "w", alternatives: [{ id: "a1", option: "o" }], changes: [{ id: "c1", what: "x", needs: ["d2", "c1", "zz", "d1", "o1", "a1", "q/c1"] }] },
         { id: "d2", issue: "?" },
       ],
     };
@@ -125,6 +125,11 @@ describe("existence", () => {
     assert.deepEqual(brief(plan, ctx([""], [["repo:creator", creator], ["repo:middle", middle]])), []);
     assert.deepEqual(brief(plan, ctx([""], [["repo:creator", creator], ["repo:middle", base]])).length, 2);
   });
+  test("created by a plan whose change a change needs", () => {
+    const creator = withChanges([{ id: "c1", kind: "add", path: "src/made.ts" }]);
+    const plan = withChanges([{ id: "c1", kind: "modify", path: "src/made.ts", needs: ["creator/c1"] }]);
+    assert.deepEqual(brief(plan, ctx([""], [["repo:creator", creator]])), []);
+  });
   test("an add path of a plan in another repo resolves against that repo", () => {
     const creator = withChanges([{ id: "c1", kind: "add", path: "made.ts" }]);
     const plan = withChanges([{ id: "c1", kind: "modify", path: "other:made.ts" }, { id: "c2", kind: "modify", path: "made.ts" }], {
@@ -142,6 +147,14 @@ test("checkStale warns on missing paths of remove, modify and move changes", () 
     { id: "c4", kind: "remove", path: "src/a.ts" },
   ]);
   assert.deepEqual(checkStale(plan, ctx([])).map((i) => [i.pointer, i.severity]), [["/decisions/d1/changes/c1/path", "warning"]]);
+});
+
+test("a done change has no stale warning, and an update of it passes", () => {
+  const plan = withChanges([{ id: "c1", kind: "remove", path: "src/gone.ts", symbol: "f" }]);
+  const definitions: ValidateCtx["definitions"] = new Map([[join(root, "src/gone.ts"), []]]);
+  assert.deepEqual(checkStale(plan, ctx([], [], definitions)).map((i) => i.pointer), ["/decisions/d1/changes/c1/path", "/decisions/d1/changes/c1/symbol"]);
+  assert.deepEqual(checkStale(plan, ctx([], [], definitions, ["repo:p/c1"])), []);
+  assert.deepEqual(validateWrite(plan, ctx(["/decisions/d1/changes/c1"], [], definitions, ["repo:p/c1"])), []);
 });
 
 describe("symbols", () => {

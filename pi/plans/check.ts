@@ -4,6 +4,7 @@
 // any is an error.
 import { resolve } from "node:path";
 import { gitRoots } from "../lib/paths.ts";
+import { doneChanges } from "./done.ts";
 import { buildGraph, graphIssues, type Issue } from "./graph.ts";
 import { registerRepo } from "./repos.ts";
 import { loadAll } from "./store.ts";
@@ -22,8 +23,9 @@ export async function checkAll(cwd: string): Promise<Issue[]> {
   const shown = (issue: Issue) => issue.plan === undefined || [issue.plan, ...(issue.related ?? [])].some((key) => plans.get(key)?.visible);
   const checked = [...plans.values()].filter((stored) => stored.visible && !stored.issues.length);
   const definitions = await definitionsByPath(checked.flatMap((stored) => symbolFiles(stored.plan, stored.repo, registry)));
+  const done = await doneChanges([...registry.values()]);
   const planIssues = checked.flatMap((stored) => {
-    const ctx = { key: stored.key, owner: stored.repo, registry, changed: new Set<string>(), graph, definitions };
+    const ctx = { key: stored.key, owner: stored.repo, registry, changed: new Set<string>(), graph, definitions, done };
     return [...validateWrite(stored.plan, ctx), ...checkStale(stored.plan, ctx)];
   });
   return [...issues.filter(shown), ...planIssues, ...graphIssues(graph).filter(shown)];

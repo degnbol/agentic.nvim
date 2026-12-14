@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { blocked, openDecisions, order, pathRefs, planHash, reviewed, size, stage } from "./derive.ts";
+import { type ChangeCtx, changeStates, openDecisions, order, pathRefs, planHash, reviewed, size, stage } from "./derive.ts";
 import type { Change, Plan } from "./schema.ts";
 
 const base = { title: "t", summary: "s" };
@@ -73,7 +73,35 @@ describe("pathRefs and size", () => {
   test("size counts distinct paths", () => assert.deepEqual(size(plan), { decisions: 2, changes: 1, paths: 9 }));
 });
 
-describe("blocked and order", () => {
+describe("changeStates", () => {
+  const ctx = (done: string[] = [], gates: string[] = []): ChangeCtx => ({
+    key: "r:p",
+    gates,
+    isDone: (key) => done.includes(key),
+    needKey: (need) => ({ "q/c1": "r:q/c1", "q/c2": "r:q/c2" })[need],
+  });
+  const plan = withChanges([
+    { id: "c1", what: "x" },
+    { id: "c2", what: "x", needs: ["c1"] },
+    { id: "c3", what: "x", needs: ["q/c1"] },
+    { id: "c4", what: "x", needs: ["c3"] },
+    { id: "c5", what: "x", needs: ["q/gone"] },
+  ]);
+  const summary = (c: ChangeCtx) => Object.fromEntries([...changeStates(plan, c)].map(([id, s]) => [id, s.waits.length ? s.waits : s.state]));
+
+  test("an in-plan need orders but does not block; an undone change of another plan blocks, also through an in-plan need", () => {
+    assert.deepEqual(summary(ctx()), { c1: "ready", c2: "ready", c3: ["r:q/c1"], c4: ["r:q/c1"], c5: ["q/gone"] });
+  });
+  test("done from isDone; a done need of another plan unblocks; a done change does not pass on what it waited on", () => {
+    assert.deepEqual(summary(ctx(["r:p/c1", "r:q/c1"])), { c1: "done", c2: "ready", c3: "ready", c4: "ready", c5: ["q/gone"] });
+    assert.deepEqual(summary(ctx(["r:p/c3"])), { c1: "ready", c2: "ready", c3: "done", c4: "ready", c5: ["q/gone"] });
+  });
+  test("the gates of the plan block every undone change", () => {
+    assert.deepEqual(summary(ctx(["r:p/c1"], ["r:z"])), { c1: "done", c2: ["r:z"], c3: ["r:q/c1", "r:z"], c4: ["r:q/c1", "r:z"], c5: ["q/gone", "r:z"] });
+  });
+});
+
+describe("open decisions and order", () => {
   const plan: Plan = {
     ...base,
     decisions: [
@@ -84,7 +112,9 @@ describe("blocked and order", () => {
     ],
   };
   test("blocked by open decisions through a change chain; a settled decision does not block", () => {
-    assert.deepEqual(blocked(plan), new Map([["c10", ["d3"]], ["c2", ["d3"]], ["c3", ["d3", "d4"]]]));
+    const states = changeStates(plan, { key: "p", gates: [], isDone: () => false, needKey: () => undefined });
+    const blocked = [...states].filter(([, s]) => s.state === "blocked").map(([id, s]) => [id, s.waits]);
+    assert.deepEqual(blocked, [["c10", ["d3"]], ["c2", ["d3"]], ["c3", ["d3", "d4"]]]);
   });
   test("openDecisions", () => assert.deepEqual(openDecisions(plan).map((d) => d.id), ["d3", "d4"]));
   test("order: needed first, ties in natural id order; groups by their least id", () => {
