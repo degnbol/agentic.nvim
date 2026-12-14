@@ -320,8 +320,9 @@ function applyFields(plan: Plan, fields: Fields): void {
  *             repo, or the global store outside a git repo.
  *
  * @returns Not `ok` for a bad id, an id that is taken (in the store, or between
- *          the global store and any loaded store), the repo store outside a git
- *          repo, and fields that fail validation.
+ *          the global store and any loaded store, or by a file that is not
+ *          loaded, such as a tracked plan of the main worktree), the repo
+ *          store outside a git repo, and fields that fail validation.
  */
 export function create(cwd: string, id: string, fields: Fields, opts: { store?: Stored["store"] } = {}): Promise<Result> {
   return write(cwd, async (state, edits) => {
@@ -329,11 +330,13 @@ export function create(cwd: string, id: string, fields: Fields, opts: { store?: 
     if (!PLAN_ID.test(id)) refuse(`"${id}" is not a kebab-case id`);
     if (store === "repo" && state.repo === undefined) refuse(`${cwd} is not in a git repo, so it has no repo store`);
     const key = planKey(id, store === "repo" ? state.repo : undefined);
-    const taken = [...state.plans.values()].filter((s) => s.key === key || (s.id === id && (store === "global" || s.store === "global")));
-    if (taken.length) refuse(`Plan id ${id} is taken: ${taken.map((s) => s.file).join(", ")}`);
+    const file = join((await storeDirs(cwd))[store]!, `${id}.yaml`);
+    const taken = [...state.plans.values()].filter((s) => s.key === key || (s.id === id && (store === "global" || s.store === "global"))).map((s) => s.file);
+    if (existsSync(file) && !taken.includes(file)) taken.push(file);
+    if (taken.length) refuse(`Plan id ${id} is taken: ${taken.join(", ")}`);
     const plan = {} as Plan;
     applyFields(plan, fields);
-    edits.set(key, { file: join((await storeDirs(cwd))[store]!, `${id}.yaml`), plan, changed: new Set([""]) });
+    edits.set(key, { file, plan, changed: new Set([""]) });
   });
 }
 

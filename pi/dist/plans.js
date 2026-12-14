@@ -13729,6 +13729,11 @@ function canonical(path) {
 function isUnder(path, dir) {
   return path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
 }
+async function untrackedFiles(dir, glob) {
+  if (!existsSync(dir)) return [];
+  const out2 = await git(dir, ["ls-files", "-z", "--others", "--exclude-standard", ...glob === void 0 ? [] : ["--", `:(glob)${glob}`]]);
+  return (out2 ?? "").split("\0").filter(Boolean).map((file) => join(dir, file));
+}
 async function git(dir, args2) {
   try {
     return (await execFileAsync("git", ["-C", dir, ...args2], { maxBuffer: 64 * 1024 * 1024 })).stdout;
@@ -25781,8 +25786,13 @@ function inPlanStore(path) {
   return isUnder(path, canonical(globalStore())) || `${path}/`.includes(`/${REPO_STORE}/`);
 }
 async function storeDirs(cwd) {
-  const roots = await gitRoots(cwd);
-  return roots === void 0 ? { global: globalStore() } : { repo: join3(roots.root, REPO_STORE), global: globalStore() };
+  return dirsOf(await gitRoots(cwd));
+}
+function dirsOf(roots) {
+  const global2 = globalStore();
+  if (roots === void 0) return { global: global2 };
+  const repo = join3(roots.main, REPO_STORE);
+  return roots.root === roots.main ? { repo, global: global2 } : { repo, branch: join3(roots.root, REPO_STORE), global: global2 };
 }
 async function planFiles(dir) {
   try {
@@ -25806,22 +25816,32 @@ async function loadFile(file, store) {
 async function loadAll(cwd) {
   const roots = await gitRoots(cwd);
   const cwdRepo = roots && await repoName(roots.main);
+  const dirs = dirsOf(roots);
   const registry = await readRegistry();
   const issues = [];
-  const sources = [[globalStore(), { store: "global", visible: true }]];
-  if (roots && cwdRepo !== void 0) sources.push([join3(roots.root, REPO_STORE), { repo: cwdRepo, store: "repo", visible: true }]);
+  const sources = [
+    [await planFiles(dirs.global), { store: "global", visible: true }]
+  ];
+  if (dirs.repo !== void 0 && cwdRepo !== void 0) {
+    const store = { repo: cwdRepo, store: "repo", visible: true };
+    if (dirs.branch === void 0) sources.push([await planFiles(dirs.repo), store]);
+    else sources.push([(await untrackedFiles(dirs.repo, "*.yaml")).sort(), store], [await planFiles(dirs.branch), store]);
+  }
   for (const [name2, root] of registry) {
     if (name2 === cwdRepo) continue;
-    if (existsSync4(root)) sources.push([join3(root, REPO_STORE), { repo: name2, store: "repo", visible: false }]);
+    if (existsSync4(root)) sources.push([await planFiles(join3(root, REPO_STORE)), { repo: name2, store: "repo", visible: false }]);
     else issues.push({ pointer: "", severity: "warning", message: `The registered root of repo ${name2}, ${root}, is missing` });
   }
   const plans = /* @__PURE__ */ new Map();
-  for (const [dir, store] of sources)
-    for (const file of await planFiles(dir)) {
+  for (const [files, store] of sources)
+    for (const file of files) {
       const stored = await loadFile(file, store);
+      const shadowed = plans.get(stored.key);
+      if (shadowed)
+        issues.push({ plan: stored.key, pointer: "", severity: "error", message: `Plan id ${stored.id} is in both ${shadowed.file} and ${file}` });
       plans.set(stored.key, stored);
-      issues.push(...stored.issues);
     }
+  for (const stored of plans.values()) issues.push(...stored.issues);
   if (cwdRepo !== void 0) {
     for (const stored of plans.values())
       if (stored.store === "global" && plans.has(planKey(stored.id, cwdRepo)))
@@ -30123,11 +30143,13 @@ function create2(cwd, id, fields, opts = {}) {
     if (!PLAN_ID.test(id)) refuse(`"${id}" is not a kebab-case id`);
     if (store === "repo" && state.repo === void 0) refuse(`${cwd} is not in a git repo, so it has no repo store`);
     const key = planKey(id, store === "repo" ? state.repo : void 0);
-    const taken = [...state.plans.values()].filter((s) => s.key === key || s.id === id && (store === "global" || s.store === "global"));
-    if (taken.length) refuse(`Plan id ${id} is taken: ${taken.map((s) => s.file).join(", ")}`);
+    const file = join4((await storeDirs(cwd))[store], `${id}.yaml`);
+    const taken = [...state.plans.values()].filter((s) => s.key === key || s.id === id && (store === "global" || s.store === "global")).map((s) => s.file);
+    if (existsSync5(file) && !taken.includes(file)) taken.push(file);
+    if (taken.length) refuse(`Plan id ${id} is taken: ${taken.join(", ")}`);
     const plan = {};
     applyFields(plan, fields);
-    edits.set(key, { file: join4((await storeDirs(cwd))[store], `${id}.yaml`), plan, changed: /* @__PURE__ */ new Set([""]) });
+    edits.set(key, { file, plan, changed: /* @__PURE__ */ new Set([""]) });
   });
 }
 function set(cwd, id, fields) {

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { git, makeRepo } from "../test/git-fixture.ts";
-import { fileIndex, gitBranch, gitRoot, gitRoots, repoName, resolvePath } from "./paths.ts";
+import { fileIndex, gitBranch, gitRoot, gitRoots, repoName, resolvePath, untrackedFiles } from "./paths.ts";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "paths-")));
 after(() => rmSync(tmp, { recursive: true }));
@@ -25,6 +25,15 @@ describe("fileIndex", () => {
     const index = await fileIndex(repo);
     assert.deepEqual(index.files.sort(), [".gitignore", "lua/agentic/init.lua", "lua/agentic/ui.lua", "lua/other/init.lua", "top.lua", "untracked.lua"]);
   });
+});
+
+test("untrackedFiles lists the untracked, not ignored files under a directory that match a glob", async () => {
+  writeFileSync(join(repo, "lua/new.lua"), "");
+  assert.deepEqual((await untrackedFiles(repo)).sort(), [join(repo, "lua/new.lua"), join(repo, "untracked.lua")]);
+  assert.deepEqual(await untrackedFiles(repo, "*.lua"), [join(repo, "untracked.lua")]);
+  assert.deepEqual(await untrackedFiles(join(repo, "lua")), [join(repo, "lua/new.lua")]);
+  rmSync(join(repo, "lua/new.lua"));
+  assert.deepEqual(await untrackedFiles(join(repo, "missing")), []);
 });
 
 describe("resolvePath", async () => {

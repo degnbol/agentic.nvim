@@ -84,6 +84,21 @@ export interface FileIndex {
   files: string[];
 }
 
+/**
+ * Returns the untracked, not ignored files under `dir` in its git work tree.
+ *
+ * @param dir A directory in a git work tree.
+ * @param glob A glob relative to `dir` that the files must match; `*` does not
+ *             match `/`. Default: all files.
+ *
+ * @returns The absolute paths. None when `dir` is missing or outside a work tree.
+ */
+export async function untrackedFiles(dir: string, glob?: string): Promise<string[]> {
+  if (!existsSync(dir)) return [];
+  const out = await git(dir, ["ls-files", "-z", "--others", "--exclude-standard", ...(glob === undefined ? [] : ["--", `:(glob)${glob}`])]);
+  return (out ?? "").split("\0").filter(Boolean).map((file) => join(dir, file));
+}
+
 /** The outcome of resolving a path input. */
 export type Resolution =
   | { ok: true; path: string }

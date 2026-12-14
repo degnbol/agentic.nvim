@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { after, describe, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import { parseDocument } from "yaml";
 import { git, makeRepo } from "../test/git-fixture.ts";
 import { checkAll } from "./check.ts";
@@ -74,15 +74,44 @@ describe("loadAll", async () => {
   });
 });
 
-test("a linked worktree reads its own store", async () => {
+describe("a linked worktree", () => {
   const linked = join(tmp, "app-wt");
-  git(app, "worktree", "add", "-q", linked);
-  write(join(linked, ".agents/plans/branch-only.yaml"), "title: B\nsummary: on the branch\n");
-  assert.equal((await storeDirs(linked)).repo, join(linked, ".agents/plans"));
-  const { plans, registry } = await loadAll(linked);
-  assert.ok(plans.has("app:branch-only"));
-  assert.ok(!plans.has("app:twice"));
-  assert.equal(registry.get("app"), linked);
+  const store = (root: string, name = "") => join(root, ".agents/plans", name);
+  let loaded: Awaited<ReturnType<typeof loadAll>>;
+  before(async () => {
+    write(store(app, "tracked.yaml"), "title: T\nsummary: tracked\n");
+    git(app, "add", store(app, "tracked.yaml"));
+    git(app, "commit", "-q", "-m", "tracked plan");
+    git(app, "worktree", "add", "-q", linked);
+    rmSync(store(linked, "tracked.yaml"));
+    write(store(linked, "branch-only.yaml"), "title: B\nsummary: on the branch\n");
+    write(store(linked, "fix.yaml"), "title: Fix\nsummary: branch fix\n");
+    write(store(app, "completed/2026-01-01-old.yaml"), "title: Old\nsummary: archived\n");
+    write(store(app, "ignored.yaml"), "title: I\nsummary: ignored\n");
+    write(join(app, ".git/info/exclude"), ".agents/plans/ignored.yaml\n");
+    loaded = await loadAll(linked);
+  });
+
+  test("storeDirs: new plans go to the main store, the worktree's store is the branch store", async () => {
+    assert.deepEqual(await storeDirs(linked), { repo: store(app), branch: store(linked), global });
+    assert.deepEqual(await storeDirs(app), { repo: store(app), global });
+  });
+  test("loads the branch store and the untracked, not ignored plans of the main store", () => {
+    const { plans, registry } = loaded;
+    assert.equal(plans.get("app:branch-only")!.file, store(linked, "branch-only.yaml"));
+    assert.equal(plans.get("app:twice")!.file, store(app, "twice.yaml"));
+    assert.ok(!plans.has("app:ignored"));
+    assert.ok(![...plans.keys()].some((key) => key.includes("old")));
+    assert.equal(registry.get("app"), linked);
+  });
+  test("a tracked plan comes from the branch only", () => {
+    assert.ok(!loaded.plans.has("app:tracked"));
+  });
+  test("an id in both stores is an error, and the branch copy is kept", () => {
+    const { plans, issues } = loaded;
+    assert.equal(plans.get("app:fix")!.plan.summary, "branch fix");
+    assert.ok(issues.some((i) => i.plan === "app:fix" && i.severity === "error"));
+  });
 });
 
 describe("writePlan", () => {
