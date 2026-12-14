@@ -132,13 +132,15 @@ test("the bundled awk rules ask on code from options, and withhold the allow on 
   for (const [src, expected] of cases) assert.equal(gates(src), expected, src);
 });
 
-test("the bundled mlr rules ask on the verbs that write files, and withhold the allow on DSL text that may write or run code", () => {
+test("the bundled mlr rules ask on the verbs that write files, and withhold the allow on DSL text or a DSL file that may write or run code", () => {
   const cases: [string, string][] = [
     ["mlr -t cat then tee t.tsv x.tsv", "- every -"],
     ["mlr -t cat + split -n 1 x.tsv", "- every -"],
     ["mlr -n put 'end{print system(\"touch x\")}'", "- - -"],
     ["mlr -n put 'end{print | \"sh\", \"x\"}'", "- - -"],
     ["mlr -t put '$y = $filesystem' x.tsv", "- - -"],
+    ["mlr -t put -f s.mlr x.tsv", "- - -"],
+    ["mlr -t filter '$a == 1' then cut -f a x.tsv", "- - -"],
     ["mlr -t sort -nr a x.tsv", "- - read_only"],
   ];
   for (const [src, expected] of cases) assert.equal(gates(src), expected, src);

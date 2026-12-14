@@ -20905,6 +20905,17 @@ var rules_default = {
               "*print*|*",
               "*dump*|*"
             ]
+          },
+          {
+            options_after: {
+              positionals: [
+                "put",
+                "filter"
+              ],
+              options: [
+                "f"
+              ]
+            }
           }
         ]
       }
@@ -20930,17 +20941,6 @@ var rules_default = {
           "mload",
           "s"
         ]
-      },
-      {
-        options_after: {
-          positionals: [
-            "put",
-            "filter"
-          ],
-          options: [
-            "f"
-          ]
-        }
       }
     ]
   },

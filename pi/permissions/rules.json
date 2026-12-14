@@ -3487,6 +3487,17 @@
               "*print*|*",
               "*dump*|*"
             ]
+          },
+          {
+            "options_after": {
+              "positionals": [
+                "put",
+                "filter"
+              ],
+              "options": [
+                "f"
+              ]
+            }
           }
         ]
       }
@@ -3512,17 +3523,6 @@
           "mload",
           "s"
         ]
-      },
-      {
-        "options_after": {
-          "positionals": [
-            "put",
-            "filter"
-          ],
-          "options": [
-            "f"
-          ]
-        }
       }
     ]
   },
