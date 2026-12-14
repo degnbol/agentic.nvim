@@ -197,13 +197,16 @@ async function replayedFile(root: string, base: string | undefined, rel: string,
  * @param rel The path relative to `root`.
  * @param calls The session's calls of the file.
  *
- * @returns The file; undefined when it is as in `base`.
+ * @returns The file; undefined when it is as in `base`; null when neither
+ *          the work tree nor `base` has it.
  */
-async function wholeFile(root: string, base: string | undefined, rel: string, calls: FileCall[]): Promise<TreeFile | undefined> {
+async function wholeFile(root: string, base: string | undefined, rel: string, calls: FileCall[]): Promise<TreeFile | undefined | null> {
   const path = join(root, rel);
   const content = workTreeContent(path);
   const blob = content === null ? undefined : { mode: fileMode(path), sha: await writeBlob(root, rel, content) };
-  if (sameBlob(blob, await treeBlob(root, base, rel))) return undefined;
+  const before = await treeBlob(root, base, rel);
+  if (blob === undefined && before === undefined) return null;
+  if (sameBlob(blob, before)) return undefined;
   return { rel, blob, calls: calls.map((call) => call.key), differs: false };
 }
 
@@ -233,6 +236,7 @@ export default function (pi: ExtensionAPI) {
         return trees.get(roots.root)!;
       };
       const leftOut: string[] = [];
+      const missing: string[] = [];
       for (const path of new Set([...selected, ...whole])) {
         if (inPlanStore(path)) {
           if (whole.has(path)) leftOut.push(`${path}: in a plan store, which git does not track`);
@@ -247,9 +251,14 @@ export default function (pi: ExtensionAPI) {
         const rel = relative(roots.root, path);
         const calls = owned.get(path) ?? [];
         const file = whole.has(path) ? await wholeFile(tree.root, tree.base, rel, calls) : await replayedFile(tree.root, tree.base, rel, calls);
-        if (typeof file === "string") leftOut.push(`${path}: ${file}`);
+        if (file === null) missing.push(path);
+        else if (typeof file === "string") leftOut.push(`${path}: ${file}`);
         else if (file !== undefined) tree.files.push(file);
       }
+      if (missing.length)
+        throw new Error(
+          [`No such file in the work tree or HEAD (relative paths resolve against ${ctx.cwd}):`, ...missing.map((path) => `- ${path}`)].join("\n"),
+        );
       const targets = [...trees.values()].filter((tree) => tree.files.length);
       const mine = lastCommits(branch);
       if (params.amend) {

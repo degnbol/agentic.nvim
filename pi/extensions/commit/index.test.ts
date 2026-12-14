@@ -331,6 +331,15 @@ describe("commit", () => {
     assert.equal(head(root), byHand);
   });
 
+  test("an include path in neither the work tree nor HEAD is refused", async () => {
+    const root = repo({ "a.txt": "a\n" });
+    const s = session(root);
+    s.edit("a.txt", "a", "A");
+    const before = head(root);
+    await assert.rejects(s.commit({ message: "x", include: ["sub/a.txt"] }), /No such file in the work tree or HEAD \(relative paths resolve against [^)]+\):\n- .*sub\/a\.txt/);
+    assert.equal(head(root), before);
+  });
+
   test("a trailer not of the form key: value is refused", async () => {
     const root = repo({ "a.txt": "a\n" });
     const s = session(root);
