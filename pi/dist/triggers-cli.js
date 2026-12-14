@@ -7420,8 +7420,8 @@ async function writeAtomic(file, data, mode = 438) {
 }
 
 // ../pi/triggers/match.ts
-var KINDS = ["prompt", "content", "paths", "commands"];
 var LABELS = { prompt: "prompt", content: "content", paths: "path", commands: "command" };
+var KINDS = Object.keys(LABELS);
 var NON_WORD = "[^A-Za-z0-9_]";
 function globRegex(glob) {
   const segment = (part) => part.split(/([*?])/).map((p) => p === "*" ? "[^/]*" : p === "?" ? "[^/]" : RegExp.escape(p)).join("");
@@ -7651,10 +7651,12 @@ function matchEvent(table, event) {
   const cwd = matchCwd(table, event.cwd);
   if (event.type === "prompt") return { cwd, target: matchText(table, "prompt", event.text) };
   if (event.type !== "tool") return { cwd, target: [] };
-  if (event.command !== void 0) return { cwd, target: matchCommands(table, event.command) };
-  const { path } = event;
-  const byPath = path === void 0 ? [] : matchPath(table, path).filter((t) => event.edit || t.file !== path);
-  if (!event.edit || event.text === void 0) return { cwd, target: byPath };
+  if (!event.edit) {
+    if (event.command !== void 0) return { cwd, target: matchCommands(table, event.command) };
+    const { path } = event;
+    return { cwd, target: path === void 0 ? [] : matchPath(table, path).filter((t) => t.file !== path) };
+  }
+  const byPath = matchPath(table, event.path);
   const pathFiles = new Set(byPath.map((t) => t.file));
   return { cwd, target: [...byPath, ...matchText(table, "content", event.text).filter((t) => !pathFiles.has(t.file))] };
 }

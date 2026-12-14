@@ -7,10 +7,11 @@ import { markdownTitle } from "../lib/markdown-lines.ts";
 import { isEditingSidecar, matchedText, TOPIC_FILE, type Trigger } from "./match.ts";
 
 /**
- * Returns the hint of the topic trigger `t`: the line `Docs: <dir>/
- * (<matched text>).` (see {@link matchedText}), then a line `- <path>` per file under the topic
- * directory, with `: <title>` for a `.md` file with a title (see
- * {@link markdownTitle}). Files sorted by path. Topic files, editing sidecars and hidden names left out.
+ * Returns the hint of the topic trigger `t`: the line
+ * `Docs: <dir>/ (matched <label> "<entry>").` (see {@link matchedText}), then a line `- <path>` per
+ * file under the topic directory, with `: <title>` for a `.md` file with a
+ * title (see {@link markdownTitle}). Files sorted by path. Topic files,
+ * editing sidecars and hidden names left out.
  *
  * @param t A trigger of a topic file.
  */

@@ -51,9 +51,9 @@ function options(): ExpandOptions {
 
 /**
  * Returns the text that the agent gets for `t`. For a skill: its name, a
- * request to load it when required, or for `stale` to load it again. For a doc file: its pointer line,
- * followed by its guidance text when it has `inject` and is required or has
- * no `require`. Else for a required file, its pointer line and a request to
+ * request to load it when required, or for `stale` to load it again. For a
+ * doc file: its pointer line, followed by its guidance text when it has
+ * `inject` and is required or has no `require`. Else for a required file, its pointer line and a request to
  * read it before the edit. For another file, its hint.
  *
  * @param t The trigger.

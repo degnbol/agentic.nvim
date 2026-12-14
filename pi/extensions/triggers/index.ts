@@ -1,12 +1,11 @@
 // The pi adapter of triggers (pi/triggers/core.ts): points the agent once per
 // session to each file whose triggers match the cwd, the typed prompt, a
-// tool's path, the new text of an edit or write (`edits[].newText`,
-// `content`) or the commands of a bash call, and blocks an edit or write
-// that a `require: edit` file matches by path or new text until the agent
-// has read that file. Trigger files are the markdown files and topic files under the doc
-// directories (docRoots) and the directories of the skills that pi loaded. A
-// topic's hint lists its directory. A file with
-// `inject: true` sends its text and inclusions instead of the pointer: in the
+// tool's path, the new text of an edit or write, or the commands of a bash
+// call, and blocks an edit or write that a `require: edit` file matches by
+// path or new text until the agent has read that file. Trigger files are the
+// markdown files and topic files under the doc directories (docRoots) and the
+// directories of the skills that pi loaded. A topic's hint lists its
+// directory. A file with `inject: true` sends its text and inclusions instead of the pointer: in the
 // block of the first edit with `require: edit`, else in its hints.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { dirname } from "node:path";
@@ -32,15 +31,14 @@ function triggerText(t: Trigger): string {
 
 /**
  * Returns the new text of a write or edit call: the content of a write, the
- * replacement strings of an edit joined by newlines, or undefined for
- * another tool or input.
+ * replacement strings of an edit joined by newlines; empty for an input
+ * without them.
  *
- * @param toolName The tool.
- * @param input The tool input.
+ * @param input The tool input of a write or edit.
  */
-function newText(toolName: string, input: { content?: unknown; edits?: unknown }): string | undefined {
-  if (toolName === "write") return typeof input.content === "string" ? input.content : undefined;
-  if (toolName !== "edit" || !Array.isArray(input.edits)) return undefined;
+function newText(input: { content?: unknown; edits?: unknown }): string {
+  if (typeof input.content === "string") return input.content;
+  if (!Array.isArray(input.edits)) return "";
   return input.edits.flatMap((e) => (typeof e?.newText === "string" ? [e.newText] : [])).join("\n");
 }
 
@@ -162,7 +160,10 @@ export default function (pi: ExtensionAPI) {
       triggerEvent = { type: "tool", cwd, command: input.command, edit: false };
     } else if (PATH_TOOLS.has(event.toolName)) {
       const path = canonical(toolPath(typeof input.path === "string" ? input.path : "", ctx.cwd));
-      triggerEvent = { type: "tool", cwd, path, text: newText(event.toolName, input), edit: event.toolName === "edit" || event.toolName === "write" };
+      triggerEvent =
+        event.toolName === "edit" || event.toolName === "write"
+          ? { type: "tool", cwd, path, text: newText(input), edit: true }
+          : { type: "tool", cwd, path, edit: false };
     } else {
       return;
     }

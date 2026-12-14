@@ -15,14 +15,14 @@ import { matchCommands, matchCwd, matchedText, matchPath, matchText, type Root, 
 /**
  * An event that triggers can match. `cwd` and `path` are canonical absolute
  * paths. A `tool` event has a `path` (a file tool's target), or a `command`
- * (a shell call), or neither; `edit` tells whether it changes `path`, and
- * `text` is the new text of an edit: a write's content, or an edit's
- * replacement strings.
+ * (a shell call), or neither. `edit` tells whether it changes `path`, and
+ * `text` is the new text that it writes there.
  */
 export type TriggerEvent =
   | { type: "start"; cwd: string }
   | { type: "prompt"; cwd: string; text: string }
-  | { type: "tool"; cwd: string; path?: string; command?: string; text?: string; edit: boolean };
+  | { type: "tool"; cwd: string; path?: string; command?: string; edit: false }
+  | { type: "tool"; cwd: string; path: string; text: string; edit: true };
 
 /** The triggers of an event: of its cwd, and of its target (prompt text, path, new text or command). */
 export interface Matched {
@@ -99,17 +99,19 @@ export function defaultExpandOptions(): ExpandOptions {
  *          the `prompt` triggers of a prompt, the `commands` triggers of a
  *          command, or the `paths` triggers of a path, without those of the
  *          file at the path itself unless the event edits it. For an edit,
- *          then the `content` triggers of its text, of the files that no
- *          `paths` trigger matched.
+ *          also the `content` triggers of `text`, after the
+ *          `paths` triggers and one per file.
  */
 export function matchEvent(table: Trigger[], event: TriggerEvent): Matched {
   const cwd = matchCwd(table, event.cwd);
   if (event.type === "prompt") return { cwd, target: matchText(table, "prompt", event.text) };
   if (event.type !== "tool") return { cwd, target: [] };
-  if (event.command !== undefined) return { cwd, target: matchCommands(table, event.command) };
-  const { path } = event;
-  const byPath = path === undefined ? [] : matchPath(table, path).filter((t) => event.edit || t.file !== path);
-  if (!event.edit || event.text === undefined) return { cwd, target: byPath };
+  if (!event.edit) {
+    if (event.command !== undefined) return { cwd, target: matchCommands(table, event.command) };
+    const { path } = event;
+    return { cwd, target: path === undefined ? [] : matchPath(table, path).filter((t) => t.file !== path) };
+  }
+  const byPath = matchPath(table, event.path);
   const pathFiles = new Set(byPath.map((t) => t.file));
   return { cwd, target: [...byPath, ...matchText(table, "content", event.text).filter((t) => !pathFiles.has(t.file))] };
 }

@@ -75,8 +75,8 @@ writeFileSync(join(topic, "triggers.yaml"), "prompt: [topicword]\n");
 writeFileSync(join(topic, "a.md"), "# A\n");
 const table = await loadTable(docRoots(sub), LIMIT);
 const files = (triggers: Trigger[]) => triggers.map((t) => t.file);
-const tool = (path: string, edit = false): TriggerEvent => ({ type: "tool", cwd: "/", path, edit });
-const write = (path: string, text: string, edit = true): TriggerEvent => ({ type: "tool", cwd: "/", path, text, edit });
+const tool = (path: string): TriggerEvent => ({ type: "tool", cwd: "/", path, edit: false });
+const write = (path: string, text = ""): TriggerEvent => ({ type: "tool", cwd: "/", path, text, edit: true });
 
 describe("relative paths of a project doc", () => {
   const target = (path: string) => files(matchEvent(table, tool(path)).target);
@@ -110,10 +110,8 @@ describe("matchEvent", () => {
     assert.deepEqual(matchEvent(table, { type: "tool", cwd: "/", edit: false }).target, []));
   test("a relative pattern matches the cwd", () => assert.deepEqual(files(matchEvent(table, { type: "start", cwd: sub }).cwd), [gateway, repoDoc]));
   test("a read of the target file itself skips its triggers", () => assert.deepEqual(files(matchEvent(table, tool(repoDoc)).target), []));
-  test("an edit of the target file itself keeps them", () => assert.deepEqual(files(matchEvent(table, tool(repoDoc, true)).target), [repoDoc]));
+  test("an edit of the target file itself keeps them", () => assert.deepEqual(files(matchEvent(table, write(repoDoc)).target), [repoDoc]));
   test("an edit's text matches content", () => assert.deepEqual(files(matchEvent(table, write(join(root, "a.py"), "import libx")).target), [lib]));
-  test("a text without an edit matches no content", () =>
-    assert.deepEqual(files(matchEvent(table, write(join(root, "a.py"), "import libx", false)).target), []));
   test("path and content of one file: path first, once", () => {
     const { target } = matchEvent(table, write(join(root, "a.req"), "reqlib libx"));
     assert.deepEqual(files(target), [required, lib]);
@@ -127,7 +125,7 @@ describe("selectTriggers", () => {
     const out = selectTriggers(matchEvent(table, event), event, state);
     return { hints: files(out.hints), required: files(out.required), stale: files(out.stale) };
   };
-  const edit = (path: string, cwd = "/"): TriggerEvent => ({ type: "tool", cwd, path, edit: true });
+  const edit = (path: string, cwd = "/"): TriggerEvent => ({ type: "tool", cwd, path, text: "", edit: true });
   test("an edit of a require path is required", () => assert.deepEqual(select(edit(join(root, "a.req"))).required, [required]));
   test("a read of a require path is a hint", () => assert.deepEqual(select(tool(join(root, "a.req"))), { hints: [required], required: [], stale: [] }));
   test("a read file passes", () =>

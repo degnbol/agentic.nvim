@@ -11,7 +11,9 @@ import { splitFrontmatter } from "../lib/frontmatter.ts";
 import { canonical, expandHome } from "../lib/paths.ts";
 import { writeAtomic } from "../lib/write-atomic.ts";
 
-export type Kind = "prompt" | "content" | "paths" | "commands";
+/** The trigger kinds, each with its label in a pointer line. */
+const LABELS = { prompt: "prompt", content: "content", paths: "path", commands: "command" } as const;
+export type Kind = keyof typeof LABELS;
 /** The kinds whose entries match text (see {@link Trigger.regex}). */
 export type TextKind = "prompt" | "content";
 
@@ -62,9 +64,7 @@ export interface Trigger {
   regex: RegExp;
 }
 
-const KINDS: readonly string[] = ["prompt", "content", "paths", "commands"];
-/** The name of each kind in a pointer line. */
-const LABELS: Record<Kind, string> = { prompt: "prompt", content: "content", paths: "path", commands: "command" };
+const KINDS: readonly string[] = Object.keys(LABELS);
 const NON_WORD = "[^A-Za-z0-9_]";
 
 /**
@@ -361,7 +361,7 @@ export function matchText(table: Trigger[], kind: TextKind, text: string): Trigg
   return firstPerFile(table, kind, (t) => t.regex.test(text));
 }
 
-/** Returns `matched <kind> "<entry>"` for `t`: its kind in the singular and its entry as written. */
+/** Returns `matched <label> "<entry>"` for `t`: the label of its kind (see {@link LABELS}) and its entry as written. */
 export function matchedText(t: Trigger): string {
   return `matched ${LABELS[t.kind]} "${t.pattern}"`;
 }
