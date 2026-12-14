@@ -28,8 +28,6 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
   the claude-only fixes).
 - `ExitWorktree` is missing from `ClaudeUtils.MODE_SWITCH_TOOLS` and renders
   as an unrecognised tool (never observed).
-- `allow_always` caches on kinds its own table cannot match:
-  [`REFACTOR-acp-kind-normalisation.md`](notes/REFACTOR-acp-kind-normalisation.md) §1d.
 
 ## Index
 
@@ -59,7 +57,7 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 - P1 [FIX-tripwire-uncalled-opencode-call.md](notes/FIX-tripwire-uncalled-opencode-call.md): Mark an opencode call that failed before it got its input as not run — spec
 - P2 [FIX-cancel-request-handler.md](notes/FIX-cancel-request-handler.md): Handle `$/cancel_request` for permission requests — spec
 - P2 [FIX-held-authored-prompts.md](notes/FIX-held-authored-prompts.md): send held authored prompts when the hold clears — spec
-- P2 [FIX-silent-errors.md](notes/FIX-silent-errors.md): no error reported only through `Logger.debug` — reviewed — blocked on open questions 2 and 3 (items 1 and 7 wait on them); items 2-6, 8-9 ready
+- P2 [FIX-silent-errors.md](notes/FIX-silent-errors.md): no error reported only through `Logger.debug` — reviewed — blocked on open questions 1 and 2 (items 1 and 7 wait on them); items 2-6, 8-9 ready
 - P3 [FIX-context-highlight-parser-gate.md](notes/FIX-context-highlight-parser-gate.md): check that a parser exists before context highlighting — reviewed spec
 - P3 [FIX-model-selector-order.md](notes/FIX-model-selector-order.md): Model selector order — reviewed spec
 - [BUG-bd-panel-loses-state.md](notes/BUG-bd-panel-loses-state.md): main panels lose buffer options, b-vars and keymaps after `:bd`
@@ -74,7 +72,7 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 - [BUG-table-punctuation-highlight.md](notes/BUG-table-punctuation-highlight.md): punctuation highlight lands on random cells of markdown tables
 - [BUG-unknown-jsonrpc-method-handling.md](notes/BUG-unknown-jsonrpc-method-handling.md): unknown JSON-RPC method dispatch
 - [FIX-ansi-escape-payload-shown.md](notes/FIX-ansi-escape-payload-shown.md): Strip every escape sequence whole in `Ansi` — spec
-- [FIX-comment-code-conflicts.md](notes/FIX-comment-code-conflicts.md): Resolve three comment/code conflicts — spec
+- [FIX-comment-code-conflicts.md](notes/FIX-comment-code-conflicts.md): Resolve two comment/code conflicts — spec
 - [FIX-permission-setup-failure.md](notes/FIX-permission-setup-failure.md): Resolve a permission request whose prompt setup fails — reviewed spec
 - [FIX-prefix-match-suffix-offset.md](notes/FIX-prefix-match-suffix-offset.md): cut the prefix-boundary suffix where the match ends — spec
 
@@ -82,15 +80,13 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 
 - P1 [TRACK-token-usage.md](notes/TRACK-token-usage.md): Reduce token usage — reviewed
 - P2 [FEAT-stale-read-warning.md](notes/FEAT-stale-read-warning.md): stale-read warning on Edit/Write
-- P2 [REFACTOR-permissions-extension.md](notes/REFACTOR-permissions-extension.md): Permission decision as a pi extension — reviewed
 - P3 [FEAT-ask-tool.md](notes/FEAT-ask-tool.md): questions to the user as a tool with a panel — draft
-- P3 [FEAT-auto-mode-classifier.md](notes/FEAT-auto-mode-classifier.md): a configurable auto mode classifier for every model — draft
+- P3 [FEAT-classifier-any-model.md](notes/FEAT-classifier-any-model.md): a configurable classifier for every model — draft
 - P3 [FEAT-context-usage.md](notes/FEAT-context-usage.md): tell the agent its context usage past a threshold — spec
 - P3 [FEAT-gutter-identity.md](notes/FEAT-gutter-identity.md): gutter identity glyphs — reviewed (open questions)
 - P3 [FEAT-per-agent-file-activity.md](notes/FEAT-per-agent-file-activity.md): one file activity tally per agent — draft
 - P3 [FEAT-permission-always-allow-wording.md](notes/FEAT-permission-always-allow-wording.md): name the file in the "always" options of a file change — spec
 - P3 [FEAT-permission-resolve-known-vars.md](notes/FEAT-permission-resolve-known-vars.md): resolve known-literal vars before the safety check
-- P3 [FEAT-sed-in-place-grant.md](notes/FEAT-sed-in-place-grant.md): `sed -i` operands as grant-scoped write effects — reviewed spec
 - P3 [PERF-append-session-log.md](notes/PERF-append-session-log.md): append finished messages to the session file — reviewed (open questions)
 - P3 [REFACTOR-acp-kind-normalisation.md](notes/REFACTOR-acp-kind-normalisation.md): make lowercase an invariant of a tool-call `kind`
 - P3 [REFACTOR-agent-chunk-filter.md](notes/REFACTOR-agent-chunk-filter.md): `ResponseBoundary:filter_chunk` takes any agent chunk — spec
@@ -106,7 +102,7 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 - P3 [REFACTOR-slash-command-items.md](notes/REFACTOR-slash-command-items.md): one builder of slash command completion items — spec
 - P3 [REFACTOR-widget-clear-chat.md](notes/REFACTOR-widget-clear-chat.md): the widget clears only the chat buffer — reviewed spec
 - [FEAT-file-activity-reads.md](notes/FEAT-file-activity-reads.md): file activity lists files the agent read — draft
-- [FEAT-record-bare-name.md](notes/FEAT-record-bare-name.md): bare program name in shell_parse command records — spec
+- [FEAT-record-bare-name.md](notes/FEAT-record-bare-name.md): bare program name in the shell leaves of a decision record — spec
 - [FEAT-shell-changes-from-git.md](notes/FEAT-shell-changes-from-git.md): file activity infers shell-command changes from git — draft
 
 ### Ideas and audits

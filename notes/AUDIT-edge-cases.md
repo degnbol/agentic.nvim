@@ -10,8 +10,6 @@ Columns:
 - **Harm**: what removal changes. "none" means the general path gives the same result.
 - **Origin**: `up` = upstream (Carlos Gomes or other contributors); otherwise the fork, mostly agent-written. "spec" = speculative per its comment or commit; "obs" = cites an observed problem.
 
-Not covered: `lua/agentic/utils/permission_rules.lua` (its reviewer did not finish).
-
 ## 0. Bugs found on the way (not edge cases)
 
 - 0.7 `claude_utils.lua`: not handled: `Task (… effort)`.
@@ -20,7 +18,7 @@ Reports, each getting a plan:
 - 0.2, 0.3 (git fails open; same-second cache) → fixed
 - 0.9 (failed execute row offset) → dropped: its only case was an ACP deny-rule body
 - 0.12 (`$5 and $10` as math) → renderer fixed in the nvim config (`#dollar-math?`); wrap: plan `nvim:wrap-dollar-math-pairing`
-- 0.13 (deny gate over the flag cap) → `FIX-deny-gate-flag-cap.md`
+- 0.13 (deny gate over the flag cap) → absorbed by the port of the permission decision to `pi/permissions/`
 - 0.14 (completion reads the current buffer) → fixed: `lsp_server.lua` takes the buffer from the request's `textDocument.uri`.
 - 0.16 (errors only in the debug log) → `FIX-silent-errors.md`
 
@@ -151,43 +149,21 @@ MW = `ui/message_writer.lua`, TCR = `ui/tool_call_renderer.lua`.
 | 4.27 | `subagent_transcript.lua:60-65`; `chat_widget.lua:1046-1053, 1260-1262` | stray-buffer deletion, reattach after `:e!`, leave visual mode | correctness | reach | — | 15 | mixed |
 | 4.28 | `chat_widget.lua:1377, 1442-1445`; `floating_message.lua:28` | silent `pcall(vim.treesitter.start)` | correctness | rare | — | 6 | mixed |
 
-## 5. Permissions (excluding `permission_rules.lua`)
+## 5. Permission prompt and `git_files.lua`
 
-Safety checks that stop an auto-approval were skipped. "Fails closed" = removal only adds a prompt.
+The permission decision moved to `pi/permissions/` after this audit, and `permission_manager.lua` and `permission_float.lua` were rewritten. Rows on removed code are dropped; line numbers of the rows below are stale.
 
 | # | Where | What | Kind | Reach | Harm | LOC | Origin |
 |---|---|---|---|---|---|---|---|
-| 5.1 | `permission_float.lua:8,31`; `permission_manager.lua:676`; `grant_safety.lua:499` | fields stored, never read (`_buf_nrs`, `write_all`) | cosmetic | dead | none | 4 | 59f37f8 spec |
-| 5.2 | PM:66; `permission_float.lua:343` | fallbacks for always-passed args | correctness | dead | none | 2 | spec |
-| 5.3 | PM:413-415, 284-286, 984-986 | `tool_call` nil guards after `add_request` validated it | correctness | dead | none | 8 | dd24f2d spec |
-| 5.4 | PM:907, 925-927, 947, 1036-1038, 1338-1340 | "no current request" guards on internal callers | correctness | dead | none | 15 | mixed spec |
-| 5.5 | PM:1311-1313, 1333 | `_watch_layout` re-entry guard; silent pcall on autocmd delete | race | dead | none | 4 | c61b19f |
-| 5.6 | PM:219-221, 741 | redundant empty/`dest_snap` checks | data | dead | none | 2 | — |
-| 5.7 | PM:691-747 | `reason` return of `_check_grant` (discarded) | cosmetic | dead | none | ~10 | 59f37f8 spec |
-| 5.8 | `grant_safety.lua:615-617, 625` | unreachable move/unsupported-kind fallbacks | safety (fails closed) | dead | none | 4 | 59f37f8 |
-| 5.9 | `grant_safety.lua:286-289, 361-363, 414, 483-485` | short-circuits the general code already covers | correctness | dead | none | 10 | spec |
-| 5.10 | `git_files.lua:33-35, 82, 136, 139-140` | impossible-value fallbacks | correctness | dead | none | 5 | 59f37f8 |
-| 5.11 | PM:503-531, 708-745; `grant_safety.lua:610-623` | move-kind grant path ("no surveyed provider sends it… defensive") | safety (fails closed) | dead in practice | none (moves already prompt) | ~50 | 59f37f8 spec |
-| 5.12 | PM:503-513 | `raw_input_path` aliases `path`, `target`, `source_path`, `sourcePath` | data (fails closed) | ? | extra prompt | 4 | 59f37f8 spec |
-| 5.13 | PM:185-202 | tracker `argument` fallback in the cache key (duplicate; breaks `decide`'s tracker-free contract) | data | reach (one caller) | none with a 1-line caller fix | 18 | 238facd obs |
-| 5.14 | PM:18-26, 1015-1030 | sort provider options by kind priority | cosmetic | reach | provider order | 25 | ad75c57 up |
-| 5.15 | `permission_float.lua:112-137` | "Reject all" placement rules | cosmetic | reach | line order | ~20 | af80788 |
-| 5.16 | `permission_float.lua:178-223` | key-hint compression `\{e,s,v,t}` | cosmetic | reach | keys joined by spaces | 46 | 1057547 |
-| 5.17 | `permission_float.lua:225-240, 418-428, 352-354` | two hint layouts by border type | cosmetic | reach | one layout | ~28 | 1057547 |
-| 5.18 | `permission_float.lua:253` | manual hint truncation (nvim truncates footers itself) | cosmetic | reach | none | 1 | 1057547 |
-| 5.19 | `permission_float.lua:374-382` | skip re-place when unchanged | cosmetic | reach | flicker | 7 | obs |
-| 5.20 | PM:904-918 | `on_hidden` once per request | cosmetic | reach | repeated bell/badge per tab switch | 8 | 2ff6fde |
-| 5.21 | PM:920-940, 1342-1344 + SM:438-445 | `_sync_proxy_hold` pins the subagent block | cosmetic | reach | chat keeps scrolling | ~30 | 1057547 |
-| 5.22 | PM:1234-1238, 810-818 | dedupe of key buffers / grant scopes | cosmetic | reach | duplicate scope in picker | 9 | mixed |
-| 5.23 | PM:996-1002, 1010 | highlight-helper nil checks | cosmetic | dead | none | 6 | mixed |
-| 5.24 | `grant_safety.lua:32-42, 245-271` | wide-scope WARN on `/grant ~` | cosmetic | reach | no warning | ~38 | 59f37f8 |
-| 5.25 | `grant_safety.lua:210-221, 435-440, 86` | tmp-root dedupe, `diff.all` edit range, `/` scope case | mixed (fails closed) | rare | extra prompt | ~11 | mixed |
-| 5.26 | PM:797-805 | `has_edit_range` skips a second disk read | race | reach | one extra read | 4 | 6a54e8a |
-| 5.27 | `permission_structured.lua:121-126, 133-145, 214-216, 502, 865` | always-true or repeated checks | correctness | dead | none | ~12 | 45fb99d, c55d7d1 |
-| 5.28 | `permission_structured.lua:147-158, 176-184, 98-100, 1011, 1064` | double option dedupe; `args_dynamic or {}` test shim | correctness | dead in production | none | ~13 | 45fb99d, c55d7d1 |
-| 5.29 | `permission_structured.lua:885-901` | `validate_auto_approve` config warning | cosmetic | reach (user config) | no warning | 17 | 97b1925 |
+| 5.1 | `permission_float.lua` | field stored, never read (`_buf_nrs`) | cosmetic | dead | none | 2 | 59f37f8 spec |
+| 5.5 | PM `_watch_layout`, `_release_request` | `_watch_layout` re-entry guard; silent pcall on autocmd delete | race | dead | none | 4 | c61b19f |
+| 5.10 | `git_files.lua` | impossible-value fallbacks | correctness | dead | none | 5 | 59f37f8 |
+| 5.14 | PM `PERMISSION_KIND_PRIORITY` | sort provider options by kind priority | cosmetic | reach | provider order | 25 | ad75c57 up |
+| 5.15 | `permission_float.lua` | "Reject all" placement rules | cosmetic | reach | line order | ~20 | af80788 |
+| 5.17 | `permission_float.lua` (`has_title_edges`) | two hint layouts by border type | cosmetic | reach | one layout | ~28 | 1057547 |
+| 5.19 | `permission_float.lua` (`place`) | skip re-place when unchanged | cosmetic | reach | flicker | 7 | obs |
 
-PM = `ui/permission_manager.lua`. Not candidates: the one-element gate fast path and `MULTI_ELEMENT_FLAG_CAP` (performance; see 0.13).
+PM = `ui/permission_manager.lua`.
 
 ## 6. Shell, grep and text utilities
 
@@ -204,8 +180,3 @@ PM = `ui/permission_manager.lua`. Not candidates: the one-element gate fast path
 | 6.9 | `grep_regex.lua:27-36, 191-196, 371, 384-399` | per-dialect fidelity rules | cosmetic | rare | an occasional wrong highlight | ~35 | 3e21bf0 spec |
 | 6.10 | `grep_args.lua:795-827, 846-863, 105-114, 650, 758-762, 621` | newline patterns, git-grep revisions, context/stats suppression, `-NUM`, `--files`, smart-case escapes | cosmetic | rare–reach | wrong or missing highlights | ~60 | 58f14b2, 3e21bf0, a8d3a1e |
 | 6.11 | `text_wrap.lua:19-24, 26-59, 91-99, 319, 341-343, 426, 440-455` | hanging indent, atomic inline code/math, narrow-width return, count abbreviation | cosmetic | reach | — | ~50 | mixed |
-| 6.12 | `shell_parse.lua:463-477, 497-498, 513` + `permission_rules.lua:1104` | static `$((…))` mode; its original case no longer reaches it | cosmetic | rare | number-only `$((N))` prompts | ~14 | 4e0c6e4 obs, now stale |
-| 6.13 | `shell_parse.lua:1825-1827, 829-831, 874-876, 2148` | fd-0 heredoc clause, early returns, `src == ""` (gives `nil` where the contract says `{}`) | correctness | dead | none | ~10 | 6a03d39, ff6fd4d, 19710f8 |
-| 6.14 | `shell_parse.lua:886, 1161, 1196-1205` | `offset > 0` guard; `read -k/-t` number parsing | correctness (fails closed) | rare | extra prompt | ~12 | ff6fd4d, dc31f13 |
-| 6.15 | `shell_parse.lua:676-678` | empty-heredoc fallback (permissive, not fail-closed) | safety | ? (probably dead) | — (an `assert` would be more honest) | 3 | 6a03d39 |
-| 6.16 | `shell_parse.lua:364-366, 380-382, 441-443, 533-535, 541` | unreachable fail-closed checks | safety (fails closed) | dead | none | ~13 | mixed |

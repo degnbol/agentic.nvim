@@ -5,19 +5,13 @@ summary: "Small fixes the code review of the pi permission extension found and
   the wrap-up left: duplicate reason format, highlight wash, relative effects,
   tests."
 background: The code review of the port of the permission decision to
-  `pi/permissions/` (notes/REFACTOR-permissions-extension.md) found these after
-  the port was otherwise done. The wrap-up fixed the tripwire abort, `WASM_DIR`
-  and the executed-input check (`approvedInput`); these remain.
+  `pi/permissions/` (commit 0267e29e) found these after the port was otherwise
+  done. The wrap-up fixed the tripwire abort, `WASM_DIR` and the executed-input
+  check (`approvedInput`); these remain.
 decisions:
-  - id: d-reason
-    issue: "`background_session.lua` `_on_permission_decided` formats `subject:
-      text` itself; `rejectReason` (`records.ts`) leaves out a subject equal to
-      the text. Two formats of one reason. Proposed: the decision record carries
-      the formatted reason and Lua stops formatting."
-    provenance: inferred_from_research
   - id: d-wash
     issue: "`permission_manager.lua` maps every cause to `range or false`, so one
-      cause with no range (auto-mode flag limit, a grant refusal, a prefix
+      cause with no range (the classifier flag limit, a grant refusal, a prefix
       refusal) washes the whole command although other causes have ranges.
       Proposed: wash only when no cause has a range."
     provenance: inferred_from_research
@@ -26,12 +20,6 @@ decisions:
       session cwd. A relative path means the walk did not know the command's
       directory, so file activity may name the wrong file. Skip such effects, or
       mark them as of unknown directory?"
-    provenance: inferred_from_research
-  - id: d-bg-auto
-    issue: "`backgroundOptions` (`index.ts`) keeps `autoMode`, so in the skeptic
-      session a `not_flagged` verdict allows a call the read_only tier leaves
-      undecided, writes outside the temp roots included. The Lua version did the
-      same. Intended, or set `autoMode: false` there?"
     provenance: inferred_from_research
   - id: d-config-fail
     issue: When the permission config does not load, `decision` is undefined and an

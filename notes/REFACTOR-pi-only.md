@@ -48,9 +48,9 @@ supplies today is therefore absent, or comes from somewhere else (step 9).
    | Background commands with an output tail | Absent | Own extension: plan `background-commands` (package survey there) |
    | Todo list | Absent | Own extension with Claude Code's `TodoWrite` schema, the list in the tool result `details`, shown by the Lua todo list: plan `todo-tool`. Packages with a TUI overlay are out |
    | Questions to the user | Absent | `FEAT-ask-tool.md` |
-   | Path-triggered rules (`.claude/rules/*.md`) | Not loaded: the bridge excludes them, and pi has no rules | Rules move to `.agents/rules/`, with `.claude/rules` a symlink to it so Claude Code still loads them; in pi, `doc-hints` injects a rule on a read of a matching path (project-relative `paths`). Separate plan, in the dotfiles repo |
+   | Path-triggered rules (`.claude/rules/*.md`) | Not loaded: the bridge excludes them, and pi has no rules | Rules move to `.agents/rules/`, with `.claude/rules` a symlink to it so Claude Code still loads them; in pi, `triggers` injects a rule on a read of a matching path (project-relative `paths`). Separate plan, in the dotfiles repo |
    | User instructions and skills (dotfiles `config/pi/AGENTS.md`, `agents/skills/`) | Loaded, but written for Claude Code: skills named as slash commands (`/implement`), and `debug`, `lit`, `review` and `plan` spawn subagents | Rewrite for pi (`/skill:name`); the subagent steps use `spawn_agent` (`pi/agents.ts`). No Claude Code form is kept |
-   | Claude Code's permission check (settings.json allow/deny/ask for every tool, the working-directory sandbox, path safety, the auto mode classifier for calls the rules leave undecided) | Off: `bypassPermissions`. The plugin's own checks still decide every call through the pi extension; an undecided call prompts | `FEAT-claude-auto-mode.md` (Claude models: Claude Code's server-side verdict through the bridge); `FEAT-auto-mode-classifier.md` (any model) |
+   | Claude Code's permission check (settings.json allow/deny/ask for every tool, the working-directory sandbox, path safety, the auto mode classifier for calls the rules leave undecided) | Off: `bypassPermissions`. The plugin's own checks still decide every call through the pi extension; an undecided call prompts | `FEAT-claude-auto-mode.md` (Claude models: Claude Code's server-side verdict through the bridge); `FEAT-classifier-any-model.md` (any model) |
    | Claude Code hooks (`~/.claude/settings.json`) | Off: the user's hooks exit at once in a bridge turn | Per hook, `AUDIT-hooks-pi.md` |
    | MCP servers | Blocked (`strictMcpConfig` defaults to true) | pi's own MCP support; `strictMcpConfig: false` |
    | Auto-memory | Off | `autoMemoryEnabled: true`; a pi package; drop |
@@ -65,8 +65,8 @@ supplies today is therefore absent, or comes from somewhere else (step 9).
    - **Harness**: pi, its packages and our own harness code (the permission
      decision, the prompt freeze, the usage-limit forwarding, the hooks
      from `AUDIT-hooks-pi.md`). Our harness code is TypeScript pi extensions, pi's own
-     extension language; the permission decision moves there in
-     `REFACTOR-permissions-extension.md`.
+     extension language; the permission decision moved there in
+     commit 0267e29e.
      They are a pi package in this repo (`pi/package.json`), so the
      plugin needs no other repo: the plugin passes each with
      `--extension`, and any other pi client loads the package from pi's
