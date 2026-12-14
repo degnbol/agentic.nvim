@@ -7,13 +7,14 @@ import type { ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { NEXT_STEP } from "../../lib/guidance.ts";
 import { gateBlock } from "../../permissions/gate.ts";
 import { stubPi } from "../../test/stub-pi.ts";
-import docHints from "./index.ts";
+import triggers from "./index.ts";
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), "doc-hints-index-")));
-const docs = join(root, "docs");
+const root = realpathSync(mkdtempSync(join(tmpdir(), "triggers-index-")));
+// No ~/.agents/docs.
+process.env.HOME = root;
 const proj = join(root, "proj");
+const docs = join(proj, ".agents", "docs");
 mkdirSync(join(docs, "t"), { recursive: true });
-mkdirSync(proj);
 after(() => rmSync(root, { recursive: true }));
 
 const inj = join(docs, "t", "inj.md");
@@ -27,10 +28,10 @@ writeFileSync(ptr, "---\ntriggers:\n  paths: ['*.both']\nrequire: edit\n---\nPoi
 /** A `tool_call` block. */
 type Block = { block: boolean; reason: string };
 
-/** Returns a stub pi with the doc-hints extension loaded and `docHints.roots` set to `docs` and a missing directory, unless `settings` sets `docHints`. */
-function load(settings: object = {}) {
-  const stub = stubPi(proj, { docHints: { roots: [docs, join(root, "none")] }, ...settings });
-  docHints(stub.pi);
+/** Returns a stub pi in `proj` with the triggers extension loaded. */
+function load(settings: object = {}, skills: string[] = []) {
+  const stub = stubPi(proj, settings, skills);
+  triggers(stub.pi);
   return stub;
 }
 
@@ -89,33 +90,49 @@ describe("skill directories", () => {
   const skills = join(root, "skills");
   for (const name of ["loaded", "unloaded"]) {
     mkdirSync(join(skills, name, "references"), { recursive: true });
-    writeFileSync(join(skills, name, "SKILL.md"), `---\nname: ${name}\ndescription: d\n---\n`);
+    writeFileSync(join(skills, name, "SKILL.md"), `---\nname: ${name}\ndescription: d\ntriggers:\n  paths: ['*.${name}']\nrequire: edit\n---\n`);
     writeFileSync(join(skills, name, "references", "r.md"), `---\ntriggers:\n  words: [${name}word]\n---\nRef\n`);
   }
+  const loaded = join(skills, "loaded", "SKILL.md");
   test("the references of a loaded skill only", async () => {
-    const stub = stubPi(proj, {}, [join(skills, "loaded", "SKILL.md")]);
-    docHints(stub.pi);
+    const stub = load({}, [loaded]);
     await stub.emit("input", { text: "loadedword unloadedword", source: "interactive", streamingBehavior: "steer" });
     assert.equal(stub.sent.length, 1);
     assert.deepEqual(stub.sent[0].details, { files: [join(skills, "loaded", "references", "r.md")] });
   });
+  test("a SKILL.md with require blocks an edit with its command and path", async () => {
+    const stub = load({}, [loaded]);
+    stub.assistantMessage("c1");
+    const { reason } = (await gate(stub, edit("c1", "x.loaded"))) as Block;
+    assert.equal(reason, `Skill /skill:loaded: ${loaded} (matched path "*.loaded"). Read it.\n\n${NEXT_STEP}`);
+  });
+  test("a skill block in a user message counts as a read of its SKILL.md", async () => {
+    const stub = load({}, [loaded]);
+    stub.entries.push({ type: "message", message: { role: "user", content: `<skill name="loaded" location="${loaded}">\nBody\n</skill>` } });
+    stub.assistantMessage("c1");
+    assert.equal(await gate(stub, edit("c1", "x.loaded")), undefined);
+  });
 });
 
-describe("roots setting", () => {
-  const prompt = (stub: ReturnType<typeof load>) =>
-    stub.emit("input", { text: "use injword", source: "interactive", streamingBehavior: "steer" });
-  test("no roots, no hints", async () => {
-    const stub = load({ docHints: {} });
-    await prompt(stub);
-    assert.equal(stub.sent.length, 0);
-    assert.equal(stub.notes.length, 0);
+describe("doc directories", () => {
+  test("a doc in .agents/docs of an ancestor of the cwd", async () => {
+    const stub = stubPi(join(proj, "deep", "er"), {});
+    mkdirSync(join(proj, "deep", "er"), { recursive: true });
+    triggers(stub.pi);
+    await stub.emit("input", { text: "use injword", source: "interactive", streamingBehavior: "steer" });
+    assert.deepEqual(stub.sent[0].details, { files: [inj] });
   });
-  test("not a list of paths is reported once", async () => {
-    const stub = load({ docHints: { roots: docs } });
-    await prompt(stub);
-    await prompt(stub);
+  test("a bad frontmatter is reported once", async () => {
+    const bad = join(root, "bad");
+    mkdirSync(join(bad, ".agents", "docs"), { recursive: true });
+    writeFileSync(join(bad, ".agents", "docs", "x.md"), "---\ntriggers: [\n---\n");
+    const stub = stubPi(bad, {});
+    triggers(stub.pi);
+    const prompt = () => stub.emit("input", { text: "x", source: "interactive", streamingBehavior: "steer" });
+    await prompt();
+    await prompt();
     assert.equal(stub.sent.length, 0);
     assert.equal(stub.notes.length, 1);
-    assert.match(stub.notes[0], /docHints\.roots/);
+    assert.match(stub.notes[0], /^Triggers are off: .*x\.md/);
   });
 });

@@ -31,8 +31,8 @@ test("the text of the last assistant message with text after the last prompt", (
   assert.equal(reportText(branch), "second");
 });
 
-test("a doc-hints message does not end the run, an agent note does", () => {
-  assert.equal(reportText([user("go"), assistant([text("done")]), note("doc-hints")]), "done");
+test("a trigger message does not end the run, an agent note does", () => {
+  assert.equal(reportText([user("go"), assistant([text("done")]), note("trigger")]), "done");
   assert.equal(reportText([user("go"), assistant([text("done")]), note("agent-message")]), undefined);
   assert.equal(reportText([note("agent-report"), assistant([text("ok")])]), "ok");
 });

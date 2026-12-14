@@ -93,12 +93,12 @@ with or without Neovim. Each one's header comment in `pi/extensions/<name>/index
 |---|---|---|
 | `cache-miss` | A warning when a response misses the prompt cache | |
 | `claude-skills` | The project skills in `.claude/skills/` of the working directory and its parents up to the git root, as pi does for `.agents/skills/` | |
-| `doc-hints` | Pointers to doc files whose triggers match, and a block on edits until a required doc is read | `docHints.roots`, `injection.*` |
 | `extra-usage` | A stop on requests that Anthropic would bill to Extra Usage | |
 | `guards` | ast-grep rule findings on edited and written files | `guards.astGrepConfigs` |
 | `inject` | The `@path` and !`cmd` inclusions of a markdown file, on a read of it, and a block on edits that add a `@path` that includes nothing or too much | `injection.trustedDirs`, `injection.fileLimit`, `injection.totalLimit` |
 | `lsp` | The `lsp` tool, over the servers of `$XDG_CONFIG_HOME/lsp/servers.json`, one server per project root found from its `rootMarkers` | |
 | `sidecars` | The text of a file's editing sidecars, in a block on its first edit or write | `injection.*` |
+| `triggers` | Pointers to the docs and skills whose frontmatter triggers match, and a block on edits until a required one is read. Docs are in `~/.agents/docs` and in `.agents/docs` of the working directory and its parents up to the git root | `injection.*` |
 | `usage-info` | The `usage_info` tool: the available models, this session's context use, and the last-seen Anthropic plan windows and LiteLLM key limits | |
 | `web` | The `web_fetch` and `web_search` tools | `web.contactEmail`, `web.zoteroDir`, `web.convertTimeout`, `web.loginSites`, `web.loginBrowsers` |
 

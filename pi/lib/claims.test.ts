@@ -28,6 +28,16 @@ test("readPaths: the canonical paths of successful read calls", () => {
   assert.deepEqual([...readPaths(ctx)], [`${realpathSync("/tmp")}/a.md`]);
 });
 
+test("readPaths: the SKILL.md of skill blocks in user messages", () => {
+  const { ctx, entries } = stubPi("/");
+  const tmp = realpathSync("/tmp");
+  const block = (name: string) => `<skill name="${name}" location="/tmp/${name}/SKILL.md">\nReferences are relative to /tmp/${name}.\n\nBody\n</skill>`;
+  entries.push({ type: "message", message: { role: "user", content: `${block("a")}\n\nthe prompt` } });
+  entries.push({ type: "message", message: { role: "user", content: [{ type: "text", text: `${block("b")}\n${block("c")}` }] } });
+  entries.push({ type: "message", message: { role: "user", content: 'quoted <skill name="d" location="/tmp/d/SKILL.md"> inline' } });
+  assert.deepEqual([...readPaths(ctx)], ["a", "b", "c"].map((name) => `${tmp}/${name}/SKILL.md`));
+});
+
 test("same and earlier message", () => {
   const { ctx, assistantMessage } = stubPi("/");
   assistantMessage("call-1");

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import type { ExtensionAPI, ToolCallEvent, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
-import docHints from "../extensions/doc-hints/index.ts";
+import triggers from "../extensions/triggers/index.ts";
 import { GATE_CHANNEL, GATED, type GateCheck, gateBlock, registerGate } from "./gate.ts";
 import { stubPi } from "../test/stub-pi.ts";
 
@@ -86,11 +86,12 @@ describe("gateBlock", () => {
   test("a gate after a block still delivers its guidance once", async (t) => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "gate-block-")));
     t.after(() => rmSync(root, { recursive: true }));
-    mkdirSync(join(root, "docs"));
-    writeFileSync(join(root, "docs", "req.md"), "---\ntriggers:\n  paths: ['*.req']\nrequire: edit\ninject: true\n---\nRequired guidance\n");
-    const stub = stubPi(root, { docHints: { roots: [join(root, "docs")] } });
+    process.env.HOME = root;
+    mkdirSync(join(root, ".agents", "docs"), { recursive: true });
+    writeFileSync(join(root, ".agents", "docs", "req.md"), "---\ntriggers:\n  paths: ['*.req']\nrequire: edit\ninject: true\n---\nRequired guidance\n");
+    const stub = stubPi(root);
     registerGate(stub.pi, () => ({ block: true, reason: "first" }));
-    docHints(stub.pi);
+    triggers(stub.pi);
     const edit = (id: string) => ({ type: "tool_call", toolName: "edit", toolCallId: id, input: { path: "y.req", edits: [] } }) as ToolCallEvent;
     stub.assistantMessage("c1");
     const block = await gateBlock(stub.pi.events, edit("c1"), stub.ctx);

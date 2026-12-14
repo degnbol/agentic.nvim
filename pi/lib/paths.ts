@@ -206,3 +206,8 @@ export async function repoName(main: string): Promise<string> {
 export function xdgStateHome(): string {
   return process.env.XDG_STATE_HOME || join(homedir(), ".local/state");
 }
+
+/** Returns the XDG cache directory: `$XDG_CACHE_HOME`, else `~/.cache`. */
+export function xdgCacheHome(): string {
+  return process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
+}

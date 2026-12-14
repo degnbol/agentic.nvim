@@ -41,8 +41,13 @@ export function claimOf(ctx: ExtensionContext, type: string, key: string): strin
   return undefined;
 }
 
+/** A line that opens a skill block, as pi writes it for a typed `/skill:name`; group 1 is the location. */
+const SKILL_BLOCK = /^<skill name="[^"]*" location="([^"]+)">$/gm;
+
 /**
- * Returns the files that successful read calls in the active context read.
+ * Returns the files whose text the active context holds: the files of
+ * successful read calls, and the `SKILL.md` files of skill blocks
+ * (`<skill name="…" location="…">` lines) in user messages.
  *
  * @param ctx The handler context. Its `cwd` resolves relative paths.
  *
@@ -53,7 +58,12 @@ export function readPaths(ctx: ExtensionContext): Set<string> {
   const callPaths = new Map<string, string>();
   for (const entry of ctx.sessionManager.buildContextEntries()) {
     if (entry.type !== "message") continue;
-    if (entry.message.role === "assistant") {
+    if (entry.message.role === "user") {
+      const { content } = entry.message;
+      for (const block of typeof content === "string" ? [{ type: "text" as const, text: content }] : content) {
+        if (block.type === "text") for (const [, location] of block.text.matchAll(SKILL_BLOCK)) read.add(canonical(location));
+      }
+    } else if (entry.message.role === "assistant") {
       for (const block of entry.message.content) {
         if (block.type === "toolCall" && block.name === "read" && typeof block.arguments.path === "string")
           callPaths.set(block.id, block.arguments.path);

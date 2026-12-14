@@ -72,13 +72,11 @@ async function openAndClose(cwd: string, id: string, env: NodeJS.ProcessEnv): Pr
 test("opening a session leaves its file unchanged", { timeout: 60000 }, async () => {
   const cwd = join(tmp, "project");
   const agentDir = join(tmp, "agent");
-  const docs = join(tmp, "docs");
-  mkdirSync(cwd);
+  const docs = join(cwd, ".agents", "docs");
   mkdirSync(agentDir);
-  mkdirSync(docs);
-  // A doc file that the cwd triggers, so doc-hints has a hint at session start.
+  mkdirSync(docs, { recursive: true });
+  // A doc file that the cwd triggers, so triggers has a hint at session start.
   writeFileSync(join(docs, "project.md"), `---\ntriggers:\n  paths: ["${cwd}/**"]\n---\nA doc.\n`);
-  writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ docHints: { roots: [docs] } }));
   const sessionDir = join(tmp, "sessions");
   const session = SessionManager.create(cwd, sessionDir);
   // As pi starts a new session. pi appends a thinking level to an opened

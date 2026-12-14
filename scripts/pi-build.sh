@@ -1,13 +1,15 @@
 #!/usr/bin/env zsh
 # Build pi/dist/: the permission and plans extensions as one bundle each, the
 # session-summary CLI as a bundle that includes pi (it runs with node, without
-# pi/node_modules), the zsh grammar as WASM from its pinned revision, the
+# pi/node_modules), the triggers CLI for Claude Code hooks, with its inclusion
+# expansion in a chunk of triggers-chunks/ that it loads only to inject a text,
+# the zsh grammar as WASM from its pinned revision, the
 # web-tree-sitter runtime WASM that loads the grammars, and in grammars/ the
 # WASM, tags query and license of each grammar that the plans extension reads.
 #
 # --check builds the bundles and grammars/ in a temp dir and exits 1 when pi/dist/ is stale:
-# a bundle, the runtime WASM or a file in grammars/ differs, or zsh.wasm is
-# from another revision.
+# a bundle, the runtime WASM or a file in triggers-chunks/ or grammars/
+# differs, or zsh.wasm is from another revision.
 set -euo pipefail
 cd ${0:A:h}
 ROOT=$(git root)
@@ -30,20 +32,21 @@ typeset -A GRAMMARS=(
     lua @tree-sitter-grammars/tree-sitter-lua/tree-sitter-lua.wasm
 )
 
-# Writes the bundle of the entry $1 to $2, with the further esbuild options
-# $3... The banner defines `require` for the CommonJS dependencies that
-# require node builtins.
+# Writes the bundle of the entry $1 to the file $2, with the further esbuild
+# options $3.... With $2 empty, these options give the output (--outdir).
+# The banner defines `require` for the CommonJS dependencies that require
+# node builtins.
 bundle() {
     $pi/node_modules/.bin/esbuild $1 \
         --bundle --platform=node --format=esm --target=node22 --log-level=warning \
         --banner:js='import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' \
-        --outfile=$2 ${@:3}
+        ${2:+--outfile=$2} ${@:3}
 }
 
-BUNDLES=(permissions.js plans.js session-summary.js)
+BUNDLES=(permissions.js plans.js session-summary.js triggers-cli.js)
 
-# Writes the files of BUNDLES into directory $1. pi loads the extensions and
-# provides their pi package.
+# Writes the files of BUNDLES, and triggers-chunks/, into directory $1. pi
+# loads the extensions and provides their pi package.
 bundles() {
     bundle $pi/permissions/index.ts $1/permissions.js --external:@earendil-works/pi-coding-agent
     bundle $pi/plans/index.ts $1/plans.js --external:@earendil-works/pi-coding-agent
@@ -52,6 +55,9 @@ bundles() {
     # load (a second `createRequire`). fuzzy.js is the string matching alone.
     bundle $pi/session-summary.ts $1/session-summary.js \
         --alias:@earendil-works/pi-tui=$pi/node_modules/@earendil-works/pi-tui/dist/fuzzy.js
+    rm -rf $1/triggers-chunks
+    bundle $pi/triggers/cli.ts '' --splitting --outdir=$1 \
+        '--entry-names=triggers-[name]' '--chunk-names=triggers-chunks/[name]-[hash]'
 }
 
 # Copies the WASM, tags query and license of each grammar to directory $1.
@@ -76,6 +82,7 @@ if [[ ${1:-} == --check ]]; then
     for file in $BUNDLES; do
         cmp -s $tmp/$file $dist/$file || stale+=($file)
     done
+    diff -rq $tmp/triggers-chunks $dist/triggers-chunks >/dev/null 2>&1 || stale+=(triggers-chunks/)
     diff -rq $tmp/grammars $dist/grammars >/dev/null 2>&1 || stale+=(grammars/)
     cmp -s $pi/node_modules/web-tree-sitter/web-tree-sitter.wasm $dist/web-tree-sitter.wasm || stale+=(web-tree-sitter.wasm)
     [[ $(<$dist/zsh.wasm.revision) == $ZSH_REVISION ]] || stale+=(zsh.wasm)

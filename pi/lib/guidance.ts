@@ -1,10 +1,9 @@
 // Guidance files that an edit needs: their text in the block of the first
 // edit, claimed once per active context, or a pointer until they are read.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { readFileSync } from "node:fs";
 import { claim, claimOf, readPaths, sameMessage } from "./claims.ts";
-import { expand, type ExpandOptions } from "./expand.ts";
-import { splitFrontmatter } from "./frontmatter.ts";
+import type { ExpandOptions } from "./expand.ts";
+import { guidanceText } from "./guidance-text.ts";
 
 /** A guidance file that an edit needs. */
 export interface Guidance {
@@ -22,22 +21,6 @@ export const NEXT_STEP = "Change the edit where it does not comply with this gui
 /** Returns the claim key of a guidance file. */
 function claimKey(file: string): string {
   return `inject:${file}`;
-}
-
-/**
- * Returns the guidance text of a markdown file: its body without
- * frontmatter, then the expansion of its inclusions. Body and included text
- * together are at most `opts.totalLimit` characters.
- *
- * @param file The markdown file.
- * @param opts The trusted directories and the size limits.
- *
- * @throws {Error} When `file` cannot be read.
- */
-export async function guidanceText(file: string, opts: ExpandOptions): Promise<string> {
-  const { body } = splitFrontmatter(readFileSync(file, "utf8"));
-  const expansion = await expand(file, { first: 1, last: Infinity }, { ...opts, totalLimit: opts.totalLimit - body.length });
-  return [body.trimEnd(), expansion].filter(Boolean).join("\n\n");
 }
 
 /**

@@ -7,20 +7,22 @@ import type { ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { NEXT_STEP } from "../../lib/guidance.ts";
 import { gateBlock } from "../../permissions/gate.ts";
 import { stubPi } from "../../test/stub-pi.ts";
-import docHints from "../doc-hints/index.ts";
+import triggers from "../triggers/index.ts";
 import sidecars from "./index.ts";
 
 // A work tree under /tmp: sidecars apply there too.
 const root = realpathSync(mkdtempSync(join(tmpdir(), "sidecars-index-")));
 const at = (...parts: string[]) => join(root, ...parts);
-for (const dir of [".git", "docs/pi", "multi", "big", "topics"]) mkdirSync(at(dir), { recursive: true });
+// No ~/.agents/docs.
+process.env.HOME = root;
+for (const dir of [".git", "docs/pi", "multi", "big", ".agents/docs"]) mkdirSync(at(dir), { recursive: true });
 const docsSidecar = at("docs", "EDITING.md");
 writeFileSync(docsSidecar, "---\nk: v\n---\nDir guidance\n");
 writeFileSync(at("multi", "x.editing.md"), "File guidance\n");
 writeFileSync(at("multi", ".x.editing.md"), "Hidden guidance\n");
 writeFileSync(at("multi", "EDITING.md"), "Multi guidance\n");
 writeFileSync(at("big", "EDITING.md"), `${"x".repeat(51)}\n`);
-writeFileSync(at("topics", "req.md"), "---\ntriggers:\n  paths: ['*.req']\nrequire: edit\ninject: true\n---\nDoc guidance\n");
+writeFileSync(at(".agents", "docs", "req.md"), "---\ntriggers:\n  paths: ['*.req']\nrequire: edit\ninject: true\n---\nDoc guidance\n");
 after(() => rmSync(root, { recursive: true }));
 
 /** A `tool_call` block. */
@@ -114,8 +116,8 @@ describe("sidecars", () => {
   });
 
   test("a required doc and a sidecar give one block, and the retry in a later message passes", async () => {
-    const stub = stubPi(root, { docHints: { roots: [at("topics")] } });
-    docHints(stub.pi);
+    const stub = stubPi(root);
+    triggers(stub.pi);
     sidecars(stub.pi);
     const edit = (id: string) => ({ type: "tool_call", toolName: "edit", toolCallId: id, input: { path: "docs/y.req", edits: [] } }) as ToolCallEvent;
     stub.assistantMessage("c1");

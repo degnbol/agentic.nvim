@@ -460,7 +460,7 @@ describe("agentic.pi.PiTranscript", function()
                 },
                 {
                     type = "custom_message",
-                    customType = "doc-hint",
+                    customType = "trigger",
                     content = "x",
                 },
             }))
