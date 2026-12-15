@@ -111,7 +111,7 @@ To install:
 2. Add the path of `pi/` to `packages` in pi's `settings.json`. A relative path is relative to the settings file.
 3. Install the system tools: `uv`, poppler (`pdftotext`, `pdfinfo`) for `web`, and `ast-grep` for `guards`. Optional: a logged-in `gh`, whose token `web_fetch` sends to GitHub's API (private repositories, a higher rate limit).
 
-`web_search` needs a global [pi-claude-bridge](https://github.com/elidickinson/pi-claude-bridge) install (`pi install npm:pi-claude-bridge`). Without it, `web_search` is not registered.
+`web_search` needs [pi-claude-bridge](https://github.com/elidickinson/pi-claude-bridge) among pi's packages, from any source (`pi install npm:pi-claude-bridge`). Without it, `web_search` is not registered.
 
 `guards.astGrepConfigs` lists `sgconfig.yml` paths, absolute or `~/`. With no paths, `guards` does nothing. In a rule's `metadata`, two keys limit the files the rule applies to:
 - `when: { shebang: <regex>, files: [<glob>] }`: the rule applies when line 1 is a shebang that the regex matches, or when the file name matches a glob.

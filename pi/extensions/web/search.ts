@@ -2,7 +2,7 @@
 // pi-claude-bridge install (https://github.com/elidickinson/pi-claude-bridge):
 // the same SDK version and Claude Code login as the bridge, without a second
 // copy of its binary.
-import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -28,18 +28,16 @@ interface SdkMessage {
 export type Query = (params: { prompt: string; options: Record<string, unknown> }) => AsyncIterable<SdkMessage> & { close(): void };
 
 /**
- * Loads the Agent SDK's `query` from the pi-claude-bridge install in pi's
- * agent directory.
+ * Loads the Agent SDK's `query` as the package in `packageDir` resolves it.
  *
- * @param agentDir pi's agent directory, which holds global npm packages in `npm/`.
+ * @param packageDir The directory of a package that depends on the SDK.
  *
- * @returns `query`, or undefined when the SDK is not installed.
+ * @returns `query`.
  *
- * @throws {Error} The SDK is installed and does not load.
+ * @throws {Error} The SDK does not resolve from `packageDir`, or does not load.
  */
-export async function loadQuery(agentDir: string): Promise<Query | undefined> {
-  const sdk = join(agentDir, "npm/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs");
-  if (!existsSync(sdk)) return undefined;
+export async function loadQuery(packageDir: string): Promise<Query> {
+  const sdk = createRequire(join(packageDir, "package.json")).resolve("@anthropic-ai/claude-agent-sdk");
   return ((await import(pathToFileURL(sdk).href)) as { query: Query }).query;
 }
 

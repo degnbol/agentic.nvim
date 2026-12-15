@@ -25,12 +25,29 @@ test("formatSearchResult keeps a result of another shape as it is", () => {
   assert.equal(formatSearchResult("No results."), "No results.");
 });
 
-test("loadQuery gives undefined without the SDK, and throws for an SDK that does not load", async (t) => {
-  const agentDir = mkdtempSync(join(tmpdir(), "web-agent-"));
-  t.after(() => rmSync(agentDir, { recursive: true }));
-  assert.equal(await loadQuery(agentDir), undefined);
-  const sdk = join(agentDir, "npm/node_modules/@anthropic-ai/claude-agent-sdk");
-  mkdirSync(sdk, { recursive: true });
-  writeFileSync(join(sdk, "sdk.mjs"), "export const query = ;\n");
-  await assert.rejects(loadQuery(agentDir), SyntaxError);
+/**
+ * Makes `<root>/node_modules/bridge`, and the SDK hoisted next to it with `sdk.mjs`
+ * as its module when `sdk` is given.
+ *
+ * @returns The directory of `bridge`.
+ */
+function hoisted(root: string, sdk?: string): string {
+  const pkg = join(root, "node_modules/bridge");
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(join(pkg, "package.json"), '{"name":"bridge"}');
+  if (sdk === undefined) return pkg;
+  const dir = join(root, "node_modules/@anthropic-ai/claude-agent-sdk");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "package.json"), '{"name":"@anthropic-ai/claude-agent-sdk","exports":{".":{"default":"./sdk.mjs"}}}');
+  writeFileSync(join(dir, "sdk.mjs"), sdk);
+  return pkg;
+}
+
+test("loadQuery loads the SDK the package resolves, and throws when it does not resolve or load", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "web-sdk-"));
+  t.after(() => rmSync(root, { recursive: true }));
+  const loaded = await loadQuery(hoisted(join(root, "a"), "export const query = () => 'hoisted';\n"));
+  assert.equal(loaded({ prompt: "", options: {} }), "hoisted");
+  await assert.rejects(loadQuery(hoisted(join(root, "b"))), { code: "MODULE_NOT_FOUND" });
+  await assert.rejects(loadQuery(hoisted(join(root, "c"), "export const query = ;\n")), SyntaxError);
 });

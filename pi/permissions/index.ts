@@ -14,8 +14,9 @@
 // can change the input after it was approved: the `tool_execution_end` check
 // reports that.
 //
-// A patched pi-claude-bridge emits Claude Code's auto mode verdict for each
-// tool call on `claude-bridge:safeguard` before pi's `tool_call`.
+// pi-claude-bridge with `provider.permissionMode: "auto"` (its PR #321) emits
+// Claude Code's auto mode verdict for each tool call on
+// `claude-bridge:safeguard` before pi's `tool_call`.
 import { realpathSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";

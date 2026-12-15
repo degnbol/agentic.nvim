@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import Type from "typebox";
 import { expandHome } from "../../lib/paths.ts";
+import { installedPackageDir } from "../../lib/packages.ts";
 import { removeOldEntries } from "../../lib/prune.ts";
 import { hostName, isPublicName } from "../../lib/uri.ts";
 import { FETCH_TARGET, type FetchTarget, registerTarget } from "../../lib/target.ts";
@@ -133,9 +134,10 @@ export default async function (pi: ExtensionAPI) {
     if (event.reason === "startup") void removeOldEntries(outputDir(), MAX_OUTPUT_AGE_MS).catch(() => {});
   });
   let query: Query | undefined;
-  let problem = "it needs a global pi-claude-bridge install (pi install npm:pi-claude-bridge)";
+  let problem = "it needs pi-claude-bridge among pi's packages (pi install npm:pi-claude-bridge)";
   try {
-    query = await loadQuery(getAgentDir());
+    const bridge = installedPackageDir("pi-claude-bridge", process.cwd(), getAgentDir());
+    if (bridge !== undefined) query = await loadQuery(bridge);
   } catch (error) {
     problem = `the Agent SDK of pi-claude-bridge does not load: ${error instanceof Error ? error.message : String(error)}`;
   }
