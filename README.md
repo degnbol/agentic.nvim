@@ -37,7 +37,7 @@ An AI chat interface in neovim for the [pi](https://pi.dev) coding agent.
 
 - Every tool call is decided by a pi extension (`pi/permissions/`), so the same decision applies with no UI, and in pi's own TUI when it loads `pi/dist/permissions.js`. Neovim shows its prompts and records.
 - Parse-tree shell command auto-approval — parses each command with the `zsh` tree-sitter grammar (bundled) and classifies every simple command in it, so pipelines, loops, conditionals, substitutions, redirects and the code a script, makefile or justfile runs are each checked. Rules match tokenised option identifiers, so option clustering (`sort -uo out`) and GNU abbreviation (`--out=x`) are matched where globs would not.
-- While an execute prompt is shown, the parts of the command that no rule approves are highlighted (`permissions.highlight_unapproved`)
+- While a prompt is shown, its tool call's footer and the parts of its command that no rule approves are highlighted (`permissions.highlight_unapproved`)
 - `/grant` — per-session paths under which edits, shell redirects and `rm` auto-approve when recoverable (git-tracked and clean, or under a tmp root)
 - Claude Code's auto mode classifier decides what the rules leave undecided, as Claude Code does
 - "Allow always" / "Reject always" for the session: per file for edits, per simple command for shell commands

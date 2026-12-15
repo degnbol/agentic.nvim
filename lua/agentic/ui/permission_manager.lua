@@ -5,7 +5,8 @@ local Logger = require("agentic.utils.logger")
 local PermissionFloat = require("agentic.ui.permission_float")
 local PermissionHighlight = require("agentic.ui.permission_highlight")
 
---- Highlights washing the unapproved parts of an execute permission prompt.
+--- Highlights of the tool call block of a permission prompt: its footer and
+--- the unapproved parts of its shell command.
 local NS_PERMISSION_HIGHLIGHT =
     vim.api.nvim_create_namespace("agentic_permission_highlight")
 
@@ -176,8 +177,9 @@ function PermissionManager:_anchor_title(owner, bufnr)
     return owner.title_for and owner.title_for(bufnr)
 end
 
---- Highlight the parts of an execute permission prompt that no rule
---- approves while it is shown: the ranges of the request's causes.
+--- Highlight the tool call block of a permission prompt while it is shown:
+--- its footer, and for an execute call the ranges of the request's causes
+--- in its command.
 --- @param request agentic.RequestPermission
 --- @param owner agentic.ui.PermissionManager.Owner
 function PermissionManager:_apply_unapproved_highlight(request, owner)
@@ -190,16 +192,18 @@ function PermissionManager:_apply_unapproved_highlight(request, owner)
         ToolKind.normalise(tool_call.kind) ~= "execute"
         or type(command) ~= "string"
     then
-        return
+        command = nil
     end
     local writer = self:_writer(owner, tool_call.toolCallId)
     local tracker = writer.tool_call_blocks[tool_call.toolCallId]
     if not tracker or not writer.bufnr then
         return
     end
-    local ranges = vim.tbl_map(function(cause)
-        return cause.range or false
-    end, request.causes or {})
+    local ranges = vim.iter(request.causes or {})
+        :map(function(cause)
+            return cause.range
+        end)
+        :totable()
     PermissionHighlight.apply(
         writer.bufnr,
         NS_PERMISSION_HIGHLIGHT,

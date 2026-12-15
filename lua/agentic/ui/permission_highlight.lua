@@ -1,24 +1,22 @@
 local Renderer = require("agentic.ui.tool_call_renderer")
-local TextWrap = require("agentic.utils.text_wrap")
+local TextAlign = require("agentic.utils.text_align")
 local Theme = require("agentic.theme")
+local ToolCallLayout = require("agentic.ui.tool_call_layout")
 
---- Transient highlighting of the parts of an execute permission prompt that
---- no rule approves. Reads the command lines verbatim from inside the block's
---- code fence (the displayed text) and washes the ranges the permission
---- decision gives while the prompt is shown. Pure UI: worst case it
---- highlights nothing while the prompt still fires.
----
---- The command body is the lines between a `^`+lang` opener and the first row
---- that closes it by the markdown closer rule (`TextWrap.closes_fence`).
+--- Transient highlighting of a tool call block while its permission prompt
+--- shows: the block's footer, and the parts of its shell command that no
+--- rule approves. Pure UI: worst case it highlights nothing while the prompt
+--- still shows.
 --- @class agentic.ui.PermissionHighlight
 local M = {}
 
---- Captures the opener's backtick run.
-local OPEN_FENCE = "^(`+)%a*$"
+--- Extmark priority of a command part — above injected bash syntax
+--- (priority 100) so the highlight wins, consistent with other chat extmarks.
+local COMMAND_PRIORITY = 200
 
---- Extmark priority — above injected bash syntax (priority 100) so the warning
---- wash wins, consistent with other chat extmarks.
-local HL_PRIORITY = 200
+--- Extmark priority of the footer — above the status word's mark, which has
+--- the default priority (4096).
+local FOOTER_PRIORITY = 4097
 
 --- Resolve a tool-call block's current row span from its NS_TOOL_BLOCKS extmark.
 --- @param bufnr integer
@@ -43,41 +41,37 @@ local function block_span(bufnr, block)
     return nil, nil
 end
 
---- Find the first code-fence pair inside a row span: the first row that
---- opens a backtick fence, and the first later row that closes it.
---- @param bufnr integer
---- @param start_row integer 0-indexed
---- @param end_row integer 0-indexed
---- @return integer|nil open_row 0-indexed
---- @return integer|nil close_row 0-indexed
-local function find_fences(bufnr, start_row, end_row)
-    local lines =
-        vim.api.nvim_buf_get_lines(bufnr, start_row, end_row + 1, false)
-    local opener, open_idx
-    for i, line in ipairs(lines) do
-        if not opener then
-            opener = line:match(OPEN_FENCE)
-            open_idx = opener and i
-        elseif TextWrap.closes_fence(opener, line) then
-            return start_row + open_idx - 1, start_row + i - 1
-        end
-    end
-    return nil, nil
-end
-
---- Place one warning extmark over a 0-indexed buffer range.
+--- Place one unapproved-highlight extmark over a 0-indexed buffer range.
 --- @param bufnr integer
 --- @param ns integer
 --- @param srow integer
 --- @param scol integer
 --- @param erow integer
 --- @param ecol integer
-local function wash(bufnr, ns, srow, scol, erow, ecol)
+local function highlight(bufnr, ns, srow, scol, erow, ecol)
     vim.api.nvim_buf_set_extmark(bufnr, ns, srow, scol, {
         end_row = erow,
         end_col = ecol,
         hl_group = Theme.HL_GROUPS.UNAPPROVED_COMMAND,
-        priority = HL_PRIORITY,
+        priority = COMMAND_PRIORITY,
+    })
+end
+
+--- Highlight a block's footer row. The mark grows with text inserted at its
+--- edges, so it covers the footer after the status is written or rewritten
+--- whole.
+--- @param bufnr integer
+--- @param ns integer
+--- @param row integer 0-indexed footer row
+local function highlight_footer(bufnr, ns, row)
+    local footer = vim.api.nvim_buf_get_lines(bufnr, row, row + 1, false)[1]
+    vim.api.nvim_buf_set_extmark(bufnr, ns, row, 0, {
+        end_row = row,
+        end_col = #footer,
+        hl_group = Theme.HL_GROUPS.UNAPPROVED_COMMAND,
+        priority = FOOTER_PRIORITY,
+        right_gravity = false,
+        end_right_gravity = true,
     })
 end
 
@@ -99,48 +93,40 @@ local function position(text, first, range)
     return { srow, scol, erow, ecol }
 end
 
---- Highlight the unapproved parts of the execute command rendered in
---- `block`. No-op if the buffer, the block's extmark, or its code fence cannot
---- be resolved. The whole command is washed when a range is false, or when the
---- fence's text is not `command`, so the ranges would not line up.
+--- Highlight the footer of `block` and, with `command`, the parts of the
+--- shell command it shows that `ranges` give. The ranges are mapped onto the
+--- displayed command (`ToolCallLayout.command_text`) with
+--- `TextAlign.map_ranges`. No command part is highlighted when the rows at
+--- the block's `command_offset` do not show `command`. No-op if the buffer
+--- or the block's extmark cannot be resolved.
 --- @param bufnr integer chat buffer
 --- @param ns integer highlight namespace
 --- @param block agentic.ui.MessageWriter.ToolCallBlock
---- @param command string The command the ranges are in
---- @param ranges (integer[]|false)[] Per unapproved part, its `{ start, end }` in UTF-8 bytes of `command`, end exclusive; false for a part with no range
+--- @param command string|nil The shell command the ranges are in; nil for a call that runs none
+--- @param ranges integer[][] Per unapproved part, its `{ start, end }` in UTF-8 bytes of `command`, end exclusive
 function M.apply(bufnr, ns, block, command, ranges)
-    if not vim.api.nvim_buf_is_valid(bufnr) or #ranges == 0 then
+    if not vim.api.nvim_buf_is_valid(bufnr) then
         return
     end
     local start_row, end_row = block_span(bufnr, block)
     if not start_row or not end_row then
         return
     end
-    local open_row, close_row = find_fences(bufnr, start_row, end_row)
-    if not open_row or not close_row then
+    highlight_footer(bufnr, ns, end_row)
+
+    if not command or not block.command_offset then
         return
     end
-
-    local first = open_row + 1
-    local body = vim.api.nvim_buf_get_lines(bufnr, first, close_row, false)
-    if #body == 0 then
+    local text = ToolCallLayout.command_text(command)
+    local first = start_row + block.command_offset
+    local _, breaks = text:gsub("\n", "")
+    local rows =
+        vim.api.nvim_buf_get_lines(bufnr, first, first + breaks + 1, false)
+    if table.concat(rows, "\n") ~= text then
         return
     end
-
-    local text = table.concat(body, "\n")
-    if text ~= command or vim.list_contains(ranges, false) then
-        for i, line in ipairs(body) do
-            wash(bufnr, ns, first + i - 1, 0, first + i - 1, #line)
-        end
-        return
-    end
-
-    for _, range in ipairs(ranges) do
-        wash(
-            bufnr,
-            ns,
-            unpack(position(text, first, range --[[@as integer[] ]]))
-        )
+    for _, range in ipairs(TextAlign.map_ranges(command, text, ranges)) do
+        highlight(bufnr, ns, unpack(position(text, first, range)))
     end
 end
 

@@ -857,7 +857,7 @@ the check does not model, a write outside the grants), or nothing is
 refused, "Allow always" remembers the exact command. "Reject always"
 remembers the exact command.
 
-Execute prompts highlight unapproved command parts:
+Prompts highlight the tool call's footer and unapproved command parts:
 |AgenticUnapprovedCommand|.
 
 ------------------------------------------------------------------------------
@@ -1458,11 +1458,12 @@ Permission prompt ~
     AgenticUnapprovedCommand  |hl-DiagnosticVirtualTextWarn|
 
                                                     *AgenticUnapprovedCommand*
-`AgenticUnapprovedCommand` washes the parts of an execute permission prompt
-that the permission extension gives as the reasons for the prompt, while the
-prompt is shown: commands no rule allows, `ask` matches, unsafe redirects and
-constructs it does not model. It washes the whole command for a reason with
-no place in it. It is gated by `permissions.highlight_unapproved`.
+`AgenticUnapprovedCommand` highlights the status footer of the tool call of
+a permission prompt while the prompt is shown, and the parts of its shell
+command that the permission extension gives as the reasons for the prompt:
+commands no rule allows, `ask` matches, unsafe redirects and constructs it
+does not model. A reason with no place in the command adds no highlight. It
+is gated by `permissions.highlight_unapproved`.
 
 ==============================================================================
 11. AUTOCMDS                                                *agentic-autocmds*

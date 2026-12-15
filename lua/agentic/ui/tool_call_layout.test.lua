@@ -2169,6 +2169,54 @@ describe("agentic.ui.ToolCallLayout", function()
             assert.equal("```bash-foldnext", lines[2])
         end)
 
+        it("points command_offset at the displayed command", function()
+            local command = "cd /tmp/some/long/directory/path && ls -la"
+                .. " && echo done-with-the-listing-of-it && pwd"
+            --- @type agentic.ui.MessageWriter.ToolCallBlock
+            local block = {
+                tool_call_id = "exec-offset",
+                status = "pending",
+                kind = "execute",
+                argument = command,
+                body = { "total 16" },
+            }
+
+            local layout = Layout.build(block, 80, strwidth, CWD)
+            local text = Layout.command_text(command)
+            local rows = select(2, text:gsub("\n", "")) + 1
+
+            assert.equal(2, layout.command_offset)
+            assert.is_true(rows > 1)
+            assert.equal(
+                text,
+                table.concat(
+                    vim.list_slice(
+                        layout.lines,
+                        layout.command_offset + 1,
+                        layout.command_offset + rows
+                    ),
+                    "\n"
+                )
+            )
+        end)
+
+        it("gives no command_offset to other kinds", function()
+            for _, kind in ipairs({ "search", "read", "other" }) do
+                --- @type agentic.ui.MessageWriter.ToolCallBlock
+                local block = {
+                    tool_call_id = "no-offset-" .. kind,
+                    status = "pending",
+                    kind = kind,
+                    argument = "rg foo",
+                    body = { "x" },
+                }
+
+                assert.is_nil(
+                    Layout.build(block, 80, strwidth, CWD).command_offset
+                )
+            end
+        end)
+
         it(
             "renders the execute description as the collapsed heading name",
             function()

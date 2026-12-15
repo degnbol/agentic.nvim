@@ -146,6 +146,7 @@ end
 --- @field folds? agentic.ui.MessageWriter.BlockFold[] The block's folds, outermost first.
 --- @field output_tail? string[] Last rows of `output_file`, as last read
 --- @field output_live? boolean `output_tail` is still being followed
+--- @field command_offset? integer Rows below the block's header row of the first row of its shell command, as last painted; nil when the block shows none
 
 --- One fold of a tool call block.
 --- @class agentic.ui.MessageWriter.BlockFold
@@ -2936,7 +2937,7 @@ end
 --- Paint a laid-out block whose rows are in the buffer from `start_row`:
 --- the range extmark, decorations and status footer
 --- (`Renderer.paint_block`), folds and injections.
---- Records the extmark ids on `block`.
+--- Records the extmark ids and the layout's `command_offset` on `block`.
 --- @param block agentic.ui.MessageWriter.ToolCallBlock
 --- @param start_row integer 0-indexed header row
 --- @param layout agentic.ui.ToolCallLayout.Layout
@@ -2962,6 +2963,7 @@ function MessageWriter:_paint_tool_call_block(block, start_row, layout)
         }
     )
 
+    block.command_offset = layout.command_offset
     block.decoration_extmark_ids =
         Renderer.paint_block(bufnr, start_row, layout, block, self.run_clocks)
     self:_render_block_folds(block, start_row, layout.folds)

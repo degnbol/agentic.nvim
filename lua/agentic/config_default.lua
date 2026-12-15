@@ -436,7 +436,7 @@ local ConfigDefault = {
     --- The permission decision is the pi extension's, configured in
     --- `<pi agent dir>/agentic/permissions.json` (`:h agentic-permissions`).
     --- @class agentic.UserConfig.Permissions
-    --- @field highlight_unapproved boolean Highlight the parts of an execute permission prompt that no rule approves while it is shown.
+    --- @field highlight_unapproved boolean While a permission prompt is shown, highlight its tool call block's footer and the parts of its shell command that no rule approves.
     permissions = {
         highlight_unapproved = true,
     },

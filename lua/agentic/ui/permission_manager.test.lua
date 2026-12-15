@@ -421,7 +421,7 @@ describe("agentic.ui.PermissionManager", function()
     end)
 
     describe("unapproved highlight", function()
-        it("washes the ranges of the request's causes", function()
+        it("highlights the ranges of the request's causes", function()
             local Config = require("agentic.config")
             local saved = Config.permissions.highlight_unapproved
             Config.permissions.highlight_unapproved = true
@@ -458,7 +458,46 @@ describe("agentic.ui.PermissionManager", function()
             }, function() end)
 
             assert.equal("ls; frob", apply.calls[1][4])
-            assert.same({ { 4, 8 }, false }, apply.calls[1][5])
+            assert.same({ { 4, 8 } }, apply.calls[1][5])
+            pm:_complete_request("allow_once")
+        end)
+
+        it("highlights the block of a call that runs no command", function()
+            local Config = require("agentic.config")
+            local saved = Config.permissions.highlight_unapproved
+            Config.permissions.highlight_unapproved = true
+            local apply = spy.stub(PermissionHighlight, "apply")
+            MiniTest.finally(function()
+                Config.permissions.highlight_unapproved = saved
+                apply:revert()
+            end)
+            writer.tool_call_blocks["tc-edit"] = {
+                tool_call_id = "tc-edit",
+                kind = "edit",
+                argument = "/tmp/a.txt",
+            }
+
+            pm:add_request({
+                sessionId = "s",
+                cwd = REQUEST_CWD,
+                causes = { { code = "no-grant" } },
+                toolCall = {
+                    toolCallId = "tc-edit",
+                    kind = "edit",
+                    rawInput = { path = "/tmp/a.txt" },
+                },
+                options = {
+                    {
+                        optionId = "allow_once",
+                        name = "Allow",
+                        kind = "allow_once",
+                    },
+                },
+            }, function() end)
+
+            assert.equal(1, #apply.calls)
+            assert.is_nil(apply.calls[1][4])
+            assert.same({}, apply.calls[1][5])
             pm:_complete_request("allow_once")
         end)
     end)

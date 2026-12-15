@@ -37,6 +37,7 @@ local M = {}
 --- @field fold? agentic.ui.FoldState Fold state; adds `-fold` to the info string
 --- @field fold_next? boolean With `fold`, the marker is `-foldnext`: the fold runs through the next section's `console` or `console-fold` fence. Without `fold` it adds no marker
 --- @field titled? boolean The fold text of the section, or of a fold holding its opening fence row, leads with its first row
+--- @field command? boolean The rows are the `command_text` of the call's shell command
 --- @field dim? boolean Dim the rows with AgenticDimmedBlock. A layout keeps one dimmed range, the last dimmed section's
 --- @field highlights? agentic.ui.ToolCallLayout.HighlightRange[] `line_index` 0-based within `rows`
 --- @field ansi? agentic.utils.Ansi.Span[][] Spans per row of `rows`
@@ -52,6 +53,7 @@ local M = {}
 --- @field folds agentic.ui.ToolCallLayout.Fold[] Outermost first
 --- @field titled integer[] Opening fence row of each titled section
 --- @field dim? [integer, integer] First and last dimmed row
+--- @field command_offset? integer Index in `lines` of the first row of the section marked `command`
 --- @field diff_blocks? agentic.ui.ToolCallDiff.DiffBlock[] Matched hunks, nil when none matched. Kept because matching again fails once the file holds post-edit content
 
 --- @class agentic.ui.ToolCallLayout.Fold
@@ -249,8 +251,6 @@ local function assemble(sections)
     for _, section in ipairs(sections) do
         local fence = section.lang and TextWrap.safe_fence(section.rows)
         if fence then
-            -- A command fence keeps its bare language until output exists:
-            -- `permission_highlight.lua`'s `OPEN_FENCE` matches only that.
             local marker = section.fold
                     and (section.fold_next and "-foldnext" or "-fold")
                 or ""
@@ -260,6 +260,9 @@ local function assemble(sections)
             table.insert(lines, fence .. section.lang .. marker)
         end
         local first = #lines
+        if section.command then
+            layout.command_offset = first
+        end
         vim.list_extend(lines, section.rows)
         for _, range in ipairs(section.highlights or {}) do
             table.insert(
@@ -443,6 +446,17 @@ local function command_fold_state(call, safe)
     return call.block.status ~= "failed" and safe and "closed" or "open"
 end
 
+--- The text a shell command shows as in a block: laid out by the
+--- configured `execute_formatter`.
+--- @param command string
+--- @return string
+function M.command_text(command)
+    return ShellFormat.format(
+        command,
+        Config.tool_call_display.execute_formatter
+    )
+end
+
 --- @type table<string, agentic.ui.ToolCallLayout.Builder>
 local HEADS = {
     read = path_head,
@@ -453,14 +467,8 @@ local HEADS = {
 
     execute = function(call)
         local block = call.block
-        local cmd_rows = vim.split(
-            ShellFormat.format(
-                call.argument,
-                Config.tool_call_display.execute_formatter
-            ),
-            "\n",
-            { plain = true }
-        )
+        local cmd_rows =
+            vim.split(M.command_text(call.argument), "\n", { plain = true })
         -- Head shows the model's description; when absent it stays bare rather
         -- than repeating the command (which renders in the fence below).
         local description = block.description
@@ -480,6 +488,7 @@ local HEADS = {
             },
             {
                 rows = cmd_rows,
+                command = true,
                 lang = shell_fence_lang(call.argument),
                 fold = command_fold_state(
                     call,

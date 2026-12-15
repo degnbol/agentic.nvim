@@ -164,7 +164,7 @@ copy.
 | Execute fold (`tool_call_layout`) | `shell_facts.read_only` |
 | Grep highlights (`GrepHighlights.for_command`) | `shell_facts.leaves` |
 | File activity (`_record_shell_ops`) | `shell_facts.effects` |
-| Unapproved highlight (`PermissionHighlight.apply`) | request `causes[].range` |
+| Unapproved highlight (`PermissionHighlight.apply`) | request `causes[].range`, mapped onto the displayed command (`TextAlign.map_ranges`) |
 
 ## Config
 
