@@ -1,4 +1,19 @@
-import { parsePatch } from "diff";
+import { applyPatch, parsePatch, reversePatch } from "diff";
+
+/**
+ * Returns the text before a unified patch, from the text after it.
+ *
+ * @param patch A unified patch of one file, such as the `patch` of pi's edit tool.
+ * @param after The text after the patch.
+ *
+ * @returns The text before, or undefined when the patch does not apply in reverse.
+ */
+export function reverseText(patch: string, after: string): string | undefined {
+  const files = parsePatch(patch);
+  if (files.length !== 1) return undefined;
+  const before = applyPatch(after, reversePatch(files[0]));
+  return before === false ? undefined : before;
+}
 
 /**
  * Returns the lines of the new file that a unified patch adds or changes.

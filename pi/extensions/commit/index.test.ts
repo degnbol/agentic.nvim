@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { type ExtensionToolContext, SessionManager, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { git, makeRepo } from "../../test/git-fixture.ts";
+import { ledgerCalls } from "../../test/ledger-fixture.ts";
 import { assistant, toolCall, toolResult, user } from "../../test/session-fixture.ts";
 import { stubPi } from "../../test/stub-pi.ts";
 import { add, create } from "../../plans/ops.ts";
@@ -29,33 +30,29 @@ function repo(files: Record<string, string>): string {
   return root;
 }
 
-/** A session of the commit tool, with helpers that record file calls and make them in the work tree. */
+/** A session of the commit tool, with pi's edit and write tools recorded by the ledger. */
 function session(cwd: string) {
   const manager = SessionManager.create(cwd, sessionDir);
   manager.appendMessage(user("go"));
   const stub = stubPi(cwd);
   const ctx = { ...stub.ctx, sessionManager: manager } as unknown as ExtensionToolContext;
-  stub.pi.appendEntry = (type: string, data: unknown) => void manager.appendCustomEntry(type, data);
+  const append = (type: string, data: unknown) => void manager.appendCustomEntry(type, data);
+  stub.pi.appendEntry = append;
   commitExtension(stub.pi);
   const tool = stub.tools.get("commit") as ToolDefinition;
-  let n_calls = 0;
+  const calls = ledgerCalls(cwd, manager.getSessionId(), append);
   return {
     manager,
-    /** Records an edit call of `path` (relative to `cwd`) and makes it unless it fails. */
-    edit(path: string, oldText: string, newText: string, isError = false) {
-      const id = `call${++n_calls}`;
-      manager.appendMessage(assistant(toolCall(id, "edit", { path, edits: [{ oldText, newText }] })));
-      manager.appendMessage(toolResult(id, "edit", isError));
-      if (isError) return;
-      const file = resolve(cwd, path);
-      writeFileSync(file, readFileSync(file, "utf8").replace(oldText, newText));
-    },
-    /** Records a write call of `path` (relative to `cwd`) and makes it. */
-    write(path: string, content: string) {
-      const id = `call${++n_calls}`;
-      manager.appendMessage(assistant(toolCall(id, "write", { path, content })));
-      manager.appendMessage(toolResult(id, "write"));
-      writeFileSync(join(cwd, path), content);
+    /** Runs an edit of one replacement of `path` (relative to `cwd`). */
+    edit: calls.edit,
+    /** Runs a write of `path` (relative to `cwd`). */
+    write: calls.write,
+    /** Runs edits of one turn one after the other, then gives their results, as pi does for a parallel batch. */
+    async batch(edits: [path: string, oldText: string, newText: string][]): Promise<void> {
+      const ran = [];
+      for (const [path, oldText, newText] of edits) ran.push(await calls.ran("edit", { path, edits: [{ oldText, newText }] }));
+      await Promise.all(ran.map((call) => call.finish()));
+      await calls.endTurn();
     },
     /** Runs the commit tool and returns its text. */
     async commit(params: { message?: string; only?: string[]; include?: string[]; amend?: boolean; trailer?: string[] }): Promise<string> {
@@ -77,7 +74,7 @@ describe("commit", () => {
   test("commits only the session's hunks; other writers' changes and staged files stay out", async () => {
     const root = repo({ "a.txt": "one\ntwo\nthree\n", "b.txt": "b\n" });
     const s = session(root);
-    s.edit("a.txt", "one", "ONE");
+    await s.edit("a.txt", "one", "ONE");
     put(root, "a.txt", readFileSync(join(root, "a.txt"), "utf8").replace("three", "THREE"));
     put(root, "b.txt", "foreign\n");
     git(root, "add", "b.txt");
@@ -89,15 +86,70 @@ describe("commit", () => {
     assert.equal(git(root, "diff", "--cached", "--name-only"), "b.txt");
   });
 
-  test("a file whose edits do not apply to HEAD is left out", async () => {
-    const root = repo({ "a.txt": "one\n", "c.txt": "c\n" });
+  test("an edit of a CRLF file commits with the file's line ends", async () => {
+    const root = repo({ "a.txt": "one\r\ntwo\r\n" });
     const s = session(root);
-    put(root, "a.txt", "foreign\n");
-    s.edit("a.txt", "foreign", "mine");
-    s.edit("c.txt", "c", "C");
-    const text = await s.commit({ message: "C" });
-    assert.match(text, /Left out:\n- .*a\.txt: your edits do not replay/);
-    assert.equal(git(root, "show", "--name-only", "--format=", "HEAD"), "c.txt");
+    await s.edit("a.txt", "two", "TWO");
+    await s.commit({ message: "x" });
+    assert.equal(git(root, "cat-file", "blob", "HEAD:a.txt"), "one\r\nTWO");
+  });
+
+  test("the owned new lines of a hunk with another writer's lines commit; a mixed removal leaves the file out", async () => {
+    const root = repo({ "a.txt": "1\n2\n3\n", "b.txt": "1\n2\n3\n", "c.txt": "c\n" });
+    const s = session(root);
+    await s.edit("a.txt", "2\n", "2\nmine\n");
+    put(root, "a.txt", "1\n2\nmine\nforeign\n3\n");
+    await s.edit("b.txt", "2", "two");
+    put(root, "b.txt", "1\ntwo\n");
+    await s.edit("c.txt", "c", "C");
+    const text = await s.commit({ message: "x" });
+    assert.equal(show(root, "HEAD:a.txt"), "1\n2\nmine\n3");
+    assert.match(text, /b\.txt: a hunk's removed lines are in part yours/);
+    assert.equal(show(root, "HEAD:b.txt"), "1\n2\n3");
+  });
+
+  test("an owned line keeps its place under another writer's insertion above", async () => {
+    const root = repo({ "a.txt": "1\n2\n3\n" });
+    const s = session(root);
+    await s.edit("a.txt", "3", "three");
+    put(root, "a.txt", "0\n1\n2\nthree\n");
+    await s.commit({ message: "x" });
+    assert.equal(show(root, "HEAD:a.txt"), "1\n2\nthree");
+  });
+
+  test("a file with an eol attribute commits its stored form; a file whose changed lines are all another writer's is reported", async () => {
+    const root = repo({ ".gitattributes": "*.txt text eol=crlf\n", "a.txt": "one\ntwo\nthree\n", "b.txt": "b\n" });
+    rmSync(join(root, "a.txt"));
+    git(root, "checkout", "--", "a.txt");
+    const s = session(root);
+    await s.edit("a.txt", "two", "TWO");
+    await s.edit("b.txt", "b\n", "b\nmine\n");
+    put(root, "b.txt", "b\r\nother\r\n");
+    const text = await s.commit({ message: "x" });
+    assert.equal(git(root, "cat-file", "blob", "HEAD:a.txt"), "one\nTWO\nthree");
+    assert.equal(git(root, "status", "--porcelain", "a.txt"), "");
+    assert.match(text, /b\.txt: none of its changed lines are attributed to you/);
+  });
+
+  test("edits of one file in one turn commit their changes and removals", async () => {
+    const lines = Array.from({ length: 20 }, (_, i) => `line${i + 1}`);
+    const root = repo({ "a.txt": `${lines.join("\n")}\n` });
+    const s = session(root);
+    await s.batch([
+      ["a.txt", "line1\n", "first\n"],
+      ["a.txt", "line20", "last"],
+    ]);
+    const text = await s.commit({ message: "x" });
+    assert.equal(git(root, "cat-file", "blob", "HEAD:a.txt"), ["first", ...lines.slice(1, 19), "last"].join("\n"));
+    assert.doesNotMatch(text, /Differ/);
+  });
+
+  test("a pure deletion commits", async () => {
+    const root = repo({ "a.txt": "1\n2\n3\n" });
+    const s = session(root);
+    await s.edit("a.txt", "1\n2\n", "1\n");
+    await s.commit({ message: "x" });
+    assert.equal(show(root, "HEAD:a.txt"), "1\n3");
   });
 
   test("nothing to commit is an error", async () => {
@@ -107,22 +159,21 @@ describe("commit", () => {
     await assert.rejects(s.commit({ message: "x" }), /Nothing to commit/);
   });
 
-  test("failed calls and committed calls are not replayed", async () => {
-    const root = repo({ "a.txt": "one\ntwo\n" });
+  test("a second commit after HEAD moved holds the later changes", async () => {
+    const root = repo({ "a.txt": "one\ntwo\nthree\n" });
     const s = session(root);
-    s.edit("a.txt", "one", "ONE");
-    s.edit("a.txt", "two", "zzz", true);
+    await s.edit("a.txt", "one", "ONE");
     await s.commit({ message: "First" });
-    assert.equal(show(root, "HEAD:a.txt"), "ONE\ntwo");
-    s.edit("a.txt", "two", "TWO");
+    assert.equal(show(root, "HEAD:a.txt"), "ONE\ntwo\nthree");
+    await s.edit("a.txt", "ONE\ntwo\n", "ONE\n");
     await s.commit({ message: "Second" });
-    assert.equal(show(root, "HEAD:a.txt"), "ONE\nTWO");
+    assert.equal(show(root, "HEAD:a.txt"), "ONE\nthree");
   });
 
   test("a write creates a file; paths commit whole files and deletions", async () => {
     const root = repo({ "a.txt": "a\n", "gone.txt": "g\n" });
     const s = session(root);
-    s.write("new.txt", "new\n");
+    await s.write("new.txt", "new\n");
     put(root, "a.txt", "by bash\n");
     rmSync(join(root, "gone.txt"));
     await s.commit({ message: "Files", include: ["a.txt", "gone.txt"] });
@@ -133,8 +184,8 @@ describe("commit", () => {
     const root = repo({ "a.txt": "a\n" });
     const other = repo({ "o.txt": "o\n" });
     const s = session(root);
-    s.edit("a.txt", "a", "A");
-    s.edit(join(other, "o.txt"), "o", "O");
+    await s.edit("a.txt", "a", "A");
+    await s.edit(join(other, "o.txt"), "o", "O");
     const text = await s.commit({ message: "Both" });
     assert.equal(show(root, "HEAD:a.txt"), "A");
     assert.equal(show(other, "HEAD:o.txt"), "O");
@@ -146,7 +197,7 @@ describe("commit", () => {
     const worktree = join(tmp, "worktree");
     git(root, "worktree", "add", "-q", "-b", "side", worktree);
     const s = session(worktree);
-    s.edit("a.txt", "a", "A");
+    await s.edit("a.txt", "a", "A");
     const before = head(root);
     await s.commit({ message: "In worktree" });
     assert.equal(show(worktree, "side:a.txt"), "A");
@@ -159,11 +210,11 @@ describe("commit", () => {
     writeFileSync(hook, "#!/bin/sh\necho 'hook says no' >&2\nexit 1\n");
     chmodSync(hook, 0o755);
     const s = session(root);
-    s.edit("a.txt", "a", "A");
+    await s.edit("a.txt", "a", "A");
     const before = head(root);
     await assert.rejects(s.commit({ message: "x" }), /hook says no/);
     assert.equal(head(root), before);
-    assert.equal(s.manager.getEntries().filter((entry) => entry.type === "custom").length, 0);
+    assert.equal(s.manager.getEntries().filter((entry) => entry.type === "custom" && entry.customType === "commit").length, 0);
   });
 
   test("a hook that changes the staged content undoes the commit", async () => {
@@ -172,7 +223,7 @@ describe("commit", () => {
     writeFileSync(hook, "#!/bin/sh\necho formatted > a.txt\ngit add a.txt\n");
     chmodSync(hook, 0o755);
     const s = session(root);
-    s.edit("a.txt", "a", "A");
+    await s.edit("a.txt", "a", "A");
     const before = head(root);
     await assert.rejects(s.commit({ message: "x" }), /hook changed the staged content of: a\.txt/);
     assert.equal(head(root), before);
@@ -181,11 +232,11 @@ describe("commit", () => {
   test("the edits of a spawned agent are committed", async () => {
     const root = repo({ "a.txt": "a\n", "b.txt": "b\n" });
     const child = session(root);
-    child.edit("b.txt", "b", "B");
+    await child.edit("b.txt", "b", "B");
     const s = session(root);
     s.manager.appendMessage(assistant(toolCall("spawn1", "spawn_agent", { prompt: "p" })));
     s.manager.appendMessage({ ...toolResult("spawn1", "spawn_agent"), details: { id: child.manager.getSessionId() } } as never);
-    s.edit("a.txt", "a", "A");
+    await s.edit("a.txt", "a", "A");
     await s.commit({ message: "Both agents" });
     assert.equal(show(root, "HEAD:b.txt"), "B");
     assert.equal(show(root, "HEAD:a.txt"), "A");
@@ -200,33 +251,44 @@ describe("commit", () => {
     assert.equal((await add(root, "p", "changes", { kind: "modify", path: "a.txt", what: "w" }, "d1")).itemId, "c1");
     assert.equal((await add(root, "p", "changes", { kind: "modify", path: "b.txt", what: "w" }, "d1")).itemId, "c2");
     const s = session(root);
-    s.edit("a.txt", "a", "A");
-    s.edit("b.txt", "b", "B");
+    await s.edit("a.txt", "a", "A");
+    await s.edit("b.txt", "b", "B");
     const first = await s.commit({ message: "First", trailer: ["Plan-Change: p/c1"] });
     assert.equal(git(root, "log", "-1", "--format=%(trailers:key=Plan-Change,valueonly)"), `${name}:p/c1`);
     assert.match(first, new RegExp(`Not done, and their paths are in this commit: ${name}:p/c2`));
     assert.ok(existsSync(join(root, ".agents/plans/p.yaml")));
-    s.edit("b.txt", "B", "BB");
+    await s.edit("b.txt", "B", "BB");
     const second = await s.commit({ message: "Second", trailer: [`Plan-Change: ${name}:p/c2`] });
     assert.match(second, new RegExp(`Completed plan ${name}:p`));
     assert.ok(!existsSync(join(root, ".agents/plans/p.yaml")));
     assert.equal(readdirSync(join(root, ".agents/plans/completed")).length, 1);
   });
 
-  test("an edit that the work tree no longer holds is left out", async () => {
+  test("an edit committed another way leaves nothing to commit", async () => {
     const root = repo({ "a.txt": "import x;\n" });
     const s = session(root);
-    s.edit("a.txt", "import x;", "import x;\nimport y;");
+    await s.edit("a.txt", "import x;", "import x;\nimport y;");
     git(root, "commit", "-qam", "by hand");
-    await assert.rejects(s.commit({ message: "x" }), /work tree does not hold all your edits/);
+    await assert.rejects(s.commit({ message: "x" }), /Nothing to commit/);
     assert.equal(show(root, "HEAD:a.txt"), "import x;\nimport y;");
+  });
+
+  test("a new file commits whole when all its lines are yours", async () => {
+    const root = repo({ "a.txt": "a\n" });
+    const s = session(root);
+    await s.write("new.txt", "one\ntwo\n");
+    await s.write("mixed.txt", "mine\n");
+    put(root, "mixed.txt", "mine\nforeign\n");
+    const text = await s.commit({ message: "x" });
+    assert.equal(show(root, "HEAD:new.txt"), "one\ntwo");
+    assert.match(text, /mixed\.txt: untracked, and not all its lines are yours/);
   });
 
   test("a new ignored file is left out unless paths names it", async () => {
     const root = repo({ ".gitignore": ".env\n", "a.txt": "a\n" });
     const s = session(root);
-    s.write(".env", "SECRET=1\n");
-    s.edit("a.txt", "a", "A");
+    await s.write(".env", "SECRET=1\n");
+    await s.edit("a.txt", "a", "A");
     const text = await s.commit({ message: "x" });
     assert.match(text, /\.env: ignored by git/);
     assert.equal(git(root, "show", "--name-only", "--format=", "HEAD"), "a.txt");
@@ -235,7 +297,7 @@ describe("commit", () => {
   test("another writer's mode change of an edited file stays out; paths commit a symlink as a link", async () => {
     const root = repo({ "a.txt": "a\n" });
     const s = session(root);
-    s.edit("a.txt", "a", "A");
+    await s.edit("a.txt", "a", "A");
     chmodSync(join(root, "a.txt"), 0o755);
     symlinkSync("a.txt", join(root, "link"));
     await s.commit({ message: "x", include: ["link"] });
@@ -248,7 +310,7 @@ describe("commit", () => {
     mkdirSync(join(root, ".agents/plans"), { recursive: true });
     put(root, ".agents/plans/p.yaml", "title: T\n");
     const s = session(root);
-    s.edit("a.txt", "a", "A");
+    await s.edit("a.txt", "a", "A");
     const text = await s.commit({ message: "x", include: [".agents/plans/p.yaml"] });
     assert.match(text, /p\.yaml: in a plan store/);
     assert.equal(git(root, "show", "--name-only", "--format=", "HEAD"), "a.txt");
@@ -264,21 +326,20 @@ describe("commit", () => {
     git(root, "commit", "-qam", "main");
     assert.throws(() => git(root, "merge", "-q", "other"));
     const s = session(root);
-    s.edit("a.txt", "a", "A");
+    await s.edit("a.txt", "a", "A");
     const before = head(root);
     await assert.rejects(s.commit({ message: "x" }), /MERGE_HEAD/);
     assert.equal(head(root), before);
   });
 
-  test("interleaved calls of a parent and its agent replay in result order", async () => {
+  test("interleaved changes of a parent and its agent commit together", async () => {
     const root = repo({ "a.txt": "one\n" });
     const child = session(root);
     const s = session(root);
     s.manager.appendMessage(assistant(toolCall("spawn1", "spawn_agent", { prompt: "p" })));
     s.manager.appendMessage({ ...toolResult("spawn1", "spawn_agent"), details: { id: child.manager.getSessionId() } } as never);
-    child.edit("a.txt", "one", "two");
-    await new Promise((done) => setTimeout(done, 5));
-    s.edit("a.txt", "two", "three");
+    await child.edit("a.txt", "one", "two");
+    await s.edit("a.txt", "two", "three");
     await s.commit({ message: "x" });
     assert.equal(show(root, "HEAD:a.txt"), "three");
   });
@@ -286,8 +347,8 @@ describe("commit", () => {
   test("only limits the commit to the named paths", async () => {
     const root = repo({ "a.txt": "a\n", "d/b.txt": "b\n" });
     const s = session(root);
-    s.edit("a.txt", "a", "A");
-    s.edit("d/b.txt", "b", "B");
+    await s.edit("a.txt", "a", "A");
+    await s.edit("d/b.txt", "b", "B");
     await s.commit({ message: "B", only: ["d"] });
     assert.equal(git(root, "show", "--name-only", "--format=", "HEAD"), "d/b.txt");
     await s.commit({ message: "A" });
@@ -302,9 +363,9 @@ describe("commit", () => {
     const root = repo({ "a.txt": "one\n" });
     const before = head(root);
     const s = session(root);
-    s.edit("a.txt", "one", "two");
+    await s.edit("a.txt", "one", "two");
     await s.commit({ message: "Two", trailer: ["Co-authored-by: X <x@example.com>"] });
-    s.edit("a.txt", "two", "three");
+    await s.edit("a.txt", "two", "three");
     const text = await s.commit({ amend: true });
     assert.match(text, /amends/);
     assert.equal(git(root, "rev-parse", "HEAD^"), before);
@@ -319,10 +380,10 @@ describe("commit", () => {
     const root = repo({ "a.txt": "a\n", "b.txt": "b\n" });
     const s = session(root);
     await assert.rejects(s.commit({ amend: true }), /Nothing to amend/);
-    s.edit("a.txt", "a", "A");
+    await s.edit("a.txt", "a", "A");
     await s.commit({ message: "A" });
     git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
-    s.edit("a.txt", "A", "AA");
+    await s.edit("a.txt", "A", "AA");
     await assert.rejects(s.commit({ amend: true }), /HEAD is on origin\/main/);
     put(root, "b.txt", "B\n");
     git(root, "commit", "-qam", "by hand");
@@ -334,7 +395,7 @@ describe("commit", () => {
   test("an include path in neither the work tree nor HEAD is refused", async () => {
     const root = repo({ "a.txt": "a\n" });
     const s = session(root);
-    s.edit("a.txt", "a", "A");
+    await s.edit("a.txt", "a", "A");
     const before = head(root);
     await assert.rejects(s.commit({ message: "x", include: ["sub/a.txt"] }), /No such file in the work tree or HEAD \(relative paths resolve against [^)]+\):\n- .*sub\/a\.txt/);
     assert.equal(head(root), before);
@@ -343,14 +404,14 @@ describe("commit", () => {
   test("a trailer not of the form key: value is refused", async () => {
     const root = repo({ "a.txt": "a\n" });
     const s = session(root);
-    s.edit("a.txt", "a", "A");
+    await s.edit("a.txt", "a", "A");
     await assert.rejects(s.commit({ message: "x", trailer: ["no colon"] }), /Not a trailer/);
   });
 
   test("an unknown plan change is refused before any commit", async () => {
     const root = repo({ "a.txt": "a\n" });
     const s = session(root);
-    s.edit("a.txt", "a", "A");
+    await s.edit("a.txt", "a", "A");
     const before = head(root);
     await assert.rejects(s.commit({ message: "x", trailer: ["Plan-Change: nope/c1"] }), /nope/);
     assert.equal(head(root), before);

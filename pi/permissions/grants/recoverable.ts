@@ -26,31 +26,41 @@ export type FileState = {
   hunks: readonly Hunk[];
   /** Below a temp root, in literal and resolved form. */
   tmp: boolean;
-  /** The line ranges that earlier edits of this session wrote and that still hold their text. */
-  ownedRanges: readonly LineRange[];
+  /** The 1-based lines that earlier calls of this session wrote and that no later writer changed. */
+  owned: ReadonlySet<number>;
 };
 
 /** Below a temp root and known to git as untracked: a write, edit or delete loses nothing the user keeps. */
 export const isScratch = (s: FileState) => s.tmp && !s.tracked && !s.gitUnknown;
 
 const overlaps = (a: LineRange, b: LineRange) => !(a[1] < b[0] || b[1] < a[0]);
-const within = (inner: LineRange, outer: LineRange) => inner[0] >= outer[0] && inner[1] <= outer[1];
+
+/**
+ * The unstaged hunks that an edit part may overwrite.
+ *
+ * @param part The located replacement.
+ * @param hunks The unstaged hunks of the file.
+ *
+ * @returns The hunks the part overlaps; none when it is not located or only inserts.
+ */
+export function overwrittenHunks(part: EditPart, hunks: readonly Hunk[]): Hunk[] {
+  const range = part.range;
+  if (range === undefined || part.insertsOnly) return [];
+  return hunks.filter((h) => overlaps(range, [h.startLine, h.endLine]));
+}
 
 /**
  * Why an edit part may destroy unstaged work, or undefined when it does not:
- * it is found exactly and only inserts, or every unstaged hunk it overlaps is inside a range that
- * an earlier edit of the session wrote.
+ * it is found exactly and only inserts, or every line of each unstaged hunk
+ * it overlaps is a line that an earlier call of the session wrote.
  */
 function partRisk(part: EditPart, s: FileState): string | undefined {
   // pi applies a replacement it does not find exactly by a fuzzy match, which rewrites whole lines.
   if (!part.range) return "could not locate the edit target";
-  if (part.insertsOnly) return undefined;
-  for (const h of s.hunks) {
-    const hunk: LineRange = [h.startLine, h.endLine];
-    if (!overlaps(part.range, hunk)) continue;
-    // A pure deletion has no lines on disk that an earlier edit could own.
+  for (const h of overwrittenHunks(part, s.hunks)) {
+    // A pure deletion has no lines on disk that an earlier call could own.
     if (h.count === 0) return "the edit overlaps a deletion of unstaged lines";
-    if (!s.ownedRanges.some((owned) => within(hunk, owned))) return "the edit overlaps unstaged changes";
+    for (let line = h.startLine; line <= h.endLine; line++) if (!s.owned.has(line)) return "the edit overlaps unstaged changes";
   }
   return undefined;
 }

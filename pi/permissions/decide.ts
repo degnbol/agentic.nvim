@@ -2,7 +2,8 @@ import type { Parser } from "web-tree-sitter";
 import { type AutoModeResult, autoModeVerdict, type FlagCounts, type Safeguard } from "./automode.ts";
 import { type Cause, type CauseCode, cause, type Range, type Verdict } from "./cause.ts";
 import { type Change, grantRefusal, isProtectedPath } from "./grants/check.ts";
-import type { EditRecord, Replacement } from "./grants/edits.ts";
+import type { FileRecord } from "../lib/ledger.ts";
+import type { Replacement } from "./grants/edits.ts";
 import type { Scope } from "./grants/scope.ts";
 import { allowKind, classify, type Tier } from "./rules/classify.ts";
 import type { Rules } from "./rules/schema.ts";
@@ -31,8 +32,6 @@ export type DecideState = {
   remembered: ReadonlySet<string>;
   /** The grant scopes, by key. */
   scopes: ReadonlyMap<string, Scope>;
-  /** The edits of the session that applied, by tool call ID. */
-  edits: ReadonlyMap<string, readonly EditRecord[]>;
   flags: FlagCounts;
 };
 
@@ -54,6 +53,8 @@ export type DecideContext = {
   tmpRoots: readonly string[];
   /** Paths that no grant and no cached answer cover, with what is below them. */
   protectedPaths: readonly string[];
+  /** The file records of the session's active branch. Undefined means none. */
+  records?: readonly FileRecord[];
   /** Claude Code's auto mode verdict on the call. */
   safeguard?: Safeguard;
   /** The tool is registered by an extension under the plugin's `pi/`: `toolTarget` then gives a plan tool its kind. */
@@ -222,7 +223,7 @@ async function checkVerdict(
     scopes: state.scopes.values(),
     tmpRoots: ctx.tmpRoots,
     protectedPaths: ctx.protectedPaths,
-    edits: [...state.edits.values()].flat(),
+    records: ctx.records ?? [],
     tmpCleanup: ctx.options.tmpCleanup,
   };
   if (analysis) {

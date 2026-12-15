@@ -50,7 +50,8 @@
   ],
   "pi": {
     "extensions": [
-      "./extensions/*/index.ts"
+      "./extensions/*/index.ts",
+      "./dist/ledger.js"
     ]
   },
   "peerDependencies": {

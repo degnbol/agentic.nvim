@@ -2,10 +2,12 @@ import { lstatSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { type Cause, cause } from "../cause.ts";
 import { fileVersion } from "../../lib/file-version.ts";
+import { editableText } from "../../lib/edits.ts";
+import { type FileRecord, ownedLines } from "../../lib/ledger.ts";
 import { gitRoot } from "../../lib/paths.ts";
 import { diffHunks, isTracked } from "../util/git.ts";
-import { type EditRecord, editableText, editParts, ownedRanges, type Replacement } from "./edits.ts";
-import { type ChangeKind, type FileState, isScratch, unrecoverableReason } from "./recoverable.ts";
+import { editParts, type Replacement } from "./edits.ts";
+import { type ChangeKind, type FileState, isScratch, overwrittenHunks, unrecoverableReason } from "./recoverable.ts";
 import { isAtOrBelow, isBelowAny, resolvePath, type Scope, scopeContains } from "./scope.ts";
 
 /** A change to one file that a tool call or a shell command makes. */
@@ -24,8 +26,8 @@ export type GrantEnv = {
   tmpRoots: readonly string[];
   /** Paths that no grant covers, with what is below them. */
   protectedPaths: readonly string[];
-  /** The edits of the session that applied. */
-  edits: Iterable<EditRecord>;
+  /** The file records of the session. */
+  records: readonly FileRecord[];
   /** A delete of a scratch file clears when an earlier change of the same list wrote it. */
   tmpCleanup: boolean;
 };
@@ -60,7 +62,7 @@ function changeTarget(kind: ChangeKind, path: string, real: string): string | un
  *
  * @param target The resolved path the change acts on.
  * @param tmp The path is below a temp root in literal and resolved form.
- * @param records The session's applied edits of `target`.
+ * @param records The session's file records.
  * @param edits The replacements of an edit, or undefined for another kind of
  *              change. When given, the file's text is read.
  *
@@ -71,7 +73,7 @@ function changeTarget(kind: ChangeKind, path: string, real: string): string | un
 async function fileState(
   target: string,
   tmp: boolean,
-  records: readonly EditRecord[],
+  records: readonly FileRecord[],
   edits: readonly Replacement[] | undefined,
 ): Promise<{ state: FileState; parts: ReturnType<typeof editParts> }> {
   const st = lstatSync(target, { throwIfNoEntry: false });
@@ -81,7 +83,8 @@ async function fileState(
   const hunks = root && tracked && exists ? await diffHunks(root, target) : [];
   let text = "";
   if (edits && exists && !st.isDirectory()) text = editableText(readFileSync(target, "utf8"));
-  const lines = text.split("\n");
+  const parts = editParts(text, edits ?? []);
+  const overwrites = parts.some((part) => overwrittenHunks(part, hunks ?? []).some((h) => h.count > 0));
   return {
     state: {
       exists,
@@ -90,9 +93,10 @@ async function fileState(
       gitUnknown: exists && (tracked === undefined || hunks === undefined),
       hunks: hunks ?? [],
       tmp,
-      ownedRanges: ownedRanges(records, lines),
+      // Attribution runs git blame: only when an overwritten hunk has lines on disk. A failure owns nothing.
+      owned: root && overwrites ? await ownedLines(records, root, target, text).catch(() => new Set<number>()) : new Set(),
     },
-    parts: editParts(text, edits ?? []),
+    parts,
   };
 }
 
@@ -115,7 +119,6 @@ async function fileState(
  */
 export async function checkChanges(changes: readonly Change[], env: GrantEnv): Promise<{ refusal: Cause } | { snapshots: Snapshot[] }> {
   const scopes = [...env.scopes];
-  const records = [...env.edits];
   const written = new Set<string>();
   const snapshots: Snapshot[] = [];
   for (const change of changes) {
@@ -132,12 +135,7 @@ export async function checkChanges(changes: readonly Change[], env: GrantEnv): P
     const tmp = isBelowAny(path, env.tmpRoots) && isBelowAny(real, env.tmpRoots);
     let checked: Awaited<ReturnType<typeof fileState>>;
     try {
-      checked = await fileState(
-        target,
-        tmp,
-        records.filter((r) => r.path === target),
-        change.kind === "edit" ? (change.edits ?? []) : undefined,
-      );
+      checked = await fileState(target, tmp, env.records, change.kind === "edit" ? (change.edits ?? []) : undefined);
     } catch (error) {
       return refuse(`the file cannot be read: ${(error as Error).message}`);
     }

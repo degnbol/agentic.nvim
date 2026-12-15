@@ -1,6 +1,5 @@
 import type { FlagCounts } from "./automode.ts";
 import type { Decision, DecideState } from "./decide.ts";
-import type { EditRecord } from "./grants/edits.ts";
 import type { Scope } from "./grants/scope.ts";
 
 /** Refusal codes of a simple command that only lacks an allow rule. */
@@ -11,10 +10,7 @@ export class SessionState implements DecideState {
   readonly cache = new Map<string, boolean>();
   readonly remembered = new Set<string>();
   readonly scopes = new Map<string, Scope>();
-  readonly edits = new Map<string, EditRecord[]>();
   flags: FlagCounts = { consecutive: 0, total: 0 };
-  /** The records of edits that were allowed and have not ended, by tool call. */
-  private readonly pendingEdits = new Map<string, EditRecord[]>();
 
   /**
    * Keeps an `allow_always` or `reject_always` answer for later calls. A
@@ -41,28 +37,5 @@ export class SessionState implements DecideState {
       for (const l of own) this.remembered.add(l.key);
     }
     if (whole) this.cache.set(decision.key, true);
-  }
-
-  /**
-   * Holds the records of an edit until it ends.
-   *
-   * @param toolCallId The edit's tool call.
-   * @param records The lines it will write.
-   */
-  recordPendingEdit(toolCallId: string, records: EditRecord[]): void {
-    this.pendingEdits.set(toolCallId, records);
-  }
-
-  /**
-   * Ends an edit: its records count for the session when it applied, and are
-   * dropped when it did not.
-   *
-   * @param toolCallId The edit's tool call.
-   * @param applied The edit reached the file.
-   */
-  endEdit(toolCallId: string, applied: boolean): void {
-    const records = this.pendingEdits.get(toolCallId);
-    this.pendingEdits.delete(toolCallId);
-    if (records && applied) this.edits.set(toolCallId, records);
   }
 }

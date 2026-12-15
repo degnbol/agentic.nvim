@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type FileState, unrecoverableReason } from "./recoverable.ts";
 
-const clean: FileState = { exists: true, isDirectory: false, tracked: true, gitUnknown: false, hunks: [], tmp: false, ownedRanges: [] };
+const clean: FileState = { exists: true, isDirectory: false, tracked: true, gitUnknown: false, hunks: [], tmp: false, owned: new Set() };
 const dirty: FileState = { ...clean, hunks: [{ startLine: 5, endLine: 6, count: 2 }] };
 const safe = (...args: Parameters<typeof unrecoverableReason>) => unrecoverableReason(...args) === undefined;
 
@@ -41,8 +41,10 @@ test("an edit of a dirty file is safe only where it keeps the user's lines", () 
   assert.ok(!safe("edit", dirty, [away, over]));
   assert.ok(safe("edit", dirty, [{ range: [5, 5], insertsOnly: true }]));
   assert.ok(!safe("edit", dirty, [{ range: undefined, insertsOnly: false }]));
-  assert.ok(safe("edit", { ...dirty, ownedRanges: [[4, 7]] }, [over]));
-  assert.ok(!safe("edit", { ...dirty, ownedRanges: [[6, 7]] }, [over]));
-  const deletion = { ...clean, hunks: [{ startLine: 5, endLine: 5, count: 0 }], ownedRanges: [[1, 9] as const] };
+  assert.ok(safe("edit", { ...dirty, owned: new Set([4, 5, 6, 7]) }, [over]));
+  assert.ok(safe("edit", { ...dirty, owned: new Set([5, 6]) }, [over]));
+  assert.ok(!safe("edit", { ...dirty, owned: new Set([6, 7]) }, [over]));
+  assert.ok(!safe("edit", { ...dirty, owned: new Set([5, 7]) }, [over]));
+  const deletion = { ...clean, hunks: [{ startLine: 5, endLine: 5, count: 0 }], owned: new Set([1, 2, 3, 4, 5, 6, 7, 8, 9]) };
   assert.ok(!safe("edit", deletion, [over]));
 });

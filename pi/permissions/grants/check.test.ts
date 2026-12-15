@@ -4,8 +4,9 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import type { FileRecord } from "../../lib/ledger.ts";
+import { ledgerCalls } from "../../test/ledger-fixture.ts";
 import { type Change, changedSnapshot, checkChanges, type GrantEnv, grantRefusal } from "./check.ts";
-import type { EditRecord } from "./edits.ts";
 import { compileScope } from "./scope.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "grant-")));
@@ -19,8 +20,9 @@ const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { 
 git("init", "-q");
 writeFileSync(join(repo, "clean.md"), "1\n2\n3\n");
 writeFileSync(join(repo, "dirty.md"), "1\n2\n3\n4\n5\n6\n");
+writeFileSync(join(repo, "owned.md"), "1\n2\n3\n");
 symlinkSync("dirty.md", join(repo, "link.md"));
-git("add", "clean.md", "dirty.md", "link.md");
+git("add", "clean.md", "dirty.md", "owned.md", "link.md");
 git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x");
 writeFileSync(join(repo, "dirty.md"), "1\nuser\n3\n4\nclaude\n6\n");
 writeFileSync(join(repo, "untracked.md"), "u\n");
@@ -40,7 +42,7 @@ const env = (over: Partial<GrantEnv> = {}): GrantEnv => ({
   scopes: [compileScope(repo, "repo"), compileScope(scratch, "scratch"), compileScope(broken, "broken")],
   tmpRoots: [scratch, broken],
   protectedPaths: [],
-  edits: [],
+  records: [],
   tmpCleanup: true,
   ...over,
 });
@@ -126,8 +128,15 @@ test("an edit of a dirty file clears only where it keeps the user's lines", asyn
   assert.equal(await check(edit("user\n", "x\n")), "the edit overlaps unstaged changes");
   assert.equal(await check(edit("user\n", "user\nmore\n")), "ok");
   assert.equal(await check(edit("absent\n", "absent\nmore\n")), "could not locate the edit target");
-  const owned: EditRecord = { path: dirty, startLine: 5, lines: ["claude"] };
-  assert.equal(await check(edit("claude\n", "next\n")), "the edit overlaps unstaged changes");
-  assert.equal(await check(edit("claude\n", "next\n"), { edits: [owned] }), "ok");
-  assert.equal(await check(edit("claude\n", "next\n"), { edits: [{ ...owned, lines: ["changed"] }] }), "the edit overlaps unstaged changes");
+});
+
+test("an edit of unstaged lines that the session's records own clears until another writer changes them", async () => {
+  const path = join(repo, "owned.md");
+  const records: FileRecord[] = [];
+  await ledgerCalls(repo, "check", (_type, data) => records.push(data as FileRecord)).edit(path, "2\n", "claude\nclaude 2\n");
+  const edit = (oldText: string): Change[] => [{ kind: "edit", path, edits: [{ oldText, newText: "next\n" }] }];
+  assert.equal(await check(edit("claude\n")), "the edit overlaps unstaged changes");
+  assert.equal(await check(edit("claude\n"), { records }), "ok");
+  writeFileSync(path, "1\nclaude\nuser\n3\n");
+  assert.equal(await check(edit("claude\n"), { records }), "the edit overlaps unstaged changes");
 });

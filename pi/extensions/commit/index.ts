@@ -1,22 +1,35 @@
-// The `commit` tool: commits the file content that this session and the
-// agents it spawned wrote, one commit per git work tree. A file's content is
-// its HEAD content with the session's `edit` and `write` calls replayed on
-// it, so the changes of other writers and the shared index stay out.
+// The `commit` tool: commits the lines that this session and the agents it
+// spawned wrote and removed with `edit` and `write` calls, one commit per
+// git work tree. The lines come from the sessions' file-access ledger
+// (`lib/ledger.ts`), so the changes of other writers and the shared index
+// stay out.
 import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { applyEdits } from "../../lib/edits.ts";
-import { type Blob, cleanMerge, commitBlobs, fileMode, treeBlob, writeBlob } from "../../lib/git-commit.ts";
+import { editableText } from "../../lib/edits.ts";
+import { textLines } from "../../lib/git-blame.ts";
+import { type Blob, commitBlobs, fileMode, treeBlob, writeBlob } from "../../lib/git-commit.ts";
+import { type FileRecord, fileRecords, ownedLines, removedLines } from "../../lib/ledger.ts";
+import { type Hunk, lineHunks } from "../../lib/line-hunks.ts";
 import { canonical, git, gitRoots, isUnder, toolPath } from "../../lib/paths.ts";
+import { descendantSessions } from "../../lib/sessions.ts";
 import { PLAN_CHANGE_TRAILER } from "../../plans/done.ts";
 import { complete, planProgress, REMOVE_COMPLETED_FLAG, resolveChangeKeys } from "../../plans/ops.ts";
 import { inPlanStore } from "../../plans/store.ts";
-import { COMMIT_ENTRY, type CommitEntry, type FileCall, lastCommits, sessionEdits } from "./session-edits.ts";
+
+/** The custom entry type that records the commits of the tool. */
+export const COMMIT_ENTRY = "commit";
+
+/** The data of a {@link COMMIT_ENTRY} entry. */
+export interface CommitEntry {
+  /** The commits: the root of the work tree of each, and its sha. */
+  commits: { root: string; sha: string }[];
+}
 
 const DESCRIPTION =
-  "git commit for the files you and the agents you spawned changed with edit and write: it commits only your own changes of " +
-  "each file, replayed on its HEAD content, so other writers' changes of the same file and the shared index stay out. One " +
+  "git commit for the files you and the agents you spawned changed with edit and write: it commits only the lines you wrote and " +
+  "removed in each file, so other writers' changes of the same file and the shared index stay out. One " +
   "commit per git repository, in the work tree of each file; git hooks run. As in git: `message` is the commit message, " +
   "`only` limits the commit to these paths, `include` adds these paths as they are in the work tree (deletions included, " +
   "for changes made another way, such as bash), `amend` replaces HEAD (only the last commit this session made with this tool, " +
@@ -81,8 +94,6 @@ interface TreeFile {
   rel: string;
   /** The new blob; undefined deletes the path. */
   blob: Blob | undefined;
-  /** The session's calls whose content the blob holds, see {@link FileCall}. */
-  calls: string[];
   /** Whether the work-tree file differs from the blob. */
   differs: boolean;
 }
@@ -118,21 +129,72 @@ async function rootsOf(path: string): Promise<{ root: string; main: string } | u
 }
 
 /**
- * Replays `edit` and `write` calls on a text.
+ * Returns the last commit that the {@link COMMIT_ENTRY} entries of a branch
+ * record in each work tree.
  *
- * @param base The text before the calls; undefined for a file that does not exist.
- * @param calls The calls, in order.
+ * @param branch A session's active branch.
  *
- * @returns The text after the calls, or undefined when an edit does not apply.
+ * @returns The root of each work tree to the sha of the commit.
  */
-function replay(base: string | undefined, calls: FileCall[]): string | undefined {
-  let text = base;
-  for (const call of calls) {
-    if ("content" in call) text = call.content;
-    else if (text !== undefined) text = applyEdits(text, call.edits);
-    if (text === undefined) return undefined;
+function lastCommits(branch: readonly SessionEntry[]): Map<string, string> {
+  const entries = branch.flatMap((entry) => (entry.type === "custom" && entry.customType === COMMIT_ENTRY ? [entry.data as Partial<CommitEntry>] : []));
+  return new Map(entries.flatMap((data) => (data.commits ?? []).map(({ root, sha }) => [root, sha] as const)));
+}
+
+/**
+ * Splits a text into its lines with their line ends, as {@link editableText}
+ * counts lines: CRLF, LF and a lone CR each end a line.
+ *
+ * @param text A text without a byte order mark.
+ *
+ * @returns The lines; the last has no line end when the text does not end with one.
+ */
+const rawLines = (text: string): string[] => text.match(/[^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+$/g) ?? [];
+
+/**
+ * Returns the union of the lines that each session's records give.
+ *
+ * @param ledgers The file records of each session.
+ * @param lines Gives the lines of one session's records.
+ */
+async function unionOf(ledgers: readonly FileRecord[][], lines: (records: FileRecord[]) => Promise<Set<number>>): Promise<Set<number>> {
+  return new Set((await Promise.all(ledgers.map(lines))).flatMap((set) => [...set]));
+}
+
+/**
+ * Returns HEAD's lines with the sessions' changes of each hunk applied: the
+ * owned new lines, in order; the old lines are dropped when the sessions
+ * removed all of them and kept when they removed none. Owned new lines before
+ * the first new line of another writer go before kept old lines, the others
+ * after them.
+ *
+ * @param head HEAD's raw lines.
+ * @param current The work tree's raw lines, aligned with its editable lines.
+ * @param hunks The hunks between the editable lines of the two.
+ * @param owned The owned lines of the work tree, 1-based.
+ * @param removed The lines of HEAD that the sessions removed, 1-based.
+ *
+ * @returns The lines, or undefined when a hunk's old lines are removed in part by the sessions.
+ */
+function spliceOwned(head: string[], current: string[], hunks: Hunk[], owned: Set<number>, removed: Set<number>): string[] | undefined {
+  const out: string[] = [];
+  let at = 0;
+  for (const hunk of hunks) {
+    out.push(...head.slice(at, hunk.oldStart));
+    const old = head.slice(hunk.oldStart, hunk.oldStart + hunk.oldCount);
+    const n_removed = old.filter((_, k) => removed.has(hunk.oldStart + k + 1)).length;
+    if (n_removed > 0 && n_removed < old.length) return undefined;
+    const fresh = current.slice(hunk.newStart, hunk.newStart + hunk.newCount).map((line, k) => ({ line, mine: owned.has(hunk.newStart + k + 1) }));
+    const firstForeign = fresh.findIndex((f) => !f.mine);
+    const split = firstForeign < 0 ? fresh.length : firstForeign;
+    const mine = (part: typeof fresh) => part.filter((f) => f.mine).map((f) => f.line);
+    out.push(...mine(fresh.slice(0, split)), ...(n_removed > 0 ? [] : old), ...mine(fresh.slice(split)));
+    at = hunk.oldStart + hunk.oldCount;
   }
-  return text;
+  out.push(...head.slice(at));
+  // A line that ended the file without a line end may now have lines after it: it gets the file's first line end.
+  const end = /\r\n|\n|\r/.exec([...head, ...current].join(""))?.[0] ?? "\n";
+  return out.map((line, k) => (k < out.length - 1 && !/[\r\n]$/.test(line) ? line + end : line));
 }
 
 /**
@@ -163,30 +225,54 @@ function sameContent(a: string | Buffer | null, b: string | Buffer | null): bool
 const sameBlob = (a: Blob | undefined, b: Blob | undefined) => a?.mode === b?.mode && a?.sha === b?.sha;
 
 /**
- * Returns the file of a work tree that the session's calls give, replayed on
- * its blob in `base`.
+ * Returns the file of a work tree that holds HEAD's content with the
+ * sessions' changes of it: the lines they wrote that no later writer
+ * changed, without the lines they removed.
  *
  * @param root The root of the work tree.
  * @param base The HEAD commit; undefined for none.
  * @param rel The path relative to `root`.
- * @param calls The session's calls of the file, in order.
+ * @param ledgers The file records of each session.
  *
- * @returns The file, or why it is left out. Undefined when the calls leave
- *          the file as in `base`.
+ * @returns The file, or why it is left out. Undefined when the sessions'
+ *          changes leave the file as in `base`.
  */
-async function replayedFile(root: string, base: string | undefined, rel: string, calls: FileCall[]): Promise<TreeFile | string | undefined> {
+async function ownedFile(root: string, base: string | undefined, rel: string, ledgers: FileRecord[][]): Promise<TreeFile | string | undefined> {
+  const path = join(root, rel);
   const before = await treeBlob(root, base, rel);
-  const text = before && (await git(root, ["cat-file", "blob", before.sha]));
-  const after = replay(text, calls);
-  if (after === undefined) return "your edits do not replay on its HEAD content in order (edits that matched by CRLF, BOM or fuzzy normalisation do not replay)";
-  if (after === text) return undefined;
-  if (before === undefined && (await git(root, ["check-ignore", "-q", "--no-index", "--", rel])) !== undefined) return "ignored by git; name it in include to commit it";
-  const current = workTreeContent(join(root, rel));
-  const [currentSha, baseSha, sha] = await Promise.all([writeBlob(root, rel, current ?? ""), before?.sha ?? writeBlob(root, rel, ""), writeBlob(root, rel, after)]);
-  const merged = await cleanMerge(root, currentSha, baseSha, sha);
-  if (merged === undefined || !sameContent(merged, current ?? ""))
-    return "the work tree does not hold all your edits: they were committed or undone another way, or another writer changed the lines next to them";
-  return { rel, blob: { mode: before?.mode ?? fileMode(join(root, rel)), sha }, calls: calls.map((call) => call.key), differs: !sameContent(current, after) };
+  const content = workTreeContent(path);
+  if (content === null) return before && "deleted in the work tree; name it in include to commit the deletion";
+  const headRaw = before === undefined ? undefined : await git(root, ["cat-file", "blob", before.sha]);
+  if (content.includes("\0") || headRaw?.includes("\0")) return "binary";
+  // The splice works on the content as git stores it: the work tree's content after git's filters.
+  const cleanSha = await writeBlob(root, rel, content);
+  const clean = (await git(root, ["cat-file", "blob", cleanSha])) ?? "";
+  const text = editableText(content.toString());
+  if (editableText(clean) !== text) return "git filters it; name it in include to commit it as git stores it";
+  let owned: Set<number>;
+  let removed: Set<number>;
+  try {
+    owned = await unionOf(ledgers, (records) => ownedLines(records, root, path, text));
+    removed = headRaw === undefined ? new Set() : await unionOf(ledgers, (records) => removedLines(records, root, path));
+  } catch (error) {
+    return `your lines cannot be told apart: ${(error as Error).message}`;
+  }
+  let result: string;
+  if (headRaw === undefined) {
+    if ((await git(root, ["check-ignore", "-q", "--", rel])) !== undefined) return "ignored by git; name it in include to commit it";
+    const lines = textLines(text);
+    if (!lines.length || !lines.every((_, i) => owned.has(i + 1))) return "untracked, and not all its lines are yours; name it in include to commit it as it is";
+    result = clean;
+  } else {
+    const bom = headRaw.startsWith("\uFEFF") ? "\uFEFF" : "";
+    const hunks = lineHunks(textLines(editableText(headRaw)), textLines(text));
+    const lines = spliceOwned(rawLines(headRaw.slice(bom.length)), rawLines(clean.replace(/^\uFEFF/, "")), hunks, owned, removed);
+    if (lines === undefined) return "a hunk's removed lines are in part yours and in part another writer's";
+    result = bom + lines.join("");
+    if (result === headRaw) return hunks.length ? "none of its changed lines are attributed to you" : undefined;
+  }
+  const sha = await writeBlob(root, undefined, result);
+  return { rel, blob: { mode: before?.mode ?? fileMode(path), sha }, differs: sha !== cleanSha };
 }
 
 /**
@@ -195,19 +281,18 @@ async function replayedFile(root: string, base: string | undefined, rel: string,
  * @param root The root of the work tree.
  * @param base The HEAD commit; undefined for none.
  * @param rel The path relative to `root`.
- * @param calls The session's calls of the file.
  *
  * @returns The file; undefined when it is as in `base`; null when neither
  *          the work tree nor `base` has it.
  */
-async function wholeFile(root: string, base: string | undefined, rel: string, calls: FileCall[]): Promise<TreeFile | undefined | null> {
+async function wholeFile(root: string, base: string | undefined, rel: string): Promise<TreeFile | undefined | null> {
   const path = join(root, rel);
   const content = workTreeContent(path);
   const blob = content === null ? undefined : { mode: fileMode(path), sha: await writeBlob(root, rel, content) };
   const before = await treeBlob(root, base, rel);
   if (blob === undefined && before === undefined) return null;
   if (sameBlob(blob, before)) return undefined;
-  return { rel, blob, calls: calls.map((call) => call.key), differs: false };
+  return { rel, blob, differs: false };
 }
 
 export default function (pi: ExtensionAPI) {
@@ -221,10 +306,11 @@ export default function (pi: ExtensionAPI) {
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const { trailers, keys } = await resolveTrailers(ctx.cwd, params.trailer ?? []);
       const branch = ctx.sessionManager.getBranch();
-      const owned = sessionEdits({ id: ctx.sessionManager.getSessionId(), branch, cwd: ctx.cwd }, ctx.sessionManager.getSessionDir());
+      const sessions = descendantSessions({ id: ctx.sessionManager.getSessionId(), branch, cwd: ctx.cwd }, ctx.sessionManager.getSessionDir());
+      const ledgers = sessions.map((session) => fileRecords(session.branch));
       const whole = new Set(namedPaths(params.include, ctx.cwd));
       const only = params.only && namedPaths(params.only, ctx.cwd);
-      const selected = [...owned.keys()].filter((path) => only === undefined || only.some((dir) => isUnder(path, dir)));
+      const selected = [...new Set(ledgers.flat().map((record) => record.path))].filter((path) => only === undefined || only.some((dir) => isUnder(path, dir)));
       const unowned = (only ?? []).filter((dir) => !selected.some((path) => isUnder(path, dir)));
       if (unowned.length)
         throw new Error(
@@ -249,8 +335,7 @@ export default function (pi: ExtensionAPI) {
         }
         const tree = await treeOf(roots);
         const rel = relative(roots.root, path);
-        const calls = owned.get(path) ?? [];
-        const file = whole.has(path) ? await wholeFile(tree.root, tree.base, rel, calls) : await replayedFile(tree.root, tree.base, rel, calls);
+        const file = whole.has(path) ? await wholeFile(tree.root, tree.base, rel) : await ownedFile(tree.root, tree.base, rel, ledgers);
         if (file === null) missing.push(path);
         else if (typeof file === "string") leftOut.push(`${path}: ${file}`);
         else if (file !== undefined) tree.files.push(file);
@@ -272,14 +357,13 @@ export default function (pi: ExtensionAPI) {
         if (refused.some(Boolean)) throw new Error(refused.filter(Boolean).join("\n"));
       }
       const lines: string[] = [];
-      const recorded: CommitEntry = { calls: [], commits: [] };
+      const recorded: CommitEntry = { commits: [] };
       const committed: string[] = [];
       let failure: string | undefined;
       for (const tree of targets) {
         try {
           const blobs = new Map(tree.files.map((file) => [file.rel, file.blob]));
           const { sha, warning } = await commitBlobs(tree.root, tree.base, blobs, { message: params.message, trailers, amend: params.amend });
-          recorded.calls.push(...tree.files.flatMap((file) => file.calls));
           recorded.commits.push({ root: tree.root, sha });
           committed.push(...tree.files.map((file) => join(tree.main, file.rel)));
           lines.push(`${sha.slice(0, 8)} in ${tree.root}${params.amend ? ` (amends ${tree.base!.slice(0, 8)})` : ""}: ${tree.files.map((file) => file.rel).join(", ")}`);

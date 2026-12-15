@@ -7,7 +7,11 @@ import { after, before, describe, test } from "node:test";
 import type { ExtensionAPI, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
 // Not in the package's exports: pi's event bus, which does not await listeners.
 import { createEventBus } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/event-bus.js";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { TARGET_CHANNEL, type TargetQuery } from "../lib/target.ts";
+import { makeRepo } from "../test/git-fixture.ts";
+import { ledgerCalls } from "../test/ledger-fixture.ts";
+import { user } from "../test/session-fixture.ts";
 import { GATE_CHANNEL, type GateCheck } from "./gate.ts";
 import register, { LABELS, shellMismatch } from "./index.ts";
 import { DECISION_ENTRY, type DecisionRecord, REQUEST_ENTRY, type RequestRecord } from "./records.ts";
@@ -37,10 +41,11 @@ type Notice = { text: string; level: string };
  * @param opts.hasUI Whether the context has a UI.
  * @param opts.tools The registered tools, as name and source path, that `getAllTools` returns.
  * @param opts.active The names of the active tools, that `getActiveTools` returns: pi's default tools when absent.
+ * @param opts.branch Entries of the session's branch before the context's entries, that `getBranch` returns.
  *
  * @returns The bus, the handlers, the entries, the prompts, the notices and helpers.
  */
-async function load(opts: { answer?: string; hasUI?: boolean; tools?: { name: string; path: string }[]; active?: string[] } = {}) {
+async function load(opts: { answer?: string; hasUI?: boolean; tools?: { name: string; path: string }[]; active?: string[]; branch?: unknown[] } = {}) {
   const events = createEventBus();
   const handlers = new Map<string, Handler>();
   const commands = new Map<string, { handler: Handler }>();
@@ -66,7 +71,7 @@ async function load(opts: { answer?: string; hasUI?: boolean; tools?: { name: st
     cwd,
     hasUI: opts.hasUI ?? true,
     signal: undefined,
-    sessionManager: { buildContextEntries: () => context },
+    sessionManager: { buildContextEntries: () => context, getBranch: () => [...(opts.branch ?? []), ...context] },
     ui: {
       select: async (title: string, options: string[]) => {
         selects.push({ title, options });
@@ -464,6 +469,21 @@ describe("/grant", () => {
     answers.select = "✓ . (" + cwd + ")";
     await grant("");
     assert.match(notices.at(-1)!.text, /grant removed/);
+  });
+
+  test("an edit of unstaged lines that the session's file records own clears, also after the session is reloaded from its file", async () => {
+    const root = join(dir, "owned");
+    makeRepo(root, { "a.txt": "1\n2\n3\n" });
+    const session = SessionManager.create(root, join(dir, "sessions"));
+    session.appendMessage(user("go"));
+    await ledgerCalls(root, session.getSessionId(), (type, data) => void session.appendCustomEntry(type, data)).edit(join(root, "a.txt"), "2", "mine");
+    const reloaded = SessionManager.open(session.getSessionFile()!);
+    const edit = { path: join(root, "a.txt"), edits: [{ oldText: "mine", newText: "next" }] };
+    for (const branch of [[], reloaded.getBranch()]) {
+      const { call, grant } = await load({ answer: LABELS.reject_once, branch });
+      await grant(root);
+      assert.equal((await call("edit", edit)).result?.block, branch.length ? undefined : true);
+    }
   });
 });
 

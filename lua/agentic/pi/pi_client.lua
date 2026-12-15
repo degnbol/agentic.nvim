@@ -18,10 +18,11 @@ local PI_DIR = vim.fs.joinpath(
     "pi"
 )
 
---- The pi extensions that every pi process loads. The permission extension
---- is a bundle (`make pi-build`), so it needs no `npm install`.
+--- The pi extensions that every pi process loads. The permission and ledger
+--- extensions are bundles (`make pi-build`), so they need no `npm install`.
 local EXTENSIONS = {
     vim.fs.joinpath(PI_DIR, "dist", "permissions.js"),
+    vim.fs.joinpath(PI_DIR, "dist", "ledger.js"),
     -- Before agents.ts, which reads the `agents:self` event it emits at
     -- session start.
     vim.fs.joinpath(PI_DIR, "extensions", "agents", "index.ts"),
