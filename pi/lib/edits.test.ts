@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyEdits } from "./edits.ts";
+import { applyEdits, editableText } from "./edits.ts";
+
+test("editableText drops a byte order mark and CR line ends", () => {
+  assert.equal(editableText("\uFEFFa\r\nb\rc\n"), "a\nb\nc\n");
+});
 
 const text = "alpha beta gamma";
 test("one edit", () => assert.equal(applyEdits(text, [{ oldText: "beta", newText: "B" }]), "alpha B gamma"));

@@ -1,3 +1,8 @@
+/** The text as pi's `edit` matches against it: no byte order mark, LF line endings. */
+export function editableText(raw: string): string {
+  return raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+}
+
 /**
  * Applies exact text replacements, each matched against the original text.
  *

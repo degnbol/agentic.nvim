@@ -1,13 +1,14 @@
 // A commit of given blobs, made on a temporary index so that the shared
-// index's staged entries of other paths stay out of it, and the git object
-// operations that prepare the blobs. Pathspecs are literal.
+// index's staged entries of other paths stay out of it, the git object
+// operations that prepare the blobs, and snapshot commits that no branch
+// holds. Pathspecs are literal.
 import { execFile } from "node:child_process";
 import { existsSync, lstatSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /** The output of a git run. */
-interface Run {
+export interface Run {
   code: number;
   stdout: string;
   stderr: string;
@@ -35,7 +36,7 @@ const REMOVED = `0 ${"0".repeat(40)}`;
  *
  * @throws {Error} When git cannot run or exceeds the output limit.
  */
-function run(root: string, args: string[], options: RunOptions = {}): Promise<Run> {
+export function run(root: string, args: string[], options: RunOptions = {}): Promise<Run> {
   return new Promise((done, fail) => {
     const child = execFile("git", args, { cwd: root, env: { ...process.env, GIT_LITERAL_PATHSPECS: "1", ...options.env }, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error !== null && typeof error.code !== "number") fail(error);
@@ -138,33 +139,57 @@ export async function treeBlob(root: string, commit: string | undefined, path: s
 }
 
 /**
- * Writes a blob to the object database of the repository of `root`, with
- * the clean filters and line-ending conversion of `path`.
+ * Writes a blob to the object database of the repository of `root`.
  *
  * @param root The root of a work tree.
- * @param path The path relative to `root` that the content is for.
+ * @param path The path relative to `root` that the content is for: its clean
+ *             filters and line-ending conversion apply. Undefined writes the
+ *             content as it is.
  * @param content The content.
  *
  * @returns The sha of the blob.
  */
-export function writeBlob(root: string, path: string, content: string | Buffer): Promise<string> {
-  return gitOut(root, ["hash-object", "-w", "--stdin", `--path=${path}`], { input: content });
+export function writeBlob(root: string, path: string | undefined, content: string | Buffer): Promise<string> {
+  return gitOut(root, ["hash-object", "-w", "--stdin", path === undefined ? "--no-filters" : `--path=${path}`], { input: content });
 }
 
+/** The author and committer of snapshot commits. */
+export const SNAPSHOT_IDENTITY = { name: "agentic", email: "agentic@localhost" };
+
 /**
- * Returns the three-way merge of two blobs that change a common base, when
- * it is clean.
+ * Makes a commit that no branch holds: the tree of its first parent with
+ * one path set to a text, written without filters. The author and committer
+ * are {@link SNAPSHOT_IDENTITY}; no hook runs and the commit is not signed.
  *
  * @param root The root of a work tree.
- * @param ours The sha of one changed blob.
- * @param base The sha of the base blob.
- * @param theirs The sha of the other changed blob.
+ * @param parents The parent commits; none for a root commit, whose tree then holds only `path`.
+ * @param path The path relative to `root`.
+ * @param text The content of `path`; undefined removes it.
  *
- * @returns The merged text, or undefined when the merge conflicts.
+ * @returns The sha of the commit.
+ *
+ * @throws {Error} When git fails.
  */
-export async function cleanMerge(root: string, ours: string, base: string, theirs: string): Promise<string | undefined> {
-  const result = await run(root, ["merge-file", "-p", "--object-id", ours, base, theirs]);
-  return result.code === 0 ? result.stdout : undefined;
+export async function snapshotCommit(root: string, parents: string[], path: string, text: string | undefined): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), "git-snapshot-"));
+  const { name, email } = SNAPSHOT_IDENTITY;
+  const env = {
+    GIT_INDEX_FILE: join(dir, "index"),
+    GIT_AUTHOR_NAME: name,
+    GIT_AUTHOR_EMAIL: email,
+    GIT_COMMITTER_NAME: name,
+    GIT_COMMITTER_EMAIL: email,
+  };
+  try {
+    await gitOut(root, parents.length ? ["read-tree", parents[0]] : ["read-tree", "--empty"], { env });
+    const old = await treeBlob(root, parents[0], path);
+    const blob = text === undefined ? undefined : { mode: old?.mode ?? "100644", sha: await writeBlob(root, undefined, text) };
+    await gitOut(root, ["update-index", "--index-info"], { env, input: `${indexInfo(blob)}\t${path}\n` });
+    const tree = await gitOut(root, ["write-tree"], { env });
+    return await gitOut(root, ["commit-tree", "--no-gpg-sign", tree, ...parents.flatMap((parent) => ["-p", parent]), "-m", "snapshot"], { env });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /** The state files of the git operations that `git commit` finishes or that a commit must not interrupt. */

@@ -87,7 +87,8 @@ All options with defaults: [`lua/agentic/config_default.lua`](lua/agentic/config
 ## pi package (optional)
 
 `pi/` is also a pi package: extensions that work in any pi process,
-with or without Neovim. Each one's header comment in `pi/extensions/<name>/index.ts` says what it does.
+with or without Neovim. Each one's header comment in `pi/extensions/<name>/index.ts` (`pi/ledger.ts` for `ledger`) says what it does.
+The plugin loads `ledger` in every pi process it starts.
 
 | Extension | Adds | Settings |
 |---|---|---|
@@ -97,6 +98,7 @@ with or without Neovim. Each one's header comment in `pi/extensions/<name>/index
 | `extra-usage` | A stop on requests that Anthropic would bill to Extra Usage | |
 | `guards` | ast-grep rule findings on edited and written files | `guards.astGrepConfigs` |
 | `inject` | The `@path` and !`cmd` inclusions of a markdown file, on a read of it, and a block on edits that add a `@path` that includes nothing or too much | `injection.trustedDirs`, `injection.fileLimit`, `injection.totalLimit` |
+| `ledger` | A `file-access` session entry per applied `edit` and `write` call, with snapshot commits on `refs/agentic/*`: the lines a session wrote, for `commit` and the permission grants | |
 | `lsp` | The `lsp` tool, over the servers of `$XDG_CONFIG_HOME/lsp/servers.json`, one server per project root found from its `rootMarkers` | |
 | `sidecars` | The text of a file's editing sidecars, in a block on its first edit or write | `injection.*` |
 | `triggers` | Pointers to the docs and skills whose frontmatter triggers match, a listing of the files of each docs topic whose `triggers.yaml` matches, and a block on edits until a required one is read. Docs are in `~/.agents/docs` and in `.agents/docs` of the working directory and its parents up to the git root | `injection.*` |

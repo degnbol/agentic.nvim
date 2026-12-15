@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# Build pi/dist/: the permission and plans extensions as one bundle each, the
+# Build pi/dist/: the permission, plans and ledger extensions as one bundle each, the
 # session-summary CLI as a bundle that includes pi (it runs with node, without
 # pi/node_modules), the triggers CLI for Claude Code hooks, with its inclusion
 # expansion in a chunk of triggers-chunks/ that it loads only to inject a text,
@@ -43,13 +43,14 @@ bundle() {
         ${2:+--outfile=$2} ${@:3}
 }
 
-BUNDLES=(permissions.js plans.js session-summary.js triggers-cli.js)
+BUNDLES=(permissions.js plans.js ledger.js session-summary.js triggers-cli.js)
 
 # Writes the files of BUNDLES, and triggers-chunks/, into directory $1. pi
 # loads the extensions and provides their pi package.
 bundles() {
     bundle $pi/permissions/index.ts $1/permissions.js --external:@earendil-works/pi-coding-agent
     bundle $pi/plans/index.ts $1/plans.js --external:@earendil-works/pi-coding-agent
+    bundle $pi/ledger.ts $1/ledger.js --external:@earendil-works/pi-coding-agent
     # pi's session search imports fuzzyMatch from the pi-tui package root,
     # which bundles the TUI: the bundle grows from 84 to 391 KB and crashes on
     # load (a second `createRequire`). fuzzy.js is the string matching alone.

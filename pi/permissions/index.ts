@@ -16,7 +16,7 @@
 //
 // A patched pi-claude-bridge emits Claude Code's auto mode verdict for each
 // tool call on `claude-bridge:safeguard` before pi's `tool_call`.
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -27,6 +27,7 @@ import {
   type ToolCallEvent,
 } from "@earendil-works/pi-coding-agent";
 import { claim, claimedOutside } from "../lib/claims.ts";
+import { fileRecords } from "../lib/ledger.ts";
 import { deepFreeze } from "../lib/object.ts";
 import { TARGET_CHANNEL, type TargetQuery } from "../lib/target.ts";
 import type { Safeguard } from "./automode.ts";
@@ -36,15 +37,14 @@ import { type Decision, decide, withoutPrompt } from "./decide.ts";
 import { isUnder, sameFile } from "../lib/paths.ts";
 import { blockedReason, gateBlock } from "./gate.ts";
 import { addGrant, addGrantsQuietly, grantToggles } from "./grants/command.ts";
-import { type EditRecord, editableText, editRecords, type Replacement } from "./grants/edits.ts";
-import { resolvePath, tmpRoots } from "./grants/scope.ts";
+import { tmpRoots } from "./grants/scope.ts";
 import { DECISION_ENTRY, decisionRecord, REQUEST_ENTRY, type RequestRecord, rejectReason } from "./records.ts";
 import bundledRules from "./rules.json" with { type: "json" };
 import { nodeFileAccess } from "./shell/readers/index.ts";
 import { loadPython, loadZsh } from "./shell/parse.ts";
 import { SessionState } from "./state.ts";
 import type { SteerEnv } from "./steer.ts";
-import { approvedInput, type ToolKind, toolKind, toolTarget } from "./tools.ts";
+import { approvedInput, type ToolKind, toolKind } from "./tools.ts";
 
 /** The prompt's options, by answer. */
 export const LABELS = {
@@ -135,27 +135,6 @@ export function declaredTargets(pi: ExtensionAPI, event: ToolCallEvent, ctx: Ext
 }
 
 /**
- * The records of the lines an edit will write.
- *
- * @param input The edit call's input.
- * @param cwd The absolute directory that a relative path resolves against.
- *
- * @returns The records, or none when the file cannot be read or a replacement is
- *          not found exactly once.
- */
-function pendingEditRecords(input: Record<string, unknown>, cwd: string): EditRecord[] {
-  const target = toolTarget("edit", input, cwd);
-  const path = target.kind === "edit" ? resolvePath(target.paths[0]!) : undefined;
-  if (path === undefined || !Array.isArray(input.edits)) return [];
-  try {
-    return editRecords(path, editableText(readFileSync(path, "utf8")), input.edits as Replacement[]);
-  } catch {
-    // A file that cannot be read gives no owned lines: a later grant check of them refuses.
-    return [];
-  }
-}
-
-/**
  * The steer check's environment of a tool call.
  *
  * @param pi The extension API.
@@ -238,6 +217,7 @@ export default function (pi: ExtensionAPI) {
         shellPrefix: settings.shellCommandPrefix,
         tmpRoots: roots,
         protectedPaths: [agentDir, settingsPath],
+        records: fileRecords(ctx.sessionManager.getBranch()),
         safeguard,
         bundled: tool !== undefined && isBundled(tool.sourceInfo.path),
         declared: declaredTargets(pi, event, ctx, tool?.sourceInfo.path),
@@ -273,7 +253,6 @@ export default function (pi: ExtensionAPI) {
 
     record(allow, causes, decision);
     if (!allow) return { block: true, reason: blockedReason(event.toolName, rejectReason(causes)) };
-    if (event.toolName === "edit") state.recordPendingEdit(id, pendingEditRecords(input, ctx.cwd));
     approved.set(id, { toolName: event.toolName, copy: structuredClone(approvedInput(event.toolName, input)), live: input });
     return undefined;
   });
@@ -281,7 +260,6 @@ export default function (pi: ExtensionAPI) {
   pi.on("tool_execution_end", (event, ctx) => {
     const id = event.toolCallId;
     const ran = event.durationMs !== undefined;
-    state.endEdit(id, ran && !event.isError);
     const entry = approved.get(id);
     approved.delete(id);
     if (!ran || (entry && isDeepStrictEqual(entry.copy, approvedInput(entry.toolName, entry.live)))) return;

@@ -199,6 +199,7 @@ describe("agentic.pi.PiClient", function()
         assert.same({ "--mode", "rpc" }, { unpack(args, 1, 2) })
         assert.same({
             "dist/permissions.js",
+            "dist/ledger.js",
             "extensions/agents/index.ts",
             "agents.ts",
             "bash.ts",

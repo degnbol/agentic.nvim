@@ -35,10 +35,8 @@ pi tool_call
   -> undecided, with a UI: appendEntry("agentic-permission-request")
                            ctx.ui.select(title, LABELS)
   -> appendEntry("agentic-permission")                     one per call
-  -> allow: state.recordPendingEdit;
-     reject: block with blockedReason(toolName, rejectReason(causes))
+  -> reject: block with blockedReason(toolName, rejectReason(causes))
 pi tool_execution_end
-  -> state.endEdit (an edit's lines count once it applied)
   -> its approved input (`approvedInput`: a bash call's command) changed, or
      it ran with no decision: notify
 ```
@@ -114,7 +112,7 @@ Known limits: an opaque token hides a write or exec in `sed` `e`/`w` and an
 ## Session state
 
 `SessionState` (`state.ts`): `*_always` answers, remembered leaves, grant
-scopes, edit records, classifier flag counts. It resets on `session_start`;
+scopes, classifier flag counts. It resets on `session_start`;
 the default grants then apply again.
 
 `callKey`: the command of a shell call, the file of an edit or write, else
@@ -135,8 +133,9 @@ sufficient:
 2. **Hidden exclusion** — a `.`-segment below the root is out unless the
    pattern names it (`compileScope`).
 3. **Recoverability** — `unrecoverableReason`; a git failure refuses.
-4. **Owned edit ranges** — `editRecords` at allow time, kept once the edit
-   applied, dropped by `ownedRanges` when the lines changed.
+4. **Owned lines** — an edit may overwrite an unstaged hunk whose every
+   line the session owns: `ownedLines` (`lib/ledger.ts`) over the
+   `file-access` records of the active branch, which `pi/ledger.ts` writes.
 5. **TOCTOU** — `changedSnapshot`; a retargeted symlink refuses.
 6. **Cache precedence** — the cache runs before the grants.
 7. **Wide scope** — `wideScopeReason` warns.

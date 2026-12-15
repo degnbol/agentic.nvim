@@ -43,13 +43,3 @@ test("reject_always rejects the same call", async () => {
   assert.equal((await decide("bash", { command: "cat a" }, state, ctx)).verdict.allow, false);
   assert.ok(await allowed(state, "cat b"));
 });
-
-test("an edit's records count once it applied", () => {
-  const state = new SessionState();
-  const records = [{ path: "/f", startLine: 1, lines: ["x"] }];
-  state.recordPendingEdit("a", records);
-  state.recordPendingEdit("b", records);
-  state.endEdit("a", true);
-  state.endEdit("b", false);
-  assert.deepEqual([...state.edits.keys()], ["a"]);
-});

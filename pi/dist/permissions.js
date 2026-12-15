@@ -6,7 +6,7 @@ var __export = (target, all) => {
 };
 
 // ../pi/permissions/index.ts
-import { readFileSync as readFileSync3, realpathSync as realpathSync4 } from "node:fs";
+import { realpathSync as realpathSync4 } from "node:fs";
 import { basename as basename2, isAbsolute as isAbsolute3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
@@ -54,6 +54,83 @@ function claimedOutside(ctx, type, toolCallId) {
     }
   }
   return new Set(claims.filter((c) => !siblings.includes(c.toolCallId)).map((c) => c.key));
+}
+
+// ../pi/lib/ledger.ts
+import { relative } from "node:path";
+
+// ../pi/lib/edits.ts
+function editableText(raw) {
+  return raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+}
+
+// ../pi/lib/git-commit.ts
+import { execFile as execFile2 } from "node:child_process";
+var REMOVED = `0 ${"0".repeat(40)}`;
+function run2(root, args2, options = {}) {
+  return new Promise((done, fail) => {
+    const child = execFile2("git", args2, { cwd: root, env: { ...process.env, GIT_LITERAL_PATHSPECS: "1", ...options.env }, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (error !== null && typeof error.code !== "number") fail(error);
+      else done({ code: error === null ? 0 : error.code, stdout, stderr });
+    });
+    child.stdin?.on("error", () => {
+    });
+    child.stdin?.end(options.input ?? "");
+  });
+}
+
+// ../pi/lib/git-blame.ts
+function parseLinePorcelain(out2) {
+  const lines = [];
+  let current;
+  for (const row of out2.split("\n")) {
+    if (current === void 0) {
+      const [commit, , final] = row.split(" ");
+      if (commit) current = { commit, previous: void 0, line: Number(final) };
+    } else if (row.startsWith("	")) {
+      lines.push({ ...current, content: row.slice(1) });
+      current = void 0;
+    } else if (row.startsWith("previous ")) {
+      current.previous = row.split(" ")[1];
+    }
+  }
+  return lines;
+}
+async function blame(root, args2, input) {
+  const result = await run2(root, ["blame", "--line-porcelain", "--no-textconv", ...args2], { input });
+  if (result.code !== 0) throw new Error(`git blame failed: ${result.stderr.trim()}`);
+  return parseLinePorcelain(result.stdout);
+}
+function textLines(text) {
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
+}
+async function blameCommits(root, rev, path, text, since) {
+  const expected = textLines(text);
+  const blamed = await blame(root, ["--contents", "-", ...since === void 0 ? [] : [`^${since}`], rev, "--", path], text);
+  if (blamed.length !== expected.length || blamed.some((b, i2) => b.line !== i2 + 1 || b.content !== expected[i2]))
+    throw new Error(`git blame does not give the lines of the text of ${path}`);
+  return blamed.map((b) => /^0+$/.test(b.commit) ? "" : b.commit);
+}
+
+// ../pi/lib/ledger.ts
+var FILE_ACCESS_ENTRY = "file-access";
+function fileRecords(branch) {
+  return branch.flatMap((entry) => entry.type === "custom" && entry.customType === FILE_ACCESS_ENTRY ? [entry.data] : []);
+}
+async function gitTry(root, args2, input) {
+  const result = await run2(root, args2, { input });
+  return result.code === 0 ? result.stdout.trim() : void 0;
+}
+var commitsOf = (records, path, tool) => records.flatMap((r) => r.path === path && r.commit !== void 0 && (tool === void 0 || r.tool === tool) ? [r.commit] : []);
+async function ownedLines(records, root, path, text) {
+  const commits = commitsOf(records, path);
+  if (!commits.length) return /* @__PURE__ */ new Set();
+  const head2 = await gitTry(root, ["rev-parse", "-q", "--verify", "HEAD^{commit}"]);
+  const blamed = await blameCommits(root, commits.at(-1), relative(root, path), text, head2);
+  const mine = new Set(commits);
+  return new Set(blamed.flatMap((commit, i2) => mine.has(commit) ? [i2 + 1] : []));
 }
 
 // ../pi/lib/object.ts
@@ -8894,10 +8971,10 @@ import { lstatSync as lstatSync3, readFileSync as readFileSync2 } from "node:fs"
 import { posix as posix2 } from "node:path";
 
 // ../pi/permissions/util/git.ts
-import { execFile as execFile2 } from "node:child_process";
+import { execFile as execFile3 } from "node:child_process";
 import { isAbsolute, join as join3 } from "node:path";
 import { promisify as promisify2 } from "node:util";
-var execFileAsync2 = promisify2(execFile2);
+var execFileAsync2 = promisify2(execFile3);
 function git(args2, options = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name2]) => !name2.startsWith("GIT_")));
   return execFileAsync2("git", args2, { ...options, env });
@@ -8939,9 +9016,6 @@ async function diffHunks(gitRoot2, path) {
 }
 
 // ../pi/permissions/grants/edits.ts
-function editableText(raw) {
-  return raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-}
 var lineAt = (text, index) => text.slice(0, index).split("\n").length;
 function uniqueIndex(text, needle) {
   const first = needle === "" ? -1 : text.indexOf(needle);
@@ -8954,44 +9028,20 @@ function editParts(text, edits) {
     return { range, insertsOnly: e.oldText !== "" && e.newText.includes(e.oldText) };
   });
 }
-function editRecords(path, text, edits) {
-  const located = edits.map((e) => ({ ...e, at: uniqueIndex(text, e.oldText) }));
-  if (located.some((e) => e.at === void 0)) return [];
-  const found = located.sort((a, b) => a.at - b.at);
-  if (found.some((e, i2) => i2 > 0 && found[i2 - 1].at + found[i2 - 1].oldText.length > e.at)) return [];
-  let after = "";
-  let from = 0;
-  const spans = [];
-  for (const e of found) {
-    after += text.slice(from, e.at);
-    spans.push([after.length, after.length + e.newText.length]);
-    after += e.newText;
-    from = e.at + e.oldText.length;
-  }
-  after += text.slice(from);
-  const lines = after.split("\n");
-  return spans.filter(([start3, end]) => end > start3).map(([start3, end]) => {
-    const first = lineAt(after, start3);
-    const last = lineAt(after, end - 1);
-    return { path, startLine: first, lines: lines.slice(first - 1, last) };
-  });
-}
-function ownedRanges(records, lines) {
-  return records.filter((r) => r.lines.length > 0 && r.lines.every((line, i2) => lines[r.startLine - 1 + i2] === line)).map((r) => [r.startLine, r.startLine + r.lines.length - 1]);
-}
 
 // ../pi/permissions/grants/recoverable.ts
 var isScratch = (s) => s.tmp && !s.tracked && !s.gitUnknown;
 var overlaps = (a, b) => !(a[1] < b[0] || b[1] < a[0]);
-var within = (inner2, outer) => inner2[0] >= outer[0] && inner2[1] <= outer[1];
+function overwrittenHunks(part, hunks) {
+  const range = part.range;
+  if (range === void 0 || part.insertsOnly) return [];
+  return hunks.filter((h) => overlaps(range, [h.startLine, h.endLine]));
+}
 function partRisk(part, s) {
   if (!part.range) return "could not locate the edit target";
-  if (part.insertsOnly) return void 0;
-  for (const h of s.hunks) {
-    const hunk = [h.startLine, h.endLine];
-    if (!overlaps(part.range, hunk)) continue;
+  for (const h of overwrittenHunks(part, s.hunks)) {
     if (h.count === 0) return "the edit overlaps a deletion of unstaged lines";
-    if (!s.ownedRanges.some((owned) => within(hunk, owned))) return "the edit overlaps unstaged changes";
+    for (let line = h.startLine; line <= h.endLine; line++) if (!s.owned.has(line)) return "the edit overlaps unstaged changes";
   }
   return void 0;
 }
@@ -9110,7 +9160,8 @@ async function fileState(target, tmp, records, edits) {
   const hunks = root && tracked && exists ? await diffHunks(root, target) : [];
   let text = "";
   if (edits && exists && !st.isDirectory()) text = editableText(readFileSync2(target, "utf8"));
-  const lines = text.split("\n");
+  const parts2 = editParts(text, edits ?? []);
+  const overwrites = parts2.some((part) => overwrittenHunks(part, hunks ?? []).some((h) => h.count > 0));
   return {
     state: {
       exists,
@@ -9119,14 +9170,14 @@ async function fileState(target, tmp, records, edits) {
       gitUnknown: exists && (tracked === void 0 || hunks === void 0),
       hunks: hunks ?? [],
       tmp,
-      ownedRanges: ownedRanges(records, lines)
+      // Attribution runs git blame: only when an overwritten hunk has lines on disk. A failure owns nothing.
+      owned: root && overwrites ? await ownedLines(records, root, target, text).catch(() => /* @__PURE__ */ new Set()) : /* @__PURE__ */ new Set()
     },
-    parts: editParts(text, edits ?? [])
+    parts: parts2
   };
 }
 async function checkChanges(changes, env) {
   const scopes = [...env.scopes];
-  const records = [...env.edits];
   const written = /* @__PURE__ */ new Set();
   const snapshots = [];
   for (const change of changes) {
@@ -9143,12 +9194,7 @@ async function checkChanges(changes, env) {
     const tmp = isBelowAny(path, env.tmpRoots) && isBelowAny(real, env.tmpRoots);
     let checked;
     try {
-      checked = await fileState(
-        target,
-        tmp,
-        records.filter((r) => r.path === target),
-        change.kind === "edit" ? change.edits ?? [] : void 0
-      );
+      checked = await fileState(target, tmp, env.records, change.kind === "edit" ? change.edits ?? [] : void 0);
     } catch (error) {
       return refuse(`the file cannot be read: ${error.message}`);
     }
@@ -11263,7 +11309,7 @@ function recipeCommands(dump, names) {
   if (Object.values(assignments).some((a) => evaluateIn(a.value) === void 0)) return void 0;
   const commands = [];
   const active = /* @__PURE__ */ new Set();
-  const run3 = (name2, ran2) => {
+  const run4 = (name2, ran2) => {
     if (ran2.has(name2)) return true;
     const recipe = own(recipes, name2);
     if (active.has(name2) || !value_default.Check(PlainRecipe, recipe) || recipe.priors > recipe.dependencies.length) return false;
@@ -11271,10 +11317,10 @@ function recipeCommands(dump, names) {
     if (body2 === void 0) return false;
     active.add(name2);
     const prior = recipe.dependencies.slice(0, recipe.priors);
-    if (!prior.every((d) => run3(d.recipe, ran2))) return false;
+    if (!prior.every((d) => run4(d.recipe, ran2))) return false;
     commands.push(...body2);
     const subsequentRan = /* @__PURE__ */ new Set();
-    if (!recipe.dependencies.slice(recipe.priors).every((d) => run3(d.recipe, subsequentRan))) return false;
+    if (!recipe.dependencies.slice(recipe.priors).every((d) => run4(d.recipe, subsequentRan))) return false;
     active.delete(name2);
     ran2.add(name2);
     return true;
@@ -11283,7 +11329,7 @@ function recipeCommands(dump, names) {
   const ran = /* @__PURE__ */ new Set();
   for (const name2 of operands) {
     const recipeName = typeof name2 === "string" ? resolveName(value, name2) : void 0;
-    if (recipeName === void 0 || !run3(recipeName, ran)) return void 0;
+    if (recipeName === void 0 || !run4(recipeName, ran)) return void 0;
   }
   return commands;
 }
@@ -11673,7 +11719,7 @@ var nodeFileAccess = {
   isDirectory: (path) => statSync2(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
   isFile: (path) => statSync2(path, { throwIfNoEntry: false })?.isFile() ?? false
 };
-function run2(cmd, args2, cwd) {
+function run3(cmd, args2, cwd) {
   const result = spawnSync(cmd, args2, { cwd, encoding: "utf8", timeout: SUBPROCESS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
   if (result.error) return void 0;
   return { status: result.status, stdout: result.stdout };
@@ -11699,7 +11745,7 @@ var makeReader = (words2, cwd, read) => {
     if (text === void 0) continue;
     if (text === false) return void 0;
     if (!makeBuiltins) {
-      const dump = run2("make", ["-p", "-f", "/dev/null"]);
+      const dump = run3("make", ["-p", "-f", "/dev/null"]);
       if (!dump?.stdout) return void 0;
       makeBuiltins = builtinPatterns(dump.stdout);
     }
@@ -11721,7 +11767,7 @@ var justReader = (words2, cwd, read, memo) => {
   if (cwd === void 0 || hasUnreadWord(words2)) return void 0;
   const key = `just\0${cwd}`;
   if (!memo.has(key)) {
-    const result = run2("just", ["--dump", "--dump-format", "json"], cwd);
+    const result = run3("just", ["--dump", "--dump-format", "json"], cwd);
     let dump2;
     try {
       dump2 = result?.status === 0 ? JSON.parse(result.stdout) : void 0;
@@ -16760,21 +16806,21 @@ var Walker = class _Walker {
       return { condition: condition2, body: body3, clauses: clauses2 };
     };
     let reached = inner(scope);
-    const run3 = (nodes, start3, into) => this.sequenceOf(nodes, frame, into, start3);
+    const run4 = (nodes, start3, into) => this.sequenceOf(nodes, frame, into, start3);
     const { condition, body: body2, clauses } = split(node);
-    const cond = run3(condition, cwds, reached);
-    let after = union(...Object.values(run3(body2, cond.ok, inner(reached))));
+    const cond = run4(condition, cwds, reached);
+    let after = union(...Object.values(run4(body2, cond.ok, inner(reached))));
     let failure = cond.fail;
     let hasElse = false;
     for (const clause of clauses) {
       if (clause.type === "else_clause") {
         hasElse = true;
-        after = union(after, ...Object.values(run3(clause.children, failure, inner(reached))));
+        after = union(after, ...Object.values(run4(clause.children, failure, inner(reached))));
       } else {
         const c = split(clause);
         reached = inner(reached);
-        const e = run3(c.condition, failure, reached);
-        after = union(after, ...Object.values(run3(c.body, e.ok, inner(reached))));
+        const e = run4(c.condition, failure, reached);
+        after = union(after, ...Object.values(run4(c.body, e.ok, inner(reached))));
         failure = e.fail;
       }
     }
@@ -17688,7 +17734,7 @@ async function checkVerdict(target, input, key, analysis, state, ctx) {
     scopes: state.scopes.values(),
     tmpRoots: ctx.tmpRoots,
     protectedPaths: ctx.protectedPaths,
-    edits: [...state.edits.values()].flat(),
+    records: ctx.records ?? [],
     tmpCleanup: ctx.options.tmpCleanup
   };
   if (analysis) {
@@ -22538,10 +22584,7 @@ var SessionState = class {
   cache = /* @__PURE__ */ new Map();
   remembered = /* @__PURE__ */ new Set();
   scopes = /* @__PURE__ */ new Map();
-  edits = /* @__PURE__ */ new Map();
   flags = { consecutive: 0, total: 0 };
-  /** The records of edits that were allowed and have not ended, by tool call. */
-  pendingEdits = /* @__PURE__ */ new Map();
   /**
    * Keeps an `allow_always` or `reject_always` answer for later calls. A
    * shell allow remembers each simple command whose only refusal is a
@@ -22567,27 +22610,6 @@ var SessionState = class {
       for (const l of own2) this.remembered.add(l.key);
     }
     if (whole) this.cache.set(decision.key, true);
-  }
-  /**
-   * Holds the records of an edit until it ends.
-   *
-   * @param toolCallId The edit's tool call.
-   * @param records The lines it will write.
-   */
-  recordPendingEdit(toolCallId, records) {
-    this.pendingEdits.set(toolCallId, records);
-  }
-  /**
-   * Ends an edit: its records count for the session when it applied, and are
-   * dropped when it did not.
-   *
-   * @param toolCallId The edit's tool call.
-   * @param applied The edit reached the file.
-   */
-  endEdit(toolCallId, applied) {
-    const records = this.pendingEdits.get(toolCallId);
-    this.pendingEdits.delete(toolCallId);
-    if (records && applied) this.edits.set(toolCallId, records);
   }
 };
 
@@ -22630,16 +22652,6 @@ function declaredTargets(pi, event, ctx, toolSource) {
     }
   });
   return isDeepStrictEqual2(input, event.input) ? targets : [];
-}
-function pendingEditRecords(input, cwd) {
-  const target = toolTarget("edit", input, cwd);
-  const path = target.kind === "edit" ? resolvePath(target.paths[0]) : void 0;
-  if (path === void 0 || !Array.isArray(input.edits)) return [];
-  try {
-    return editRecords(path, editableText(readFileSync3(path, "utf8")), input.edits);
-  } catch {
-    return [];
-  }
 }
 function steerEnv(pi, ctx, toolCallId, tmpRoots2) {
   const all = pi.getAllTools();
@@ -22699,6 +22711,7 @@ function index_default(pi) {
         shellPrefix: settings2.shellCommandPrefix,
         tmpRoots: roots,
         protectedPaths: [agentDir, settingsPath],
+        records: fileRecords(ctx.sessionManager.getBranch()),
         safeguard,
         bundled: tool !== void 0 && isBundled(tool.sourceInfo.path),
         declared: declaredTargets(pi, event, ctx, tool?.sourceInfo.path),
@@ -22732,14 +22745,12 @@ function index_default(pi) {
     }
     record(allow, causes, decision);
     if (!allow) return { block: true, reason: blockedReason(event.toolName, rejectReason(causes)) };
-    if (event.toolName === "edit") state.recordPendingEdit(id, pendingEditRecords(input, ctx.cwd));
     approved.set(id, { toolName: event.toolName, copy: structuredClone(approvedInput(event.toolName, input)), live: input });
     return void 0;
   });
   pi.on("tool_execution_end", (event, ctx) => {
     const id = event.toolCallId;
     const ran = event.durationMs !== void 0;
-    state.endEdit(id, ran && !event.isError);
     const entry = approved.get(id);
     approved.delete(id);
     if (!ran || entry && isDeepStrictEqual2(entry.copy, approvedInput(entry.toolName, entry.live))) return;

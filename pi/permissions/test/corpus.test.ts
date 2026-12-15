@@ -32,7 +32,6 @@ type Setup = {
   bundled_rules?: boolean;
   cache?: Record<string, "allow" | "reject">;
   cwd?: string;
-  edit_records?: Record<string, { path: string; start_line: number; new_lines: string[] }>;
   files?: Record<string, string>;
   git?: Record<string, { tracked: string[] }>;
   grants?: string[];
@@ -208,7 +207,6 @@ async function run(c: Case): Promise<{ outcome: Outcome; verdict: Verdict }> {
   const state = new SessionState();
   const tier = setup.tier ?? undefined;
   for (const scope of setup.grants ?? []) state.scopes.set(scope, compileScope(scope, scope));
-  for (const [id, r] of Object.entries(setup.edit_records ?? {})) state.edits.set(id, [{ path: r.path, startLine: r.start_line, lines: r.new_lines }]);
   for (const text of rules instanceof Error ? [] : (setup.remembered ?? [])) {
     const a = analyse(text, { parser, classify: (leaf) => classify(leaf, rules as Rules), tier, cwd: undefined, fs: { realpath: () => undefined, exists: () => false, readFile: () => undefined, isDirectory: () => false, isFile: () => false } });
     for (const leaf of a.leaves) state.remembered.add(leaf.key);
