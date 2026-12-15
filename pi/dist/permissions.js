@@ -9233,8 +9233,8 @@ function optionValue(word, next, kinds) {
 function segmentCandidates(segment, takers) {
   let name2 = segment;
   if (segment.startsWith("--")) {
-    const eq = segment.indexOf("=", 2);
-    if (eq >= 2) name2 = segment.slice(0, eq);
+    const eq2 = segment.indexOf("=", 2);
+    if (eq2 >= 2) name2 = segment.slice(0, eq2);
   }
   const valued = name2 !== segment;
   if (name2 === "-" || name2 === "--") return [[], valued];
@@ -9246,6 +9246,8 @@ function segmentCandidates(segment, takers) {
     if (takers.has(letter)) return [[...out2], true];
   }
   out2.add(body2);
+  const eq = body2.indexOf("=");
+  if (eq > 0) out2.add(body2.slice(0, eq));
   return [[...out2], false];
 }
 function optionCandidates(word, takers) {
@@ -9589,7 +9591,11 @@ function possibleValues(options, exist) {
       else addNext(i2);
       continue;
     }
-    if (matchOptions(candidates.filter((c) => c.length > 1), options)) addNext(i2);
+    if (matchOptions(candidates.filter((c) => c.length > 1), options)) {
+      const eq = text.indexOf("=", 2);
+      if (eq >= 0) values.push({ value: text.slice(eq + 1), word: i2 });
+      else addNext(i2);
+    }
     for (let j = 1; j < text.length; j++) {
       const letter = text[j];
       if (options.includes(letter)) {
@@ -17841,6 +17847,24 @@ var rules_default = {
   tree: {
     read_only: [
       {}
+    ],
+    ask: [
+      {
+        options: [
+          "R"
+        ]
+      }
+    ],
+    effects: [
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "o"
+          ]
+        }
+      }
     ]
   },
   du: {
@@ -17856,6 +17880,14 @@ var rules_default = {
   file: {
     read_only: [
       {}
+    ],
+    ask: [
+      {
+        options: [
+          "C",
+          "compile"
+        ]
+      }
     ]
   },
   stat: {
@@ -17891,6 +17923,19 @@ var rules_default = {
   bat: {
     read_only: [
       {}
+    ],
+    ask: [
+      {
+        options: [
+          "pager",
+          "generate-config-file"
+        ]
+      },
+      {
+        positionals: [
+          "cache"
+        ]
+      }
     ]
   },
   mdfind: {
@@ -18338,6 +18383,11 @@ var rules_default = {
       {}
     ]
   },
+  test: {
+    read_only: [
+      {}
+    ]
+  },
   help: {
     read_only: [
       {}
@@ -18409,6 +18459,14 @@ var rules_default = {
   rg: {
     read_only: [
       {}
+    ],
+    ask: [
+      {
+        options: [
+          "pre",
+          "hostname-bin"
+        ]
+      }
     ]
   },
   ag: {
@@ -18629,6 +18687,103 @@ var rules_default = {
           "stash",
           "list"
         ]
+      },
+      {
+        positionals: [
+          "worktree",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "for-each-ref"
+        ]
+      },
+      {
+        positionals: [
+          "show-ref"
+        ]
+      },
+      {
+        positionals: [
+          "rev-list"
+        ]
+      },
+      {
+        positionals: [
+          "merge-base"
+        ]
+      },
+      {
+        positionals: [
+          "describe"
+        ]
+      },
+      {
+        positionals: [
+          "name-rev"
+        ]
+      },
+      {
+        positionals: [
+          "shortlog"
+        ]
+      },
+      {
+        positionals: [
+          "ls-remote"
+        ]
+      },
+      {
+        positionals: [
+          "count-objects"
+        ]
+      },
+      {
+        positionals: [
+          "diff-tree"
+        ]
+      },
+      {
+        positionals: [
+          "diff-index"
+        ]
+      },
+      {
+        positionals: [
+          "diff-files"
+        ]
+      },
+      {
+        positionals: [
+          "check-attr"
+        ]
+      },
+      {
+        positionals: [
+          "var"
+        ]
+      },
+      {
+        positionals: [
+          "cherry"
+        ]
+      },
+      {
+        positionals: [
+          "range-diff"
+        ]
+      },
+      {
+        positionals: [
+          "stash",
+          "show"
+        ]
+      },
+      {
+        positionals: [
+          "reflog"
+        ]
       }
     ],
     ask: [
@@ -18793,14 +18948,51 @@ var rules_default = {
         ]
       },
       {
-        positionals: [
-          "commit"
-        ]
-      },
-      {
         leading_options: [
           "c",
           "config-env"
+        ]
+      },
+      {
+        positionals: [
+          "reflog",
+          "expire"
+        ]
+      },
+      {
+        positionals: [
+          "reflog",
+          "delete"
+        ]
+      },
+      {
+        positionals: [
+          "reflog",
+          "drop"
+        ]
+      },
+      {
+        positionals: [
+          "reflog",
+          "write"
+        ]
+      },
+      {
+        positionals: [
+          "grep"
+        ],
+        options: [
+          "O",
+          "open-files-in-pager"
+        ]
+      },
+      {
+        positionals: [
+          "ls-remote"
+        ],
+        options: [
+          "exec",
+          "upload-pack"
         ]
       }
     ],
@@ -18827,6 +19019,120 @@ var rules_default = {
     },
     effects: [
       {
+        when: {
+          unless: [
+            {
+              positionals: [
+                "cat-file"
+              ]
+            },
+            {
+              positionals: [
+                "rev-parse"
+              ]
+            },
+            {
+              positionals: [
+                "status"
+              ]
+            },
+            {
+              positionals: [
+                "branch"
+              ]
+            },
+            {
+              positionals: [
+                "remote"
+              ]
+            },
+            {
+              positionals: [
+                "tag"
+              ]
+            },
+            {
+              positionals: [
+                "ls-files"
+              ]
+            },
+            {
+              positionals: [
+                "ls-tree"
+              ]
+            },
+            {
+              positionals: [
+                "check-ignore"
+              ]
+            },
+            {
+              positionals: [
+                "grep"
+              ]
+            },
+            {
+              positionals: [
+                "config"
+              ]
+            },
+            {
+              positionals: [
+                "worktree"
+              ]
+            },
+            {
+              positionals: [
+                "for-each-ref"
+              ]
+            },
+            {
+              positionals: [
+                "show-ref"
+              ]
+            },
+            {
+              positionals: [
+                "merge-base"
+              ]
+            },
+            {
+              positionals: [
+                "describe"
+              ]
+            },
+            {
+              positionals: [
+                "name-rev"
+              ]
+            },
+            {
+              positionals: [
+                "ls-remote"
+              ]
+            },
+            {
+              positionals: [
+                "count-objects"
+              ]
+            },
+            {
+              positionals: [
+                "check-attr"
+              ]
+            },
+            {
+              positionals: [
+                "var"
+              ]
+            },
+            {
+              positionals: [
+                "cherry"
+              ]
+            }
+          ]
+        },
         kind: "write",
         mode: "truncate",
         targets: {
@@ -18887,7 +19193,44 @@ var rules_default = {
   uniq: {
     read_only: [
       {}
-    ]
+    ],
+    effects: [
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          positionals: "2"
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        takers: [
+          "-f",
+          "-s",
+          "-w",
+          "--skip-fields",
+          "--skip-chars",
+          "--check-chars"
+        ],
+        booleans: [
+          "-c",
+          "-d",
+          "-D",
+          "-u",
+          "-i",
+          "-z",
+          "--count",
+          "--repeated",
+          "--unique",
+          "--ignore-case",
+          "--zero-terminated"
+        ]
+      }
+    }
   },
   cut: {
     read_only: [
@@ -18921,6 +19264,15 @@ var rules_default = {
   xq: {
     read_only: [
       {}
+    ],
+    ask: [
+      {
+        options: [
+          "i",
+          "inplace",
+          "in-place"
+        ]
+      }
     ]
   },
   sqlite3: {
@@ -18946,6 +19298,25 @@ var rules_default = {
   xmllint: {
     read_only: [
       {}
+    ],
+    ask: [
+      {
+        options: [
+          "shell"
+        ]
+      }
+    ],
+    effects: [
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "o",
+            "output"
+          ]
+        }
+      }
     ]
   },
   xxd: {
@@ -19036,11 +19407,37 @@ var rules_default = {
   man: {
     read_only: [
       {}
+    ],
+    ask: [
+      {
+        options: [
+          "P",
+          "pager",
+          "H",
+          "html"
+        ]
+      }
     ]
   },
   info: {
     read_only: [
       {}
+    ],
+    effects: [
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "o",
+            "output",
+            "dribble"
+          ]
+        },
+        not_files: [
+          "-"
+        ]
+      }
     ]
   },
   apropos: {
@@ -19066,6 +19463,19 @@ var rules_default = {
   hostname: {
     read_only: [
       {}
+    ],
+    ask: [
+      {
+        positionals: [
+          "*"
+        ]
+      },
+      {
+        options: [
+          "F",
+          "file"
+        ]
+      }
     ]
   },
   date: {
@@ -19143,17 +19553,91 @@ var rules_default = {
   },
   timedatectl: {
     read_only: [
-      {}
+      {
+        unless: [
+          {
+            positionals: [
+              "*"
+            ]
+          }
+        ]
+      },
+      {
+        positionals: [
+          "status"
+        ]
+      },
+      {
+        positionals: [
+          "show"
+        ]
+      },
+      {
+        positionals: [
+          "list-timezones"
+        ]
+      },
+      {
+        positionals: [
+          "timesync-status"
+        ]
+      },
+      {
+        positionals: [
+          "show-timesync"
+        ]
+      }
     ]
   },
   localectl: {
     read_only: [
-      {}
+      {
+        unless: [
+          {
+            positionals: [
+              "*"
+            ]
+          }
+        ]
+      },
+      {
+        positionals: [
+          "status"
+        ]
+      },
+      {
+        positionals: [
+          "list-*"
+        ]
+      }
     ]
   },
   loginctl: {
     read_only: [
-      {}
+      {
+        unless: [
+          {
+            positionals: [
+              "*"
+            ]
+          }
+        ]
+      },
+      {
+        positionals: [
+          "list-*"
+        ]
+      },
+      {
+        positionals: [
+          "show-*"
+        ]
+      },
+      {
+        positionals: [
+          "*-status"
+        ]
+      }
     ]
   },
   free: {
@@ -19164,6 +19648,22 @@ var rules_default = {
   dmesg: {
     read_only: [
       {}
+    ],
+    ask: [
+      {
+        options: [
+          "c",
+          "read-clear",
+          "C",
+          "clear",
+          "n",
+          "console-level",
+          "D",
+          "console-off",
+          "E",
+          "console-on"
+        ]
+      }
     ]
   },
   vulkaninfo: {
@@ -19234,11 +19734,43 @@ var rules_default = {
   mount: {
     read_only: [
       {}
+    ],
+    ask: [
+      {
+        positionals: [
+          "*"
+        ]
+      },
+      {
+        options: [
+          "a",
+          "all"
+        ]
+      }
     ]
   },
   printenv: {
     read_only: [
       {}
+    ]
+  },
+  env: {
+    read_only: [
+      {
+        unless: [
+          {
+            positionals: [
+              "*"
+            ]
+          },
+          {
+            options: [
+              "S",
+              "split-string"
+            ]
+          }
+        ]
+      }
     ]
   },
   defaults: {
@@ -19502,6 +20034,20 @@ var rules_default = {
   h5dump: {
     read_only: [
       {}
+    ],
+    effects: [
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "o",
+            "output",
+            "O",
+            "ddl"
+          ]
+        }
+      }
     ]
   },
   h5ls: {
@@ -19517,6 +20063,33 @@ var rules_default = {
   journalctl: {
     read_only: [
       {}
+    ],
+    ask: [
+      {
+        options: [
+          "vacuum-size",
+          "vacuum-time",
+          "vacuum-files",
+          "rotate",
+          "flush",
+          "sync",
+          "relinquish-var",
+          "smart-relinquish-var",
+          "setup-keys",
+          "update-catalog"
+        ]
+      }
+    ],
+    effects: [
+      {
+        kind: "write",
+        mode: "modify",
+        targets: {
+          options: [
+            "cursor-file"
+          ]
+        }
+      }
     ]
   },
   systemctl: {
@@ -19546,6 +20119,23 @@ var rules_default = {
   sysctl: {
     read_only: [
       {}
+    ],
+    ask: [
+      {
+        options: [
+          "w",
+          "write",
+          "p",
+          "load",
+          "system",
+          "f"
+        ]
+      },
+      {
+        any_positionals: [
+          "*=*"
+        ]
+      }
     ]
   },
   "xdg-mime": {
@@ -20035,7 +20625,22 @@ var rules_default = {
       },
       {
         positionals: [
-          "env"
+          "env",
+          "list"
+        ]
+      },
+      {
+        positionals: [
+          "env",
+          "export"
+        ],
+        unless: [
+          {
+            options: [
+              "f",
+              "file"
+            ]
+          }
         ]
       }
     ]
@@ -20355,6 +20960,18 @@ var rules_default = {
   chktex: {
     read_only: [
       {}
+    ],
+    effects: [
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "o",
+            "output"
+          ]
+        }
+      }
     ]
   },
   pylint: {
@@ -20447,11 +21064,34 @@ var rules_default = {
           "flake8:local-plugins"
         ]
       }
+    ],
+    effects: [
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "output-file"
+          ]
+        }
+      }
     ]
   },
   bandit: {
     read_only: [
       {}
+    ],
+    effects: [
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "o",
+            "output"
+          ]
+        }
+      }
     ]
   },
   yamllint: {
@@ -20462,6 +21102,13 @@ var rules_default = {
   vale: {
     read_only: [
       {}
+    ],
+    ask: [
+      {
+        positionals: [
+          "sync"
+        ]
+      }
     ]
   },
   hadolint: {
@@ -20472,6 +21119,14 @@ var rules_default = {
   actionlint: {
     read_only: [
       {}
+    ],
+    ask: [
+      {
+        options: [
+          "shellcheck",
+          "pyflakes"
+        ]
+      }
     ]
   },
   lintr: {

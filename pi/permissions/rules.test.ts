@@ -78,6 +78,103 @@ test("the bundled rules read tar's old-style bundle", () => {
   for (const [src, expected] of cases) assert.equal(outcome(src), expected, src);
 });
 
+test("the bundled rules approve read-only git subcommands, and ask on the forms that change refs or worktrees or run a program", () => {
+  const cases: [string, string][] = [
+    ["git worktree list --porcelain", "read_only"],
+    ["git for-each-ref refs/worktree", "read_only"],
+    ["git show-ref --heads", "read_only"],
+    ["git rev-list --count HEAD", "read_only"],
+    ["git merge-base HEAD main", "read_only"],
+    ["git describe --tags", "read_only"],
+    ["git name-rev HEAD", "read_only"],
+    ["git shortlog -sn", "read_only"],
+    ["git ls-remote origin main", "read_only"],
+    ["git count-objects -v", "read_only"],
+    ["git diff-tree -r HEAD", "read_only"],
+    ["git check-attr -a f", "read_only"],
+    ["git var GIT_EDITOR", "read_only"],
+    ["git cherry main", "read_only"],
+    ["git range-diff a...b", "read_only"],
+    ["git stash show -p", "read_only"],
+    ["git reflog -n 5", "read_only"],
+    ["git worktree add ../w", "prompt"],
+    ["git worktree remove ../w", "prompt"],
+    ["git reflog expire --all", "prompt"],
+    ["git reflog delete HEAD@{1}", "prompt"],
+    ["git reflog write HEAD a b m", "prompt"],
+    ["git grep -Ovim x", "prompt"],
+    ["git grep --open-files-in-pager=vim x", "prompt"],
+    ["git ls-remote --upload-pack=prog origin", "prompt"],
+    ["git ls-remote --exec=prog origin", "prompt"],
+    ["git ls-remote --exec prog origin", "prompt"],
+  ];
+  for (const [src, expected] of cases) assert.equal(outcome(src), expected, src);
+});
+
+test("the bundled rules approve read-only commands, and not the forms that change the system or run a program", () => {
+  const cases: [string, string][] = [
+    ["test -f x", "read_only"],
+    ["env", "read_only"],
+    ["env -uHOME", "read_only"],
+    ["env -u HOME", "prompt"],
+    ["env $x", "prompt"],
+    ["env FOO=1 cmd", "prompt"],
+    ["env cmd", "prompt"],
+    ["env -S'cmd x'", "prompt"],
+    ["env --split-string=cmd", "prompt"],
+    ["rg --pre=prog x", "prompt"],
+    ["rg --hostname-bin=prog x", "prompt"],
+    ["rg -n x", "read_only"],
+    ["file -C -m magic", "prompt"],
+    ["man -P prog ls", "prompt"],
+    ["man --html=prog ls", "prompt"],
+    ["man ls", "read_only"],
+    ["bat --pager=prog f", "prompt"],
+    ["bat cache --build", "prompt"],
+    ["bat --generate-config-file", "prompt"],
+    ["bat f", "read_only"],
+    ["vale sync", "prompt"],
+    ["vale README.md", "read_only"],
+    ["xq -i . f.xml", "prompt"],
+    ["xmllint --shell f.xml", "prompt"],
+    ["tree -R -L 2 -H . -o x.html", "prompt"],
+    ["actionlint -shellcheck=prog", "prompt"],
+    ["actionlint --pyflakes=prog", "prompt"],
+    ["actionlint", "read_only"],
+    ["journalctl --vacuum-time=1d", "prompt"],
+    ["journalctl -u x", "read_only"],
+    ["dmesg -c", "prompt"],
+    ["dmesg -C", "prompt"],
+    ["sysctl -w a.b=1", "prompt"],
+    ["sysctl a.b=1", "prompt"],
+    ["sysctl -p", "prompt"],
+    ["sysctl -a", "read_only"],
+    ["hostname new", "prompt"],
+    ["hostname -F f", "prompt"],
+    ["hostname -s", "read_only"],
+    ["mount /dev/x /mnt", "prompt"],
+    ["mount -a", "prompt"],
+    ["mount", "read_only"],
+    ["timedatectl set-timezone UTC", "prompt"],
+    ["timedatectl", "read_only"],
+    ["timedatectl $x", "prompt"],
+    ["timedatectl status", "read_only"],
+    ["localectl set-locale LANG=C", "prompt"],
+    ["localectl list-keymaps", "read_only"],
+    ["loginctl terminate-session 1", "prompt"],
+    ["loginctl enable-linger", "prompt"],
+    ["loginctl list-sessions", "read_only"],
+    ["loginctl session-status", "read_only"],
+    ["loginctl", "read_only"],
+    ["loginctl $v", "prompt"],
+    ["conda env remove -n x", "prompt"],
+    ["conda env export -f env.yml", "prompt"],
+    ["conda env export", "read_only"],
+    ["conda env list", "read_only"],
+  ];
+  for (const [src, expected] of cases) assert.equal(outcome(src), expected, src);
+});
+
 test("the bundled deny gates reject only when every parse matches", () => {
   const cases: [string, string][] = [
     ["rm -rf x", "reject"],
@@ -102,6 +199,11 @@ function gates(src: string): string {
   const c = classify(leafOf(src), rules);
   return [c.deny, c.ask, allowKind(c, "read_only")].map((x) => x ?? "-").join(" ");
 }
+
+test("git commit has no ask rule, so the classifier verdict decides it; a leading -c asks", () => {
+  assert.equal(gates("git commit -m x"), "- - -");
+  assert.equal(gates("git -c core.hooksPath=h commit -m x"), "- every -");
+});
 
 test("the bundled awk rules ask on code from options, and withhold the allow on a | or system that may be in the program", () => {
   const cases: [string, string][] = [

@@ -17,6 +17,24 @@
   "tree": {
     "read_only": [
       {}
+    ],
+    "ask": [
+      {
+        "options": [
+          "R"
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "o"
+          ]
+        }
+      }
     ]
   },
   "du": {
@@ -32,6 +50,14 @@
   "file": {
     "read_only": [
       {}
+    ],
+    "ask": [
+      {
+        "options": [
+          "C",
+          "compile"
+        ]
+      }
     ]
   },
   "stat": {
@@ -67,6 +93,19 @@
   "bat": {
     "read_only": [
       {}
+    ],
+    "ask": [
+      {
+        "options": [
+          "pager",
+          "generate-config-file"
+        ]
+      },
+      {
+        "positionals": [
+          "cache"
+        ]
+      }
     ]
   },
   "mdfind": {
@@ -514,6 +553,11 @@
       {}
     ]
   },
+  "test": {
+    "read_only": [
+      {}
+    ]
+  },
   "help": {
     "read_only": [
       {}
@@ -585,6 +629,14 @@
   "rg": {
     "read_only": [
       {}
+    ],
+    "ask": [
+      {
+        "options": [
+          "pre",
+          "hostname-bin"
+        ]
+      }
     ]
   },
   "ag": {
@@ -805,6 +857,103 @@
           "stash",
           "list"
         ]
+      },
+      {
+        "positionals": [
+          "worktree",
+          "list"
+        ]
+      },
+      {
+        "positionals": [
+          "for-each-ref"
+        ]
+      },
+      {
+        "positionals": [
+          "show-ref"
+        ]
+      },
+      {
+        "positionals": [
+          "rev-list"
+        ]
+      },
+      {
+        "positionals": [
+          "merge-base"
+        ]
+      },
+      {
+        "positionals": [
+          "describe"
+        ]
+      },
+      {
+        "positionals": [
+          "name-rev"
+        ]
+      },
+      {
+        "positionals": [
+          "shortlog"
+        ]
+      },
+      {
+        "positionals": [
+          "ls-remote"
+        ]
+      },
+      {
+        "positionals": [
+          "count-objects"
+        ]
+      },
+      {
+        "positionals": [
+          "diff-tree"
+        ]
+      },
+      {
+        "positionals": [
+          "diff-index"
+        ]
+      },
+      {
+        "positionals": [
+          "diff-files"
+        ]
+      },
+      {
+        "positionals": [
+          "check-attr"
+        ]
+      },
+      {
+        "positionals": [
+          "var"
+        ]
+      },
+      {
+        "positionals": [
+          "cherry"
+        ]
+      },
+      {
+        "positionals": [
+          "range-diff"
+        ]
+      },
+      {
+        "positionals": [
+          "stash",
+          "show"
+        ]
+      },
+      {
+        "positionals": [
+          "reflog"
+        ]
       }
     ],
     "ask": [
@@ -969,14 +1118,51 @@
         ]
       },
       {
-        "positionals": [
-          "commit"
-        ]
-      },
-      {
         "leading_options": [
           "c",
           "config-env"
+        ]
+      },
+      {
+        "positionals": [
+          "reflog",
+          "expire"
+        ]
+      },
+      {
+        "positionals": [
+          "reflog",
+          "delete"
+        ]
+      },
+      {
+        "positionals": [
+          "reflog",
+          "drop"
+        ]
+      },
+      {
+        "positionals": [
+          "reflog",
+          "write"
+        ]
+      },
+      {
+        "positionals": [
+          "grep"
+        ],
+        "options": [
+          "O",
+          "open-files-in-pager"
+        ]
+      },
+      {
+        "positionals": [
+          "ls-remote"
+        ],
+        "options": [
+          "exec",
+          "upload-pack"
         ]
       }
     ],
@@ -1003,6 +1189,120 @@
     },
     "effects": [
       {
+        "when": {
+          "unless": [
+            {
+              "positionals": [
+                "cat-file"
+              ]
+            },
+            {
+              "positionals": [
+                "rev-parse"
+              ]
+            },
+            {
+              "positionals": [
+                "status"
+              ]
+            },
+            {
+              "positionals": [
+                "branch"
+              ]
+            },
+            {
+              "positionals": [
+                "remote"
+              ]
+            },
+            {
+              "positionals": [
+                "tag"
+              ]
+            },
+            {
+              "positionals": [
+                "ls-files"
+              ]
+            },
+            {
+              "positionals": [
+                "ls-tree"
+              ]
+            },
+            {
+              "positionals": [
+                "check-ignore"
+              ]
+            },
+            {
+              "positionals": [
+                "grep"
+              ]
+            },
+            {
+              "positionals": [
+                "config"
+              ]
+            },
+            {
+              "positionals": [
+                "worktree"
+              ]
+            },
+            {
+              "positionals": [
+                "for-each-ref"
+              ]
+            },
+            {
+              "positionals": [
+                "show-ref"
+              ]
+            },
+            {
+              "positionals": [
+                "merge-base"
+              ]
+            },
+            {
+              "positionals": [
+                "describe"
+              ]
+            },
+            {
+              "positionals": [
+                "name-rev"
+              ]
+            },
+            {
+              "positionals": [
+                "ls-remote"
+              ]
+            },
+            {
+              "positionals": [
+                "count-objects"
+              ]
+            },
+            {
+              "positionals": [
+                "check-attr"
+              ]
+            },
+            {
+              "positionals": [
+                "var"
+              ]
+            },
+            {
+              "positionals": [
+                "cherry"
+              ]
+            }
+          ]
+        },
         "kind": "write",
         "mode": "truncate",
         "targets": {
@@ -1063,7 +1363,44 @@
   "uniq": {
     "read_only": [
       {}
-    ]
+    ],
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "positionals": "2"
+        },
+        "not_files": [
+          "-"
+        ]
+      }
+    ],
+    "arity": {
+      "*": {
+        "takers": [
+          "-f",
+          "-s",
+          "-w",
+          "--skip-fields",
+          "--skip-chars",
+          "--check-chars"
+        ],
+        "booleans": [
+          "-c",
+          "-d",
+          "-D",
+          "-u",
+          "-i",
+          "-z",
+          "--count",
+          "--repeated",
+          "--unique",
+          "--ignore-case",
+          "--zero-terminated"
+        ]
+      }
+    }
   },
   "cut": {
     "read_only": [
@@ -1097,6 +1434,15 @@
   "xq": {
     "read_only": [
       {}
+    ],
+    "ask": [
+      {
+        "options": [
+          "i",
+          "inplace",
+          "in-place"
+        ]
+      }
     ]
   },
   "sqlite3": {
@@ -1122,6 +1468,25 @@
   "xmllint": {
     "read_only": [
       {}
+    ],
+    "ask": [
+      {
+        "options": [
+          "shell"
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "o",
+            "output"
+          ]
+        }
+      }
     ]
   },
   "xxd": {
@@ -1212,11 +1577,37 @@
   "man": {
     "read_only": [
       {}
+    ],
+    "ask": [
+      {
+        "options": [
+          "P",
+          "pager",
+          "H",
+          "html"
+        ]
+      }
     ]
   },
   "info": {
     "read_only": [
       {}
+    ],
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "o",
+            "output",
+            "dribble"
+          ]
+        },
+        "not_files": [
+          "-"
+        ]
+      }
     ]
   },
   "apropos": {
@@ -1242,6 +1633,19 @@
   "hostname": {
     "read_only": [
       {}
+    ],
+    "ask": [
+      {
+        "positionals": [
+          "*"
+        ]
+      },
+      {
+        "options": [
+          "F",
+          "file"
+        ]
+      }
     ]
   },
   "date": {
@@ -1319,17 +1723,91 @@
   },
   "timedatectl": {
     "read_only": [
-      {}
+      {
+        "unless": [
+          {
+            "positionals": [
+              "*"
+            ]
+          }
+        ]
+      },
+      {
+        "positionals": [
+          "status"
+        ]
+      },
+      {
+        "positionals": [
+          "show"
+        ]
+      },
+      {
+        "positionals": [
+          "list-timezones"
+        ]
+      },
+      {
+        "positionals": [
+          "timesync-status"
+        ]
+      },
+      {
+        "positionals": [
+          "show-timesync"
+        ]
+      }
     ]
   },
   "localectl": {
     "read_only": [
-      {}
+      {
+        "unless": [
+          {
+            "positionals": [
+              "*"
+            ]
+          }
+        ]
+      },
+      {
+        "positionals": [
+          "status"
+        ]
+      },
+      {
+        "positionals": [
+          "list-*"
+        ]
+      }
     ]
   },
   "loginctl": {
     "read_only": [
-      {}
+      {
+        "unless": [
+          {
+            "positionals": [
+              "*"
+            ]
+          }
+        ]
+      },
+      {
+        "positionals": [
+          "list-*"
+        ]
+      },
+      {
+        "positionals": [
+          "show-*"
+        ]
+      },
+      {
+        "positionals": [
+          "*-status"
+        ]
+      }
     ]
   },
   "free": {
@@ -1340,6 +1818,22 @@
   "dmesg": {
     "read_only": [
       {}
+    ],
+    "ask": [
+      {
+        "options": [
+          "c",
+          "read-clear",
+          "C",
+          "clear",
+          "n",
+          "console-level",
+          "D",
+          "console-off",
+          "E",
+          "console-on"
+        ]
+      }
     ]
   },
   "vulkaninfo": {
@@ -1410,11 +1904,43 @@
   "mount": {
     "read_only": [
       {}
+    ],
+    "ask": [
+      {
+        "positionals": [
+          "*"
+        ]
+      },
+      {
+        "options": [
+          "a",
+          "all"
+        ]
+      }
     ]
   },
   "printenv": {
     "read_only": [
       {}
+    ]
+  },
+  "env": {
+    "read_only": [
+      {
+        "unless": [
+          {
+            "positionals": [
+              "*"
+            ]
+          },
+          {
+            "options": [
+              "S",
+              "split-string"
+            ]
+          }
+        ]
+      }
     ]
   },
   "defaults": {
@@ -1678,6 +2204,20 @@
   "h5dump": {
     "read_only": [
       {}
+    ],
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "o",
+            "output",
+            "O",
+            "ddl"
+          ]
+        }
+      }
     ]
   },
   "h5ls": {
@@ -1693,6 +2233,33 @@
   "journalctl": {
     "read_only": [
       {}
+    ],
+    "ask": [
+      {
+        "options": [
+          "vacuum-size",
+          "vacuum-time",
+          "vacuum-files",
+          "rotate",
+          "flush",
+          "sync",
+          "relinquish-var",
+          "smart-relinquish-var",
+          "setup-keys",
+          "update-catalog"
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "modify",
+        "targets": {
+          "options": [
+            "cursor-file"
+          ]
+        }
+      }
     ]
   },
   "systemctl": {
@@ -1722,6 +2289,23 @@
   "sysctl": {
     "read_only": [
       {}
+    ],
+    "ask": [
+      {
+        "options": [
+          "w",
+          "write",
+          "p",
+          "load",
+          "system",
+          "f"
+        ]
+      },
+      {
+        "any_positionals": [
+          "*=*"
+        ]
+      }
     ]
   },
   "xdg-mime": {
@@ -2211,7 +2795,22 @@
       },
       {
         "positionals": [
-          "env"
+          "env",
+          "list"
+        ]
+      },
+      {
+        "positionals": [
+          "env",
+          "export"
+        ],
+        "unless": [
+          {
+            "options": [
+              "f",
+              "file"
+            ]
+          }
         ]
       }
     ]
@@ -2531,6 +3130,18 @@
   "chktex": {
     "read_only": [
       {}
+    ],
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "o",
+            "output"
+          ]
+        }
+      }
     ]
   },
   "pylint": {
@@ -2623,11 +3234,34 @@
           "flake8:local-plugins"
         ]
       }
+    ],
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "output-file"
+          ]
+        }
+      }
     ]
   },
   "bandit": {
     "read_only": [
       {}
+    ],
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "o",
+            "output"
+          ]
+        }
+      }
     ]
   },
   "yamllint": {
@@ -2638,6 +3272,13 @@
   "vale": {
     "read_only": [
       {}
+    ],
+    "ask": [
+      {
+        "positionals": [
+          "sync"
+        ]
+      }
     ]
   },
   "hadolint": {
@@ -2648,6 +3289,14 @@
   "actionlint": {
     "read_only": [
       {}
+    ],
+    "ask": [
+      {
+        "options": [
+          "shellcheck",
+          "pyflakes"
+        ]
+      }
     ]
   },
   "lintr": {

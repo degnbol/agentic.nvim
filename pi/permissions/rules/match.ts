@@ -495,7 +495,8 @@ export type WordValue = { value: string; word: number };
 
 /**
  * Every value a listed option may get in some parse, abbreviations included.
- * `--name=v` gives `v`; `--name` and a one-dash long name give the next word.
+ * `--name=v` and `-name=v` give `v`; `--name` and a one-dash long name give
+ * the next word.
  * In a cluster, each listed letter up to the first taker letter gives the
  * rest of the word (also without a leading `=`), or the next word as the last
  * letter.
@@ -522,7 +523,11 @@ function possibleValues(options: readonly string[], exist: Exist): WordValue[] |
       else addNext(i);
       continue;
     }
-    if (matchOptions(candidates.filter((c) => c.length > 1), options)) addNext(i);
+    if (matchOptions(candidates.filter((c) => c.length > 1), options)) {
+      const eq = text.indexOf("=", 2);
+      if (eq >= 0) values.push({ value: text.slice(eq + 1), word: i });
+      else addNext(i);
+    }
     for (let j = 1; j < text.length; j++) {
       const letter = text[j]!;
       if (options.includes(letter)) {

@@ -477,6 +477,38 @@ describe("declared effects of every leaf", () => {
     assert.deepEqual(files(walk("sed 's/a/b/' f")), []);
   });
 
+  test("a dynamic word of a git subcommand that takes no --output gives no effect", () => {
+    for (const src of ["git cat-file -t $(git rev-parse HEAD)", "git show-ref $r", "git for-each-ref $r"]) {
+      const a = walk(src);
+      assert.deepEqual(files(a), [], src);
+      assert.deepEqual(a.refusals, [], src);
+    }
+    for (const src of ["git blame $c -- f", "git rev-list $r", "git $sub HEAD"]) assert.deepEqual(files(walk(src)), ["truncate rule ?"], src);
+    assert.deepEqual(files(walk("git diff --output=d.patch")), ["truncate rule /w/d.patch"]);
+  });
+
+  test("uniq writes its second operand, and option values are not operands", () => {
+    assert.deepEqual(files(walk("uniq in out")), ["truncate rule /w/out"]);
+    assert.deepEqual(files(walk("uniq -f 1 in")), []);
+    assert.deepEqual(files(walk("uniq -c in")), []);
+    assert.deepEqual(files(walk("uniq in -")), []);
+  });
+
+  test("output options of read-only commands give effects", () => {
+    const cases: [string, string[]][] = [
+      ["xmllint --output o.xml f.xml", ["truncate rule /w/o.xml"]],
+      ["tree -o t.txt", ["truncate rule /w/t.txt"]],
+      ["info -o i.txt ls", ["truncate rule /w/i.txt"]],
+      ["info -o - ls", []],
+      ["journalctl --cursor-file=c.txt", ["modify rule /w/c.txt"]],
+      ["h5dump -o d.bin f.h5", ["truncate rule /w/d.bin"]],
+      ["chktex -o r.txt f.tex", ["truncate rule /w/r.txt"]],
+      ["bandit -o r.txt f.py", ["truncate rule /w/r.txt"]],
+      ["flake8 --output-file=r.txt f.py", ["truncate rule /w/r.txt"]],
+    ];
+    for (const [src, expected] of cases) assert.deepEqual(files(walk(src)), expected, src);
+  });
+
   test("a target that is not known has no path", () => {
     assert.deepEqual(files(walk("sed -i 's/a/b/' $f")), ["modify rule ?"]);
     assert.deepEqual(files(walk("perl -pi -e 's/a/b/' *.txt")), ["modify rule ?"]);

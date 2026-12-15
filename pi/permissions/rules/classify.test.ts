@@ -354,6 +354,7 @@ describe("effects", () => {
       [["--output=F"], [{ value: "F", word: 0 }]],
       [["--output", "F"], [{ value: "F", word: 1 }]],
       [["--out", "F"], [{ value: "F", word: 1 }]],
+      [["-output=F", "x"], [{ value: "F", word: 0 }, { value: "utput=F", word: 0 }]],
       [["-o", "A", "x", "-o", "B"], [{ value: "A", word: 1 }, { value: "B", word: 4 }]],
       [["-k", "-o", "F"], [{ value: "F", word: 2 }]],
       [["x", "-o"], []],

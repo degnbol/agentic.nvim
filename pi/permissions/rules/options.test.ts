@@ -18,6 +18,7 @@ test("optionCandidates over-reads a dash word: its letters and the whole name", 
     ["file.txt", []],
     ["", []],
     ["-delete", ["d", "delete", "e", "l", "t"]],
+    ["-run=x", ["r", "u", "n", "=", "x", "run=x", "run"]],
   ];
   for (const [word, ids] of cases) assert.deepEqual(sorted(optionCandidates(word, new Set())), sorted(ids), word);
 });

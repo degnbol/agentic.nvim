@@ -104,8 +104,9 @@ export function optionValue(word: string, next: string | undefined, kinds: Kinds
 
 /**
  * The identifiers one dash word with no whitespace may carry: its letters and
- * the whole name for `-abc`, the name for `--name[=v]`. In `-abc`, a letter
- * in `takers` ends the letters: the rest is its value.
+ * the whole name for `-abc`, also the name before `=` for `-name=v` (Go's
+ * flag syntax), the name for `--name[=v]`. In `-abc`, a letter in `takers`
+ * ends the letters: the rest is its value.
  *
  * @param segment One whitespace-free part of a word.
  * @param takers Letters that take a value.
@@ -128,6 +129,8 @@ function segmentCandidates(segment: string, takers: ReadonlySet<string>): [strin
     if (takers.has(letter)) return [[...out], true];
   }
   out.add(body);
+  const eq = body.indexOf("=");
+  if (eq > 0) out.add(body.slice(0, eq));
   return [[...out], false];
 }
 

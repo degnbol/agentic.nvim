@@ -39,7 +39,8 @@
  *
  * Options in a gate are dashless identifiers: a letter for a short option
  * (`o`, also inside a cluster `-uo`), a name for a long option (`output`).
- * An ask or deny gate also matches an abbreviation (`--out`). An allow gate
+ * A one-dash `-name=v` also carries `name`, as Go's flags read it. An ask or
+ * deny gate also matches an abbreviation (`--out`). An allow gate
  * matches only the exact identifier of a word that is an option in every
  * parse. Globs match a whole word: `*` matches any characters, `/` included,
  * and every other character matches itself.
