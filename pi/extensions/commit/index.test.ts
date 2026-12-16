@@ -144,6 +144,28 @@ describe("commit", () => {
     assert.doesNotMatch(text, /Differ/);
   });
 
+  test("an insertion that repeats the lines around it commits whole", async () => {
+    const block = (key: string) => ["    {", `      "unless": ["${key}"]`, "    },"];
+    const root = repo({ "a.json": ['{\n  "r": [', ...block("a"), ...block("b"), "  ]\n}\n"].join("\n"), "b.lua": "x\n  end\nend\n" });
+    const s = session(root);
+    await s.edit("a.json", block("a").slice(1).join("\n"), [...block("a"), ...block("c")].slice(1).join("\n"));
+    await s.edit("b.lua", "x\n", "x\n  if a\n  end\n");
+    const text = await s.commit({ message: "x" });
+    assert.doesNotMatch(text, /Differ/);
+    assert.equal(git(root, "status", "--porcelain"), "");
+  });
+
+  test("a removal of lines that repeat the lines around them commits whole", async () => {
+    const block = (key: string) => ["    {", `      "unless": ["${key}"]`, "    },"];
+    const root = repo({ "a.json": ['{\n  "r": [', ...block("a"), ...block("c"), ...block("b"), "  ]\n}\n"].join("\n"), "b.lua": "x\n  if a\n  end\n  end\nend\n" });
+    const s = session(root);
+    await s.edit("a.json", `${block("c").join("\n")}\n`, "");
+    await s.edit("b.lua", "  if a\n  end\n", "");
+    const text = await s.commit({ message: "x" });
+    assert.doesNotMatch(text, /Differ|Left out/);
+    assert.equal(git(root, "status", "--porcelain"), "");
+  });
+
   test("a pure deletion commits", async () => {
     const root = repo({ "a.txt": "1\n2\n3\n" });
     const s = session(root);

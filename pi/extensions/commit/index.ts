@@ -265,7 +265,9 @@ async function ownedFile(root: string, base: string | undefined, rel: string, le
     result = clean;
   } else {
     const bom = headRaw.startsWith("\uFEFF") ? "\uFEFF" : "";
-    const hunks = lineHunks(textLines(editableText(headRaw)), textLines(text));
+    // Owned and removed lines come from git blame, which can align repeated lines otherwise than lineHunks.
+    const zeroBased = (lines: Set<number>) => new Set([...lines].map((line) => line - 1));
+    const hunks = lineHunks(textLines(editableText(headRaw)), textLines(text), { from: zeroBased(removed), to: zeroBased(owned) });
     const lines = spliceOwned(rawLines(headRaw.slice(bom.length)), rawLines(clean.replace(/^\uFEFF/, "")), hunks, owned, removed);
     if (lines === undefined) return "a hunk's removed lines are in part yours and in part another writer's";
     result = bom + lines.join("");
