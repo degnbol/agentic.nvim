@@ -80,6 +80,11 @@ an `IDEA-` note in `notes/`.
   `recoverable` category between `safe_write` and `ask`.
 - P1: Re-invent the LLM classifier for safety that claude code has server-side here, so non-claude models (liteLLM) can have the same auto-mode.
 
+## Agent tools
+
+- worktree (`wt`) tools. Create, switch, etc. Recreate
+- transcript reading. Both historical and for current live agents. Avoid an agent asking another "are you working on". It should be trivial to get the list of files it has edited and query its transcript for more info.
+
 ## Tooling
 
 - **`just` instead of `make`?**

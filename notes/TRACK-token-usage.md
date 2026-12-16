@@ -98,8 +98,7 @@ Priority: P1 large measured cost; P2 moderate; P3 small or speculative.
    part 4 becomes P1. Lives with the claude hooks or `scripts/`.
 
 2. P1 **Rule scope.** Done in dotfiles: path-scoped user rules moved into
-   skills and skill references (`hooks/lib/skill-paths.zsh`,
-   `ref-paths.zsh`): a pointer on Read, a deny on Edit/Write. Remaining
+   skills and skill references (`triggers` frontmatter in their files): a pointer on Read, a deny on Edit/Write. Remaining
    item, no plan needed:
    in `rules/context7.md`, delete the
    paragraphs that repeat the MCP instructions; move `## Steps` to the
@@ -155,18 +154,10 @@ Priority: P1 large measured cost; P2 moderate; P3 small or speculative.
      opinion; an attack only adds a counterpoint, never drops it). The
      skeptic is unsolicited and raises only defects with evidence; a review
      is requested and raises both kinds. Skeptic side: done, on
-     `lua/agentic/cross_check/`. The plan decides:
-     - Trigger: how the main agent asks for it (a tool the plugin exposes,
-       a slash command, or a request file the plugin watches).
-     - Channel: in-process (as skeptic) or markdown files in a cache dir
-       (`~/.cache/nvim/agentic/…`), which also lets any provider read the
-       result and keeps it out of the main context until asked for.
-     - Thought level per task (set next to `_set_model`).
-     - Which models form the pair, from `AUDIT-reviewer-models.md`.
-     - Which tasks qualify: read-only research, summaries, mechanical
-       edits; nothing permission-sensitive without the normal permission
-       flow.
+     `lua/agentic/cross_check/`. Review side:
      `FEAT-cross-lab-review.md` (an MCP tool that returns the report), models from
+     `AUDIT-reviewer-models.md`. Open: delegation of other tasks
+     (read-only research, summaries, mechanical edits).
 
 7. P3 **Deterministic tools.** Plan: (to write)
    Measure the tool-output share of tokens with part 1 first (suspected
