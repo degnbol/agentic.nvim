@@ -23,21 +23,12 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
   mode on in the chat. Leave insert mode whenever the chat gets focus.
 - A `/word` line inside a prompt's code fence dispatches and highlights as a
   command; a CRLF line classifies differently in the two (`\s` vs `%s`).
-- opencode: a write of a new file shows only `### Edit` and the path.
-- opencode: parallel tasks do not show in the chat (fixed for claude; audit
-  the claude-only fixes).
-- `ExitWorktree` is missing from `ClaudeUtils.MODE_SWITCH_TOOLS` and renders
-  as an unrecognised tool (never observed).
 
 ## Index
 
 <!-- BEGIN plan-index -->
 
 ### Tracks
-
-**reviewer-choice context**
-1. P2 [FEAT-cross-lab-review.md](notes/FEAT-cross-lab-review.md): the main agent asks LiteLLM models for a review — spec
-2. P2 [FEAT-review-choice-context.md](notes/FEAT-review-choice-context.md): reviewer-choice context — spec (after 1)
 
 **markdown only inside prompts and agent messages**
 1. P3 [REFACTOR-pi-only.md](notes/REFACTOR-pi-only.md): pi as the only provider; remove the ACP layer — draft
@@ -54,22 +45,17 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 
 ### Bugs
 
-- P2 [FIX-cancel-request-handler.md](notes/FIX-cancel-request-handler.md): Handle `$/cancel_request` for permission requests — spec
-- P2 [FIX-held-authored-prompts.md](notes/FIX-held-authored-prompts.md): send held authored prompts when the hold clears — spec
-- P2 [FIX-silent-errors.md](notes/FIX-silent-errors.md): no error reported only through `Logger.debug` — reviewed — blocked on open questions 1 and 2 (items 1 and 7 wait on them); items 2-6, 8-9 ready
+- P2 [FIX-silent-errors.md](notes/FIX-silent-errors.md): no error reported only through `Logger.debug` — reviewed — blocked on open questions 1 and 2 (items 1 and 6 wait on them); items 2-5, 7-8 ready
 - P3 [FIX-context-highlight-parser-gate.md](notes/FIX-context-highlight-parser-gate.md): check that a parser exists before context highlighting — reviewed spec
 - P3 [FIX-model-selector-order.md](notes/FIX-model-selector-order.md): Model selector order — reviewed spec
 - [BUG-bd-panel-loses-state.md](notes/BUG-bd-panel-loses-state.md): main panels lose buffer options, b-vars and keymaps after `:bd`
 - [BUG-ctrl-c-reject-continues.md](notes/BUG-ctrl-c-reject-continues.md): `<C-c>` at a permission prompt rejects, and the agent continues
 - [BUG-error-classification-structured-errorkind.md](notes/BUG-error-classification-structured-errorkind.md): Usage-limit errors without a reset clause are not classified
-- [BUG-family-head-reset.md](notes/BUG-family-head-reset.md): a family kind's head drops its detail on a later update
 - [BUG-header-defaults-missing-panels.md](notes/BUG-header-defaults-missing-panels.md): panels missing from the `headers` defaults get a winbar
 - [BUG-no-reply-after-auto-continue.md](notes/BUG-no-reply-after-auto-continue.md): no reply shown after auto-continue
 - [BUG-partial-send-char-range.md](notes/BUG-partial-send-char-range.md): a charwise partial send cuts or drops the last char — draft
-- [BUG-project-root-from-process-cwd.md](notes/BUG-project-root-from-process-cwd.md): project root comes from the process cwd, not the session's cwd
 - [BUG-streamed-code-lines-get-hard-wrapped.md](notes/BUG-streamed-code-lines-get-hard-wrapped.md): a long code line inside a streamed prose fence is hard-wrapped into two
 - [BUG-table-punctuation-highlight.md](notes/BUG-table-punctuation-highlight.md): punctuation highlight lands on random cells of markdown tables
-- [BUG-unknown-jsonrpc-method-handling.md](notes/BUG-unknown-jsonrpc-method-handling.md): unknown JSON-RPC method dispatch
 - [FIX-ansi-escape-payload-shown.md](notes/FIX-ansi-escape-payload-shown.md): Strip every escape sequence whole in `Ansi` — spec
 - [FIX-comment-code-conflicts.md](notes/FIX-comment-code-conflicts.md): Resolve two comment/code conflicts — spec
 - [FIX-permission-setup-failure.md](notes/FIX-permission-setup-failure.md): Resolve a permission request whose prompt setup fails — reviewed spec
@@ -78,27 +64,19 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 ### Plans
 
 - P1 [TRACK-token-usage.md](notes/TRACK-token-usage.md): Reduce token usage — reviewed
+- P2 [FEAT-cross-lab-review.md](notes/FEAT-cross-lab-review.md): the main agent asks LiteLLM models for a review — spec
 - P2 [FEAT-stale-read-warning.md](notes/FEAT-stale-read-warning.md): stale-read warning on Edit/Write
 - P3 [FEAT-ask-tool.md](notes/FEAT-ask-tool.md): questions to the user as a tool with a panel — draft
 - P3 [FEAT-classifier-any-model.md](notes/FEAT-classifier-any-model.md): a configurable classifier for every model — draft
 - P3 [FEAT-context-usage.md](notes/FEAT-context-usage.md): tell the agent its context usage past a threshold — spec
 - P3 [FEAT-gutter-identity.md](notes/FEAT-gutter-identity.md): gutter identity glyphs — reviewed (open questions)
-- P3 [FEAT-per-agent-file-activity.md](notes/FEAT-per-agent-file-activity.md): one file activity tally per agent — draft
 - P3 [FEAT-permission-always-allow-wording.md](notes/FEAT-permission-always-allow-wording.md): name the file in the "always" options of a file change — spec
 - P3 [FEAT-permission-resolve-known-vars.md](notes/FEAT-permission-resolve-known-vars.md): resolve known-literal vars before the safety check
-- P3 [PERF-append-session-log.md](notes/PERF-append-session-log.md): append finished messages to the session file — reviewed (open questions)
 - P3 [REFACTOR-acp-kind-normalisation.md](notes/REFACTOR-acp-kind-normalisation.md): make lowercase an invariant of a tool-call `kind`
-- P3 [REFACTOR-agent-chunk-filter.md](notes/REFACTOR-agent-chunk-filter.md): `ResponseBoundary:filter_chunk` takes any agent chunk — spec
 - P3 [REFACTOR-agent-config-lookup.md](notes/REFACTOR-agent-config-lookup.md): AgentConfigOptions — one entry lookup, and callbacks given once — spec
 - P3 [REFACTOR-ansi-parse-copies.md](notes/REFACTOR-ansi-parse-copies.md): one extended-colour parse and one text emit in `Ansi` — spec
-- P3 [REFACTOR-chat-replay.md](notes/REFACTOR-chat-replay.md): one replay of the history into the main chat — spec
 - P3 [REFACTOR-fence-parse.md](notes/REFACTOR-fence-parse.md): one fence-line parse in `TextWrap` — spec
-- P3 [REFACTOR-option-selector.md](notes/REFACTOR-option-selector.md): one option selector for modes, models and config options — spec
-- P3 [REFACTOR-preview-message-sections.md](notes/REFACTOR-preview-message-sections.md): one layout for prompt and reply in the session preview — spec
-- P3 [REFACTOR-read-range-on-load.md](notes/REFACTOR-read-range-on-load.md): split old read ranges once, where a session file is read — reviewed spec
-- P3 [REFACTOR-session-list-order.md](notes/REFACTOR-session-list-order.md): one order for session lists — spec
 - P3 [REFACTOR-show-session-opts.md](notes/REFACTOR-show-session-opts.md): one reading of `OpenOpts` in `init.lua` — spec
-- P3 [REFACTOR-slash-command-items.md](notes/REFACTOR-slash-command-items.md): one builder of slash command completion items — spec
 - P3 [REFACTOR-widget-clear-chat.md](notes/REFACTOR-widget-clear-chat.md): the widget clears only the chat buffer — reviewed spec
 - [FEAT-file-activity-reads.md](notes/FEAT-file-activity-reads.md): file activity lists files the agent read — draft
 - [FEAT-record-bare-name.md](notes/FEAT-record-bare-name.md): bare program name in the shell leaves of a decision record — spec
@@ -109,7 +87,6 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 - [AUDIT-edge-cases.md](notes/AUDIT-edge-cases.md): edge-case code (2026-10-26)
 - P2 [AUDIT-hooks-pi.md](notes/AUDIT-hooks-pi.md): what each Claude Code hook becomes under pi — draft
 - P2 [AUDIT-reviewer-models.md](notes/AUDIT-reviewer-models.md): which reviewers to use for a review — draft
-- [IDEA-archive-pre-compaction-sessions.md](notes/IDEA-archive-pre-compaction-sessions.md): archive sessions from before a compaction
 - [IDEA-auto-allow-non-zsh.md](notes/IDEA-auto-allow-non-zsh.md): auto-allow beyond zsh
 - [IDEA-background-processes-window.md](notes/IDEA-background-processes-window.md): background processes window
 - [IDEA-blame.md](notes/IDEA-blame.md): Git blame, but for agents

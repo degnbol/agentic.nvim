@@ -28,13 +28,10 @@ supplies today is therefore absent, or comes from somewhere else (step 9).
 ## Changes
 
 ### Code with no pi user
-7. Remove `AgentClient:plan_file` and its use in `SessionManager` (Plan
-   mode: drop). Each other item waits for its step-9 row: side records
-   (Claude Code hooks), `budget_windows`, `auto_continue_on_usage_limit`
-   and the usage-limit error path with `renew_session` (Plan usage
-   limits). With no row: `session_roots`, `exec_shell` and `name`, which
-   `PiClient` could answer, and `ErrorReport`'s text heuristics, written
-   for claude-agent-acp's error text.
+7. `budget_windows`, `auto_continue_on_usage_limit` and the usage-limit
+   error path wait for the step-9 row Plan usage limits. With no row:
+   `session_roots`, which `PiClient` could answer, and `ErrorReport`'s
+   text heuristics, written for claude-agent-acp's error text.
 
 ### Capabilities that came from Claude Code
 9. Each row gets one choice: a bridge option, a pi package, our own pi

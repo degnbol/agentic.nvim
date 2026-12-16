@@ -69,6 +69,7 @@ The test runs headless, without agentic.nvim plumbing:
 ## Expected outcome
 A measured answer to whether part 6 can send reviews to opencode, and which
 model to use.
+and 3.
 
 ## Non-goals
 - The delegation plumbing (part 6 of `TRACK-token-usage.md`).

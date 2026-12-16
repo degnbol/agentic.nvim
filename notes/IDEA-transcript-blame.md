@@ -10,7 +10,6 @@ Depends:
   `details.patch` (a unified patch) and a `timestamp`. A `write` call has
   `path` and `content`. Claude turns through `pi-claude-bridge` are in
   these files too, as pi runs the tools.
-- Chat sessions: `~/.cache/nvim/agentic/sessions/<cwd>_<hash>/<chat-id>.json`.
 - `REFACTOR-pi-only.md` step 10 (harness and UI).
 
 ## Background

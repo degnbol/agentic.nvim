@@ -17,8 +17,6 @@ an `IDEA-` note in `notes/`.
 - **Strike-through for completed todo items**: opt-out config option.
 - **Read path highlight**: show a Read tool's path as
   `@string.special.path`. Is there a default markdown way to mark a path?
-- **Skill block body**: drop the `Launching skill: <name>` body; the head
-  already names the skill.
 - **No-output execute body**: hide `(Bash completed with no output)`; the
   status footer already says the command completed. If the provider sends
   it, the wording varies, so weigh detection against the gain.
@@ -30,11 +28,6 @@ an `IDEA-` note in `notes/`.
   ranges (session size).
 - **Thought noise**: thought runs already collapse to one dimmed row.
   Dimming "noise" sentences needs a definition of noise first.
-- **opencode placeholders**: hide `pending...` before an edit, and the
-  `bash` an execute block shows while the command streams (does opencode
-  really use zsh?).
-- **opencode `todowrite` call**: suppress it in chat; the todos panel shows
-  the list (claude sends no such call).
 - **Error display**: `error_display = "chat" | "notify" | "both"`, using
   `vim.notify`, `vim.diagnostic` or a float besides the inline
   `AgenticErrorHeading`/`AgenticErrorBody`.
@@ -67,7 +60,7 @@ an `IDEA-` note in `notes/`.
 - **Cross-model / cross-provider resume** on purpose. Auto-switch on resume
   exists only because resume fails otherwise.
 - **Model handover**: after a model switch the new model does not know it
-  happened. Usually unimportant; maybe note it in a comment or the ACP docs.
+  happened. Usually unimportant.
 - Child agents aren't told in their first prompt the ID of the parent agent. They obviously shold be.
 
 ## Permissions

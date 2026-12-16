@@ -14,15 +14,6 @@ A panel for the numbers a user reads during a session:
 
 The info panel keeps the facts and loses the budget and context lines.
 
-Claude's `/usage` command (also over ACP) already shows the limits, this
-session's cost, API and active time, a token breakdown, and what uses the
-limits, on demand. The panel does not repeat these. What it adds is a live
-view and the forecast (`limit in ~`) that `/usage` does not give.
-
-Per-model weekly windows (e.g. `Weekly · Fable`) stay out. Over ACP,
-claude-agent-acp sends them only as `/usage` markdown, and the rate-limit
-event has no named per-model window.
-
 ## Session logging
 Record per-session measurements for analysis across sessions, with no view
 for now:
@@ -30,11 +21,10 @@ for now:
 - Utilization at the start and end of each turn, for the session's share of
   the budget.
 - Permission decisions by decider: auto-approved, rejected, prompted.
-- Per background agent (for example a skeptic): findings sent, and how many
-  the main agent acted on.
+- Per background agent: findings sent, and how many the main agent acted
+  on.
 
 Open points:
-- Where the log lives: the session JSON, or a separate file per session
-  (see `PERF-append-session-log.md`).
+- Where the log lives.
 - How a session's share is measured while other sessions and clients use
   the same budget (see `IDEA-budget-sessions-left.md`).

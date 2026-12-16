@@ -166,6 +166,7 @@ Priority: P1 large measured cost; P2 moderate; P3 small or speculative.
      - Which tasks qualify: read-only research, summaries, mechanical
        edits; nothing permission-sensitive without the normal permission
        flow.
+     `FEAT-cross-lab-review.md` (an MCP tool that returns the report), models from
 
 7. P3 **Deterministic tools.** Plan: (to write)
    Measure the tool-output share of tokens with part 1 first (suspected

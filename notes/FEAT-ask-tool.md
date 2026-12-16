@@ -37,10 +37,6 @@ Alternatives that were rejected:
 - A questions file that the agent edits: the plugin must parse free-form
   text, the agent needs write permission, and a stop hook would have to
   guess what is a question.
-- The same tool over ACP: Claude Code takes a custom tool only through an
-  MCP server (`session/new` `mcpServers`). `REFACTOR-pi-only.md` removes
-  that path, so the work is not done twice. Until that plan lands, ACP
-  chats do not get the tool.
 
 The existing pi ask packages are modal copies of
 `AskUserQuestion`: the turn stops until the user answers in a form. Most
@@ -53,8 +49,7 @@ A sketch. The open questions below decide the details.
 1. `pi/agentic.ts` registers a tool, for example `ask`. It does not block:
    it records the question and returns `Recorded as Q<n>` at once. Actions:
    ask, resolve, list.
-2. The plugin keeps one store of questions per session and saves it with the
-   chat JSON. Each entry has a number, the input, a status, and the chat
+2. The plugin keeps one store of questions per session. Each entry has a number, the input, a status, and the chat
    position of its block.
 3. The chat shows a small block at the place where the agent asked, so the
    question is read in context. The panel lists the open questions. It
@@ -82,7 +77,6 @@ A sketch. The open questions below decide the details.
   or asks for a new wording from the panel or the chat.
 
 ## Non-goals
-- The tool over ACP or MCP.
 - A modal form that stops the turn (`AskUserQuestion` behaviour).
 
 ## Sources of inspiration
@@ -160,11 +154,9 @@ A sketch. The open questions below decide the details.
     next prompt? (Relates to open questions 5 and 6.)
 16. Answered and dismissed questions: do they stay in the store, so that
     `Q<n>` in old prose stays highlighted and `gd` still works?
-17. Background and skeptic sessions: do their questions go to the user's
-    panel?
-18. The reminder for a question in prose fires once per session. After
+17. The reminder for a question in prose fires once per session. After
     compaction the model may have lost it; send it again with change 7?
-19. We can also enforce this better by broading the concept from an `ask` tool, 
+18. We can also enforce this better by broading the concept from an `ask` tool, 
     to a more general "handing back to user" system, which is simply a 
     structured version of the Stop message. So, we completely block a regular stop 
     message (maybe specifically saying to agent your stop message must be "IDLE", 

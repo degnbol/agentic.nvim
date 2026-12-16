@@ -10,8 +10,8 @@ running context. Two views:
 
 Goal: spot when a single `cargo build` blows the budget so the user can
 adjust workflow (output filtering, smaller scope, manual context pruning)
-before hitting auto-compact. Data is in `usage_update` deltas; attribution
-needs to associate the delta with the preceding tool call or message.
+before hitting auto-compact. Attribution needs to associate each usage
+delta with the preceding tool call or message.
 
 Offline measurement over transcripts and output filtering are parts 1 and 7
 of `TRACK-token-usage.md`.

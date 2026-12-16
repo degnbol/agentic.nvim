@@ -2,7 +2,7 @@
 
 Code that exists for a case that is rare, unreachable, or harmless when left alone. For the user's decisions: mark each `keep` / `remove` / `simplify`. Nothing has been changed.
 
-Read-only reviewers produced this from source reading; claims are unverified unless marked. Line numbers are from the working tree on 2026-10-26.
+Read-only reviewers produced this from source reading; claims are unverified unless marked. Line numbers are from the working tree on 2026-10-26. Rows on code removed with the ACP layer are dropped.
 
 Columns:
 - **Kind**: cosmetic, correctness, race, data, safety.
@@ -11,8 +11,6 @@ Columns:
 - **Origin**: `up` = upstream (Carlos Gomes or other contributors); otherwise the fork, mostly agent-written. "spec" = speculative per its comment or commit; "obs" = cites an observed problem.
 
 ## 0. Bugs found on the way (not edge cases)
-
-- 0.7 `claude_utils.lua`: not handled: `Task (… effort)`.
 
 Reports, each getting a plan:
 - 0.2, 0.3 (git fails open; same-second cache) → fixed
@@ -23,7 +21,6 @@ Reports, each getting a plan:
 - 0.16 (errors only in the debug log) → `FIX-silent-errors.md`
 
 Questions for the user:
-- 0.10 `claude_utils.lua:11`: `EnterWorktree` is mapped to a mode switch labelled "Normal", which hides its body. Intended?
 - 0.15 `diff_jump.lua:75-100`: the comment calls the reverse-match path legacy-only, but it is reachable for any edit block whose render found no match, and b2b6c2a "Drop reverse-match fallbacks" removed the same idea elsewhere. Is the comment stale, or should the path go?
 
 ## 1. Session layer
@@ -40,20 +37,16 @@ Questions for the user:
 | 1.8 | `session_resume_builtin.lua:50-52` | `if current_idx then` around a nil-able assignment | cosmetic | dead | none | 3 | 292b0ee |
 | 1.9 | `session_resume_builtin.lua:62-64` | empty early return; loop gives the same | correctness | dead | none | 3 | cf2cf0b |
 | 1.10 | `session_resume_builtin.lua:80`; `session_resume.lua:264, 335` | `or` fallbacks for config with defaults | cosmetic | dead | none | 3 | — |
-| 1.11 | `session_resume.lua:28` | `chat_history ~= nil` | correctness | dead | none | 1 | 463420a |
 | 1.12 | `session_resume.lua:419-422` | empty-query early return | correctness | rare (Lua API only) | "ambiguous prefix" warning | 4 | 6bf816c |
 | 1.13 | SM:3206-3211 | re-check gate before resubmitting a held prompt | cosmetic | reach | second "Message held" line | 5 | 5d55c36 |
 | 1.14 | SM:2017 | `deep_equal` dedupe of deciders | cosmetic | reach | same footer redrawn, no-op save | 1 | 6e03546 |
 | 1.15 | SM:1913-1915 | stdout text only while generating | cosmetic | reach | stray provider output between turns | 3 | abf0f18 |
-| 1.16 | SM:2658, 2660, 2733-2737 | provider-specific display cases in general code (`default`/`build` mode hidden, `" Mode"` strip, `"Default…"` model name) | cosmetic | reach | default mode/`Default (recommended)` shown; also breaks the provider-specific rule | 7 | 48ef318, c6a4ac8, a07b596 |
-| 1.17 | `session_resume.lua:97-104` | "no saved provider" warning | cosmetic | rare (legacy files) | one warning fewer | 8 | 6df25d8 |
 | 1.18 | SM:605-610 | "chat stays modified" warning on `:w` mid-turn | cosmetic | reach | `:wqa` stops silently | 6 | c61b19f |
 | 1.19 | `session_resume_builtin.lua:93-111` | quickfix picker cosmetics (current-line highlight, plurals) | cosmetic | reach | "1 sessions", wrong highlight | 8 | 5edcf28, cf2cf0b |
 | 1.20 | `session_recovery.lua:58-68` | usage lines in the unexpected-stopReason error | cosmetic | reach | no token counts in that error | 11 | 67efbfe |
 | 1.21 | `session_resume.lua:245-258` | thought truncation in picker preview | cosmetic | reach | longer previews | 12 | 8964594 |
 | 1.22 | `session_recovery.lua:533-536` | `if not timer` after `new_timer()` | correctness | ? (allocation failure) | none in practice | 4 | 40f682b spec |
 | 1.23 | SM:2641-2643, 2705-2707 | budget 5% noise floor and mark logic | cosmetic | reach | false warning glyph early in a window | 4 | 0ba65c2 |
-| 1.24 | SM:3333-3353 | `_warn_unadvertised_command` (opencode drops unknown commands; the rationale sits in general code) | cosmetic | reach | silent drop on opencode | 21 | 944b6d6 obs |
 | 1.25 | SM:1533-1553, 3641 | `_refresh` manual unwedge + `math.max(0, …)` floor | race | reach (keypress) | no manual unwedge | 20 | e8da343, 19fa6d6 |
 | 1.26 | SM:2276-2295 | pcall around permission notify/hook | safety | ? | lockup could return if it throws | 12 | 03c775d obs |
 | 1.27 | SM:2756-2801 | `announce_model_loaded` dedupe on `_announced_model_id` (removed) | cosmetic | reach | duplicate model line | ~10 | a4c8974 |
@@ -70,8 +63,8 @@ Questions for the user:
 | 2.6 | TCR:1771-1773, 1829, 1726-1728, 1747-1750 | diff-highlight early return and bounds checks | correctness | dead | none | 8 | — |
 | 2.7 | `folds.lua:55-64, 118` | parser/query/levels fallbacks | correctness | dead | none | 7 | 312ac31 |
 | 2.8 | `chat_buffer.lua:175-177` | markdown parser fallback | correctness | dead | none | 2 | — |
-| 2.9 | TCR:1977; MW:2995, 40; `status_indicator.lua:285` | silent `pcall`s on valid buffers | correctness | dead | none | 10 | — |
-| 2.10 | `status_indicator.lua:317`; TCR:1683 | `math.max(0, …)`, `nvim_get_hl() or {}` | correctness | dead | none | 2 | — |
+| 2.9 | TCR:1977; MW:2995, 40 | silent `pcall`s on valid buffers | correctness | dead | none | 10 | — |
+| 2.10 | TCR:1683 | `math.max(0, …)`, `nvim_get_hl() or {}` | correctness | dead | none | 2 | — |
 | 2.11 | MW:1122-1260, 2900-2906, 1315-1320 | hook records anchored under their tool call | cosmetic | reach | hook output at buffer end | ~130 | 58bc192 obs |
 | 2.12 | MW:1661-1734, 1789-1795, 1510-1528, 1640 | drop the prose paragraph that repeats the error | cosmetic | reach | error sentence shown twice | ~80 | a8469ab obs |
 | 2.13 | MW:157-160, 1851-1882, 1904-1907, 1915 | error-rail joining for follow-up action lines | cosmetic | reach | action line outside the rail | ~45 | a8469ab |
@@ -89,44 +82,13 @@ Questions for the user:
 
 MW = `ui/message_writer.lua`, TCR = `ui/tool_call_renderer.lua`.
 
-## 3. ACP layer
-
-| # | Where | What | Kind | Reach | Harm | LOC | Origin |
-|---|---|---|---|---|---|---|---|
-| 3.1 | `acp_client.lua:862-973, 581-584` | `fs/read_text_file` / `fs/write_text_file` handlers; capability advertised false | data | dead | none | ~116 | 97d28bc spec |
-| 3.2 | `acp_client.lua:439-451, 484-487, 501-504, 513-516, 1036, 1042` | `transport == nil` guards | correctness | dead | none | ~30 | 40f682b spec |
-| 3.3 | `claude_agent_acp_adapter.lua:412-425` | old SubAgent format branch | cosmetic | dead | none | 14 | b140d1b up |
-| 3.4 | `claude_utils.lua:53, 154-158`; adapter:342-344 | SlashCommand tool kind (tool no longer exists) | cosmetic | dead | none | ~8 | a809b95 |
-| 3.5 | `acp_transport.lua:26-33` | stderr ignore patterns that no longer occur | cosmetic | dead | none | 5 | up |
-| 3.6 | `acp_client.lua:141, 343-348` | unused `reconnect_count` callbacks | correctness | dead | none | 7 | up |
-| 3.7 | `acp_client.lua:1210-1218` | `if not result` in `create_session` | correctness | dead | none | 9 | up |
-| 3.8 | `acp_client.lua:1048-1054` | `_connect` error return (discarded by callers) | correctness | dead | none | 7 | up |
-| 3.9 | adapter:429 | `__ensure_command_string` for claude | data | dead (claude) | none | 1 | 394db53 |
-| 3.10 | `acp_client.lua:980-981`; `acp_payloads.lua:27-28`; `agent_instance.lua:219-220, 283` | dead lines after `error`, impossible types | correctness | dead | none | 5 | up |
-| 3.11 | adapter:388-400 | parse Read range from title; `rawInput.limit` is already there | cosmetic | reach | none if replaced | 13 | 03cecb6 |
-| 3.12 | `acp_client.lua:385-387`; `agent_config_options.lua:219, 320`; `agent_instance.lua:210` | redundant empty/nil checks | correctness | dead | none | 8 | mixed |
-| 3.13 | `agent_config_options.lua:320-366, 85, 106-108, 127-129` | deferred model selector before the agent is ready | cosmetic | reach (startup) | press the key again | ~30 | 6f30033 |
-| 3.14 | `acp_transport.lua:207-209, 238-240`; `acp_client.lua:298-309, 337-342`; SM:1912-1918 | non-JSON stdout/stderr written into the chat | cosmetic | reach (stderr) | stderr noise no longer in the chat | ~25 | abf0f18 |
-| 3.15 | `acp_transport.lua:158-169`; `acp_client.lua:332-336` | auto-reconnect loop (off unless `reconnect = true`, not in defaults) | race | rare | none by default | ~15 | up |
-| 3.16 | `acp_client.lua:643-655` | unknown-kind WARN linking the upstream tracker | cosmetic | ? (opencode casing) | lose a diagnostic | 12 | up |
-| 3.17 | `acp_client.lua:530-542` | skip chunk logging in the debug file | cosmetic | reach | larger debug log | 13 | up |
-| 3.18 | `claude_utils.lua:347-368` | placeholder-title suppression (drifted, see 0.7) | cosmetic | reach | placeholder text for a frame | 22 | 4843aa0 obs |
-| 3.19 | `claude_utils.lua:334-339` | rewrite `grep …` title to `rg …` (prefix only) | cosmetic | reach | title says grep | 6 | a165e21 |
-| 3.20 | adapter:176-180 | description from the body echo (see 0.8) | cosmetic | reach | lost description | 4 | 02326e5 |
-| 3.21 | adapter:349; `acp_client.lua:684-686`; adapter:406-411 | sentinel strings, empty-description guard | cosmetic | reach (streaming) | blank/`": "` for a frame | 7 | mixed |
-| 3.22 | `agent_modes.lua:74-78` | ignore `current_mode_update` without legacy modes | cosmetic | reach | spurious WARN | 5 | up |
-| 3.23 | `agent_config_options.lua:158-161` | skip `set_model` when already current | cosmetic | reach | one redundant request | 4 | 6df25d8 |
-| 3.24 | adapter:514, 519; `claude_utils.lua:385`; adapter:69; `acp_client.lua:611-619`; `acp_transport.lua:69-72` | checks on fields the bridge or schema always sends | data | dead | none | ~20 | mixed |
-
 ## 4. UI widgets and utils
 
 | # | Where | What | Kind | Reach | Harm | LOC | Origin |
 |---|---|---|---|---|---|---|---|
-| 4.1 | `file_system.lua:161-196` | reload an open buffer of the session JSON after save | data | rare | stale buffer until `:checktime` | 36 | 0d456d0 (broader than its bug) |
 | 4.2 | `tool_call_diff.lua:161-163` | single-line fast path | cosmetic | dead (same result) | none | 4 | up |
 | 4.3 | `code_selection.lua:141-147` | empty-render branch | cosmetic | dead (same result) | none | 7 | up |
 | 4.4 | `chat_widget.lua:651-653, 783-785, 615-617, 768-770` | visual-mode and negative-mark checks | correctness | dead | none | 12 | 34f4173 spec |
-| 4.5 | `chat_history.lua:435-439, 457-461` | missing session folder branch | cosmetic | dead (same result) | none | 10 | up |
 | 4.6 | `file_activity.lua:206, 434, 452-453` | fallbacks for an enum `op` | data | rare (hand-edited file) | — | 4 | 64cbb2e spec |
 | 4.7 | `diagnostics_list.lua:147-148, 164-166` | severity/message fallbacks | correctness | dead | none | 5 | up |
 | 4.8 | `file_list.lua:96,121`; `diagnostics_list.lua:193, 220-223` | content checks repeating bounds checks | correctness | dead | none | 6 | up |
@@ -144,9 +106,9 @@ MW = `ui/message_writer.lua`, TCR = `ui/tool_call_renderer.lua`.
 | 4.21 | `file_activity.lua:29, 440-444`; `diagnostics_list.lua:150-154` | placeholder and `[unnamed:N]` labels | cosmetic | reach | — | 10 | mixed |
 | 4.22 | `theme.lua:56-77` | glyph colour fallbacks | cosmetic | reach | — | 12 | 77f0b6a, 6d8a30d |
 | 4.23 | `theme.lua:79-114` | highlight ownership record | cosmetic | reach | groups freeze after a colorscheme change | ~12 | f95944b obs |
-| 4.24 | `chat_widget.lua:1527-1529`; `file_activity.lua:255-257`; `code_selection.lua:103`; `diff_jump.lua:124-126`; `file_activity.lua:485-487`; `widget_layout.lua:168`; `subagent_transcript.lua:38-40` | small skips and one-off choices | cosmetic | reach | — | ~15 | mixed |
+| 4.24 | `chat_widget.lua:1527-1529`; `file_activity.lua:255-257`; `code_selection.lua:103`; `diff_jump.lua:124-126`; `file_activity.lua:485-487`; `widget_layout.lua:168` | small skips and one-off choices | cosmetic | reach | — | ~15 | mixed |
 | 4.25 | `lsp_server.lua:88, 239, 221, 118-131` | completion tunables (min lengths, dot-files last, excludes) | cosmetic | reach | — | 15 | mixed |
-| 4.27 | `subagent_transcript.lua:60-65`; `chat_widget.lua:1046-1053, 1260-1262` | stray-buffer deletion, reattach after `:e!`, leave visual mode | correctness | reach | — | 15 | mixed |
+| 4.27 | `chat_widget.lua:1046-1053, 1260-1262` | reattach after `:e!`, leave visual mode | correctness | reach | — | 15 | mixed |
 | 4.28 | `chat_widget.lua:1377, 1442-1445`; `floating_message.lua:28` | silent `pcall(vim.treesitter.start)` | correctness | rare | — | 6 | mixed |
 
 ## 5. Permission prompt and `git_files.lua`

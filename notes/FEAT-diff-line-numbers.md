@@ -2,6 +2,7 @@
 Priority: P3
 
 ## Problem
+- `lua/agentic/session_manager.lua` — `file_activity:record` reads `hunk_ranges`
 
 When the Edit tool moves a line within a file (or makes a small change in
 a long file), the rendered diff in the chat panel gives no positional
@@ -11,7 +12,9 @@ unhelpful: identical content on both sides, no line numbers, no way to
 distinguish "moved from where to where".
 
 ## Constraints
+`hunk_ranges` (post-edit ranges, which nothing fills), `cached_diff_blocks` (run time only) and
 
+The pi client builds the old/new pair from the file text, so it knows where the pair starts in the pre-edit file. It puts
 - **No line numbers in the ACP Edit payload.** The Edit tool input is
   string-based: `{ file_path, old_string, new_string, replace_all? }`.
 - **`structuredPatch` is not forwarded.** The SDK's `FileEditOutput`
@@ -31,6 +34,7 @@ distinguish "moved from where to where".
 in `PermissionManager._pending_edits`. On the matching `tool_call_update`
 with `status: "completed"`, `finalize_edit_range` promotes it to
 `_edit_records` with `end_line = start_line + #diff.new - 1`.
+5. `session_manager.lua`: the `file_activity:record` call derives post-edit ranges from
 
 Built for the `/trust` scope safety check, but the captured `start_line`
 is exactly what a diff renderer would want.

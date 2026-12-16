@@ -7,10 +7,6 @@ Priority: P3
 - `lua/agentic/acp/agent_models.lua` — legacy `AgentModels:show_model_selector`
 - `lua/agentic/utils/model_order.lua` (new), `lua/agentic/utils/model_order.test.lua` (new)
 - `lua/agentic/agent_config_options.test.lua`, `lua/agentic/acp/agent_models.test.lua`
-- `notes/REFACTOR-option-selector.md` — moves the `vim.ui.select` call of
-  `_show_selector` and `AgentModels:show_model_selector` into
-  `OptionSelector.show`; the ordered list becomes its `items`. Either plan
-  can land first; the second rebases.
 - `.claude/rules/tests.md`, skills: `lua-class`
 - Provider source (read-only): claude-agent-acp `dist/session-model.js`
   (`buildModelConfigOption` keeps the SDK's order; duplicate display names

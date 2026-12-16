@@ -15,9 +15,6 @@ Status: draft
 - `.claude/rules/session-isolation.md`
 - Tests: `utils/git_files.test.lua`, `ui/file_activity.test.lua`,
   `session_manager.test.lua`
-- Related: `notes/BUG-project-root-from-process-cwd.md`
-- After `notes/FEAT-per-agent-file-activity.md`: inferred ops are recorded
-  through `_activity_for`, into the calling agent's tally.
 
 ## Background
 The panel lists the files a shell command names in a redirect or an `rm`
@@ -35,14 +32,6 @@ disk: whether the file exists at the end, whether it existed at the start
 time. ctime, not mtime: `mv`, `cp -p`, `tar x` and `touch -d` keep or set
 an old mtime, but nothing sets ctime back, and staging does not change a
 work-tree file's ctime.
-
-When the call starts is not reported: claude-agent-acp sends the initial
-`tool_call` as `pending` and sends `in_progress` only with a progress beat of
-a long-running call (`tool-calls/renderer.js` `progress`). The first
-notification of the call is the earliest known time; it is sent when the
-tool input starts to stream (`renderer.js` `toolCall`), before the
-permission prompt, so a save by the user while the prompt waits is
-attributed to the call.
 
 `git status` takes `index.lock` to refresh the index when it can. A snapshot
 that runs while the agent's `git add` or `git commit` runs can make that
@@ -144,8 +133,7 @@ the command string only).
   repository.
 - Attribution inside the call window: any write during it, by another
   Execute call, an Edit, a subagent or the user, is recorded for the call.
-- Writes after the call ends: a `run_in_background` command, or a process
-  the command left running.
+- Writes after the call ends, by a process the command left running.
 - An interrupted command's partial writes (it ends with a rejection line).
 - A command that ends before its first snapshot returns records nothing.
 

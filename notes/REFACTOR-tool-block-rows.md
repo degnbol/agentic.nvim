@@ -19,10 +19,7 @@ Depends: REFACTOR-prose-run-rows.md
   range has collapsed", `describe("a diff rejected while pending")`, "closes
   the diff and shows the reason when the edit fails", "re-lays out with the
   diff closed and a reason section"); `diff_jump.test.lua`
-  (`describe("find_block_at_row")`); `session_manager.test.lua`
-  (`chat_reads_stopped` uses `_block_rows`' second return);
-  `tests/integration/test_subagent_keys.lua` (calls `writer:_block_rows`
-  for the start row)
+  (`describe("find_block_at_row")`)
 - `.claude/skills/rendering/SKILL.md` § Update-path invariants
 - Skills: `rendering`, `provider-system` (diffs immutable after first render)
 
@@ -93,8 +90,6 @@ on the block.
      equal and paint never runs.
    - The `vim.tbl_deep_extend` merge in `update_tool_call_block` keeps the
      field, because no update carries it.
-   - It is not in `ChatHistory`'s `TOOL_CALL_FIELDS`: a replay lays the block
-     out again.
 6. `update_tool_call_block`: remove `already_has_diff`. `set_output_tail`:
    call without the second argument.
 7. `nonfinal_tool_call_ids` docstring: "drops a tracker outright when its
@@ -125,10 +120,6 @@ Write first:
   - An update that brings the first diff lays the block out again.
   - A first diff whose hunks do not match, with unchanged rows, then a
     `completed` update with a changed diff: only the footer is refreshed.
-Update:
-- `session_manager.test.lua` `chat_reads_stopped`:
-  `local _, footer_row = Renderer.block_rows(bufnr, writer.tool_call_blocks["tc-bg"].extmark_id)`.
-- `tests/integration/test_subagent_keys.lua`: `writer:tool_call_row("t9")`.
 Existing tests that must pass: `diff_jump.test.lua` `find_block_at_row` and
 the message_writer diff tests listed above.
 
@@ -141,8 +132,7 @@ the message_writer diff tests listed above.
   shown. Before, a lost mark kept a dead tracker, and a collapsed one was
   logged only to the debug file.
 - After a drop, later updates for that id warn "Tool call update for unknown
-  block". `_apply_side_tool_call` holds side fields until the turn ends.
-  `PermissionManager` loses the `tracker.argument` fallback. This is what
+  block". `PermissionManager` loses the `tracker.argument` fallback. This is what
   happens after a collapse today.
 - Diff freezing works as before, from one field.
 

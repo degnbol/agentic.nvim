@@ -9,19 +9,12 @@ Status: draft
 - `doc/agentic.txt` § `agentic-file-activity`
 - Tests: `ui/file_activity.test.lua`, `session_manager.test.lua`
 - Skills: `provider-system` (read completed calls from the tracker)
-- After `notes/FEAT-per-agent-file-activity.md`: a subagent's reads land
-  in its own tally.
 
 ## Background
 The panel has a `read` op class with a rank, a `·` marker and a highlight,
 and `count` and `reconcile` already skip reads. Nothing records one:
 `_record_file_op` returns for every kind outside `FILE_MUTATING_KINDS`.
 
-For a read, `argument` holds the path only on some adapters: claude
-(`rawInput.file_path`), codex (`locations[1].path`, `""` without one),
-auggie (`rawInput.file_path`, else the title) and opencode
-(`rawInput.filePath` on an `in_progress` update, `"pending..."` before it).
-Gemini, mistral and cursor leave the provider's `title` there.
 `CanonicalToolCall.split_read_range` moves a
 trailing `(N - M)` off every read argument into `read_range`.
 
@@ -41,8 +34,7 @@ the path's ops. With reads in the log that is wrong:
 - `_record_file_op`: a `completed` call whose normalised kind is `read`
   records `op = "read"`, no `ranges`, when
   `FileSystem.is_file(FileSystem.canonical_path(tracker.argument))`: a
-  completed read means the file existed, so a title or `"pending..."` in
-  `argument` is skipped. Map kind to op class in one place (`read` → `read`,
+  completed read means the file existed. Map kind to op class in one place (`read` → `read`,
   `delete` → `delete`, the rest through `file_created`/diff) instead of a
   second early return. `read` stays out of `FILE_MUTATING_KINDS` (it gates
   `checktime`). Update the docstring.
@@ -89,9 +81,6 @@ the path's ops. With reads in the log that is wrong:
   opens a read row at line 1.
 - Search results (`kind == "search"`): the argument is a pattern, and the
   matched files exist only in provider-formatted output.
-- Reads on gemini, mistral and cursor: their adapters leave the title in a
-  read's `argument`, so the `is_file` check skips them. Setting it from
-  `locations[1].path`, as gemini does for edits, is an adapter fix.
 - Reconciling read rows: a file read and later deleted keeps its `·` row.
 
 - A setting to hide reads.
