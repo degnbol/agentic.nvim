@@ -194,13 +194,16 @@ describe("ledger", () => {
     assert.equal(await s.sole(root, "a.txt"), false);
   });
 
-  test("HEAD moved since the last call: no sole writer", async () => {
-    const root = repo({ "a.txt": "1\n", "o.txt": "o\n" });
+  test("HEAD moved since the last call: still the sole writer unless the move changed the file", async () => {
+    const root = repo({ "a.txt": "1\n2\n", "o.txt": "o\n" });
     const s = session(root);
     await s.edit("a.txt", "1", "one");
-    assert.equal(await s.sole(root, "a.txt"), true);
     writeFileSync(join(root, "o.txt"), "O\n");
     git(root, "commit", "-qm", "other", "o.txt");
+    assert.equal(await s.sole(root, "a.txt"), true);
+    writeFileSync(join(root, "a.txt"), "1\nF\n");
+    git(root, "commit", "-qam", "foreign");
+    writeFileSync(join(root, "a.txt"), "one\nF\n");
     assert.equal(await s.sole(root, "a.txt"), false);
   });
 

@@ -417,6 +417,17 @@ describe("commit", () => {
     assert.equal(show(root, "HEAD:b.txt"), "one\n2");
   });
 
+  test("a file that only the session changed commits whole also after a commit of another file", async () => {
+    const root = repo({ "a.txt": "a\n", "b.txt": "1\n2\n3\n" });
+    const s = session(root);
+    await s.edit("a.txt", "a", "A");
+    await s.write("b.txt", "1\n");
+    await s.commit({ message: "A", only: ["a.txt"] });
+    const text = await s.commit({ message: "B" });
+    assert.doesNotMatch(text, /Differ|Left out/);
+    assert.equal(show(root, "HEAD:b.txt"), "1");
+  });
+
   test("an edit in the batch of the commit, before it, is in the commit", async () => {
     const root = repo({ "a.txt": "a\n" });
     const s = session(root);

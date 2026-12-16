@@ -224,12 +224,12 @@ export async function ownedLines(records: readonly FileRecord[], root: string, p
 
 /**
  * Returns whether only the calls of `ledgers` changed a file since HEAD.
- * Reads the calls of the file in `records` since their chain last joined
- * HEAD. Each edit must start from the text that the call before it left,
- * and the file must now hold the text that the last call left, except where
- * calls of the other ledgers account for the difference. A write can start
- * from any text. False when the chain of `records` has not joined the
- * current HEAD.
+ * Reads the calls of the file in `records` since their chain last joined a
+ * HEAD, which need not be the current one. The first edit must start from
+ * the current HEAD's text, each later edit from the text that the call
+ * before it left, and the file must now hold the text that the last call
+ * left, except where calls of the other ledgers account for the difference.
+ * A write can start from any text.
  *
  * @param records The file records of the session whose chain is read.
  * @param ledgers The file records of each session whose calls count, which
@@ -248,7 +248,6 @@ export async function soleWriter(records: readonly FileRecord[], ledgers: readon
   if (last === undefined) return false;
   const head = await gitTry(root, ["rev-parse", "-q", "--verify", "HEAD^{commit}"]);
   const [link] = await chainLinks(root, last);
-  if (link.head !== head) return false;
   const rel = relative(root, path);
   const inLink = new Set(link.commits);
   const calls = mine.filter((r) => r.commit !== undefined && inLink.has(r.commit));
