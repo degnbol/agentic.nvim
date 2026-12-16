@@ -41,8 +41,9 @@
 //       Prompts: <user messages>
 //       Tool calls: <tool calls>
 //     then the markdown sections, in this order, each absent when empty:
-//       ## Plans edited    `- <plan id>`: plan_edit calls, and edit and write
-//                          calls of files in a `.agents/plans/` directory
+//       ## Plans edited    `- <plan id>`: the plans of plan_edit ops, and
+//                          edit and write calls of files in a
+//                          `.agents/plans/` directory
 //       ## Files edited    `- <path>`, relative to the session cwd when under
 //                          it: the other edit and write calls
 //       ## First prompt    the text of the first user message, a skill
@@ -269,7 +270,8 @@ function summary(branch: SessionEntry[], model: { provider: string; modelId: str
   const files = new Set<string>();
   for (const [id, { name, args }] of calls) {
     if (failed.has(id)) continue;
-    if (name === "plan_edit" && typeof args.id === "string") plans.add(args.id);
+    // A call saved before plan_edit took `ops` has one op's fields at the top.
+    if (name === "plan_edit") for (const op of Array.isArray(args.ops) ? args.ops : [args]) if (typeof op?.id === "string") plans.add(op.id);
     if (!EDIT_TOOLS.has(name) || typeof args.path !== "string") continue;
     if (args.path.includes(PLAN_DIR)) plans.add(basename(args.path, ".yaml"));
     else {

@@ -2049,7 +2049,7 @@ var require_YAMLMap = __commonJS({
       static from(schema, obj, ctx) {
         const { keepUndefined, replacer } = ctx;
         const map = new this(schema);
-        const add2 = (key, value2) => {
+        const add = (key, value2) => {
           if (typeof replacer === "function")
             value2 = replacer.call(obj, key, value2);
           else if (Array.isArray(replacer) && !replacer.includes(key))
@@ -2059,10 +2059,10 @@ var require_YAMLMap = __commonJS({
         };
         if (obj instanceof Map) {
           for (const [key, value2] of obj)
-            add2(key, value2);
+            add(key, value2);
         } else if (obj && typeof obj === "object") {
           for (const key of Object.keys(obj))
-            add2(key, obj[key]);
+            add(key, obj[key]);
         }
         if (typeof schema.sortMapEntries === "function") {
           map.items.sort(schema.sortMapEntries);
@@ -3027,18 +3027,18 @@ var require_set = __commonJS({
       }
       static from(schema, iterable, ctx) {
         const { replacer } = ctx;
-        const set3 = new this(schema);
+        const set2 = new this(schema);
         if (iterable && Symbol.iterator in Object(iterable))
           for (let value2 of iterable) {
             if (typeof replacer === "function")
               value2 = replacer.call(iterable, value2, value2);
-            set3.items.push(Pair.createPair(value2, null, ctx));
+            set2.items.push(Pair.createPair(value2, null, ctx));
           }
-        return set3;
+        return set2;
       }
     };
     YAMLSet.tag = "tag:yaml.org,2002:set";
-    var set2 = {
+    var set = {
       collection: "map",
       identify: (value2) => value2 instanceof Set,
       nodeClass: YAMLSet,
@@ -3057,7 +3057,7 @@ var require_set = __commonJS({
       }
     };
     exports.YAMLSet = YAMLSet;
-    exports.set = set2;
+    exports.set = set;
   }
 });
 
@@ -3164,7 +3164,7 @@ var require_schema3 = __commonJS({
     var merge2 = require_merge();
     var omap = require_omap();
     var pairs = require_pairs();
-    var set2 = require_set();
+    var set = require_set();
     var timestamp = require_timestamp();
     var schema = [
       map.map,
@@ -3184,7 +3184,7 @@ var require_schema3 = __commonJS({
       merge2.merge,
       omap.omap,
       pairs.pairs,
-      set2.set,
+      set.set,
       timestamp.intTime,
       timestamp.floatTime,
       timestamp.timestamp
@@ -3211,7 +3211,7 @@ var require_tags = __commonJS({
     var omap = require_omap();
     var pairs = require_pairs();
     var schema$2 = require_schema3();
-    var set2 = require_set();
+    var set = require_set();
     var timestamp = require_timestamp();
     var schemas = /* @__PURE__ */ new Map([
       ["core", schema.schema],
@@ -3237,7 +3237,7 @@ var require_tags = __commonJS({
       omap: omap.omap,
       pairs: pairs.pairs,
       seq: seq.seq,
-      set: set2.set,
+      set: set.set,
       timestamp: timestamp.timestamp
     };
     var coreKnownTags = {
@@ -3245,7 +3245,7 @@ var require_tags = __commonJS({
       "tag:yaml.org,2002:merge": merge2.merge,
       "tag:yaml.org,2002:omap": omap.omap,
       "tag:yaml.org,2002:pairs": pairs.pairs,
-      "tag:yaml.org,2002:set": set2.set,
+      "tag:yaml.org,2002:set": set.set,
       "tag:yaml.org,2002:timestamp": timestamp.timestamp
     };
     function getTags(customTags, schemaName, addMergeTag) {
@@ -3414,7 +3414,7 @@ var require_Document = __commonJS({
     var applyReviver = require_applyReviver();
     var createNode = require_createNode();
     var directives = require_directives();
-    var Document2 = class _Document {
+    var Document3 = class _Document {
       constructor(value2, replacer, options) {
         this.commentBefore = null;
         this.comment = null;
@@ -3704,7 +3704,7 @@ var require_Document = __commonJS({
         return true;
       throw new Error("Expected a YAML collection as document contents");
     }
-    exports.Document = Document2;
+    exports.Document = Document3;
   }
 });
 
@@ -5069,13 +5069,13 @@ var require_compose_node = __commonJS({
 var require_compose_doc = __commonJS({
   "../pi/node_modules/yaml/dist/compose/compose-doc.js"(exports) {
     "use strict";
-    var Document2 = require_Document();
+    var Document3 = require_Document();
     var composeNode = require_compose_node();
     var resolveEnd = require_resolve_end();
     var resolveProps = require_resolve_props();
     function composeDoc(options, directives, { offset, start: start2, value: value2, end }, onError) {
       const opts = Object.assign({ _directives: directives }, options);
-      const doc = new Document2.Document(void 0, opts);
+      const doc = new Document3.Document(void 0, opts);
       const ctx = {
         atKey: false,
         atRoot: true,
@@ -5114,7 +5114,7 @@ var require_composer = __commonJS({
     "use strict";
     var node_process = __require("process");
     var directives = require_directives();
-    var Document2 = require_Document();
+    var Document3 = require_Document();
     var errors = require_errors();
     var identity = require_identity();
     var composeDoc = require_compose_doc();
@@ -5303,7 +5303,7 @@ ${end.comment}` : end.comment;
           this.doc = null;
         } else if (forceDoc) {
           const opts = Object.assign({ _directives: this.directives }, this.options);
-          const doc = new Document2.Document(void 0, opts);
+          const doc = new Document3.Document(void 0, opts);
           if (this.atDirectives)
             this.onError(endOffset, "MISSING_CHAR", "Missing directives-end indicator line");
           doc.range = [0, endOffset, endOffset];
@@ -7225,7 +7225,7 @@ var require_public_api = __commonJS({
   "../pi/node_modules/yaml/dist/public-api.js"(exports) {
     "use strict";
     var composer = require_composer();
-    var Document2 = require_Document();
+    var Document3 = require_Document();
     var errors = require_errors();
     var log = require_log();
     var identity = require_identity();
@@ -7308,7 +7308,7 @@ var require_public_api = __commonJS({
       }
       if (identity.isDocument(value2) && !_replacer)
         return value2.toString(options);
-      return new Document2.Document(value2, _replacer, options).toString(options);
+      return new Document3.Document(value2, _replacer, options).toString(options);
     }
     exports.parse = parse4;
     exports.parseAllDocuments = parseAllDocuments;
@@ -7322,7 +7322,7 @@ var require_dist = __commonJS({
   "../pi/node_modules/yaml/dist/index.js"(exports) {
     "use strict";
     var composer = require_composer();
-    var Document2 = require_Document();
+    var Document3 = require_Document();
     var Schema = require_Schema();
     var errors = require_errors();
     var Alias = require_Alias();
@@ -7338,7 +7338,7 @@ var require_dist = __commonJS({
     var publicApi = require_public_api();
     var visit = require_visit();
     exports.Composer = composer.Composer;
-    exports.Document = Document2.Document;
+    exports.Document = Document3.Document;
     exports.Schema = Schema.Schema;
     exports.YAMLError = errors.YAMLError;
     exports.YAMLParseError = errors.YAMLParseError;
@@ -8549,14 +8549,14 @@ var require_signal_exit = __commonJS({
         if (opts && opts.alwaysLast) {
           ev = "afterexit";
         }
-        var remove2 = function() {
+        var remove = function() {
           emitter.removeListener(ev, cb);
           if (emitter.listeners("exit").length === 0 && emitter.listeners("afterexit").length === 0) {
             unload();
           }
         };
         emitter.on(ev, cb);
-        return remove2;
+        return remove;
       };
       unload = function unload2() {
         if (!loaded2 || !processOk(global.process)) {
@@ -15528,19 +15528,19 @@ function IsValid5(schema) {
 function CheckUniqueItems(_stack, _context, schema, value2) {
   if (!IsValid5(schema))
     return true;
-  const set2 = new Set(value2.map(hash_exports.Hash)).size;
+  const set = new Set(value2.map(hash_exports.Hash)).size;
   const isLength = value2.length;
-  return guard_exports.IsEqual(set2, isLength);
+  return guard_exports.IsEqual(set, isLength);
 }
 function ErrorUniqueItems(_stack, context, schemaPath, instancePath, schema, value2) {
   if (!IsValid5(schema))
     return true;
-  const set2 = /* @__PURE__ */ new Set();
+  const set = /* @__PURE__ */ new Set();
   const duplicateItems = value2.reduce((result, value3, index2) => {
     const hash = hash_exports.Hash(value3);
-    if (set2.has(hash))
+    if (set.has(hash))
       return [...result, index2];
-    set2.add(hash);
+    set.add(hash);
     return result;
   }, []);
   const isUniqueItems = guard_exports.IsEqual(duplicateItems.length, 0);
@@ -20332,7 +20332,7 @@ function decodeNamedCharacterReference(value2) {
 }
 
 // ../pi/node_modules/micromark-util-chunked/index.js
-function splice(list3, start2, remove2, items) {
+function splice(list3, start2, remove, items) {
   const end = list3.length;
   let chunkStart = 0;
   let parameters;
@@ -20341,13 +20341,13 @@ function splice(list3, start2, remove2, items) {
   } else {
     start2 = start2 > end ? end : start2;
   }
-  remove2 = remove2 > 0 ? remove2 : 0;
+  remove = remove > 0 ? remove : 0;
   if (items.length < 1e4) {
     parameters = Array.from(items);
-    parameters.unshift(start2, remove2);
+    parameters.unshift(start2, remove);
     list3.splice(...parameters);
   } else {
-    if (remove2) list3.splice(start2, remove2);
+    if (remove) list3.splice(start2, remove);
     while (chunkStart < items.length) {
       parameters = items.slice(chunkStart, chunkStart + 1e4);
       parameters.unshift(start2, 0);
@@ -20579,8 +20579,8 @@ var EditMap = class {
    * @returns {undefined}
    *   Nothing.
    */
-  add(index2, remove2, add2) {
-    addImplementation(this, index2, remove2, add2, false);
+  add(index2, remove, add) {
+    addImplementation(this, index2, remove, add, false);
   }
   /**
    * Create an edit: but insert `add` before existing additions, instead of
@@ -20595,8 +20595,8 @@ var EditMap = class {
    * @returns {undefined}
    *   Nothing.
    */
-  addBefore(index2, remove2, add2) {
-    addImplementation(this, index2, remove2, add2, true);
+  addBefore(index2, remove, add) {
+    addImplementation(this, index2, remove, add, true);
   }
   /**
    * Done, change the events.
@@ -20633,22 +20633,22 @@ var EditMap = class {
     this.index.clear();
   }
 };
-function addImplementation(editMap, at, remove2, add2, before) {
-  if (remove2 === 0 && add2.length === 0) {
+function addImplementation(editMap, at, remove, add, before) {
+  if (remove === 0 && add.length === 0) {
     return;
   }
   const existing = editMap.index.get(at);
   if (existing) {
-    existing[1] += remove2;
+    existing[1] += remove;
     if (before) {
-      add2.push(...existing[2]);
-      existing[2] = add2;
+      add.push(...existing[2]);
+      existing[2] = add;
     } else {
-      existing[2].push(...add2);
+      existing[2].push(...add);
     }
     return;
   }
-  const change = [at, remove2, add2];
+  const change = [at, remove, add];
   editMap.map.push(change);
   editMap.index.set(at, change);
 }
@@ -24054,7 +24054,7 @@ function createTokenizer(parser, initialize, from) {
     previous: null,
     sliceSerialize,
     sliceStream,
-    write: write2
+    write
   };
   let state = initialize.tokenize.call(context, effects2);
   let expectedCode;
@@ -24062,7 +24062,7 @@ function createTokenizer(parser, initialize, from) {
     resolveAllConstructs.push(initialize);
   }
   return context;
-  function write2(slice) {
+  function write(slice) {
     chunks = push(chunks, slice);
     main();
     if (chunks[chunks.length - 1] !== null) {
@@ -24355,16 +24355,16 @@ function parse2(options) {
   );
   const parser = {
     constructs: constructs2,
-    content: create3(content),
+    content: create2(content),
     defined: [],
-    document: create3(document),
-    flow: create3(flow),
+    document: create2(document),
+    flow: create2(flow),
     lazy: {},
-    string: create3(string),
-    text: create3(text)
+    string: create2(string),
+    text: create2(text)
   };
   return parser;
-  function create3(initial) {
+  function create2(initial) {
     return creator;
     function creator(from) {
       return createTokenizer(parser, initial, from);
@@ -24799,10 +24799,10 @@ function compiler(options) {
     }
     events[start2][1]._spread = listSpread;
   }
-  function opener2(create3, and) {
+  function opener2(create2, and) {
     return open3;
     function open3(token) {
-      enter.call(this, create3(token), token);
+      enter.call(this, create2(token), token);
       if (and) and.call(this, token);
     }
   }
@@ -30156,13 +30156,17 @@ function parsed(stored) {
   if (stored.doc.errors.length) refuse(`${stored.file} does not parse: ${stored.doc.errors[0].message}`, stored.key);
   return stored;
 }
-function draft(edits, stored) {
-  if (!edits.has(stored.key)) edits.set(stored.key, { file: stored.file, doc: stored.doc, plan: structuredClone(stored.plan), changed: /* @__PURE__ */ new Set() });
+function draft(state, edits, stored) {
+  if (!edits.has(stored.key)) {
+    const plan = structuredClone(stored.plan);
+    edits.set(stored.key, { file: stored.file, doc: stored.doc, plan, changed: /* @__PURE__ */ new Set() });
+    state.plans.set(stored.key, { ...stored, plan });
+  }
   return edits.get(stored.key);
 }
 function open2(state, edits, id) {
   const stored = parsed(resolvePlan(state, id));
-  const edit = draft(edits, stored);
+  const edit = draft(state, edits, stored);
   return { stored, plan: edit.plan, changed: edit.changed };
 }
 function itemLists(plan) {
@@ -30179,10 +30183,10 @@ function locate(plan, key, itemId) {
   }
   return refuse(`No item ${itemId}`, key);
 }
-function nextId(plan, prefix, taken) {
-  const numbers = itemLists(plan).flatMap(({ list: list3, owner }) => owner[list3] ?? []).flatMap(({ id }) => id.startsWith(prefix) && /^\d+$/.test(id.slice(prefix.length)) ? [Number(id.slice(prefix.length))] : []).filter(Number.isSafeInteger);
+function nextId(plan, prefix, taken, reserved = /* @__PURE__ */ new Set()) {
+  const numbers = itemLists(plan).flatMap(({ list: list3, owner }) => owner[list3] ?? []).filter(({ id }) => !reserved.has(id)).flatMap(({ id }) => id.startsWith(prefix) && /^\d+$/.test(id.slice(prefix.length)) ? [Number(id.slice(prefix.length))] : []).filter(Number.isSafeInteger);
   let n = Math.max(0, ...numbers) + 1;
-  while (taken(`${prefix}${n}`)) n++;
+  while (taken(`${prefix}${n}`) || reserved.has(`${prefix}${n}`)) n++;
   return `${prefix}${n}`;
 }
 function removeAt(at) {
@@ -30235,28 +30239,159 @@ async function lockStores(onCompromised) {
   await writeFile(file, "", { flag: "a" });
   return import_proper_lockfile.default.lock(file, { retries: { retries: 200, factor: 1.2, minTimeout: 10, maxTimeout: 200 }, onCompromised });
 }
-async function write(cwd, apply) {
+function defaultStore(state) {
+  return state.repo === void 0 ? "global" : "repo";
+}
+function createdKey(state, op) {
+  return planKey(op.id, (op.store ?? defaultStore(state)) === "repo" ? state.repo : void 0);
+}
+function opKeys(state, ops) {
+  const known = /* @__PURE__ */ new Set([...state.plans.keys(), ...ops.flatMap((op) => op.op === "create" ? [createdKey(state, op)] : [])]);
+  return ops.map((op) => {
+    if (op.op === "create") return createdKey(state, op);
+    const target = resolveTarget(op.id, planKey("", state.repo), known, state.repos);
+    return "key" in target ? target.key : op.id;
+  });
+}
+function decisionOf(plan, id) {
+  return plan?.decisions?.find((decision) => decision.id === id);
+}
+function holderOf(plan, id) {
+  return plan?.decisions?.find((decision) => NESTED.some((list3) => decision[list3]?.some((item) => item.id === id)))?.id;
+}
+function claimsOf(op, plan) {
+  const field = (name2) => ({ target: `field ${name2}`, exclusive: true, what: `field ${name2}` });
+  const item = (id) => ({ target: `item ${id}`, exclusive: true, what: `item ${id}` });
+  const decision = (id, exclusive) => ({ target: `decision ${id}`, exclusive, what: `decision ${id} and its items` });
+  const held = (id) => [holderOf(plan, id)].flatMap((holder) => holder === void 0 ? [] : [decision(holder, false)]);
+  switch (op.op) {
+    case "create":
+      return SCALARS.map(field);
+    case "set":
+      return Object.keys(op.fields).map(field);
+    case "add":
+      return [...op.itemId === void 0 ? [] : [item(op.itemId)], ...op.parent === void 0 ? [] : [decision(op.parent, false)]];
+    case "update":
+      return [item(op.itemId), ...held(op.itemId)];
+    case "remove":
+      return [item(op.itemId), ...held(op.itemId), ...decisionOf(plan, op.itemId) ? [decision(op.itemId, true)] : []];
+    case "review":
+      return [{ target: "review", exclusive: true, what: "the review" }];
+    default:
+      return [];
+  }
+}
+function overlaps(ops, keys, plans) {
+  const error = (key, op, message) => ({ plan: key, pointer: "", severity: "error", message, op });
+  const ending = ops.findIndex((op) => op.op === "complete" || op.op === "drop");
+  if (ending >= 0)
+    return ops.flatMap((_, j) => j === ending ? [] : [error(keys[ending], j, `ops[${ending}] and ops[${j}] overlap: ${ops[ending].op} must be the only op of its call`)]);
+  const created = new Set(ops.flatMap((op, i2) => op.op === "create" ? [keys[i2]] : []));
+  const claims = ops.map((op, i2) => plans.has(keys[i2]) || created.has(keys[i2]) ? claimsOf(op, plans.get(keys[i2])?.plan) : []);
+  return ops.flatMap(
+    (_, j) => ops.slice(0, j).flatMap((_2, i2) => {
+      if (keys[i2] !== keys[j]) return [];
+      const pair = claims[j].flatMap((b) => claims[i2].filter((a) => a.target === b.target && (a.exclusive || b.exclusive)).map((a) => a.exclusive ? a : b));
+      const message = `ops[${i2}] and ops[${j}] overlap: both change ${pair[0]?.what} of ${keys[j]}. Keep one, or send the other in a later call`;
+      return pair.length ? [error(keys[j], j, message)] : [];
+    })
+  );
+}
+function reservedIds(ops, keys, plans) {
+  const reserved = /* @__PURE__ */ new Map();
+  ops.forEach((op, i2) => {
+    const decision = op.op === "remove" ? decisionOf(plans.get(keys[i2])?.plan, op.itemId) : void 0;
+    const held = NESTED.flatMap((list3) => (decision?.[list3] ?? []).map((item) => item.id));
+    const ids = op.op === "add" && op.itemId !== void 0 ? [op.itemId] : op.op === "remove" ? [op.itemId, ...held] : [];
+    if (!reserved.has(keys[i2])) reserved.set(keys[i2], /* @__PURE__ */ new Set());
+    for (const id of ids) reserved.get(keys[i2]).add(id);
+  });
+  return reserved;
+}
+function phaseOrder(ops) {
+  const phase = (op) => op.op === "create" ? 0 : op.op === "add" && op.list === "decisions" ? 1 : 2;
+  return ops.map((_, i2) => i2).sort((a, b) => phase(ops[a]) - phase(ops[b]) || a - b);
+}
+function needsOn(graph, key, ids) {
+  const plan = graph.plans.get(key);
+  const own4 = (plan ? changes(plan) : []).flatMap(
+    ({ pointer, change }) => (change.needs ?? []).filter((need) => ids.has(need)).map((need) => ({ plan: key, change: change.id, pointer: `${pointer}/needs/${need}` }))
+  );
+  const other = graph.needs.unknown.filter((e) => e.to === key && ids.has(e.target)).map((e) => ({ plan: e.from, change: e.change, pointer: `${e.pointer}/needs/${e.need}` }));
+  return [...own4, ...other];
+}
+function removalIssues(removal, graph) {
+  const what = removal.decision ? "its changes" : "it";
+  const error = (message) => ({ plan: removal.key, pointer: "", severity: "error", message, op: removal.op });
+  const inPlan = dependentChanges(graph.plans.get(removal.key), removal.changes);
+  const outside = needsOn(graph, removal.key, removal.changes).filter((need) => need.plan !== removal.key).map((need) => changeKey(need.plan, need.change));
+  return [
+    ...inPlan.length ? [error(`${removal.itemId} is not removed: ${inPlan.join(", ")} need${inPlan.length > 1 ? "" : "s"} ${what}, directly or through other changes. Update or remove those first`)] : [],
+    ...outside.length ? [error(`${removal.itemId} is not removed: ${[...new Set(outside)].sort(naturalOrder).join(", ")} of other plans need ${what}. Update or remove those needs first`)] : []
+  ];
+}
+function attribute(issue, pointers) {
+  const holds = (p) => p.key === issue.plan && (p.pointer === "" || issue.pointer === p.pointer || issue.pointer.startsWith(`${p.pointer}/`));
+  const best = pointers.filter(holds).sort((a, b) => b.pointer.length - a.pointer.length)[0];
+  return best === void 0 ? issue : { ...issue, op: best.op };
+}
+async function applyOps(cwd, ops, opts = {}) {
   let lost;
   const release = await lockStores((error) => lost = error);
   try {
     if (await gitRoots(cwd)) await registerRepo(cwd);
     const state = await loadState(cwd);
-    const edits = /* @__PURE__ */ new Map();
-    let itemId;
-    try {
-      itemId = await apply(state, edits);
-    } catch (error) {
-      if (error instanceof Refusal) return { ok: false, issues: error.issues };
-      throw error;
-    }
     const before = parsedPlans(state.plans);
+    const keys = opKeys(state, ops);
+    const overlapping = overlaps(ops, keys, state.plans);
+    if (overlapping.length) return { ok: false, issues: overlapping, itemIds: ops.map(() => void 0) };
+    const call = { cwd, state, edits: /* @__PURE__ */ new Map(), reserved: reservedIds(ops, keys, state.plans), removals: [], reviews: /* @__PURE__ */ new Set(), removeCompleted: opts.removeCompleted === true };
+    const issues = [];
+    const itemIds = ops.map(() => void 0);
+    const failedPlans = /* @__PURE__ */ new Map();
+    const failedItems = [];
+    const pointers = [];
+    for (const i2 of phaseOrder(ops)) {
+      const op = ops[i2];
+      const fail = () => {
+        if (op.op === "create") failedPlans.set(keys[i2], i2);
+        if (op.op === "add" && op.itemId !== void 0) failedItems.push({ key: keys[i2], id: op.itemId, op: i2 });
+      };
+      const parent = op.op === "add" ? op.parent : void 0;
+      const cause = (op.op === "create" ? void 0 : failedPlans.get(keys[i2])) ?? failedItems.find((item) => item.key === keys[i2] && item.id === parent)?.op;
+      if (cause !== void 0) {
+        issues.push({ plan: keys[i2], pointer: "", severity: "error", message: `Skipped: ops[${cause}] failed`, op: i2 });
+        fail();
+        continue;
+      }
+      const sizes = new Map([...call.edits].map(([key, edit]) => [key, edit.changed.size]));
+      try {
+        itemIds[i2] = await applyOp(call, op, i2);
+      } catch (error) {
+        if (!(error instanceof Refusal)) throw error;
+        issues.push(...error.issues.map((issue) => ({ ...issue, op: i2 })));
+        fail();
+      }
+      for (const [key, edit] of call.edits) for (const pointer of [...edit.changed].slice(sizes.get(key) ?? 0)) pointers.push({ key, pointer, op: i2 });
+    }
+    for (const removal of call.removals) if (removal.decision) removeNeed(call.edits.get(removal.key).plan, removal.itemId);
+    for (const key of call.reviews) {
+      const plan = call.edits.get(key).plan;
+      plan.review = { date: localDate(), hash: planHash(plan) };
+    }
+    const { edits } = call;
     const after = new Map(before);
     for (const [key, edit] of edits) edit.plan ? after.set(key, edit.plan) : after.delete(key);
-    const definitions2 = await definitionsByPath([...edits].flatMap(([key, edit]) => edit.plan ? symbolFiles(edit.plan, ownerOf(key), state.registry) : []));
+    const graph = buildGraph(after, state.repos);
+    issues.push(...call.removals.flatMap((removal) => removalIssues(removal, graph)));
+    const absent = [...call.removals.map((removal) => ({ key: removal.key, ids: removal.changes })), ...failedItems.map((item) => ({ key: item.key, ids: /* @__PURE__ */ new Set([item.id]) }))];
     const issueId = (issue) => JSON.stringify([issue.plan, issue.pointer, issue.message]);
+    const hidden = new Set(absent.flatMap(({ key, ids }) => needsOn(graph, key, ids).map((need) => JSON.stringify([need.plan, need.pointer]))));
+    const definitions2 = await definitionsByPath([...edits].flatMap(([key, edit]) => edit.plan ? symbolFiles(edit.plan, ownerOf(key), state.registry) : []));
     const known = new Set(issuesOf(before, state, new Map([...edits.keys()].map((key) => [key, /* @__PURE__ */ new Set()])), definitions2).map(issueId));
-    const introduced = issuesOf(after, state, new Map([...edits].map(([key, edit]) => [key, edit.changed])), definitions2).filter((issue) => !known.has(issueId(issue)));
-    if (introduced.some((issue) => issue.severity === "error")) return { ok: false, issues: introduced };
+    const introduced = issuesOf(after, state, new Map([...edits].map(([key, edit]) => [key, edit.changed])), definitions2).filter((issue) => !known.has(issueId(issue)) && !hidden.has(JSON.stringify([issue.plan, issue.pointer]))).map((issue) => attribute(issue, pointers));
+    const all2 = [...issues, ...introduced].sort((a, b) => (a.op ?? ops.length) - (b.op ?? ops.length));
+    if (all2.some((issue) => issue.severity === "error")) return { ok: false, issues: all2, itemIds };
     if (lost) throw lost;
     for (const edit of edits.values()) {
       if (edit.plan) await writePlan(edit.file, edit.plan, edit.doc);
@@ -30265,9 +30400,27 @@ async function write(cwd, apply) {
         await rename2(edit.file, edit.archiveTo);
       } else await removeFile(edit.file);
     }
-    return { ok: true, issues: introduced, ...typeof itemId === "string" && { itemId } };
+    return { ok: true, issues: all2, itemIds };
   } finally {
     if (!lost) await release();
+  }
+}
+function applyOp(call, op, index2) {
+  switch (op.op) {
+    case "create":
+      return applyCreate(call, op);
+    case "set":
+      return applySet(call, op);
+    case "add":
+      return applyAdd(call, op);
+    case "update":
+      return applyUpdate(call, op);
+    case "remove":
+      return applyRemove(call, op, index2);
+    case "review":
+      return applyReview(call, op);
+    default:
+      return finish(call, op.id, op.op, op.op === "complete" && !call.removeCompleted);
   }
 }
 function applyFields(plan, fields) {
@@ -30276,59 +30429,61 @@ function applyFields(plan, fields) {
     else plan[field] = value2;
   }
 }
-function create2(cwd, id, fields, opts = {}) {
-  return write(cwd, async (state, edits) => {
-    const store = opts.store ?? (state.repo === void 0 ? "global" : "repo");
-    if (!PLAN_ID.test(id)) refuse(`"${id}" is not a kebab-case id`);
-    if (store === "repo" && state.repo === void 0) refuse(`${cwd} is not in a git repo, so it has no repo store`);
-    const key = planKey(id, store === "repo" ? state.repo : void 0);
-    const file = join4((await storeDirs(cwd))[store], `${id}.yaml`);
-    const taken = [...state.plans.values()].filter((s) => s.key === key || s.id === id && (store === "global" || s.store === "global")).map((s) => s.file);
-    if (taken.length) refuse(`Plan id ${id} is taken: ${taken.join(", ")}`);
-    if ([...state.done].some((done) => done.startsWith(changeKey(key, ""))))
-      refuse(`Plan id ${id} is taken: commits record changes of ${key} as done, which a new plan ${key} would get`);
-    const plan = {};
-    applyFields(plan, fields);
-    edits.set(key, { file, plan, changed: /* @__PURE__ */ new Set([""]) });
-  });
+async function applyCreate(call, op) {
+  const { state, edits } = call;
+  const { id } = op;
+  const store = op.store ?? defaultStore(state);
+  if (!PLAN_ID.test(id)) refuse(`"${id}" is not a kebab-case id`);
+  if (store === "repo" && state.repo === void 0) refuse(`${call.cwd} is not in a git repo, so it has no repo store`);
+  const key = createdKey(state, op);
+  const file = join4((await storeDirs(call.cwd))[store], `${id}.yaml`);
+  const taken = [...state.plans.values()].filter((s) => s.key === key || s.id === id && (store === "global" || s.store === "global")).map((s) => s.file);
+  if (taken.length) refuse(`Plan id ${id} is taken: ${taken.join(", ")}`);
+  if ([...state.done].some((done) => done.startsWith(changeKey(key, ""))))
+    refuse(`Plan id ${id} is taken: commits record changes of ${key} as done, which a new plan ${key} would get`);
+  const plan = {};
+  applyFields(plan, op.fields);
+  edits.set(key, { file, plan, changed: /* @__PURE__ */ new Set([""]) });
+  state.plans.set(key, { key, id, repo: store === "repo" ? state.repo : void 0, store, visible: true, file, doc: new import_yaml4.Document(), plan, issues: [] });
+  return void 0;
 }
-function set(cwd, id, fields) {
-  return write(cwd, (state, edits) => {
-    const { plan, changed } = open2(state, edits, id);
-    applyFields(plan, fields);
-    for (const field of Object.keys(fields)) changed.add(`/${field}`);
-  });
+function applySet(call, op) {
+  const { plan, changed } = open2(call.state, call.edits, op.id);
+  applyFields(plan, op.fields);
+  for (const field of Object.keys(op.fields)) changed.add(`/${field}`);
+  return void 0;
 }
 function changedPointers(list3, pointer, id) {
   return list3 === "decisions" ? Object.keys(ITEMS.decisions.properties).map((field) => `${pointer}/${id}/${field}`) : [`${pointer}/${id}`];
 }
-function add(cwd, id, list3, item, parent, itemId) {
-  return write(cwd, async (state, edits) => {
-    const { stored, plan, changed } = open2(state, edits, id);
-    const nested = NESTED.some((name2) => name2 === list3);
-    if (nested && parent === void 0) refuse(`An item of ${list3} needs parent: the id of its decision`, stored.key);
-    if (!nested && parent !== void 0) refuse(`An item of ${list3} takes no parent`, stored.key);
-    const at = itemLists(plan).find((found) => found.list === list3 && (!nested || found.pointer === `/decisions/${parent}/${list3}`));
-    if (!at) return refuse(`No decision ${parent}`, stored.key);
-    if (itemId !== void 0 && isDoneChange(state, stored.key, itemId))
-      refuse(`Item id ${itemId} is taken: a commit records ${changeKey(stored.key, itemId)} as done`, stored.key);
-    const newId = itemId ?? nextId(plan, ID_PREFIX[list3], (candidate) => isDoneChange(state, stored.key, candidate));
-    const { id: _, ...fields } = await storedItem(state, stored, list3, item, `${at.pointer}/${newId}`);
-    at.owner[list3] = [...at.owner[list3] ?? [], { id: newId, ...fields }];
-    for (const pointer of changedPointers(list3, at.pointer, newId)) changed.add(pointer);
-    return newId;
-  });
+async function applyAdd(call, op) {
+  const { state } = call;
+  const { list: list3, parent, itemId } = op;
+  const { stored, plan, changed } = open2(state, call.edits, op.id);
+  const nested = NESTED.some((name2) => name2 === list3);
+  if (nested && parent === void 0) refuse(`An item of ${list3} needs parent: the id of its decision`, stored.key);
+  if (!nested && parent !== void 0) refuse(`An item of ${list3} takes no parent`, stored.key);
+  const at = itemLists(plan).find((found) => found.list === list3 && (!nested || found.pointer === `/decisions/${parent}/${list3}`));
+  if (!at) return refuse(`No decision ${parent}`, stored.key);
+  if (itemId !== void 0 && isDoneChange(state, stored.key, itemId))
+    refuse(`Item id ${itemId} is taken: a commit records ${changeKey(stored.key, itemId)} as done`, stored.key);
+  if (itemId !== void 0 && itemLists(plan).some(({ list: name2, owner }) => (owner[name2] ?? []).some((held) => held.id === itemId)))
+    refuse(`Item id ${itemId} is taken: the plan has an item ${itemId}`, stored.key);
+  const newId = itemId ?? nextId(plan, ID_PREFIX[list3], (candidate) => isDoneChange(state, stored.key, candidate), call.reserved.get(stored.key));
+  const { id: _, ...fields } = await storedItem(state, stored, list3, op.item, `${at.pointer}/${newId}`);
+  at.owner[list3] = [...at.owner[list3] ?? [], { id: newId, ...fields }];
+  for (const pointer of changedPointers(list3, at.pointer, newId)) changed.add(pointer);
+  return newId;
 }
-function update(cwd, id, itemId, item) {
-  return write(cwd, async (state, edits) => {
-    const { stored, plan, changed } = open2(state, edits, id);
-    const at = locate(plan, stored.key, itemId);
-    const old = at.owner[at.list][at.index];
-    const kept = at.list === "decisions" ? Object.fromEntries(NESTED.flatMap((field) => field in old ? [[field, old[field]]] : [])) : {};
-    const { id: _, ...fields } = await storedItem(state, stored, at.list, item, `${at.pointer}/${itemId}`);
-    at.owner[at.list][at.index] = { id: itemId, ...fields, ...kept };
-    for (const pointer of changedPointers(at.list, at.pointer, itemId)) changed.add(pointer);
-  });
+async function applyUpdate(call, op) {
+  const { stored, plan, changed } = open2(call.state, call.edits, op.id);
+  const at = locate(plan, stored.key, op.itemId);
+  const old = at.owner[at.list][at.index];
+  const kept = at.list === "decisions" ? Object.fromEntries(NESTED.flatMap((field) => field in old ? [[field, old[field]]] : [])) : {};
+  const { id: _, ...fields } = await storedItem(call.state, stored, at.list, op.item, `${at.pointer}/${op.itemId}`);
+  at.owner[at.list][at.index] = { id: op.itemId, ...fields, ...kept };
+  for (const pointer of changedPointers(at.list, at.pointer, op.itemId)) changed.add(pointer);
+  return void 0;
 }
 function dependentChanges(plan, removed) {
   const all2 = (plan.decisions ?? []).flatMap((decision) => decision.changes ?? []);
@@ -30343,33 +30498,25 @@ function dependentChanges(plan, removed) {
   }
   return [...reached].filter((id) => !removed.has(id)).sort(naturalOrder);
 }
-function remove(cwd, id, itemId) {
-  return write(cwd, (state, edits) => {
-    const { stored, plan } = open2(state, edits, id);
-    const at = locate(plan, stored.key, itemId);
-    const item = at.owner[at.list][at.index];
-    const removedChanges = new Set(at.list === "changes" ? [itemId] : at.list === "decisions" ? (item.changes ?? []).map((change) => change.id) : []);
-    const what = at.list === "changes" ? "it" : "its changes";
-    const dependents2 = dependentChanges(plan, removedChanges);
-    if (dependents2.length)
-      refuse(`${itemId} is not removed: ${dependents2.join(", ")} need${dependents2.length > 1 ? "" : "s"} ${what}, directly or through other changes. Update or remove those first`, stored.key);
-    const outside = buildGraph(parsedPlans(state.plans), state.repos).needs.resolved.filter((e) => e.to === stored.key && e.from !== stored.key && removedChanges.has(e.target)).map((e) => changeKey(e.from, e.change));
-    if (outside.length)
-      refuse(`${itemId} is not removed: ${[...new Set(outside)].sort(naturalOrder).join(", ")} of other plans need ${what}. Update or remove those needs first`, stored.key);
-    removeAt(at);
-    if (at.list === "decisions")
-      for (const change of (plan.decisions ?? []).flatMap((decision) => decision.changes ?? [])) {
-        const needs = change.needs?.filter((needed) => needed !== itemId);
-        if (needs?.length) change.needs = needs;
-        else delete change.needs;
-      }
-  });
+function removeNeed(plan, id) {
+  for (const change of (plan.decisions ?? []).flatMap((decision) => decision.changes ?? [])) {
+    const needs = change.needs?.filter((needed) => needed !== id);
+    if (needs?.length) change.needs = needs;
+    else delete change.needs;
+  }
 }
-function review(cwd, id) {
-  return write(cwd, (state, edits) => {
-    const { plan } = open2(state, edits, id);
-    plan.review = { date: localDate(), hash: planHash(plan) };
-  });
+function applyRemove(call, op, index2) {
+  const { stored, plan } = open2(call.state, call.edits, op.id);
+  const at = locate(plan, stored.key, op.itemId);
+  const item = at.owner[at.list][at.index];
+  const removed = new Set(at.list === "changes" ? [op.itemId] : at.list === "decisions" ? (item.changes ?? []).map((change) => change.id) : []);
+  removeAt(at);
+  call.removals.push({ key: stored.key, itemId: op.itemId, decision: at.list === "decisions", changes: removed, op: index2 });
+  return void 0;
+}
+function applyReview(call, op) {
+  call.reviews.add(open2(call.state, call.edits, op.id).stored.key);
+  return void 0;
 }
 function localDate() {
   return (/* @__PURE__ */ new Date()).toLocaleDateString("sv-SE");
@@ -30380,39 +30527,33 @@ function archivePath(file, id) {
   for (let n = 2; existsSync5(path); n++) path = `${stem}-${n}.yaml`;
   return path;
 }
-function finish(cwd, id, outcome, archive) {
-  return write(cwd, (state, edits) => {
-    const finished = resolvePlan(state, id);
-    const graph = buildGraph(parsedPlans(state.plans), state.repos);
-    for (const effect of effects(graph, finished.key, outcome)) {
-      const { plan, changed } = draft(edits, state.plans.get(effect.plan));
-      if (effect.removeRelation !== void 0) removeAt(locate(plan, effect.plan, effect.removeRelation));
-      let opened = effect.openIssue === void 0 ? void 0 : plan.decisions?.find((decision) => decision.issue === effect.openIssue)?.id;
-      if (effect.openIssue !== void 0 && opened === void 0) {
-        opened = nextId(plan, ID_PREFIX.decisions, (candidate) => isDoneChange(state, effect.plan, candidate));
-        plan.decisions = [...plan.decisions ?? [], { id: opened, issue: effect.openIssue }];
-        changed.add(`/decisions/${opened}`);
-      }
-      if (effect.removeNeed !== void 0) {
-        const { change, need } = effect.removeNeed;
-        const needing = changes(plan).find((found) => found.change.id === change).change;
-        const needs = [...new Set(needing.needs.map((n) => n === need ? opened : n).filter((n) => n !== void 0))];
-        if (needs.length) needing.needs = needs;
-        else delete needing.needs;
-      }
+function finish(call, id, outcome, archive) {
+  const { state, edits } = call;
+  const finished = resolvePlan(state, id);
+  const graph = buildGraph(parsedPlans(state.plans), state.repos);
+  for (const effect of effects(graph, finished.key, outcome)) {
+    const { plan, changed } = draft(state, edits, state.plans.get(effect.plan));
+    if (effect.removeRelation !== void 0) removeAt(locate(plan, effect.plan, effect.removeRelation));
+    let opened = effect.openIssue === void 0 ? void 0 : plan.decisions?.find((decision) => decision.issue === effect.openIssue)?.id;
+    if (effect.openIssue !== void 0 && opened === void 0) {
+      opened = nextId(plan, ID_PREFIX.decisions, (candidate) => isDoneChange(state, effect.plan, candidate));
+      plan.decisions = [...plan.decisions ?? [], { id: opened, issue: effect.openIssue }];
+      changed.add(`/decisions/${opened}`);
     }
-    const edit = draft(edits, finished);
-    edit.plan = void 0;
-    if (archive) edit.archiveTo = archivePath(finished.file, finished.id);
-  });
+    if (effect.removeNeed !== void 0) {
+      const { change, need } = effect.removeNeed;
+      const needing = changes(plan).find((found) => found.change.id === change).change;
+      const needs = [...new Set(needing.needs.map((n) => n === need ? opened : n).filter((n) => n !== void 0))];
+      if (needs.length) needing.needs = needs;
+      else delete needing.needs;
+    }
+  }
+  const edit = draft(state, edits, finished);
+  edit.plan = void 0;
+  if (archive) edit.archiveTo = archivePath(finished.file, finished.id);
+  return void 0;
 }
 var REMOVE_COMPLETED_FLAG = "plans-remove-completed";
-function complete(cwd, id, opts = {}) {
-  return finish(cwd, id, "complete", !opts.remove);
-}
-function drop(cwd, id) {
-  return finish(cwd, id, "drop", false);
-}
 function statesOf(stored, graph, done) {
   const needKeys = new Map(graph.needs.resolved.filter((e) => e.from === stored.key).map((e) => [e.need, changeKey(e.to, e.target)]));
   return changeStates(stored.plan, { key: stored.key, gates: gates(graph, stored.key), isDone: (key) => done.has(key), needKey: (need) => needKeys.get(need) });
@@ -30576,7 +30717,7 @@ var QueryParams = build_default.Object({
     build_default.Array(build_default.String(), { description: "For read: the top-level fields. Default: all but review. The alternatives of settled decisions are left out unless `alternatives` is given. For a plan that fails the schema, any field it stores." })
   )
 });
-var EditParams = build_default.Object({
+var EditOpParams = build_default.Object({
   op: build_default.Enum(["create", "set", "add", "update", "remove", "review", "complete", "drop"], {
     description: "create: a new plan from fields. set: scalar fields. add: an item to a list; returns its id. update: replace one item. remove: one item. review: record that the plan was reviewed as it is. complete: archive a done plan (remove it with the pi flag --plans-remove-completed) and update the plans that relate to it. drop: remove an abandoned plan and update the plans that relate to it."
   }),
@@ -30587,7 +30728,7 @@ var EditParams = build_default.Object({
   parent: build_default.Optional(build_default.String({ description: "For add to changes or alternatives: the id of the decision." })),
   item_id: build_default.Optional(
     build_default.String({
-      description: "For update and remove. For add, optional: the id of the new item, which later calls can name; it need not describe the item, e.g. d-1. Default: the list prefix and a number."
+      description: "For update and remove. For add, optional: the id of the new item, which other ops of the call and later calls can name; it need not describe the item, e.g. d-1. Default: the list prefix and a number."
     })
   ),
   item: build_default.Optional(
@@ -30595,6 +30736,9 @@ var EditParams = build_default.Object({
       description: "For add and update: the item without id, in the shape of its list (in list order: decisions, changes, alternatives, outcome, non_goals, relations). A decision without what is open and needs issue. To settle it, update it with what, giving issue again to keep it, and remove the chosen alternative; the reasons of the other alternatives say why they were rejected. update replaces the whole item. A path is relative to the repo root, a unique path suffix, <repo>:<path>, absolute or ~/."
     })
   )
+});
+var EditParams = build_default.Object({
+  ops: build_default.Array(EditOpParams, { minItems: 1, description: "The ops, in any order." })
 });
 var NEEDS = {
   brief: ["id"],
@@ -30605,9 +30749,9 @@ var NEEDS = {
   update: ["item_id", "item"],
   remove: ["item_id"]
 };
-function requireFields(tool, params) {
+function missingFields(label, params) {
   const missing = (NEEDS[params.op] ?? []).filter((field) => params[field] === void 0);
-  if (missing.length) throw new Error(`${tool} op "${params.op}" needs ${missing.join(", ")}`);
+  return missing.length ? `${label} ${params.op} needs ${missing.join(", ")}` : void 0;
 }
 function table(rows) {
   const header = ["id", "kind", "priority", "stage", "reviewed", "decisions", "changes", "done", "ready", "paths", "dependents", "affected", "title", "summary"];
@@ -30633,6 +30777,7 @@ function table(rows) {
 }
 var text3 = (value2) => ({ content: [{ type: "text", text: value2 }], details: void 0 });
 var issueLines = (issues) => issues.map(formatIssue).join("\n");
+var opIssueLine = (issue) => `${issue.op === void 0 ? "" : `ops[${issue.op}] `}${formatIssue(issue)}`;
 function repeatable(error) {
   throw new Error(`${error.message}
 Related plans may already be updated. Repeat the same call to finish it.`, { cause: error });
@@ -30661,7 +30806,8 @@ function index_default(pi) {
     ],
     parameters: QueryParams,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      requireFields("plan_query", params);
+      const missing = missingFields("plan_query", params);
+      if (missing !== void 0) throw new Error(missing);
       switch (params.op) {
         case "list": {
           const rows = await list2(ctx.cwd, params.filter, params.sort);
@@ -30681,29 +30827,25 @@ function index_default(pi) {
   pi.registerTool({
     name: "plan_edit",
     label: "Plan edit",
-    description: "Change the plan store: create a plan, set its fields, add, update or remove list items, record a review, complete or drop a plan. A write that introduces an error fails with the issues and changes nothing. Calls in one message run in call order, so a call can refer to an id that an earlier call adds.",
+    description: "Change the plan store: create a plan, set its fields, add, update or remove list items, record a review, complete or drop a plan. One call applies a set of ops in any order: an op can name a plan, decision or item that another op of the call adds, and a review records the plan as the call leaves it. Two ops that change one item or field are refused. complete and drop must be the only op of their call. A call whose ops introduce an error fails with the issues, each after its op as ops[i], and changes nothing.",
     promptSnippet: "Create and change plans in the plan store",
-    promptGuidelines: ["When adding a decision with plan_edit, record its `provenance`."],
+    promptGuidelines: [
+      "Put all plan_edit ops of one change to the plans in one call, in any order.",
+      "When adding a decision with plan_edit, record its `provenance`."
+    ],
     parameters: withoutMessagePatterns(EditParams),
     executionMode: "sequential",
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      requireFields("plan_edit", params);
-      const { op, id } = params;
-      const item = params.item;
-      const result = await {
-        create: () => create2(ctx.cwd, id, params.fields, { store: params.store }),
-        set: () => set(ctx.cwd, id, params.fields),
-        add: () => add(ctx.cwd, id, params.list, item, params.parent, params.item_id),
-        update: () => update(ctx.cwd, id, params.item_id, item),
-        remove: () => remove(ctx.cwd, id, params.item_id),
-        review: () => review(ctx.cwd, id),
-        complete: () => complete(ctx.cwd, id, { remove: pi.getFlag(REMOVE_COMPLETED_FLAG) === true }).catch(repeatable),
-        drop: () => drop(ctx.cwd, id).catch(repeatable)
-      }[op]();
+      const missing = params.ops.flatMap((op, i2) => missingFields(`plan_edit ops[${i2}]`, op) ?? []);
+      if (missing.length) throw new Error(missing.join("\n"));
+      const ops = params.ops.map(({ item_id, ...op }) => ({ ...op, itemId: item_id }));
+      const ending = ops.some((op) => op.op === "complete" || op.op === "drop");
+      const call = applyOps(ctx.cwd, ops, { removeCompleted: pi.getFlag(REMOVE_COMPLETED_FLAG) === true });
+      const result = await (ending ? call.catch(repeatable) : call);
       if (!result.ok) throw new Error(`Nothing was written.
-${issueLines(result.issues)}`);
-      const done = `${op} ${id}: done${result.itemId === void 0 ? "" : `, item ${result.itemId}`}`;
-      return text3([done, ...result.issues.map(formatIssue)].join("\n"));
+${result.issues.map(opIssueLine).join("\n")}`);
+      const done = ops.map(({ op, id }, i2) => `ops[${i2}] ${op} ${id}: done${result.itemIds[i2] === void 0 ? "" : `, item ${result.itemIds[i2]}`}`);
+      return text3([...done, ...result.issues.map(opIssueLine)].join("\n"));
     }
   });
 }

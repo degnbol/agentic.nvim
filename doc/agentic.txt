@@ -1359,8 +1359,12 @@ gets two tools for plans of changes, kept as YAML files:
                   the relation tree or the issues of plans.
     `plan_edit`   Creates a plan, sets its fields, adds, updates or
                   removes list items, records a review, completes or drops
-                  a plan. A write that introduces an error fails with the
-                  issues and changes nothing.
+                  a plan. One call takes a list of ops in any order: an
+                  op can name a plan or item that another op adds. Two
+                  ops that change one item or field are refused, and
+                  complete and drop must be the only op of their call. A
+                  call whose ops introduce an error fails with the issues
+                  and changes nothing.
 
 Stores:
     repo      `<root>/.agents/plans/` of the git repository of the cwd.

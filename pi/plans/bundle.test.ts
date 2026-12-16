@@ -29,13 +29,16 @@ async function edit(params: object): Promise<string> {
 }
 
 test("plan_edit adds changes that name symbols of a .ts and a .lua file", async () => {
-  await edit({ op: "create", id: "fix", fields: { title: "Fix", summary: "fix a", kind: "bug", priority: 1 } });
-  await edit({ op: "add", id: "fix", list: "decisions", item_id: "d1", item: { what: "Do it", reason: "Needed", provenance: "agent" } });
-  for (const [path, symbol] of [
+  const changes = [
     ["src/a.ts", "parse"],
     ["lua/m.lua", "M.setup"],
-  ]) {
-    const text = await edit({ op: "add", id: "fix", list: "changes", parent: "d1", item: { kind: "modify", path, symbol, what: "Change it" } });
-    assert.doesNotMatch(text, /error/i, `${path} ${symbol}: ${text}`);
-  }
+  ].map(([path, symbol]) => ({ op: "add", id: "fix", list: "changes", parent: "d1", item: { kind: "modify", path, symbol, what: "Change it" } }));
+  const text = await edit({
+    ops: [
+      { op: "create", id: "fix", fields: { title: "Fix", summary: "fix a", kind: "bug", priority: 1 } },
+      { op: "add", id: "fix", list: "decisions", item_id: "d1", item: { what: "Do it", reason: "Needed", provenance: "agent" } },
+      ...changes,
+    ],
+  });
+  assert.doesNotMatch(text, /error/i, text);
 });

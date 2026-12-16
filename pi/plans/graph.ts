@@ -123,7 +123,7 @@ function validChanges(plan: Plan): { pointer: string; change: Change }[] {
  * @returns The key. Otherwise `missing`: `repo` for a repo whose store is not
  *          loaded, `plan` for a plan that no loaded store holds.
  */
-export function resolveTarget(target: string, from: string, plans: Map<string, Plan>, repos: Set<string>): { key: string } | { missing: "plan" | "repo" } {
+export function resolveTarget(target: string, from: string, plans: { has(key: string): boolean }, repos: Set<string>): { key: string } | { missing: "plan" | "repo" } {
   const repo = ownerOf(target);
   if (repo !== undefined) {
     if (plans.has(target)) return { key: target };

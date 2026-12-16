@@ -7,9 +7,9 @@ import { registerGate } from "../permissions/gate.ts";
 import { canonical, gitRoots, toolPath } from "../lib/paths.ts";
 import { checkAll, formatIssue } from "./check.ts";
 import type { Issue } from "./graph.ts";
-import { add, brief, complete, create, drop, list, read, REMOVE_COMPLETED_FLAG, remove, review, type Row, set, tree, update } from "./ops.ts";
+import { applyOps, brief, type EditOp, list, type OpIssue, read, REMOVE_COMPLETED_FLAG, type Row, tree } from "./ops.ts";
 import { registerRepo } from "./repos.ts";
-import { Fields, ITEMS, type ListName, Plan } from "./schema.ts";
+import { Fields, ITEMS, Plan } from "./schema.ts";
 import { inPlanStore } from "./store.ts";
 
 /**
@@ -70,7 +70,7 @@ const QueryParams = Type.Object({
   ),
 });
 
-const EditParams = Type.Object({
+const EditOpParams = Type.Object({
   op: Type.Enum(["create", "set", "add", "update", "remove", "review", "complete", "drop"], {
     description:
       "create: a new plan from fields. set: scalar fields. add: an item to a list; returns its id. update: replace one item. remove: one item. review: record that the plan was reviewed as it is. complete: archive a done plan (remove it with the pi flag --plans-remove-completed) and update the plans that relate to it. drop: remove an abandoned plan and update the plans that relate to it.",
@@ -82,7 +82,8 @@ const EditParams = Type.Object({
   parent: Type.Optional(Type.String({ description: "For add to changes or alternatives: the id of the decision." })),
   item_id: Type.Optional(
     Type.String({
-      description: "For update and remove. For add, optional: the id of the new item, which later calls can name; it need not describe the item, e.g. d-1. Default: the list prefix and a number.",
+      description:
+        "For update and remove. For add, optional: the id of the new item, which other ops of the call and later calls can name; it need not describe the item, e.g. d-1. Default: the list prefix and a number.",
     }),
   ),
   item: Type.Optional(
@@ -91,6 +92,10 @@ const EditParams = Type.Object({
         "For add and update: the item without id, in the shape of its list (in list order: decisions, changes, alternatives, outcome, non_goals, relations). A decision without what is open and needs issue. To settle it, update it with what, giving issue again to keep it, and remove the chosen alternative; the reasons of the other alternatives say why they were rejected. update replaces the whole item. A path is relative to the repo root, a unique path suffix, <repo>:<path>, absolute or ~/.",
     }),
   ),
+});
+
+const EditParams = Type.Object({
+  ops: Type.Array(EditOpParams, { minItems: 1, description: "The ops, in any order." }),
 });
 
 /** The fields each op needs besides those its schema requires. */
@@ -104,10 +109,17 @@ const NEEDS: Record<string, string[]> = {
   remove: ["item_id"],
 };
 
-/** Throws when `params` lacks a field that its `op` needs. */
-function requireFields(tool: string, params: { op: string } & Record<string, unknown>): void {
+/**
+ * Returns the problem of an op that lacks fields it needs.
+ *
+ * @param label The tool, or the tool and the op, as the message names them.
+ * @param params The parameters of the op.
+ *
+ * @returns `<label> <op> needs <fields>`, or undefined when no field is missing.
+ */
+function missingFields(label: string, params: { op: string } & Record<string, unknown>): string | undefined {
   const missing = (NEEDS[params.op] ?? []).filter((field) => params[field] === undefined);
-  if (missing.length) throw new Error(`${tool} op "${params.op}" needs ${missing.join(", ")}`);
+  return missing.length ? `${label} ${params.op} needs ${missing.join(", ")}` : undefined;
 }
 
 /** Returns rows as tab-separated lines under a header line. */
@@ -136,6 +148,8 @@ function table(rows: Row[]): string {
 
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }], details: undefined });
 const issueLines = (issues: Issue[]) => issues.map(formatIssue).join("\n");
+/** Returns an issue as one line, after the op it belongs to as `ops[i]`. */
+const opIssueLine = (issue: OpIssue) => `${issue.op === undefined ? "" : `ops[${issue.op}] `}${formatIssue(issue)}`;
 
 /** Throws `error` with a note that a failed complete or drop may have updated related plans, and that a repeat of the call finishes it. */
 function repeatable(error: Error): never {
@@ -170,7 +184,8 @@ export default function (pi: ExtensionAPI) {
     ],
     parameters: QueryParams,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      requireFields("plan_query", params);
+      const missing = missingFields("plan_query", params);
+      if (missing !== undefined) throw new Error(missing);
       switch (params.op) {
         case "list": {
           const rows = await list(ctx.cwd, params.filter, params.sort);
@@ -192,29 +207,25 @@ export default function (pi: ExtensionAPI) {
     name: "plan_edit",
     label: "Plan edit",
     description:
-      "Change the plan store: create a plan, set its fields, add, update or remove list items, record a review, complete or drop a plan. A write that introduces an error fails with the issues and changes nothing. Calls in one message run in call order, so a call can refer to an id that an earlier call adds.",
+      "Change the plan store: create a plan, set its fields, add, update or remove list items, record a review, complete or drop a plan. One call applies a set of ops in any order: an op can name a plan, decision or item that another op of the call adds, and a review records the plan as the call leaves it. Two ops that change one item or field are refused. complete and drop must be the only op of their call. A call whose ops introduce an error fails with the issues, each after its op as ops[i], and changes nothing.",
     promptSnippet: "Create and change plans in the plan store",
-    promptGuidelines: ["When adding a decision with plan_edit, record its `provenance`."],
+    promptGuidelines: [
+      "Put all plan_edit ops of one change to the plans in one call, in any order.",
+      "When adding a decision with plan_edit, record its `provenance`.",
+    ],
     parameters: withoutMessagePatterns(EditParams),
     executionMode: "sequential",
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      requireFields("plan_edit", params);
-      const { op, id } = params;
-      // The union of an array of item schemas has no static type of its own; requireFields checks that add and update have an item.
-      const item = params.item as Record<string, unknown> | undefined;
-      const result = await {
-        create: () => create(ctx.cwd, id, params.fields!, { store: params.store }),
-        set: () => set(ctx.cwd, id, params.fields!),
-        add: () => add(ctx.cwd, id, params.list as ListName, item!, params.parent, params.item_id),
-        update: () => update(ctx.cwd, id, params.item_id!, item!),
-        remove: () => remove(ctx.cwd, id, params.item_id!),
-        review: () => review(ctx.cwd, id),
-        complete: () => complete(ctx.cwd, id, { remove: pi.getFlag(REMOVE_COMPLETED_FLAG) === true }).catch(repeatable),
-        drop: () => drop(ctx.cwd, id).catch(repeatable),
-      }[op]();
-      if (!result.ok) throw new Error(`Nothing was written.\n${issueLines(result.issues)}`);
-      const done = `${op} ${id}: done${result.itemId === undefined ? "" : `, item ${result.itemId}`}`;
-      return text([done, ...result.issues.map(formatIssue)].join("\n"));
+      const missing = params.ops.flatMap((op, i) => missingFields(`plan_edit ops[${i}]`, op) ?? []);
+      if (missing.length) throw new Error(missing.join("\n"));
+      // missingFields checks the fields that each op needs, which the schema leaves optional.
+      const ops = params.ops.map(({ item_id, ...op }) => ({ ...op, itemId: item_id }) as EditOp);
+      const ending = ops.some((op) => op.op === "complete" || op.op === "drop");
+      const call = applyOps(ctx.cwd, ops, { removeCompleted: pi.getFlag(REMOVE_COMPLETED_FLAG) === true });
+      const result = await (ending ? call.catch(repeatable) : call);
+      if (!result.ok) throw new Error(`Nothing was written.\n${result.issues.map(opIssueLine).join("\n")}`);
+      const done = ops.map(({ op, id }, i) => `ops[${i}] ${op} ${id}: done${result.itemIds[i] === undefined ? "" : `, item ${result.itemIds[i]}`}`);
+      return text([...done, ...result.issues.map(opIssueLine)].join("\n"));
     },
   });
 }

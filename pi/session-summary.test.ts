@@ -41,13 +41,15 @@ before(() => {
     assistant(
       toolCall("t1", "edit", { path: join(cwd, "src/a.ts") }),
       toolCall("t2", "write", { path: "/elsewhere/b.md" }),
-      toolCall("t3", "plan_edit", { op: "set", id: "my-plan" }),
+      toolCall("t3", "plan_edit", { ops: [{ op: "set", id: "my-plan" }, { op: "review", id: "app:ops-plan" }] }),
+      toolCall("t3b", "plan_edit", { op: "set", id: "old-shape-plan" }),
       toolCall("t4", "edit", { path: join(cwd, ".agents/plans/other-plan.yaml") }),
     ),
   );
   main.appendMessage(toolResult("t1", "edit"));
   main.appendMessage(toolResult("t2", "write", true));
   main.appendMessage(toolResult("t3", "plan_edit"));
+  main.appendMessage(toolResult("t3b", "plan_edit"));
   main.appendMessage(toolResult("t4", "edit"));
   main.appendMessage(user("second prompt"));
   const fork_point = main.appendMessage(assistant({ type: "text", text: "done" }));
@@ -88,7 +90,7 @@ test("show counts the prompts and tool calls of the active branch only", () => {
   const text = run("show", cwd, main.getSessionId());
   assert.match(text, /^Model: test\/model$/m);
   assert.match(text, /^Prompts: 3$/m);
-  assert.match(text, /^Tool calls: 4$/m);
+  assert.match(text, /^Tool calls: 5$/m);
   assert.match(text, /## First prompt\n\nfirst prompt\n/);
   assert.match(text, /## Last prompt\n\nlast prompt\n/);
   assert.doesNotMatch(text, /abandoned/);
@@ -111,7 +113,7 @@ test("show cuts the first prompt and states the size of the cut; the last prompt
 
 test("show lists edited plans and the files of edits without an error", () => {
   const text = run("show", cwd, main.getSessionId());
-  assert.deepEqual(items(text, "Plans edited"), ["my-plan", "other-plan"]);
+  assert.deepEqual(items(text, "Plans edited"), ["my-plan", "app:ops-plan", "old-shape-plan", "other-plan"]);
   assert.deepEqual(items(text, "Files edited"), ["src/a.ts"]);
 });
 

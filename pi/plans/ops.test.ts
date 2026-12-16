@@ -6,7 +6,7 @@ import { after, describe, test } from "node:test";
 import { parse } from "yaml";
 import { git, makeRepo } from "../test/git-fixture.ts";
 import { order } from "./derive.ts";
-import { add, brief, complete, create, drop, list, read, remove, resolveChangeKeys, review, set, tree, update } from "./ops.ts";
+import { add, applyOps, brief, complete, create, drop, type EditOp, list, read, remove, resolveChangeKeys, review, set, tree, update } from "./ops.ts";
 import { registerRepo } from "./repos.ts";
 import type { Plan } from "./schema.ts";
 
@@ -432,6 +432,7 @@ describe("done changes and needs on other plans", async () => {
     const refused = await remove(repo, "lower", "c1");
     assert.equal(refused.ok, false);
     assert.match(refused.issues[0].message, /done:upper\/c2 of other plans need it/);
+    assert.equal(refused.issues.length, 1);
   });
   test("an id that a commit records is not reused: create, the default item id, an explicit item id", async () => {
     commit("done:lower/c3", "done:gone/c1");
@@ -459,6 +460,122 @@ describe("done changes and needs on other plans", async () => {
     assert.match(upper.decisions![1].issue!, /done:dropped \(s\), whose changes/);
     assert.deepEqual(upper.decisions![0].changes!.find((c) => c.id === "c20")!.needs, ["d2", "c1"]);
     assert.deepEqual((await changesOf("upper")).blocked, { c20: ["d2"] });
+  });
+});
+
+describe("applyOps", () => {
+  /** The ops that create plan `id` with a decision, two changes where the second needs the first, and an outcome. */
+  const planOps = (id: string): EditOp[] => [
+    { op: "create", id, fields: base },
+    { op: "add", id, list: "decisions", item: { what: "w" }, itemId: "how" },
+    { op: "add", id, list: "changes", parent: "how", item: { kind: "modify", path: "src/a.ts" }, itemId: "first" },
+    { op: "add", id, list: "changes", parent: "how", item: { kind: "modify", path: "src/b.ts", needs: ["first"] } },
+    { op: "add", id, list: "outcome", item: { behaviour: "b" } },
+  ];
+
+  test("ops in reverse dependency order write the same items as in dependency order", async () => {
+    assert.equal((await applyOps(app, planOps("forward"))).ok, true);
+    const reversed = planOps("backward").reverse();
+    const result = await applyOps(app, reversed);
+    assert.deepEqual(result, { ok: true, issues: [], itemIds: ["o1", "c1", "first", "how", undefined] });
+    const byId = (plan: Plan) => ({ ...plan, decisions: plan.decisions!.map((d) => ({ ...d, changes: d.changes!.toSorted((a, b) => a.id.localeCompare(b.id)) })) });
+    assert.deepEqual(byId(load(repoFile(app, "backward"))), byId(load(repoFile(app, "forward"))));
+  });
+  test("a failed op writes nothing, and its issues carry its index", async () => {
+    const before = readFileSync(repoFile(app, "forward"), "utf8");
+    const result = await applyOps(app, [
+      { op: "add", id: "forward", list: "non_goals", item: { text: "fine" } },
+      { op: "add", id: "forward", list: "changes", parent: "how", item: { kind: "modify", path: "src/nope.ts" } },
+    ]);
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.issues.map((i) => [i.op, i.pointer]), [[1, "/decisions/how/changes/c2/path"]]);
+    assert.equal(readFileSync(repoFile(app, "forward"), "utf8"), before);
+  });
+  test("overlapping ops are refused, naming both indices", async () => {
+    const before = readFileSync(repoFile(app, "forward"), "utf8");
+    const cases: [string, EditOp[]][] = [
+      ["two ops on one item", [{ op: "update", id: "forward", itemId: "c1", item: { what: "x" } }, { op: "remove", id: "forward", itemId: "c1" }]],
+      ["a decision removal with an add under it", [{ op: "remove", id: "forward", itemId: "how" }, { op: "add", id: "forward", list: "alternatives", parent: "how", item: { option: "o" } }]],
+      ["a decision removal with an update of its change", [{ op: "update", id: "forward", itemId: "first", item: { what: "x" } }, { op: "remove", id: "forward", itemId: "how" }]],
+      ["two sets of one field", [{ op: "set", id: "forward", fields: { title: "A" } }, { op: "set", id: "app:forward", fields: { title: "B", priority: 1 } }]],
+      ["set with create of one plan", [{ op: "create", id: "fresh", fields: base }, { op: "set", id: "fresh", fields: { priority: 1 } }]],
+      ["complete with another op", [{ op: "set", id: "forward", fields: { priority: 1 } }, { op: "complete", id: "backward" }]],
+    ];
+    for (const [name, ops] of cases) {
+      const result = await applyOps(app, ops);
+      assert.equal(result.ok, false, name);
+      assert.match(result.issues[0].message, /ops\[0\].*ops\[1\]|ops\[1\].*ops\[0\]/, name);
+    }
+    assert.equal(readFileSync(repoFile(app, "forward"), "utf8"), before);
+    assert.ok(!existsSync(repoFile(app, "fresh")));
+    assert.equal((await applyOps(app, [{ op: "set", id: "forward", fields: { title: "A" } }, { op: "set", id: "forward", fields: { priority: 1 } }])).ok, true);
+    const unknown = await applyOps(app, [{ op: "set", id: "nope", fields: { title: "A" } }, { op: "set", id: "nope", fields: { title: "B" } }]);
+    assert.deepEqual(unknown.issues.map((i) => [i.op, i.message]), [[0, 'No plan "nope"'], [1, 'No plan "nope"']]);
+    const taken = await applyOps(app, [{ op: "add", id: "forward", list: "non_goals", item: { text: "t" }, itemId: "how" }]);
+    assert.deepEqual(taken.issues.map((i) => [i.op, i.message]), [[0, "Item id how is taken: the plan has an item how"]]);
+  });
+  test("remove of a change and an update that drops the need on it succeed in either order", async () => {
+    const dropNeed: EditOp = { op: "update", id: "forward", itemId: "c1", item: { kind: "modify", path: "src/b.ts" } };
+    const removeFirst: EditOp = { op: "remove", id: "forward", itemId: "first" };
+    assert.equal((await applyOps(app, [removeFirst, dropNeed])).ok, true);
+    assert.deepEqual(load(repoFile(app, "forward")).decisions![0].changes, [{ id: "c1", kind: "modify", path: "src/b.ts" }]);
+    const restore: EditOp = { op: "update", id: "backward", itemId: "c1", item: { kind: "modify", path: "src/b.ts" } };
+    assert.equal((await applyOps(app, [restore, { op: "remove", id: "backward", itemId: "first" }])).ok, true);
+  });
+  test("a removed decision is stripped from the needs that an op of the same call writes", async () => {
+    await applyOps(app, [...planOps("strip"), { op: "add", id: "strip", list: "decisions", item: { issue: "which?" }, itemId: "open" }]);
+    const result = await applyOps(app, [
+      { op: "remove", id: "strip", itemId: "open" },
+      { op: "update", id: "strip", itemId: "c1", item: { kind: "modify", path: "src/b.ts", needs: ["first", "open"] } },
+    ]);
+    assert.equal(result.ok, true);
+    assert.deepEqual(load(repoFile(app, "strip")).decisions![0].changes![1].needs, ["first"]);
+  });
+  test("generated ids and item order follow ops, skipping ids the call names or removes", async () => {
+    write(repoFile(app, "gen"), "title: T\nsummary: s\nnon_goals:\n  - {id: n1, text: a}\n  - {id: n2, text: b}\n");
+    const result = await applyOps(app, [
+      { op: "add", id: "gen", list: "non_goals", item: { text: "c" } },
+      { op: "add", id: "gen", list: "non_goals", item: { text: "d" }, itemId: "n3" },
+      { op: "remove", id: "gen", itemId: "n2" },
+      { op: "add", id: "gen", list: "non_goals", item: { text: "e" } },
+    ]);
+    assert.deepEqual(result.itemIds, ["n4", "n3", undefined, "n5"]);
+    assert.deepEqual(load(repoFile(app, "gen")).non_goals!.map((n) => n.id), ["n1", "n4", "n3", "n5"]);
+    for (const ops of [
+      ["n9", undefined],
+      [undefined, "n9"],
+    ]) {
+      const added = await applyOps(
+        app,
+        ops.map((itemId): EditOp => ({ op: "add", id: "gen", list: "non_goals", item: { text: "x" }, itemId })),
+      );
+      assert.deepEqual(added.itemIds.toSorted(), ["n6", "n9"]);
+      await applyOps(app, [{ op: "remove", id: "gen", itemId: "n6" }, { op: "remove", id: "gen", itemId: "n9" }]);
+    }
+  });
+  test("review in any position leaves the plan reviewed", async () => {
+    assert.equal((await applyOps(app, [{ op: "review", id: "gen" }, { op: "set", id: "gen", fields: { title: "New" } }])).ok, true);
+    assert.ok((await list(app, { reviewed: true, store: "repo" })).some((row) => row.id === "gen"));
+  });
+  test("a failed create gives one error, and the ops on its plan are skipped", async () => {
+    const result = await applyOps(app, [
+      { op: "add", id: "forward", list: "decisions", item: { what: "w" }, itemId: "d" },
+      { op: "create", id: "forward", fields: base },
+      { op: "add", id: "forward", list: "changes", parent: "d", item: { what: "x" } },
+    ]);
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.issues.map((i) => i.op), [0, 1, 2]);
+    assert.match(result.issues[0].message, /^Skipped: ops\[1\] failed$/);
+    assert.match(result.issues[1].message, /is taken/);
+    assert.match(result.issues[2].message, /^Skipped: ops\[1\] failed$/);
+  });
+  test("a need on a change that a failed add gives is not a second error", async () => {
+    const result = await applyOps(app, [
+      { op: "add", id: "gen", list: "decisions", item: { what: "w" }, itemId: "d" },
+      { op: "add", id: "gen", list: "changes", parent: "d", item: { kind: "modify", path: "src/nope.ts" }, itemId: "missing" },
+      { op: "add", id: "gen", list: "changes", parent: "d", item: { what: "y", needs: ["missing"] } },
+    ]);
+    assert.deepEqual(result.issues.map((i) => i.op), [1]);
   });
 });
 

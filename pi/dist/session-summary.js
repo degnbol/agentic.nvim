@@ -2590,7 +2590,9 @@ function summary(branch, model, cwd) {
   const files = /* @__PURE__ */ new Set();
   for (const [id, { name, args }] of calls) {
     if (failed.has(id)) continue;
-    if (name === "plan_edit" && typeof args.id === "string") plans.add(args.id);
+    if (name === "plan_edit") {
+      for (const op of Array.isArray(args.ops) ? args.ops : [args]) if (typeof op?.id === "string") plans.add(op.id);
+    }
     if (!EDIT_TOOLS.has(name) || typeof args.path !== "string") continue;
     if (args.path.includes(PLAN_DIR)) plans.add(basename3(args.path, ".yaml"));
     else {

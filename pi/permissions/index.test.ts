@@ -381,7 +381,7 @@ describe("decision", () => {
       const tools = ["plan_query", "plan_edit"].map((name) => ({ name, path }));
       const { call, selects, decisions } = await load({ tools });
       assert.equal((await call("plan_query", { op: "list" })).result, undefined);
-      assert.equal((await call("plan_edit", { op: "set", id: "x" })).result, undefined);
+      assert.equal((await call("plan_edit", { ops: [{ op: "set", id: "x" }] })).result, undefined);
       assert.deepEqual(selects, [], path);
       assert.deepEqual(
         decisions().map((d) => d.causes.map((c) => [c.code, c.subject])),
@@ -399,7 +399,7 @@ describe("decision", () => {
     ];
     const { call, selects } = await load({ tools });
     await call("plan_query", { op: "list" });
-    await call("plan_edit", { op: "set", id: "x" });
+    await call("plan_edit", { ops: [{ op: "set", id: "x" }] });
     assert.deepEqual(
       selects.map((s) => s.title),
       ['Allow plan_query: {"op":"list"}'],
