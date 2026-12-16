@@ -27,6 +27,7 @@ CONTENTS                                                    *agentic-contents*
        6.4 Permission keymaps ................... |agentic-keymaps-permission|
        6.5 Listing keymaps ......................... |agentic-keymaps-listing|
        6.6 Plug mappings ............................. |agentic-plug-mappings|
+       6.7 Go to file ................................... |agentic-goto-file|
     7. Commands ........................................... |agentic-commands|
        7.1 Local commands ........................... |agentic-commands-local|
        7.2 Forwarded commands ................... |agentic-commands-forwarded|
@@ -599,8 +600,7 @@ What the queue bindings dispatch, and when, is in |agentic-queue|.
 session (pi's fork) that holds the conversation before the prompt at or
 above the cursor, and that prompt is its draft. Above the chat's first
 prompt, the new chat is a new session. With `<C-w>` before the key it opens
-in a split, with `<C-w>g` in a tab, as |CTRL-W_f| and |CTRL-W_gf| open a
-file. The new chat opens once pi has made the fork; until then the
+in a split, with `<C-w>g` in a tab. The new chat opens once pi has made the fork; until then the
 original chat shows "forking session" and is not changed in any other
 way. A fork works during a turn.
 
@@ -613,16 +613,7 @@ chat's buffer name (|agentic-buffer-names|).
                                                                *agentic-paths*
 A path in the chat, the panels and the views shows relative to the
 session's working directory when under it, else with `~` when under home,
-else absolute. Each session buffer has a buffer-local 'path' with that
-directory first, then the global value, so |gf|, |gF| and |CTRL-W_f| open a
-shown path from any window, whatever the window's working directory.
-
-On `/name` in the chat, the input and the todos, |gf|, |CTRL-W_f| and
-|CTRL-W_gf| open the file that defines the command `name` (a prompt
-template, an extension), else the SKILL.md of skill `name`. On
-`/skill:name` they open the SKILL.md. On a diff row where they find no
-file, they open the edited file at that row's line. A count is ignored
-there.
+else absolute.
 
 A `to_input` key moves to an input and runs there as typed, at the input's
 cursor, with its count, register and user mappings: from the chat or a
@@ -654,8 +645,7 @@ While a prompt shows away from its tool call (|agentic-permissions-prompt|),
 the `keymaps.permission_open` key shows the chat that holds the tool call,
 by default `<localLeader>p`. The prompt stays pending and moves to that
 chat's window. In a new split or tab, the chat's panels move there, as
-with |agentic.open()|. `false` disables the key. As with `fork` and
-|CTRL-W_gf|:
+with |agentic.open()|. `false` disables the key. As with `fork`:
 
     Key                       Shows the chat in ~
     `<localLeader>p`            The current window (*)
@@ -694,6 +684,18 @@ Global `<Plug>` mappings for binding from any buffer:
     `<Plug>(agentic-resume-session)`           n      Resume a saved session
     `<Plug>(agentic-recover-session)`          n      Restore the newest
                                                       deleted session
+
+------------------------------------------------------------------------------
+6.7 GO TO FILE                                             *agentic-goto-file*
+
+|gf|, |CTRL-W_f| and |CTRL-W_gf| work on:
+
+- a path in the chat, the panels and the views, from any window
+- a buffer name (|agentic-buffer-names|)
+- `/name`: the file that defines the command, else the skill's SKILL.md
+- `/skill:name`: the skill's SKILL.md
+- a diff row: the edited file at that row's line
+- a row of the agents panel: that row's chat
 
 ==============================================================================
 7. COMMANDS                                                 *agentic-commands*
@@ -1057,9 +1059,8 @@ id from the plugin, so the buffers have their name before pi has started:
     Chat                      `agentic://<sid>`
     Panel                     `agentic://<sid>/<panel>`
 
-|:edit|, |:split|, |:tabedit|, |gf|, |CTRL-W_f| and |CTRL-W_gf| on a name
-show that buffer, made again if it was wiped. On the name of a chat no
-session holds, they resume pi's saved session (|:Agentic-resume|) in the
+Opening a name (|:edit|, |agentic-goto-file|) shows that buffer, made again
+if it was wiped. On the name of a chat no session holds, it resumes pi's saved session (|:Agentic-resume|) in the
 window they open.
 
 The chat shows in any window, like any buffer. Its panels attach to one
@@ -1284,10 +1285,7 @@ name, title. `toggle_agents` shows or hides it. With
 `windows.agents.auto_open`, it opens when an agent is spawned.
 
     Key              Mode    Description ~
-    `gf`, `<CR>`       n       Show the row's chat in the chat's window
-    `<C-w>f`           n       Show the row's chat in a split
-    `<C-w>gf`          n       Show the row's chat in a new tabpage after the
-                               current one
+    `<CR>`             n       Show the row's chat in the chat's window
     `dd`, `d{motion}`  n       |:bdelete| the chats of the rows
     `d`                x       |:bdelete| the chats of the selected rows
 
