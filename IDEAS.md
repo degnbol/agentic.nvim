@@ -5,6 +5,7 @@ an `IDEA-` note in `notes/`.
 
 ## Chat rendering
 
+- Break consistency with claude code: have `/clear` and `/new` be subtly different and do what the name says. Change: `/new` doesn't clear the chat. We see the transcript still from the previous session. I'm even considering if `/clear` should just clear the chat and not delete the session/agent.
 - **Stop paragraph at the top**: if text from the Stop event can be told
   apart, follow output through exploration but stop with the first line of
   the Stop paragraph at the top of the screen.
@@ -67,6 +68,7 @@ an `IDEA-` note in `notes/`.
   exists only because resume fails otherwise.
 - **Model handover**: after a model switch the new model does not know it
   happened. Usually unimportant; maybe note it in a comment or the ACP docs.
+- Child agents aren't told in their first prompt the ID of the parent agent. They obviously shold be.
 
 ## Permissions
 
@@ -83,6 +85,7 @@ an `IDEA-` note in `notes/`.
 - **`/grant` for `git rm`**: without `-f`, it is the same recoverable delete
   as `rm` of a tracked, clean file, but emits no delete effect. Maybe a
   `recoverable` category between `safe_write` and `ask`.
+- P1: Re-invent the LLM classifier for safety that claude code has server-side here, so non-claude models (liteLLM) can have the same auto-mode.
 
 ## Tooling
 
