@@ -12,12 +12,29 @@ describe("agentic.GotoFile", function()
     --- @type TestStub
     local owner_stub
 
-    --- Session stub whose provider advertised the skill `x` at `skill_md`.
+    --- Session stub whose provider advertised the skill `x` at `skill_md`, a
+    --- prompt template, a skill and a template both named `both`, and a
+    --- command without a path.
     --- @return table session
     local function owner()
         return {
             _available_commands = {
                 { name = "skill:x", description = "", path = skill_md },
+                {
+                    name = "template",
+                    description = "",
+                    path = "/prompts/template.md",
+                },
+                {
+                    name = "skill:both",
+                    description = "",
+                    path = "/skills/both/SKILL.md",
+                },
+                {
+                    name = "both",
+                    description = "",
+                    path = "/prompts/both.md",
+                },
                 { name = "plain", description = "" },
             },
             command_path = SessionManager.command_path,
@@ -58,7 +75,27 @@ describe("agentic.GotoFile", function()
 
     describe("resolve", function()
         it("gives the reported SKILL.md for /name", function()
+            show("", 0)
+
             assert.equal(skill_md, GotoFile.resolve("/x"))
+        end)
+
+        it("gives the file of the command /name", function()
+            show("", 0)
+
+            assert.equal("/prompts/template.md", GotoFile.resolve("/template"))
+        end)
+
+        it("prefers the command /name to the skill name", function()
+            show("", 0)
+
+            assert.equal("/prompts/both.md", GotoFile.resolve("/both"))
+        end)
+
+        it("gives the skill for /skill:name over a command name", function()
+            show("/skill:both", 1)
+
+            assert.equal("/skills/both/SKILL.md", GotoFile.resolve("/skill"))
         end)
 
         it("gives the reported SKILL.md for /skill:name", function()

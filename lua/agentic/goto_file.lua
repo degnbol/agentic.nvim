@@ -7,24 +7,30 @@ local GotoFile = {}
 --- 'includeexpr' value that calls `resolve`.
 GotoFile.EXPR = "v:lua.require'agentic.goto_file'.resolve(v:fname)"
 
---- SKILL.md of the skill under the cursor, written `/skill:name` or `/name`,
---- as the provider of the session that owns the current buffer reported it.
---- Returns `fname` unchanged when the cursor is on no skill
---- name, the buffer has no session, or the session has no such skill, so gf
---- reports its own E447.
+--- The file that defines the command under the cursor, as the provider of the
+--- session that owns the current buffer reported it. `/skill:name` names a
+--- skill; `/name` names the command `name`, else the skill `name`. Returns
+--- `fname` unchanged when the cursor is on no command, the buffer has no
+--- session, or the session has no such command, so gf reports its own E447.
 --- @param fname string Name under the cursor (`v:fname`)
 --- @return string path
 function GotoFile.resolve(fname)
-    local name = fname:match("^/([%w-]+)$")
-    if not name or name == "skill" then
-        -- 'isfname' has no `:`, so `v:fname` holds only one part of `/skill:name`.
-        name = vim.fn.expand("<cWORD>"):match("^[^%w/]*/skill:([%w-]+)")
+    local session = SessionRegistry.owner_of_buf(vim.api.nvim_get_current_buf())
+    if not session then
+        return fname
     end
+    -- 'isfname' has no `:`, so `v:fname` holds only one part of `/skill:name`.
+    local skill = vim.fn.expand("<cWORD>"):match("^[^%w/]*/skill:([%w-]+)")
+    if skill then
+        return session:command_path("skill:" .. skill) or fname
+    end
+    local name = fname:match("^/([%w_.-]+)$")
     if not name then
         return fname
     end
-    local session = SessionRegistry.owner_of_buf(vim.api.nvim_get_current_buf())
-    return session and session:command_path("skill:" .. name) or fname
+    return session:command_path(name)
+        or session:command_path("skill:" .. name)
+        or fname
 end
 
 return GotoFile

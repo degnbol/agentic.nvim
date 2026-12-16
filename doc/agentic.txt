@@ -617,9 +617,10 @@ else absolute. Each session buffer has a buffer-local 'path' with that
 directory first, then the global value, so |gf|, |gF| and |CTRL-W_f| open a
 shown path from any window, whatever the window's working directory.
 
-On `/skill:name` or `/name` in the chat, the input and the todos, |gf|,
-|CTRL-W_f| and |CTRL-W_gf| open the SKILL.md that pi loaded for skill
-`name`. On a diff row where they find no
+On `/name` in the chat, the input and the todos, |gf|, |CTRL-W_f| and
+|CTRL-W_gf| open the file that defines the command `name` (a prompt
+template, an extension), else the SKILL.md of skill `name`. On
+`/skill:name` they open the SKILL.md. On a diff row where they find no
 file, they open the edited file at that row's line. A count is ignored
 there.
 
