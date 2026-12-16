@@ -664,6 +664,24 @@ function SessionManager:_set_available_commands(commands)
     SlashCommands.setCommands(self.widget.buf_nrs.input, commands)
 end
 
+--- The command of `commands` named `name`.
+--- @param commands agentic.AvailableCommand[]|nil The advertised commands; nil for none
+--- @param name string Command name without the leading `/`
+--- @return agentic.AvailableCommand|nil command
+local function find_command(commands, name)
+    return vim.iter(commands or {}):find(function(command)
+        return command.name == name
+    end)
+end
+
+--- Path of the file that defines the advertised command `name`.
+--- @param name string Command name without the leading `/`
+--- @return string|nil path nil when no advertised command has that name, or the provider gave it no path
+function SessionManager:command_path(name)
+    local command = find_command(self._available_commands, name)
+    return command and command.path
+end
+
 --- Per panel, the call that renders its buffer again from the session's state.
 --- @type table<agentic.ui.ChatWidget.StackPanel, fun(self: agentic.SessionManager)>
 local PANEL_RELOADS = {
@@ -2096,9 +2114,8 @@ local function is_immediate_command(commands, text)
     if not word or LOCAL_COMMANDS[word] then
         return false
     end
-    return vim.iter(commands or {}):any(function(command)
-        return command.name == word and command.immediate == true
-    end)
+    local command = find_command(commands, word)
+    return command ~= nil and command.immediate == true
 end
 
 --- Run a local command parsed out by `parse_local_command`.

@@ -259,10 +259,11 @@ function PiProcessMock:answer_setup(session_id, setup)
         { levels = setup.levels or {} }
     )
     local commands = vim.list_extend({}, setup.commands or {})
-    table.insert(
-        commands,
-        { name = PiPermission.COMMAND, source = "extension" }
-    )
+    table.insert(commands, {
+        name = PiPermission.COMMAND,
+        source = "extension",
+        sourceInfo = { path = "/extensions/permissions.ts" },
+    })
     self:answer("get_commands", { commands = commands })
 end
 

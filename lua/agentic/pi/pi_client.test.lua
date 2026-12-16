@@ -71,13 +71,20 @@ describe("agentic.pi.PiClient", function()
                     name = "agent-message",
                     description = "Take a note",
                     source = "extension",
+                    sourceInfo = { path = "/extensions/agents.ts" },
                 },
                 {
-                    name = "skill:review",
-                    description = "Review",
+                    name = "skill:example",
+                    description = "A skill",
                     source = "skill",
+                    sourceInfo = { path = "/skills/example/SKILL.md" },
                 },
-                { name = "fix", description = "Fix", source = "prompt" },
+                {
+                    name = "template",
+                    description = "A prompt template",
+                    source = "prompt",
+                    sourceInfo = { path = "/prompts/template.md" },
+                },
             },
         })
     end
@@ -350,14 +357,21 @@ describe("agentic.pi.PiClient", function()
         local commands = named(log, "commands")[1][2]
         assert.same(
             {
-                { "skill:review", false },
-                { "fix", false },
+                { "skill:example", false },
+                { "template", false },
                 { "grant", true },
             },
             vim.tbl_map(function(command)
                 return { command.name, command.immediate == true }
             end, commands)
         )
+    end)
+
+    it("keeps the path of the file that defines each command", function()
+        local _, log = created()
+        local commands = named(log, "commands")[1][2]
+        assert.equal("/skills/example/SKILL.md", commands[1].path)
+        assert.equal("/prompts/template.md", commands[2].path)
     end)
 
     it("starts pi with the model, thinking level and parent given", function()

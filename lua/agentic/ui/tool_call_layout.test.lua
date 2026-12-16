@@ -840,49 +840,6 @@ describe("agentic.ui.ToolCallLayout", function()
         end)
     end)
 
-    describe("skill path line", function()
-        --- @param skill_path string|nil
-        --- @param failure_reason string[]|nil
-        --- @return agentic.ui.ToolCallLayout.Layout
-        local function skill_block(skill_path, failure_reason)
-            --- @type agentic.ui.MessageWriter.ToolCallBlock
-            local block = {
-                tool_call_id = "tc-skill",
-                status = failure_reason and "failed" or "completed",
-                kind = "Skill",
-                argument = "coding",
-                skill_path = skill_path,
-                failure_reason = failure_reason,
-            }
-
-            return Layout.build(block, 80, strwidth, CWD)
-        end
-
-        it("puts the path under the header as Comment", function()
-            local layout = skill_block("/skills/x/SKILL.md")
-
-            assert.equal("/skills/x/SKILL.md", layout.lines[2])
-            assert.same(
-                { { type = "comment", line_index = 1 } },
-                layout.highlights
-            )
-        end)
-
-        it("keeps the path Comment on a failed block", function()
-            local layout = skill_block("/skills/x/SKILL.md", { "denied" })
-
-            assert.same(
-                { type = "comment", line_index = 1 },
-                layout.highlights[1]
-            )
-        end)
-
-        it("renders the header alone when no path resolved", function()
-            -- The header, then the empty status footer every block ends on.
-            assert.equal(2, #skill_block(nil).lines)
-        end)
-    end)
-
     it("ends the body on the provider note as Comment", function()
         --- @type agentic.ui.MessageWriter.ToolCallBlock
         local block = {

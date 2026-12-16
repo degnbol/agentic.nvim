@@ -89,6 +89,7 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @field description string
 --- @field input? table<string, any>
 --- @field immediate? boolean The agent runs the command at once, also during a turn, and the command starts no turn
+--- @field path? string Absolute path of the file that defines the command (a skill's SKILL.md)
 
 --- @class agentic.ConfigOption.Option
 --- @field description string

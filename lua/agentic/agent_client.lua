@@ -229,14 +229,6 @@ function AgentClient:unsubscribe(_session_id)
     not_implemented("unsubscribe")
 end
 
---- Directories a skill loaded in this session may live under, in precedence
---- order (see `SkillPath.roots`). The default knows none.
---- @param _session_id string|nil
---- @return string[] roots
-function AgentClient:session_roots(_session_id)
-    return {}
-end
-
 --- Handlers for a specific session, one per event. Each session subscribes
 --- with its own handlers. A client skips an optional handler that is absent.
 --- @class agentic.AgentClient.ClientHandlers

@@ -520,17 +520,6 @@ local HEADS = {
             },
         }
     end,
-
-    -- The name alone says neither which of several same-named skills was
-    -- loaded nor where to read it.
-    skill = function(call)
-        local sections = default_head(call)
-        local skill_path = call.block.skill_path
-        if skill_path then
-            table.insert(sections, path_row(skill_path, call.cwd))
-        end
-        return sections
-    end,
 }
 
 --- The body of a call no kind-specific builder covers: a JSON body through

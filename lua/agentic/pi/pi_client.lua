@@ -422,6 +422,7 @@ function PiClient:_finish_setup(session_id, setup, callback)
                 name = command.name,
                 description = command.description or "",
                 immediate = command.source == "extension",
+                path = command.sourceInfo.path,
             })
         end
     end
