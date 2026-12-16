@@ -65,6 +65,7 @@ test("rulesFrom throws on a defect, naming the source and the place", () => {
     [{ foo: { read_only: [{ option: ["x"] }] } }, /user rules\/foo\/read_only\/0/],
     [{ foo: { deny: [{ options: ["f"], unless: [{}] }] } }, /\/foo\/deny\/0/],
     [{ foo: { arity: { "": { takers: ["--a=b"] } } } }, /\/foo\/arity\/\/takers\/0/],
+    [{ foo: { arity: { "*": { takers_if: { i: [""] } } } } }, /\/foo\/arity\/\*\/takers_if/],
     [{ foo: { read_only: [{ bundle: ["ab"] }] } }, /\/foo\/read_only\/0\/bundle\/0/],
     [{ "*": { arity: { "": { takers: ["-x"] } } } }, /\/\*: .*arity/],
     [{ "*": { effects: [{ kind: "write", mode: "truncate", targets: { options: ["o"] } }] } }, /\/\*: .*effects/],

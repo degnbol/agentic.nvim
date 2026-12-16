@@ -39,6 +39,11 @@ describe("allow holds in every parse", () => {
       [withC(), ["--file", "-c"], undefined],
       [withC({ "*": { takers: ["-C"] } }), ["-C foo", "-c"], "read_only"],
       [withC(), ["-d -c", "-c"], undefined],
+      [withC({ "*": { takers_if: { "-i": ["", ".*"] } } }), ["-i", "-c"], "read_only"],
+      [withC({ "*": { takers_if: { "-i": ["", ".*"] } } }), ["-i", ".bak", "-c"], "read_only"],
+      [withC({ "*": { takers_if: { "-i": ["", ".*"] } } }), ["-ic", "-c"], "read_only"],
+      [withC({ "*": { takers_if: { "-i": ["-c"] } } }), ["-i", "-c"], undefined],
+      [withC(), ["-i", "-c"], undefined],
     ];
     for (const [rules, words, expected] of cases) assert.equal(decide(rules, "foo", words), expected, words.join(" "));
   });

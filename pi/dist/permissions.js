@@ -8719,12 +8719,18 @@ var ArityToken = build_default.String({ pattern: "^(-[^-\\s]|--[^=\\s]+|-[^-=\\s
 var ArityScope = build_default.Object(
   {
     takers: build_default.Optional(build_default.Array(ArityToken, { description: "Options that take the next word as their value." })),
-    booleans: build_default.Optional(build_default.Array(ArityToken, { description: "Options that take no value." }))
+    booleans: build_default.Optional(build_default.Array(ArityToken, { description: "Options that take no value." })),
+    takers_if: build_default.Optional(
+      build_default.Record(ArityToken, build_default.Array(build_default.String(), { minItems: 1 }), {
+        additionalProperties: false,
+        description: "Options that take the next word as their value only when it matches a glob, and none otherwise; in a cluster the rest is the value. BSD sed's `-i ''` and `-i .bak` take a suffix, GNU sed's `-i s/a/b/` takes none."
+      })
+    )
   },
   { additionalProperties: false }
 );
 var Arity = build_default.Record(build_default.String(), ArityScope, {
-  description: 'Arity hints per scope: `""` before the first positional, a literal first positional (`config`) after it, `"*"` every scope. A hint outside `""` also says that the command reads the token as an option after a positional. A token hinted as both kinds is read as unhinted.'
+  description: 'Arity hints per scope: `""` before the first positional, a literal first positional (`config`) after it, `"*"` every scope. A hint outside `""` also says that the command reads the token as an option after a positional. A token hinted as two different kinds is read as unhinted.'
 });
 var PositionalSelector = build_default.String({
   pattern: "^(--|-?[1-9][0-9]*|[1-9][0-9]*\\.\\.|\\.\\.-[1-9][0-9]*)$",
@@ -9230,20 +9236,43 @@ async function grantRefusal(changes, env) {
   return "refusal" in checked ? checked.refusal : changedSnapshot(checked.snapshots);
 }
 
+// ../pi/permissions/rules/glob.ts
+function globMatches(glob, text) {
+  const parts2 = glob.split("*");
+  if (parts2.length === 1) return glob === text;
+  const first = parts2[0];
+  const last = parts2.at(-1);
+  if (text.length < first.length + last.length || !text.startsWith(first) || !text.endsWith(last)) return false;
+  let at = first.length;
+  const end = text.length - last.length;
+  for (const part of parts2.slice(1, -1)) {
+    const found = text.indexOf(part, at);
+    if (found < 0 || found + part.length > end) return false;
+    at = found + part.length;
+  }
+  return true;
+}
+var someGlob = (patterns, text) => patterns.some((p) => globMatches(p, text));
+
 // ../pi/permissions/rules/options.ts
 var head = (word) => /^\S*/.exec(word)[0];
 var isOneDashLong = (word, kinds) => !word.startsWith("--") && word.length > 2 && kinds.has(word);
-function takesNext(word, kinds) {
+function takesWord(kind, next) {
+  if (kind === void 0) return "maybe";
+  if (typeof kind === "object") return next === void 0 ? "maybe" : someGlob(kind.takerIf, next) ? "always" : "never";
+  return kind === "taker" ? "always" : "never";
+}
+function takesNext(word, next, kinds) {
   if (word.startsWith("--") || isOneDashLong(word, kinds)) {
     if (word.startsWith("--") && word.indexOf("=", 2) >= 0) return "never";
-    const kind = kinds.get(word);
-    return kind === void 0 ? "maybe" : kind === "taker" ? "always" : "never";
+    return takesWord(kinds.get(word), next);
   }
   const letters = word.slice(1);
   for (let i2 = 0; i2 < letters.length; i2++) {
     const kind = kinds.get(`-${letters[i2]}`);
-    if (kind === "taker") return i2 === letters.length - 1 ? "always" : "never";
-    if (kind !== "boolean") return "maybe";
+    if (kind === "boolean") continue;
+    if (kind === void 0) return "maybe";
+    return i2 === letters.length - 1 ? takesWord(kind, next) : "never";
   }
   return "never";
 }
@@ -9265,18 +9294,17 @@ function optionValue(word, next, kinds) {
   if (word.startsWith("--") || isOneDashLong(word, kinds)) {
     const assigned2 = /^--([^=]+)=(.*)$/s.exec(word);
     if (assigned2) return { id: assigned2[1], values: [assigned2[2]] };
-    return kinds.get(word) === "taker" && next !== void 0 ? { id: word.replace(/^--?/, ""), values: [next] } : void 0;
+    return next !== void 0 && takesWord(kinds.get(word), next) === "always" ? { id: word.replace(/^--?/, ""), values: [next] } : void 0;
   }
   const letters = word.slice(1);
   for (let i2 = 0; i2 < letters.length; i2++) {
     const letter = letters[i2];
     const kind = kinds.get(`-${letter}`);
-    if (kind === "taker") {
-      const rest = letters.slice(i2 + 1);
-      if (rest === "") return next === void 0 ? void 0 : { id: letter, values: [next] };
-      return { id: letter, values: rest.startsWith("=") ? [rest, rest.slice(1)] : [rest] };
-    }
-    if (kind !== "boolean") return void 0;
+    if (kind === "boolean") continue;
+    if (kind === void 0) return void 0;
+    const rest = letters.slice(i2 + 1);
+    if (rest === "") return next !== void 0 && takesWord(kind, next) === "always" ? { id: letter, values: [next] } : void 0;
+    return { id: letter, values: rest.startsWith("=") ? [rest, rest.slice(1)] : [rest] };
   }
   return void 0;
 }
@@ -9320,22 +9348,6 @@ var isStatic = (w) => w.knowledge === "static";
 var isDashDash = (w) => isStatic(w) && w.text === "--";
 var isFlag = (w) => isStatic(w) && w.text.startsWith("-") && w.text !== "-" && w.text !== "--";
 var isPlain = (w) => !isFlag(w) && !isDashDash(w);
-function globMatches(glob, text) {
-  const parts2 = glob.split("*");
-  if (parts2.length === 1) return glob === text;
-  const first = parts2[0];
-  const last = parts2.at(-1);
-  if (text.length < first.length + last.length || !text.startsWith(first) || !text.endsWith(last)) return false;
-  let at = first.length;
-  const end = text.length - last.length;
-  for (const part of parts2.slice(1, -1)) {
-    const found = text.indexOf(part, at);
-    if (found < 0 || found + part.length > end) return false;
-    at = found + part.length;
-  }
-  return true;
-}
-var someGlob = (patterns, text) => patterns.some((p) => globMatches(p, text));
 var intersects = (a, b) => a.some((x) => b.includes(x));
 var stateKey = (s) => `${s.i}${s.open ? "+" : "-"}${s.seen ? "!" : ""}${s.scope}`;
 function leafContext(words2, arity2) {
@@ -9345,17 +9357,15 @@ function leafContext(words2, arity2) {
 }
 function arityKinds(arity2, scope) {
   const listed = /* @__PURE__ */ new Map();
+  const add = (token, kind) => {
+    const before = listed.get(token);
+    listed.set(token, before === void 0 || JSON.stringify(before) === JSON.stringify(kind) ? kind : false);
+  };
   for (const key of /* @__PURE__ */ new Set([scope, "*"])) {
     const hints = arity2?.[key];
-    for (const [kind, tokens] of [
-      ["taker", hints?.takers ?? []],
-      ["boolean", hints?.booleans ?? []]
-    ]) {
-      for (const token of tokens) {
-        const before = listed.get(token);
-        listed.set(token, before === void 0 || before === kind ? kind : false);
-      }
-    }
+    for (const token of hints?.takers ?? []) add(token, "taker");
+    for (const token of hints?.booleans ?? []) add(token, "boolean");
+    for (const [token, globs] of Object.entries(hints?.takers_if ?? {})) add(token, { takerIf: globs });
   }
   return new Map([...listed].filter((entry) => entry[1] !== false));
 }
@@ -9489,7 +9499,8 @@ function steps(forall, s, after) {
     return [{ i: s.i + 1, scope, open: s.open, seen }];
   }
   if (isDashDash(w)) return [{ ...s, i: s.i + 1, open: false }];
-  const takes = takesNext(w.text, kindsIn(forall, s.scope));
+  const following = forall.words[s.i + 1];
+  const takes = takesNext(w.text, following && isStatic(following) ? following.text : void 0, kindsIn(forall, s.scope));
   const next = [];
   if (takes !== "always") next.push({ ...s, i: s.i + 1 });
   if (takes !== "never" && s.i + 1 < forall.words.length) next.push({ ...s, i: s.i + 2 });
@@ -19885,7 +19896,8 @@ var rules_default = {
           "-f",
           "--expression",
           "--file",
-          "--line-length"
+          "--line-length",
+          "-I"
         ],
         booleans: [
           "-n",
@@ -19894,7 +19906,6 @@ var rules_default = {
           "-s",
           "-u",
           "-z",
-          "-i",
           "--in-place",
           "--quiet",
           "--silent",
@@ -19906,7 +19917,13 @@ var rules_default = {
           "--debug",
           "--sandbox",
           "--follow-symlinks"
-        ]
+        ],
+        takers_if: {
+          "-i": [
+            "",
+            ".*"
+          ]
+        }
       }
     },
     effects: [

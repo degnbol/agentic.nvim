@@ -123,13 +123,20 @@ const ArityScope = Type.Object(
   {
     takers: Type.Optional(Type.Array(ArityToken, { description: "Options that take the next word as their value." })),
     booleans: Type.Optional(Type.Array(ArityToken, { description: "Options that take no value." })),
+    takers_if: Type.Optional(
+      Type.Record(ArityToken, Type.Array(Type.String(), { minItems: 1 }), {
+        additionalProperties: false,
+        description:
+          "Options that take the next word as their value only when it matches a glob, and none otherwise; in a cluster the rest is the value. BSD sed's `-i ''` and `-i .bak` take a suffix, GNU sed's `-i s/a/b/` takes none.",
+      }),
+    ),
   },
   { additionalProperties: false },
 );
 
 const Arity = Type.Record(Type.String(), ArityScope, {
   description:
-    'Arity hints per scope: `""` before the first positional, a literal first positional (`config`) after it, `"*"` every scope. A hint outside `""` also says that the command reads the token as an option after a positional. A token hinted as both kinds is read as unhinted.',
+    'Arity hints per scope: `""` before the first positional, a literal first positional (`config`) after it, `"*"` every scope. A hint outside `""` also says that the command reads the token as an option after a positional. A token hinted as two different kinds is read as unhinted.',
 });
 
 const PositionalSelector = Type.String({

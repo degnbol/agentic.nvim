@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Kinds, matchOptions, optionCandidates, optionValue, sureIdentifiers, takesNext } from "./options.ts";
+import { type Kind, type Kinds, matchOptions, optionCandidates, optionValue, sureIdentifiers, takesNext } from "./options.ts";
 
 const sorted = (ids: string[]) => [...ids].sort();
 
@@ -59,13 +59,14 @@ test("matchOptions matches a letter exactly and a longer candidate as a prefix o
   for (const [candidates, rule, expected] of cases) assert.equal(matchOptions(candidates, rule), expected, `${candidates} ${rule}`);
 });
 
-const kinds: Kinds = new Map([
+const kinds: Kinds = new Map<string, Kind>([
   ["-d", "boolean"],
   ["-S", "taker"],
   ["--file", "taker"],
   ["--quiet", "boolean"],
   ["-exec", "taker"],
   ["-delete", "boolean"],
+  ["-i", { takerIf: ["", ".*"] }],
 ]);
 
 test("takesNext follows the hints of a word", () => {
@@ -81,7 +82,19 @@ test("takesNext follows the hints of a word", () => {
     ["-exec", "always"],
     ["-delete", "never"],
   ];
-  for (const [word, expected] of cases) assert.equal(takesNext(word, kinds), expected, word);
+  for (const [word, expected] of cases) assert.equal(takesNext(word, undefined, kinds), expected, word);
+});
+
+test("takesNext reads a conditional taker by the next word, and its rest in a cluster as its value", () => {
+  const cases: [string, string | undefined, ReturnType<typeof takesNext>][] = [
+    ["-i", "", "always"],
+    ["-i", ".bak", "always"],
+    ["-i", "s/a/b/", "never"],
+    ["-i", undefined, "maybe"],
+    ["-di", "", "always"],
+    ["-id", "", "never"],
+  ];
+  for (const [word, next, expected] of cases) assert.equal(takesNext(word, next, kinds), expected, `${word} ${next}`);
 });
 
 test("sureIdentifiers gives the identifiers of a word in every cluster reading", () => {
@@ -93,6 +106,7 @@ test("sureIdentifiers gives the identifiers of a word in every cluster reading",
     ["-d -c", ["d"]],
     ["-delete", ["delete"]],
     ["-exec", ["exec"]],
+    ["-id", ["i"]],
   ];
   for (const [word, ids] of cases) assert.deepEqual(sureIdentifiers(word, kinds), ids, word);
 });
@@ -109,6 +123,10 @@ test("optionValue gives the option that takes a value and the value", () => {
     ["-xS", "n", undefined],
     ["-d", "n", undefined],
     ["-exec", "n", { id: "exec", values: ["n"] }],
+    ["-i", "", { id: "i", values: [""] }],
+    ["-i", "s/a/b/", undefined],
+    ["-i", undefined, undefined],
+    ["-i.bak", "s/a/b/", { id: "i", values: [".bak"] }],
   ];
   for (const [word, next, expected] of cases) assert.deepEqual(optionValue(word, next, kinds), expected, word);
 });

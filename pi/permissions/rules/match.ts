@@ -5,7 +5,8 @@
  * and no recursion.
  */
 import type { Word } from "../shell/words.ts";
-import { type Kinds, matchOptions, type OptionValue, optionCandidates, optionValue, sureIdentifiers, takesNext } from "./options.ts";
+import { globMatches, someGlob } from "./glob.ts";
+import { type Kind, type Kinds, matchOptions, type OptionValue, optionCandidates, optionValue, sureIdentifiers, takesNext } from "./options.ts";
 import type { Arity, DenyGate, EffectItem, Gate, OptionValues } from "./schema.ts";
 
 const isStatic = (w: Word) => w.knowledge === "static";
@@ -15,29 +16,6 @@ const isFlag = (w: Word) => isStatic(w) && w.text.startsWith("-") && w.text !== 
 /** A word that is neither an option nor `--`. */
 const isPlain = (w: Word) => !isFlag(w) && !isDashDash(w);
 
-/**
- * Whether a glob matches the whole of `text`. `*` matches any characters, `/`
- * included; every other character matches itself.
- */
-export function globMatches(glob: string, text: string): boolean {
-  // Leftmost matches of the middle parts are exact when `*` is the only
-  // wildcard, so the match is linear in the text: no backtracking.
-  const parts = glob.split("*");
-  if (parts.length === 1) return glob === text;
-  const first = parts[0]!;
-  const last = parts.at(-1)!;
-  if (text.length < first.length + last.length || !text.startsWith(first) || !text.endsWith(last)) return false;
-  let at = first.length;
-  const end = text.length - last.length;
-  for (const part of parts.slice(1, -1)) {
-    const found = text.indexOf(part, at);
-    if (found < 0 || found + part.length > end) return false;
-    at = found + part.length;
-  }
-  return true;
-}
-
-const someGlob = (patterns: readonly string[], text: string) => patterns.some((p) => globMatches(p, text));
 const intersects = (a: readonly string[], b: readonly string[]) => a.some((x) => b.includes(x));
 
 /** The words read without arity hints: each option may take the next word as its value, or not. */
@@ -114,22 +92,20 @@ export function leafContext(words: readonly Word[], arity: Arity | undefined): L
   return { exist, forall: () => (forall ??= buildForall(words, arity)) };
 }
 
-/** The hinted kind per token in a scope, merged with the `*` scope. A token hinted as both kinds is left out. */
+/** The hinted kind per token in a scope, merged with the `*` scope. A token hinted as two different kinds is left out. */
 function arityKinds(arity: Arity | undefined, scope: string): Kinds {
-  const listed = new Map<string, "taker" | "boolean" | false>();
+  const listed = new Map<string, Kind | false>();
+  const add = (token: string, kind: Kind) => {
+    const before = listed.get(token);
+    listed.set(token, before === undefined || JSON.stringify(before) === JSON.stringify(kind) ? kind : false);
+  };
   for (const key of new Set([scope, "*"])) {
     const hints = arity?.[key];
-    for (const [kind, tokens] of [
-      ["taker", hints?.takers ?? []],
-      ["boolean", hints?.booleans ?? []],
-    ] as const) {
-      for (const token of tokens) {
-        const before = listed.get(token);
-        listed.set(token, before === undefined || before === kind ? kind : false);
-      }
-    }
+    for (const token of hints?.takers ?? []) add(token, "taker");
+    for (const token of hints?.booleans ?? []) add(token, "boolean");
+    for (const [token, globs] of Object.entries(hints?.takers_if ?? {})) add(token, { takerIf: globs });
   }
-  return new Map([...listed].filter((entry): entry is [string, "taker" | "boolean"] => entry[1] !== false));
+  return new Map([...listed].filter((entry): entry is [string, Kind] => entry[1] !== false));
 }
 
 /** The letters hinted as takers in every scope (`o` for `-o`). */
@@ -291,7 +267,8 @@ function steps(forall: Pick<Forall, "words" | "arity" | "kinds">, s: State, afte
     return [{ i: s.i + 1, scope, open: s.open, seen }];
   }
   if (isDashDash(w)) return [{ ...s, i: s.i + 1, open: false }];
-  const takes = takesNext(w.text, kindsIn(forall, s.scope));
+  const following = forall.words[s.i + 1];
+  const takes = takesNext(w.text, following && isStatic(following) ? following.text : undefined, kindsIn(forall, s.scope));
   const next: State[] = [];
   if (takes !== "always") next.push({ ...s, i: s.i + 1 });
   if (takes !== "never" && s.i + 1 < forall.words.length) next.push({ ...s, i: s.i + 2 });

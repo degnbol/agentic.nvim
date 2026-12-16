@@ -248,6 +248,30 @@ test("the bundled mlr rules ask on the verbs that write files, and withhold the 
   for (const [src, expected] of cases) assert.equal(gates(src), expected, src);
 });
 
+test("the bundled sed rule names the files an in-place edit writes in either flavour (GNU, BSD)", () => {
+  const cases: [string, string[]][] = [
+    ["sed -i s/a/b/ f g", ["f", "g"]],
+    ["sed -i.bak s/a/b/ f", ["f"]],
+    ["sed -in s/a/b/ f", ["f"]],
+    ["sed --in-place s/a/b/ f", ["f"]],
+    ["sed -i '' s/a/b/ f", ["f"]],
+    ["sed -i .bak s/a/b/ f", ["f"]],
+    ["sed -ni '' 1p f", ["f"]],
+    ["sed -I '' s/a/b/ f", ["f"]],
+    ["sed -I bak s/a/b/ f", ["f"]],
+    ["sed -i -e s/a/b/ f", ["f"]],
+    ["sed -i '' -e s/a/b/ f", ["f"]],
+    ["sed -n 1p f", []],
+  ];
+  for (const [src, expected] of cases) {
+    assert.deepEqual(
+      classify(leafOf(src), rules).effects.map((e) => e.target?.value),
+      expected,
+      src,
+    );
+  }
+});
+
 test("the bundled rules ask on options that edit in place or run a program in either flavour (GNU, BSD)", () => {
   const cases: [string, string][] = [
     ["sed -I '' s/a/b/ f", "prompt"],
