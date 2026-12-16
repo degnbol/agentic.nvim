@@ -10,7 +10,7 @@ import { Type } from "typebox";
 import { editableText } from "../../lib/edits.ts";
 import { textLines } from "../../lib/git-blame.ts";
 import { type Blob, commitBlobs, fileMode, treeBlob, writeBlob } from "../../lib/git-commit.ts";
-import { type FileRecord, fileRecords, ownedLines, removedLines } from "../../lib/ledger.ts";
+import { type FileRecord, fileRecords, ownedLines, removedLines, soleWriter } from "../../lib/ledger.ts";
 import { type Hunk, lineHunks } from "../../lib/line-hunks.ts";
 import { canonical, git, gitRoots, isUnder, toolPath } from "../../lib/paths.ts";
 import { descendantSessions } from "../../lib/sessions.ts";
@@ -249,11 +249,17 @@ async function ownedFile(root: string, base: string | undefined, rel: string, le
   const clean = (await git(root, ["cat-file", "blob", cleanSha])) ?? "";
   const text = editableText(content.toString());
   if (editableText(clean) !== text) return "git filters it; name it in include to commit it as git stores it";
-  let owned: Set<number>;
-  let removed: Set<number>;
+  // When only the sessions changed a tracked file since HEAD, all its changes since HEAD are theirs, so no line attribution is needed.
+  let exact: boolean;
+  let owned = new Set<number>();
+  let removed = new Set<number>();
   try {
-    owned = await unionOf(ledgers, (records) => ownedLines(records, root, path, text));
-    removed = headRaw === undefined ? new Set() : await unionOf(ledgers, (records) => removedLines(records, root, path));
+    exact = headRaw !== undefined && (await Promise.all(ledgers.map((records) => soleWriter(records, ledgers, root, path, text)))).some(Boolean);
+    if (!exact) {
+      // Owned and removed lines come from git blame, which can align repeated lines otherwise than lineHunks.
+      owned = await unionOf(ledgers, (records) => ownedLines(records, root, path, text));
+      removed = headRaw === undefined ? new Set() : await unionOf(ledgers, (records) => removedLines(records, root, path));
+    }
   } catch (error) {
     return `your lines cannot be told apart: ${(error as Error).message}`;
   }
@@ -265,9 +271,14 @@ async function ownedFile(root: string, base: string | undefined, rel: string, le
     result = clean;
   } else {
     const bom = headRaw.startsWith("\uFEFF") ? "\uFEFF" : "";
-    // Owned and removed lines come from git blame, which can align repeated lines otherwise than lineHunks.
     const zeroBased = (lines: Set<number>) => new Set([...lines].map((line) => line - 1));
-    const hunks = lineHunks(textLines(editableText(headRaw)), textLines(text), { from: zeroBased(removed), to: zeroBased(owned) });
+    const from = textLines(editableText(headRaw));
+    const to = textLines(text);
+    const hunks = lineHunks(from, to, exact ? undefined : { from: zeroBased(removed), to: zeroBased(owned) });
+    if (exact) {
+      owned = new Set(to.map((_, i) => i + 1));
+      removed = new Set(hunks.flatMap((hunk) => Array.from({ length: hunk.oldCount }, (_, k) => hunk.oldStart + k + 1)));
+    }
     const lines = spliceOwned(rawLines(headRaw.slice(bom.length)), rawLines(clean.replace(/^\uFEFF/, "")), hunks, owned, removed);
     if (lines === undefined) return "a hunk's removed lines are in part yours and in part another writer's";
     result = bom + lines.join("");
@@ -313,10 +324,13 @@ export default function (pi: ExtensionAPI) {
       const whole = new Set(namedPaths(params.include, ctx.cwd));
       const only = params.only && namedPaths(params.only, ctx.cwd);
       const selected = [...new Set(ledgers.flat().map((record) => record.path))].filter((path) => only === undefined || only.some((dir) => isUnder(path, dir)));
-      const unowned = (only ?? []).filter((dir) => !selected.some((path) => isUnder(path, dir)));
+      const unowned = (only ?? []).filter((dir) => ![...selected, ...whole].some((path) => isUnder(path, dir)));
       if (unowned.length)
         throw new Error(
-          ["No edit or write calls of yours under these only paths; to commit them as they are, name them in include:", ...unowned.map((path) => `- ${path}`)].join("\n"),
+          [
+            `No edit or write calls of yours under these only paths (relative paths resolve against ${ctx.cwd}); to commit them as they are, name them in include:`,
+            ...unowned.map((path) => `- ${path}`),
+          ].join("\n"),
         );
       const trees = new Map<string, TreeCommit>();
       const treeOf = async (roots: { root: string; main: string }) => {

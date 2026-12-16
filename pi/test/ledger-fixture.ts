@@ -19,8 +19,9 @@ interface Ran {
  * @param append Stores a custom entry of the session.
  *
  * @returns `edit` and `write`, which run a call in a turn of its own; `ran`,
- *          which runs a call and leaves its result to `finish`; `endTurn`,
- *          which ends the turn of the calls that `ran` ran.
+ *          which runs a call and leaves its result to `finish`; `start`,
+ *          which emits the start of a call of any tool without running it;
+ *          `endTurn`, which ends the turn of the calls that `ran` ran.
  */
 export function ledgerCalls(cwd: string, sessionId: string, append: (type: string, data: unknown) => void) {
   const stub = stubPi(cwd);
@@ -36,6 +37,8 @@ export function ledgerCalls(cwd: string, sessionId: string, append: (type: strin
     const result = await tools[toolName].execute(id, input as never);
     return { id, finish: async () => void (await stub.emit("tool_result", { toolCallId: id, toolName, input, ...result, isError: false })) };
   }
+  const start = async (toolName: string, input: Record<string, unknown>, parentToolCallId?: string) =>
+    void (await stub.emit("tool_call", { toolCallId: `${sessionId}-call${++n_calls}`, toolName, input, parentToolCallId }));
   const endTurn = async () => void (await stub.emit("turn_end", { toolResults: [] }));
   const done = async (call: Promise<Ran>) => {
     const { id, finish } = await call;
@@ -45,6 +48,7 @@ export function ledgerCalls(cwd: string, sessionId: string, append: (type: strin
   };
   return {
     ran,
+    start,
     endTurn,
     /** Runs an edit of one replacement and records it; returns the call id. */
     edit: (path: string, oldText: string, newText: string) => done(ran("edit", { path, edits: [{ oldText, newText }] })),

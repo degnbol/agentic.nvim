@@ -843,16 +843,7 @@ function ledger_default(pi) {
     warned = true;
     ctx.ui.notify(`agentic ledger: ${what}: ${error?.message ?? error}`, "warning");
   };
-  pi.on("tool_call", (event, ctx) => {
-    const path = event.input.path;
-    const creates = event.toolName === "write" && typeof path === "string" && !existsSync3(toolPath(path, ctx.cwd));
-    started.set(event.toolCallId, { order: ++n_started, creates });
-  });
-  pi.on("tool_result", (event, ctx) => {
-    const call = applied(event, ctx.cwd, started.get(event.toolCallId));
-    if (call !== void 0) turn.push(call);
-  });
-  pi.on("turn_end", async (_event, ctx) => {
+  const recordTurn = async (ctx) => {
     const calls = turn.sort((a, b) => a.order - b.order);
     turn = [];
     started.clear();
@@ -867,7 +858,18 @@ function ledger_default(pi) {
     for (const group of byPath.values())
       for (const record of await fileRecords(group, ctx.sessionManager.getSessionId(), pruneOnce, fail)) records.set(record.toolCallId, record);
     for (const call of calls) pi.appendEntry(FILE_ACCESS_ENTRY, records.get(call.record.toolCallId));
+  };
+  pi.on("tool_call", async (event, ctx) => {
+    const path = event.input.path;
+    const creates = event.toolName === "write" && typeof path === "string" && !existsSync3(toolPath(path, ctx.cwd));
+    started.set(event.toolCallId, { order: ++n_started, creates });
+    if (event.toolName === "commit" && event.parentToolCallId === void 0) await recordTurn(ctx);
   });
+  pi.on("tool_result", (event, ctx) => {
+    const call = applied(event, ctx.cwd, started.get(event.toolCallId));
+    if (call !== void 0) turn.push(call);
+  });
+  pi.on("turn_end", (_event, ctx) => recordTurn(ctx));
 }
 export {
   ledger_default as default

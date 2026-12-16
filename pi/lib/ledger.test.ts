@@ -7,7 +7,7 @@ import { git, makeRepo } from "../test/git-fixture.ts";
 import { ledgerCalls } from "../test/ledger-fixture.ts";
 import { editableText } from "./edits.ts";
 import { formatPatch, structuredPatch } from "diff";
-import { type FileRecord, ownedLines, removedLines, turnSnapshots } from "./ledger.ts";
+import { type FileRecord, ownedLines, removedLines, soleWriter, turnSnapshots } from "./ledger.ts";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "ledger-")));
 after(() => rmSync(tmp, { recursive: true }));
@@ -35,6 +35,9 @@ function session(cwd: string) {
     owned: async (root: string, path: string) => [...(await ownedLines(records, root, join(root, path), editableText(readFileSync(join(root, path), "utf8"))))].sort(),
     /** The lines of HEAD's version of a file under `root` that the session removed. */
     removed: async (root: string, path: string) => [...(await removedLines(records, root, join(root, path)))].sort(),
+    /** Whether only the calls of `ledgers` changed a file under `root` since HEAD, read from this session's chain. */
+    sole: (root: string, path: string, ledgers: FileRecord[][] = [records]) =>
+      soleWriter(records, ledgers, root, join(root, path), editableText(readFileSync(join(root, path), "utf8"))),
   };
 }
 
@@ -161,6 +164,65 @@ describe("ledger", () => {
     await s.endTurn();
     assert.equal(s.records.length, 1);
     assert.equal(s.records[0].commit, undefined);
+  });
+
+  test("a child's call between the parent's calls is no other writer; foreign lines with it are", async () => {
+    const root = repo({ "a.txt": "1\n2\n3\n4\n", "b.txt": "1\n2\n3\n" });
+    const parent = session(root);
+    const child = session(root);
+    const both = [parent.records, child.records];
+    await parent.edit("a.txt", "1", "one");
+    await child.edit("a.txt", "2", "two");
+    await parent.edit("a.txt", "3", "three");
+    assert.equal(await parent.sole(root, "a.txt", both), true);
+    assert.equal(await parent.sole(root, "a.txt"), false);
+    await parent.edit("b.txt", "1", "one");
+    await child.edit("b.txt", "2", "two");
+    rewrite(root, "b.txt", (text) => `${text}foreign\n`);
+    await parent.edit("b.txt", "3", "three");
+    assert.equal(await parent.sole(root, "b.txt", both), false);
+  });
+
+  test("a merge link that holds a split commit's leftover has another writer", async () => {
+    const root = repo({ "a.txt": "1\n2\n3\n4\n" });
+    const s = session(root);
+    await s.edit("a.txt", "1", "one");
+    writeFileSync(join(root, "a.txt"), "one\n2\n3\n4\n");
+    git(root, "commit", "-qam", "one");
+    writeFileSync(join(root, "a.txt"), "one\n2\n3\nF\n");
+    await s.edit("a.txt", "2", "two");
+    assert.equal(await s.sole(root, "a.txt"), false);
+  });
+
+  test("HEAD moved since the last call: no sole writer", async () => {
+    const root = repo({ "a.txt": "1\n", "o.txt": "o\n" });
+    const s = session(root);
+    await s.edit("a.txt", "1", "one");
+    assert.equal(await s.sole(root, "a.txt"), true);
+    writeFileSync(join(root, "o.txt"), "O\n");
+    git(root, "commit", "-qm", "other", "o.txt");
+    assert.equal(await s.sole(root, "a.txt"), false);
+  });
+
+  test("calls of other paths in the link, also a merge for another path, leave the sole writer", async () => {
+    const root = repo({ "a.txt": "1\n2\n3\n", "b.txt": "b\n" });
+    const s = session(root);
+    await s.edit("a.txt", "1", "one");
+    await s.edit("b.txt", "b", "B");
+    assert.equal(await s.sole(root, "a.txt"), true);
+    rewrite(root, "a.txt", (text) => text.replace("3", "F"));
+    git(root, "commit", "-qam", "by hand");
+    await s.edit("b.txt", "B", "BB");
+    await s.edit("a.txt", "2", "two");
+    assert.equal(await s.sole(root, "a.txt"), true);
+  });
+
+  test("an edit of a CRLF file after a chain of another path is the sole writer", async () => {
+    const root = repo({ "crlf.txt": "a\r\nb\r\n", "o.txt": "o\n" });
+    const s = session(root);
+    await s.edit("o.txt", "o", "O");
+    await s.edit("crlf.txt", "b", "B");
+    assert.equal(await s.sole(root, "crlf.txt"), true);
   });
 
   test("an ignored file and a file outside a repository give records without a snapshot", async () => {

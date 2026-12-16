@@ -2,12 +2,15 @@
 // package: the file-access ledger (`lib/ledger.ts`). At the end of each turn,
 // for each edit call whose result has a patch and each write call that did
 // not fail, it snapshots the file on the session's chain and appends a
-// `file-access` entry, in call order.
+// `file-access` entry, in call order. Before a top-level `commit` call
+// starts, it also records the calls of the turn so far. pi runs a batch
+// that holds a sequential tool in source order, so those calls have their
+// results by then.
 //
 // The calls of one turn can run in parallel, and pi runs the calls of one
 // file one after the other. A call's result can come when a later call of the
-// turn has already changed the file, so the file is read once per turn, after
-// the result of its last call, and the snapshots of the earlier calls come
+// turn has already changed the file, so the file is read once per record (at
+// the commit or at the end of the turn), after the result of its last call, and the snapshots of the earlier calls come
 // from undoing the later patches (`turnSnapshots`).
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, relative } from "node:path";
@@ -113,19 +116,8 @@ export default function (pi: ExtensionAPI) {
     ctx.ui.notify(`agentic ledger: ${what}: ${(error as Error)?.message ?? error}`, "warning");
   };
 
-  pi.on("tool_call", (event, ctx) => {
-    const path = (event.input as { path?: unknown }).path;
-    const creates = event.toolName === "write" && typeof path === "string" && !existsSync(toolPath(path, ctx.cwd));
-    started.set(event.toolCallId, { order: ++n_started, creates });
-  });
-
-  // Synchronous, so that the text of an edit is read before a later call of the turn can change the file.
-  pi.on("tool_result", (event, ctx) => {
-    const call = applied(event, ctx.cwd, started.get(event.toolCallId));
-    if (call !== undefined) turn.push(call);
-  });
-
-  pi.on("turn_end", async (_event, ctx) => {
+  /** Snapshots the applied calls of the turn that are not recorded yet, and appends their `file-access` entries. */
+  const recordTurn = async (ctx: ExtensionContext) => {
     const calls = turn.sort((a, b) => a.order - b.order);
     turn = [];
     started.clear();
@@ -140,5 +132,21 @@ export default function (pi: ExtensionAPI) {
     for (const group of byPath.values())
       for (const record of await fileRecords(group, ctx.sessionManager.getSessionId(), pruneOnce, fail)) records.set(record.toolCallId, record);
     for (const call of calls) pi.appendEntry<FileRecord>(FILE_ACCESS_ENTRY, records.get(call.record.toolCallId)!);
+  };
+
+  pi.on("tool_call", async (event, ctx) => {
+    const path = (event.input as { path?: unknown }).path;
+    const creates = event.toolName === "write" && typeof path === "string" && !existsSync(toolPath(path, ctx.cwd));
+    started.set(event.toolCallId, { order: ++n_started, creates });
+    // A nested call runs inside another tool's call, whose batch may still run.
+    if (event.toolName === "commit" && event.parentToolCallId === undefined) await recordTurn(ctx);
   });
+
+  // Synchronous, so that the text of an edit is read before a later call of the turn can change the file.
+  pi.on("tool_result", (event, ctx) => {
+    const call = applied(event, ctx.cwd, started.get(event.toolCallId));
+    if (call !== undefined) turn.push(call);
+  });
+
+  pi.on("turn_end", (_event, ctx) => recordTurn(ctx));
 }

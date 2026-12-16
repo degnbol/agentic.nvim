@@ -47,6 +47,12 @@ function session(cwd: string) {
     edit: calls.edit,
     /** Runs a write of `path` (relative to `cwd`). */
     write: calls.write,
+    /** Runs a call and leaves its result to `finish`, as in a batch whose turn has not ended. */
+    ran: calls.ran,
+    /** Emits the start of a call of any tool without running it. */
+    start: calls.start,
+    /** Ends the turn of the calls that `ran` ran. */
+    endTurn: calls.endTurn,
     /** Runs edits of one turn one after the other, then gives their results, as pi does for a parallel batch. */
     async batch(edits: [path: string, oldText: string, newText: string][]): Promise<void> {
       const ran = [];
@@ -56,6 +62,7 @@ function session(cwd: string) {
     },
     /** Runs the commit tool and returns its text. */
     async commit(params: { message?: string; only?: string[]; include?: string[]; amend?: boolean; trailer?: string[] }): Promise<string> {
+      await calls.start("commit", params);
       const result = await tool.execute("commit-call", params as never, undefined, undefined, ctx);
       return (result.content[0] as { text: string }).text;
     },
@@ -144,15 +151,17 @@ describe("commit", () => {
     assert.doesNotMatch(text, /Differ/);
   });
 
-  test("an insertion that repeats the lines around it commits whole", async () => {
+  test("an insertion that repeats the lines around it commits whole, also beside another writer's line", async () => {
     const block = (key: string) => ["    {", `      "unless": ["${key}"]`, "    },"];
     const root = repo({ "a.json": ['{\n  "r": [', ...block("a"), ...block("b"), "  ]\n}\n"].join("\n"), "b.lua": "x\n  end\nend\n" });
     const s = session(root);
     await s.edit("a.json", block("a").slice(1).join("\n"), [...block("a"), ...block("c")].slice(1).join("\n"));
     await s.edit("b.lua", "x\n", "x\n  if a\n  end\n");
+    put(root, "b.lua", `-- foreign\n${readFileSync(join(root, "b.lua"), "utf8")}`);
     const text = await s.commit({ message: "x" });
-    assert.doesNotMatch(text, /Differ/);
-    assert.equal(git(root, "status", "--porcelain"), "");
+    assert.match(text, /Differ from the work tree.*: b\.lua$/m);
+    assert.equal(git(root, "status", "--porcelain"), "M b.lua");
+    assert.equal(show(root, "HEAD:b.lua"), "x\n  if a\n  end\n  end\nend");
   });
 
   test("a removal of lines that repeat the lines around them commits whole", async () => {
@@ -377,8 +386,61 @@ describe("commit", () => {
     assert.equal(git(root, "show", "--name-only", "--format=", "HEAD"), "a.txt");
     put(root, "c.txt", "c\n");
     const before = head(root);
-    await assert.rejects(s.commit({ message: "C", only: ["c.txt"] }), /No edit or write calls of yours under these only paths[\s\S]*c\.txt/);
+    await assert.rejects(
+      s.commit({ message: "C", only: ["c.txt"] }),
+      /No edit or write calls of yours under these only paths \(relative paths resolve against [^)]+\)[\s\S]*c\.txt/,
+    );
     assert.equal(head(root), before);
+  });
+
+  test("only and include of one unedited path commit only that path", async () => {
+    const root = repo({ "a.txt": "a\n" });
+    const s = session(root);
+    await s.edit("a.txt", "a", "A");
+    put(root, "c.txt", "c\n");
+    await s.commit({ message: "C", only: ["c.txt"], include: ["c.txt"] });
+    assert.equal(git(root, "show", "--name-only", "--format=", "HEAD"), "c.txt");
+  });
+
+  test("a file that only the sessions changed commits as the work tree has it, with a write's removals", async () => {
+    const root = repo({ "a.txt": "a\nb\nc\n", "b.txt": "1\n2\n3\n" });
+    const child = session(root);
+    const s = session(root);
+    s.manager.appendMessage(assistant(toolCall("spawn1", "spawn_agent", { prompt: "p" })));
+    s.manager.appendMessage({ ...toolResult("spawn1", "spawn_agent"), details: { id: child.manager.getSessionId() } } as never);
+    await s.write("a.txt", "a\nB\n");
+    await s.write("b.txt", "1\n2\n");
+    await child.edit("b.txt", "1", "one");
+    const text = await s.commit({ message: "x" });
+    assert.doesNotMatch(text, /Differ|Left out/);
+    assert.equal(show(root, "HEAD:a.txt"), "a\nB");
+    assert.equal(show(root, "HEAD:b.txt"), "one\n2");
+  });
+
+  test("an edit in the batch of the commit, before it, is in the commit", async () => {
+    const root = repo({ "a.txt": "a\n" });
+    const s = session(root);
+    const edit = await s.ran("edit", { path: "a.txt", edits: [{ oldText: "a", newText: "A" }] });
+    await edit.finish();
+    await s.commit({ message: "x" });
+    assert.equal(show(root, "HEAD:a.txt"), "A");
+    const write = await s.ran("write", { path: "new.txt", content: "n\n" });
+    await write.finish();
+    const records = () =>
+      s.manager
+        .getEntries()
+        .flatMap((entry) => (entry.type === "custom" && entry.customType === "file-access" ? [entry.data as { toolCallId: string; op: string }] : []));
+    // A commit that another tool calls records nothing: the batch of the calling tool may still run.
+    await s.start("commit", {}, "codemode1");
+    assert.equal(records().length, 1);
+    await s.endTurn();
+    assert.deepEqual(
+      records().map((r) => [r.toolCallId, r.op]),
+      [
+        [edit.id, "edit"],
+        [write.id, "create"],
+      ],
+    );
   });
 
   test("amend replaces the session's last commit, and keeps its message without one", async () => {

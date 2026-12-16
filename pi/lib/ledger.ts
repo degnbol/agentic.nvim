@@ -1,7 +1,9 @@
 // The file-access ledger: one `file-access` session entry per applied edit
 // or write call, and a chain of snapshot commits per session and git work
 // tree that holds the file states those calls left. git blame over the chain
-// gives the lines a session wrote and the lines it removed.
+// gives the lines a session wrote and the lines it removed. The texts of the
+// calls on the chain tell whether the sessions were the only writers of a
+// file since HEAD (`soleWriter`).
 //
 // The chain of a session and work tree is the ref `refs/agentic/<session
 // id>-<work tree id>`. Every snapshot holds the text as pi's edit matches it
@@ -218,6 +220,68 @@ export async function ownedLines(records: readonly FileRecord[], root: string, p
   const blamed = await blameCommits(root, commits.at(-1)!, relative(root, path), text, head);
   const mine = new Set(commits);
   return new Set(blamed.flatMap((commit, i) => (mine.has(commit) ? [i + 1] : [])));
+}
+
+/**
+ * Returns whether only the calls of `ledgers` changed a file since HEAD.
+ * Reads the calls of the file in `records` since their chain last joined
+ * HEAD. Each edit must start from the text that the call before it left,
+ * and the file must now hold the text that the last call left, except where
+ * calls of the other ledgers account for the difference. A write can start
+ * from any text. False when the chain of `records` has not joined the
+ * current HEAD.
+ *
+ * @param records The file records of the session whose chain is read.
+ * @param ledgers The file records of each session whose calls count, which
+ *                may hold `records`.
+ * @param root The canonical root of the work tree of `path`.
+ * @param path The canonical absolute path.
+ * @param text The editable text of the file now.
+ *
+ * @returns Whether no other writer changed the file since HEAD.
+ *
+ * @throws {Error} When git fails.
+ */
+export async function soleWriter(records: readonly FileRecord[], ledgers: readonly FileRecord[][], root: string, path: string, text: string): Promise<boolean> {
+  const mine = records.filter((r) => r.path === path);
+  const last = mine.at(-1)?.commit;
+  if (last === undefined) return false;
+  const head = await gitTry(root, ["rev-parse", "-q", "--verify", "HEAD^{commit}"]);
+  const [link] = await chainLinks(root, last);
+  if (link.head !== head) return false;
+  const rel = relative(root, path);
+  const inLink = new Set(link.commits);
+  const calls = mine.filter((r) => r.commit !== undefined && inLink.has(r.commit));
+  // The text transitions of the other ledgers' calls. An edit goes from its text before to its text after, and a write goes from any text to its text after.
+  const edits = new Map<string | undefined, (string | undefined)[]>();
+  const writes: (string | undefined)[] = [];
+  const own = new Set(mine.map((r) => r.commit));
+  for (const r of ledgers.flat().filter((other) => other.path === path && other.commit !== undefined && !own.has(other.commit))) {
+    const after = await normalText(root, r.commit, rel);
+    if (r.tool === "write") writes.push(after);
+    else {
+      const before = await normalText(root, `${r.commit}^1`, rel);
+      edits.set(before, [...(edits.get(before) ?? []), after]);
+    }
+  }
+  const reaches = (from: string | undefined, to: string | undefined) => {
+    const seen = new Set<string | undefined>();
+    const stack = [from];
+    while (stack.length) {
+      const at = stack.pop();
+      if (at === to) return true;
+      if (seen.has(at)) continue;
+      seen.add(at);
+      stack.push(...(edits.get(at) ?? []), ...writes);
+    }
+    return false;
+  };
+  let prior = await normalText(root, head, rel);
+  for (const call of calls) {
+    if (call.tool === "edit" && !reaches(prior, await normalText(root, `${call.commit}^1`, rel))) return false;
+    prior = await normalText(root, call.commit, rel);
+  }
+  return reaches(prior, text);
 }
 
 /** A link of a chain to a HEAD: the normalisation commit of that HEAD and the first-parent commits after it up to a tip. */
