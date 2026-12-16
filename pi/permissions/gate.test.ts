@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import type { ExtensionAPI, ToolCallEvent, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
 import triggers from "../extensions/triggers/index.ts";
-import { GATE_CHANNEL, GATED, type GateCheck, gateBlock, registerGate } from "./gate.ts";
+import { blockedReason, GATE_CHANNEL, GATED, type GateCheck, gateBlock, registerGate } from "./gate.ts";
 import { stubPi } from "../test/stub-pi.ts";
 
 /**
@@ -51,7 +51,7 @@ describe("registerGate", () => {
     const { call, runs } = load(() => ({ block: true, reason: "no" }));
     const result = (await call("a")) as ToolCallEventResult | undefined;
     assert.equal(result?.block, true);
-    assert.match(result?.reason ?? "", /^Not run\b[^\n]*\bbash\b[^\n]*\nno$/);
+    assert.equal(result?.reason, blockedReason("no"));
     assert.equal(runs(), 1);
   });
 
@@ -69,7 +69,7 @@ describe("registerGate", () => {
     await assert.rejects(check("a")[0](), /broken/);
     const result = (await call("a")) as ToolCallEventResult | undefined;
     assert.equal(result?.block, true);
-    assert.match(result?.reason ?? "", /^Not run\b[^\n]*\nbroken$/);
+    assert.equal(result?.reason, blockedReason("broken"));
     assert.equal(runs(), 1);
   });
 

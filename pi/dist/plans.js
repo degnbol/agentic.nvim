@@ -13667,8 +13667,8 @@ var build_default = typebox_exports;
 
 // ../pi/permissions/gate.ts
 var GATE_CHANNEL = "gate:check";
-function blockedReason(toolName, reason) {
-  const line = `Not run: this ${toolName} call was blocked, so it changed nothing.`;
+function blockedReason(reason) {
+  const line = "This action hasn't run, because it was blocked. Nothing was changed.";
   return reason ? `${line}
 ${reason}` : line;
 }
@@ -13696,7 +13696,7 @@ function registerGate(pi, gate) {
   });
   async function handle2(event, ctx) {
     const result = await settled(() => run2(event, ctx));
-    return result?.block ? { ...result, reason: blockedReason(event.toolName, result.reason) } : result;
+    return result?.block ? { ...result, reason: blockedReason(result.reason) } : result;
   }
   pi.on("tool_call", Object.assign(handle2, { [GATED]: true }));
   pi.on("tool_execution_end", (event) => {

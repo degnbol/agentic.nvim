@@ -26,13 +26,13 @@ export type GateCheck = {
  * Returns the result text of a blocked tool call: a line that says the call
  * did not run, then `reason`. The agent gets only this text as the result.
  *
- * @param toolName The name of the blocked tool.
  * @param reason Why the call was blocked, and what to do next.
  *
  * @returns The not-run line, then a newline and `reason` when it is not empty.
  */
-export function blockedReason(toolName: string, reason?: string): string {
-  const line = `Not run: this ${toolName} call was blocked, so it changed nothing.`;
+export function blockedReason(reason?: string): string {
+  // Claude Code's not-run texts start "This action hasn't run, because".
+  const line = "This action hasn't run, because it was blocked. Nothing was changed.";
   return reason ? `${line}\n${reason}` : line;
 }
 
@@ -129,7 +129,7 @@ export function registerGate(
   // order, so this block can reach the agent before the permission extension's.
   async function handle(event: ToolCallEvent, ctx: ExtensionContext): Promise<ToolCallEventResult | undefined> {
     const result = await settled(() => run(event, ctx));
-    return result?.block ? { ...result, reason: blockedReason(event.toolName, result.reason) } : result;
+    return result?.block ? { ...result, reason: blockedReason(result.reason) } : result;
   }
   pi.on("tool_call", Object.assign(handle, { [GATED]: true }));
   pi.on("tool_execution_end", (event) => {

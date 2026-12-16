@@ -201,7 +201,7 @@ export default function (pi: ExtensionAPI) {
     const block = await gateBlock(pi.events, event, ctx);
     if (block) {
       record(false, [cause("gate", { ...(block.reason ? { detail: block.reason } : {}) })]);
-      return { ...block, reason: blockedReason(event.toolName, block.reason) };
+      return { ...block, reason: blockedReason(block.reason) };
     }
 
     let decision: Decision | undefined;
@@ -253,7 +253,7 @@ export default function (pi: ExtensionAPI) {
     }
 
     record(allow, causes, decision);
-    if (!allow) return { block: true, reason: blockedReason(event.toolName, rejectReason(causes)) };
+    if (!allow) return { block: true, reason: blockedReason(rejectReason(causes)) };
     approved.set(id, { toolName: event.toolName, copy: structuredClone(approvedInput(event.toolName, input)), live: input });
     return undefined;
   });

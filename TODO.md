@@ -54,7 +54,6 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 
 ### Bugs
 
-- P1 [FIX-tripwire-uncalled-opencode-call.md](notes/FIX-tripwire-uncalled-opencode-call.md): Mark an opencode call that failed before it got its input as not run — spec
 - P2 [FIX-cancel-request-handler.md](notes/FIX-cancel-request-handler.md): Handle `$/cancel_request` for permission requests — spec
 - P2 [FIX-held-authored-prompts.md](notes/FIX-held-authored-prompts.md): send held authored prompts when the hold clears — spec
 - P2 [FIX-silent-errors.md](notes/FIX-silent-errors.md): no error reported only through `Logger.debug` — reviewed — blocked on open questions 1 and 2 (items 1 and 7 wait on them); items 2-6, 8-9 ready

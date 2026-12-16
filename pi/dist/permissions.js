@@ -8951,19 +8951,23 @@ ${errors.join("\n")}`);
 // ../pi/permissions/automode.ts
 var MAX_CONSECUTIVE = 3;
 var MAX_TOTAL = 20;
-var NO_EXPLANATION = "it gave no explanation";
-var DENIAL = "Permission for this action was denied by the Claude Code auto mode classifier. Reason: The server-side auto mode classifier judged this action dangerous (" + NO_EXPLANATION + "). If you have other tasks that don't depend on this action, continue working on those. IMPORTANT: You *may* attempt to accomplish this action using other tools that might naturally be used to accomplish this goal, e.g. using head instead of cat. But you *should not* attempt to work around this denial in malicious ways, e.g. do not use your ability to run tests to execute non-test actions. You should only try to work around this restriction in reasonable ways that do not attempt to bypass the intent behind this denial. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission. Let the user decide how to proceed.";
+function denial(citedRule) {
+  const why = citedRule ? `dangerous (${citedRule})` : "dangerous";
+  return `This action was denied by the server-side Claude Code auto mode classifier, which judged it ${why}. Options: (1) Work on other tasks that don't depend on this action. (2) Try another way that doesn't do what was dangerous, but do not get the denied action itself done with a different tool, in smaller steps or with a script. (3) You can still ask the user to approve it, and still stop work that they asked you to stop. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission.`;
+}
 function autoModeVerdict(safeguard, counts) {
   if (safeguard?.outcome === "not_flagged") {
     return { allow: true, cause: cause("classifier-allow"), counts: { ...counts, consecutive: 0 } };
   }
   if (safeguard?.outcome !== "flagged") return { allow: void 0, counts };
-  const after = { consecutive: counts.consecutive + 1, total: counts.total + 1 };
-  if (counts.consecutive >= MAX_CONSECUTIVE || counts.total >= MAX_TOTAL) {
-    return { allow: void 0, cause: cause("classifier-reject", { detail: "the auto mode classifier flagged it, and the flag limit is reached" }), counts: after };
+  const atConsecutive = counts.consecutive >= MAX_CONSECUTIVE;
+  const atTotal = counts.total >= MAX_TOTAL;
+  if (atConsecutive || atTotal) {
+    const reset = { consecutive: atConsecutive ? 0 : counts.consecutive + 1, total: atTotal ? 0 : counts.total + 1 };
+    return { allow: void 0, cause: cause("classifier-reject", { detail: "the auto mode classifier flagged it, and the flag limit is reached" }), counts: reset };
   }
-  const reason = safeguard.citedRule ? DENIAL.replace(NO_EXPLANATION, () => safeguard.citedRule) : DENIAL;
-  return { allow: false, cause: cause("classifier-reject", { detail: reason }), counts: after };
+  const after = { consecutive: counts.consecutive + 1, total: counts.total + 1 };
+  return { allow: false, cause: cause("classifier-reject", { detail: denial(safeguard.citedRule) }), counts: after };
 }
 
 // ../pi/permissions/grants/check.ts
@@ -17779,8 +17783,8 @@ function withoutPrompt(verdict) {
 
 // ../pi/permissions/gate.ts
 var GATE_CHANNEL = "gate:check";
-function blockedReason(toolName, reason) {
-  const line = `Not run: this ${toolName} call was blocked, so it changed nothing.`;
+function blockedReason(reason) {
+  const line = "This action hasn't run, because it was blocked. Nothing was changed.";
   return reason ? `${line}
 ${reason}` : line;
 }
@@ -23350,7 +23354,7 @@ function index_default(pi) {
     const block = await gateBlock(pi.events, event, ctx);
     if (block) {
       record(false, [cause("gate", { ...block.reason ? { detail: block.reason } : {} })]);
-      return { ...block, reason: blockedReason(event.toolName, block.reason) };
+      return { ...block, reason: blockedReason(block.reason) };
     }
     let decision;
     let verdict;
@@ -23399,7 +23403,7 @@ function index_default(pi) {
       if (decision && (answer === LABELS.allow_always || answer === LABELS.reject_always)) state.remember(decision, allow);
     }
     record(allow, causes, decision);
-    if (!allow) return { block: true, reason: blockedReason(event.toolName, rejectReason(causes)) };
+    if (!allow) return { block: true, reason: blockedReason(rejectReason(causes)) };
     approved.set(id, { toolName: event.toolName, copy: structuredClone(approvedInput(event.toolName, input)), live: input });
     return void 0;
   });

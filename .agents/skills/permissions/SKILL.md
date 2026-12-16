@@ -147,9 +147,10 @@ sufficient:
 ## Classifier verdict
 
 The classifier is Claude Code's auto mode. The patched pi-claude-bridge emits `claude-bridge:safeguard` before
-`tool_call`. `autoModeVerdict`: `not_flagged` allows; `flagged` rejects with
-Claude Code's denial text; after 3 consecutive or 20 total flags a flag
-prompts; no verdict prompts.
+`tool_call`. `autoModeVerdict`: `not_flagged` allows and resets the
+consecutive count; `flagged` rejects with Claude Code's denial text; after 3
+consecutive or 20 total flags the next flag prompts instead, and the counter
+at its limit resets to 0; no verdict prompts.
 
 ## Records
 

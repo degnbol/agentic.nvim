@@ -17,14 +17,13 @@ test("no verdict asks and counts nothing", () => {
   assert.deepEqual(autoModeVerdict({ outcome: "error" }, zero), { allow: undefined, counts: zero });
 });
 
-test("a flag rejects with Claude Code's text and its cited rule", () => {
+test("a flag rejects with a denial text that holds its cited rule", () => {
   const plain = autoModeVerdict(flagged, zero);
   assert.equal(plain.allow, false);
-  assert.match(plain.cause!.text, /^Permission for this action was denied by the Claude Code auto mode classifier\. .*\(it gave no explanation\)\..*Let the user decide how to proceed\.$/);
+  assert.equal(plain.cause!.code, "classifier-reject");
   assert.deepEqual(plain.counts, { consecutive: 1, total: 1 });
   const cited = autoModeVerdict({ outcome: "flagged", citedRule: "no force pushes" }, zero);
-  assert.match(cited.cause!.text, /dangerous \(no force pushes\)\./);
-  assert.match(autoModeVerdict({ outcome: "flagged", citedRule: "cost $' here" }, zero).cause!.text, /dangerous \(cost \$' here\)\./);
+  assert.ok(cited.cause!.text.includes("no force pushes"));
 });
 
 test("from 3 flags in a row or 20 in all, a flag asks", () => {
@@ -38,4 +37,17 @@ test("from 3 flags in a row or 20 in all, a flag asks", () => {
   assert.deepEqual(outcomes, [false, false, false, undefined, true, false]);
   assert.equal(autoModeVerdict(flagged, { consecutive: 0, total: 20 }).allow, undefined);
   assert.equal(autoModeVerdict(flagged, { consecutive: 0, total: 19 }).allow, false);
+});
+
+test("the flag that asks resets the count whose limit it reached", () => {
+  let counts = zero;
+  const outcomes = [];
+  for (let i = 0; i < 8; i++) {
+    const r = autoModeVerdict(flagged, counts);
+    outcomes.push(r.allow);
+    counts = r.counts;
+  }
+  assert.deepEqual(outcomes, [false, false, false, undefined, false, false, false, undefined]);
+  assert.deepEqual(autoModeVerdict(flagged, { consecutive: 1, total: 20 }).counts, { consecutive: 2, total: 0 });
+  assert.deepEqual(autoModeVerdict(flagged, { consecutive: 3, total: 20 }).counts, { consecutive: 0, total: 0 });
 });

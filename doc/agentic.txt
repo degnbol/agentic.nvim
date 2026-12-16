@@ -897,8 +897,9 @@ decides wins:
   mode classifier; it requires a pi-claude-bridge that sends auto mode
   verdicts. `classifier-allow`
   A flagged call is rejected with Claude Code's denial text
-  (`classifier-reject`); after 3 flags in a row or 20 in the session, a
-  flagged call prompts. With no verdict, the call prompts.
+  (`classifier-reject`). After 3 flags in a row or 20 in total, a flagged
+  call prompts, and the count that reached its limit starts again, as in
+  Claude Code. With no verdict, the call prompts.
   A bundled `ask` or `deny` rule that matches only in some readings of the
   command (a word with no value until it runs, an option of unknown arity)
   does not count (`may-ask`). It counts in a script or other code the
