@@ -19,8 +19,6 @@ describe("agentic.pi.PiAgents", function()
                 { op = "spawn", prompt = "p", model = "m", thinking = "low" },
                 { op = "stop", id = "s2" },
                 { op = "report", text = "done" },
-                { op = "enter", branch = "b" },
-                { op = "exit", base = "dev", origin = "/r" },
             }) do
                 assert.same(op, PiAgents.parse(input_request(op)))
             end
@@ -35,10 +33,6 @@ describe("agentic.pi.PiAgents", function()
             )
             assert.is_nil(PiAgents.parse(input_request({ op = "report" })))
             assert.is_nil(PiAgents.parse(input_request({ op = "fly" })))
-            assert.is_nil(PiAgents.parse(input_request({ op = "enter" })))
-            assert.is_nil(
-                PiAgents.parse(input_request({ op = "exit", base = "dev" }))
-            )
             assert.is_nil(PiAgents.parse(input_request({
                 op = "spawn",
                 prompt = "p",

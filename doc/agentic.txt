@@ -1276,20 +1276,6 @@ Each agent has its own grants (|agentic-permissions-grant|), from
 agent's chat changes only its grants. The prompts of all agents go to the
 permission queue of the chat at the top of the parent chain.
 
-                                                           *agentic-worktrees*
-The pi tool `worktree` moves the chat's session into a git worktree and back
-with wt (worktrunk). A child agent does not have it. `enter` makes the
-worktree of a branch, from the current branch when the branch does not
-exist. `exit` merges the worktree's branch into the branch it was made from
-(`wt merge`), returns to the directory the session entered from, and removes
-the worktree; wt deletes the branch only when it is merged into the default
-branch. `exit` refuses uncommitted changes, `enter` a detached HEAD, and both
-a chat with child agents. pi cannot change the working directory of its
-process: the session continues as a fork (|agentic-fork|) in a new pi
-process in the target directory, and the old process ends. Prompts sent
-during the move wait in the input. When wt fails, the session stays, and
-the tool result gives wt's message.
-
                                                         *agentic-agents-panel*
 The agents panel has a row for each agent the session spawned, in aligned
 columns: state (`working`, `waiting` for its own agents, or `idle`), chat

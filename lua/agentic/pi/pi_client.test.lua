@@ -215,7 +215,6 @@ describe("agentic.pi.PiClient", function()
             "prompt.ts",
             "tool-timings.ts",
             "views.ts",
-            "worktree.ts",
         }, names)
         answer_setup(process, "s1")
         assert.equal("s1", result.sessionId)

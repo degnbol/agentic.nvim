@@ -41,6 +41,5 @@ ones:
 this Neovim: each pi process with `pi/extensions/agents/` joins a directory
 of agents (an entry and a Unix socket per process), and the sender writes to
 the target's socket. The host (agentic.nvim, through `pi/agents/host.ts`) runs only `spawn`,
-`stop`, reports, and the `enter` and `exit` of the worktree tool
-(`pi/worktree.ts`), which a child agent does not have.
+`stop` and reports.
 Full user-facing behaviour: `:h agentic-child-agents`, `:h agentic-live-agents`.

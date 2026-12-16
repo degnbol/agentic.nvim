@@ -23,8 +23,8 @@ local PI_DIR = vim.fs.joinpath(
 local EXTENSIONS = {
     vim.fs.joinpath(PI_DIR, "dist", "permissions.js"),
     vim.fs.joinpath(PI_DIR, "dist", "ledger.js"),
-    -- Before agents.ts and worktree.ts, which read the `agents:self` event it
-    -- emits at session start.
+    -- Before agents.ts, which reads the `agents:self` event it emits at
+    -- session start.
     vim.fs.joinpath(PI_DIR, "extensions", "agents", "index.ts"),
     vim.fs.joinpath(PI_DIR, "agents.ts"),
     vim.fs.joinpath(PI_DIR, "bash.ts"),
@@ -33,9 +33,6 @@ local EXTENSIONS = {
     vim.fs.joinpath(PI_DIR, "prompt.ts"),
     vim.fs.joinpath(PI_DIR, "tool-timings.ts"),
     vim.fs.joinpath(PI_DIR, "views.ts"),
-    -- Here, not in pi/package.json, so a pi TUI has no worktree tool: only
-    -- agentic.nvim can move a session.
-    vim.fs.joinpath(PI_DIR, "worktree.ts"),
 }
 
 --- The optional bundled pi extensions, by the name that
@@ -1232,12 +1229,16 @@ function PiClient:_on_process_exit(session_id, process)
     end
 end
 
---- Drop the messages pi queued for the session's run. The prompts pi had
---- queued fail with `REQUEST_CANCELLED`; pi may still take in the others,
---- which it was preparing to run.
---- @param session agentic.pi.PiClient.Session
---- @param on_cleared fun()|nil Called once the queue is cleared, not when pi fails to clear it
-local function clear_queue(session, on_cleared)
+--- Drop queued prompts, then abort the run. The prompts pi had queued fail
+--- with `REQUEST_CANCELLED`; pi may still take in the others, which it was
+--- preparing to run.
+--- @param session_id string
+function PiClient:stop_generation(session_id)
+    local session = self._sessions[session_id]
+    if not session then
+        return
+    end
+    -- `abort` runs the queued follow-ups after it, so the queue goes first.
     session.process:request({ type = "clear_queue" }, function(_, clear_err)
         if clear_err then
             return
@@ -1249,30 +1250,6 @@ local function clear_queue(session, on_cleared)
                 message = "Cancelled",
             })
         end
-        if on_cleared then
-            on_cleared()
-        end
-    end)
-end
-
---- See `clear_queue`.
---- @param session_id string
-function PiClient:clear_queue(session_id)
-    local session = self._sessions[session_id]
-    if session then
-        clear_queue(session)
-    end
-end
-
---- Drop queued prompts (`clear_queue`), then abort the run.
---- @param session_id string
-function PiClient:stop_generation(session_id)
-    local session = self._sessions[session_id]
-    if not session then
-        return
-    end
-    -- `abort` runs the queued follow-ups after it, so the queue goes first.
-    clear_queue(session, function()
         session.process:request({ type = "abort" }, function(_, err)
             if err then
                 Logger.notify(

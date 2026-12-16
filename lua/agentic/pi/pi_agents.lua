@@ -14,19 +14,10 @@ M.NOTE_COMMAND = "agent-message"
 --- it adds an `agentic-prompt-author` entry and starts no turn.
 M.AUTHOR_COMMAND = "agent-author"
 
---- The extension command (`pi/worktree.ts`) that starts the first turn of a
---- session that moved to another directory: `/worktree-moved <JSON {cwd,
---- branch}>`.
-M.MOVED_COMMAND = "worktree-moved"
-
 --- The extension commands that are the host's channels to the agent, not
 --- commands for the user.
 --- @type table<string, true>
-M.HOST_COMMANDS = {
-    [M.NOTE_COMMAND] = true,
-    [M.AUTHOR_COMMAND] = true,
-    [M.MOVED_COMMAND] = true,
-}
+M.HOST_COMMANDS = { [M.NOTE_COMMAND] = true, [M.AUTHOR_COMMAND] = true }
 
 --- The custom message types of notes (`pi/extensions/agents/`): between
 --- agents, the list of other agents in the repository at the first prompt,
@@ -48,19 +39,13 @@ M.PROMPT_AUTHOR_ENTRY = "agentic-prompt-author"
 ---   given (pi's `--model` and `--thinking` values)
 --- - `stop`: abort the run of the agent with pi session id `id`
 --- - `report`: send `text` to the requesting agent's parent as its report
---- - `enter`: move the requesting agent into a worktree of `branch`
---- - `exit`: merge the requesting agent's worktree branch into `base`, then
----   move the agent to `origin` and remove the worktree
 --- @class agentic.pi.PiAgents.Op
---- @field op "spawn"|"stop"|"report"|"enter"|"exit"
+--- @field op "spawn"|"stop"|"report"
 --- @field prompt? string With `spawn`
 --- @field model? string Optional with `spawn`
 --- @field thinking? string Optional with `spawn`
 --- @field text? string With `report`
 --- @field id? string With `stop`
---- @field branch? string With `enter`
---- @field base? string With `exit`: the branch the worktree was made from
---- @field origin? string With `exit`: the directory the agent entered the worktree from
 
 --- A note: from one agent to another, the list of other agents in the
 --- repository (`agent-peers`), or the notice that a message to agent `to`
@@ -80,8 +65,6 @@ local OP_FIELDS = {
     spawn = { "prompt" },
     stop = { "id" },
     report = { "text" },
-    enter = { "branch" },
-    exit = { "base", "origin" },
 }
 
 --- The optional string fields of each operation.
@@ -121,7 +104,7 @@ function M.parse(request)
 end
 
 --- The dialog response that carries the host's reply.
---- @param reply table|nil `{ id? }`, or for `enter` and `exit` `{ cwd, base?, origin? }`
+--- @param reply table|nil `{ id? }`
 --- @param err string|nil Why the operation failed; takes precedence over `reply`
 --- @return table response
 function M.to_response(reply, err)
