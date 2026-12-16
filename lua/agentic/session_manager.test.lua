@@ -88,6 +88,7 @@ local function with_turns(session)
         "_on_turn_state",
         "_end_turn",
         "_reset_turn_state",
+        "_continue_move",
     }) do
         session[name] = session[name] or SessionManager[name]
     end
@@ -745,7 +746,7 @@ describe("agentic.SessionManager", function()
                 _withdraw_auto_continue = noop,
                 _do_load_acp_session = SessionManager._do_load_acp_session,
                 _leave_deleted_cwd = SessionManager._leave_deleted_cwd,
-                _continue_as_fork = SessionManager._continue_as_fork,
+                _continue_in = SessionManager._continue_in,
                 _announce_resume = SessionManager._announce_resume,
                 _new_session_after_failed_load = noop,
                 _set_cwd = SessionManager._set_cwd,
@@ -4100,6 +4101,7 @@ describe("agentic.SessionManager", function()
             session._sync_modified = noop
             session._set_generating = noop
             session._end_turn = noop
+            session._continue_move = noop
         end
 
         it("sends /compact as a compaction, not as a prompt", function()
@@ -5214,6 +5216,7 @@ describe("agentic.SessionManager", function()
                 sm._sync_waiting = noop
                 sm._sync_modified = noop
                 sm._set_generating = noop
+                sm._continue_move = noop
                 SessionManager._on_turn_state(
                     sm,
                     { state = "running", compaction = true }

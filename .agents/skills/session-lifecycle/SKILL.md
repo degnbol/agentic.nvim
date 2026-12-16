@@ -15,6 +15,7 @@ own: pi writes the session file, and Lua reads it through pi
 | new | A new pi session: Neovim draws its id (`SessionId.new`, 8 hex digits) and starts pi with `--session-id`. Nothing checks that pi has no session by that id: a clash is a 2⁻³² chance, and pi would open that session. The buffers carry the id from creation and take the next one at `/new`; a load knows its id, and a fork's chat opens at the fork's id. A buffer without a name would break `:w` in the input (E32) and let `:enew` reuse an empty chat buffer. | |
 | load | Start pi on the session (`--session`, `AgentClient:load_session`), then render its transcript (`_show_transcript`). Every resume of a session not open in a chat, and `restart_session`, is a load. | |
 | fork | A spin-off: a new pi process opens the source session and sends pi's `fork` (`AgentClient:fork`, `_start_fork`). The fork's chat opens when pi has given the fork its id (`_begin_fork`) and renders at pi's answer (`_end_fork`). The source chat and its process are not touched. | |
+| move | The worktree tool's `enter` or `exit` (`_on_agent_request`): when the run ends, the same chat stops its pi process and continues the session as a fork of its file in a new process in the target directory (`_move_session`, `_continue_in`), under the fork's id. | A fork, which opens a new chat |
 | replay | The active branch of pi's entries written into the chat (`PiTranscript.replay`): at a load, a fork, and `:e` of the chat (`_reload_chat`: the view restarts at once, the replay waits for the end of a running turn). | |
 
 ## Session lifecycle races and the epoch guard
@@ -42,7 +43,7 @@ Two races leave a callback acting on a session that has moved on:
   (`_advance_session_epoch`) clears it. A fork's chat sets it in
   `_begin_fork`, before its deferred on-ready runs.
 - `_session_epoch` counter — monotonically incremented by `new_session()`,
-  `_do_load_acp_session`, `_begin_fork` and `_delete_session` (which ends
+  `_do_load_acp_session`, `_begin_fork`, `_move_session` and `_delete_session` (which ends
   a conversation with no `new_session` behind it). The `create_session`,
   `load_session`, `fork` and `get_entries` callbacks capture the epoch at
   call time and reject a response that a later transition superseded (e.g.

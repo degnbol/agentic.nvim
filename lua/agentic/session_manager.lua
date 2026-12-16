@@ -36,6 +36,7 @@ local SlashCommands = require("agentic.slash_commands")
 local States = require("agentic.states")
 local SessionId = require("agentic.utils.session_id")
 local Trash = require("agentic.utils.trash")
+local Worktree = require("agentic.utils.worktree")
 
 --- @class agentic._SessionManagerPrivate
 local P = {}
@@ -89,12 +90,21 @@ end
 --- @field session_id? string The pi session the chat opens with, by load or fork; names its buffers. Else the chat's first session gets a new id
 --- @field on_ready? fun(err: string|nil) Called once: when the first session is created, or with why it was not
 
+--- A move of the session to another directory, which the agent asked for
+--- with the worktree tool: it waits for the agent's run to end.
+--- @class agentic.SessionManager.Move
+--- @field cwd string The directory the session moves to
+--- @field branch string The branch checked out there
+--- @field remove_branch? string The branch whose worktree to remove from `cwd` once the session has left it
+--- @field resend { prompt: agentic.Content[], sent: agentic.SessionManager.SentPrompt }[] Prompts that the move took out of the agent's queue, to send again after it, oldest first
+
 --- @class agentic.SessionManager
 --- @field id integer Monotonic identity, unique for the editor's lifetime. Names the session's buffers
 --- @field parent_id? integer `SessionManager.id` of the session whose agent spawned this one. Set from creation until `/new`, `/clear` or a load in this session
 --- @field _agent_opts? agentic.AgentClient.CreateOpts What a child agent was spawned with. Read only while `parent_id` is set
 --- @field _on_ready? fun(err: string|nil) `Opts.on_ready` until the first `new_session` takes it
 --- @field _held_notes? agentic.pi.PiAgents.Note[] Notes for the agent, held while the session has no pi session or loads
+--- @field _move? agentic.SessionManager.Move The move to another directory that waits for the agent's run to end
 --- @field _views table<string, agentic.ui.ViewBuffer> The open views, by view id
 --- @field _model_note? string The note on the next turn footer after a model switch (`_model_note_of`)
 --- @field _permission_owner agentic.ui.PermissionManager.Owner This session as the owner of its permission requests
@@ -2098,7 +2108,7 @@ function SessionManager:_run_local_command(word, arg)
     self[LOCAL_COMMANDS[word].method](self, arg)
 end
 
---- @alias agentic.SubmitDeferReason "usage_limited"|"in_flight"|"compacting"|"loading"|"not_ready"|"agents_working"
+--- @alias agentic.SubmitDeferReason "usage_limited"|"in_flight"|"compacting"|"loading"|"not_ready"|"agents_working"|"moving"
 
 --- Called when a prompt returns to the user: the agent never took it in.
 --- @alias agentic.OnReturned fun()
@@ -2113,19 +2123,21 @@ local SUBMIT_HOLDS = {
     not_ready = "no session yet",
     compacting = "the conversation is being compacted",
     agents_working = "its child agents are working",
+    moving = "the session is moving to another directory",
 }
 
 --- Why `prompt` cannot go out as a turn of its own right now, or nil if it can.
 ---
---- `loading`, `not_ready` and `compacting` mean the session cannot take a
---- prompt at all. They come first, so a caller that ignores the other reasons
+--- `loading`, `not_ready`, `moving` and `compacting` mean the session cannot
+--- take a prompt at all. They come first, so a caller that ignores the other reasons
 --- still holds for them. `in_flight` sequences automatic sends one block per
 --- turn. `usage_limited` holds them until the usage limit's timer fires.
 ---
 --- A local command without `takes_turn` (`LOCAL_COMMANDS`) is never
 --- deferred: it needs no provider round-trip, so it runs mid-turn and
 --- before a session exists. `/new` and `/clear` end the session's work, so
---- they wait for a running turn or compaction (`in_flight`, `compacting`)
+--- they wait for a running turn, compaction or move (`in_flight`,
+--- `compacting`, `moving`)
 --- and for a child agent of this session, at any depth (`agents_working`).
 --- They do not wait for `loading` or `not_ready`, which can hold forever:
 --- they leave a session that never came up.
@@ -2141,7 +2153,7 @@ function SessionManager:_submit_defer_reason(prompt)
     local word = parse_local_command(prompt)
     if word and LOCAL_COMMANDS[word].method == "_command_new" then
         local busy = self:_busy_reason()
-        if busy == "in_flight" or busy == "compacting" then
+        if busy == "in_flight" or busy == "compacting" or busy == "moving" then
             return busy
         end
         if agents_work(self) then
@@ -2177,14 +2189,19 @@ end
 
 --- Why the session cannot take a turn of its own right now, or nil if it
 --- can: `loading` while a load waits for the agent, `not_ready` without a
---- session, `compacting` while the turn is a manual compaction,
+--- session, `moving` while a move to another directory waits for the
+--- agent's run to end, `compacting` while the turn is a manual compaction,
 --- `in_flight` while the agent works or holds a prompt not yet taken in.
---- @return "loading"|"not_ready"|"compacting"|"in_flight"|nil
+--- @return "loading"|"not_ready"|"moving"|"compacting"|"in_flight"|nil
 function SessionManager:_busy_reason()
     -- session_id is assigned before the load starts the agent, so the
     -- session check below reads clear while the agent opens the session.
     if self._loading then
         return "loading"
+    end
+    -- A prompt sent now would run in the directory the session leaves.
+    if self._move then
+        return "moving"
     end
     if not self.session_id then
         return "not_ready"
@@ -2306,6 +2323,11 @@ function SessionManager:_advance_session_epoch()
     self:_reset_turn_state()
     self:_set_generating(false)
     self._loading = false
+    local move = self._move
+    self._move = nil
+    if move then
+        self:_abandon_move(move, "the session went on to another conversation.")
+    end
 end
 
 --- Set the turn state to idle: forget the agent's foreground work, a
@@ -2680,7 +2702,8 @@ end
 ---
 --- A prompt the agent fails before taking it in goes back through its
 --- `on_returned` (`"untaken"`), with the error written to the chat unless a
---- cancel ended it.
+--- cancel ended it. A prompt that a move cancelled waits for the move
+--- instead (`Move.resend`).
 --- @param prompt agentic.Content[]
 --- @param sent agentic.SessionManager.SentPrompt
 function SessionManager:_dispatch_turn(prompt, sent)
@@ -2697,7 +2720,17 @@ function SessionManager:_dispatch_turn(prompt, sent)
             if self.destroyed or not err or not self:_drop_untaken(sent) then
                 return
             end
-            if err.code ~= AgentClient.ERROR_CODES.REQUEST_CANCELLED then
+            local cancelled = err.code
+                == AgentClient.ERROR_CODES.REQUEST_CANCELLED
+            if cancelled and self._move then
+                table.insert(
+                    self._move.resend,
+                    { prompt = prompt, sent = sent }
+                )
+                self:_continue_move()
+                return
+            end
+            if not cancelled then
                 self.message_writer:write_error_message(err)
                 if not self:_turn_open() then
                     self.message_writer:finalize_turn()
@@ -2711,11 +2744,7 @@ function SessionManager:_dispatch_turn(prompt, sent)
             if not self:_in_flight() then
                 self:_set_generating(false)
                 self:_notify_attention(true)
-                if
-                    self.parent_id
-                    and err.code
-                        ~= AgentClient.ERROR_CODES.REQUEST_CANCELLED
-                then
+                if self.parent_id and not cancelled then
                     self:_report_to_parent(err.message or "The prompt failed.")
                 end
             end
@@ -2777,7 +2806,8 @@ end
 --- running, if one runs; an `idle` while idle is a snapshot and ends nothing.
 --- A turn start clears a due report: the report starts that turn.
 --- `notify_parent` runs after `_end_turn`, so a report is already due when
---- the parent reads `_own_work_pending`.
+--- the parent reads `_own_work_pending`. A move that waits for the turn's
+--- end goes on.
 --- @param state agentic.AgentClient.TurnState
 function SessionManager:_on_turn_state(state)
     local was = self._foreground
@@ -2798,6 +2828,7 @@ function SessionManager:_on_turn_state(state)
     if changed then
         notify_parent(self)
     end
+    self:_continue_move()
 end
 
 --- End the turn `state` reports `idle`: per-turn state reset, error
@@ -3131,13 +3162,19 @@ function SessionManager:_do_load_acp_session(session_id, cwd, opts)
     if opts.file and vim.fn.isdirectory(session_cwd) == 0 then
         self:_set_cwd(vim.fn.getcwd())
         self:_session_changed(session_id)
-        self:_continue_as_fork(
-            session_id,
-            opts.file,
-            session_cwd,
-            load_opts.parent_session_id,
-            epoch
-        )
+        self:_continue_in(self._cwd, session_id, opts.file, epoch, {
+            parent_session_id = load_opts.parent_session_id,
+            reason = string.format(
+                "Directory %s no longer exists",
+                session_cwd
+            ),
+            after_render = function()
+                self:_announce_resume()
+            end,
+            on_failed = function()
+                self:_new_session_after_failed_load()
+            end,
+        })
         return
     end
     self:_set_cwd(session_cwd)
@@ -3205,22 +3242,24 @@ function SessionManager:_announce_resume()
     self:announce_model_loaded(self.config_options:current_model_id())
 end
 
---- Continue the saved session `session_id`, whose working directory no
---- longer exists, as a fork of its file in the session's cwd, which the
---- caller has set. The fork becomes this chat's session, and one message
---- names it. When pi cannot fork, an empty session starts.
+--- How `_continue_in` goes on.
+--- @class agentic.SessionManager.ContinueOpts
+--- @field parent_session_id? string The parent agent's session id, for a child agent's session
+--- @field reason? string Why the session continues elsewhere, as a clause; one message gives it with the fork's id. Nil gives no message
+--- @field after_render fun() Called once the fork's transcript is rendered
+--- @field on_failed fun() Called when pi cannot fork, after the load ends
+
+--- Continue the saved session `session_id` in `cwd`, in a new pi process,
+--- as a fork of its file, which holds the whole conversation: pi cannot
+--- change the cwd of a running process. The fork becomes this chat's session.
+--- The caller has started the load (`_loading`, `_session_epoch`).
+--- @param cwd string
 --- @param session_id string
 --- @param file string Path of the session's saved file
---- @param missing_cwd string The session's recorded working directory, which no longer exists
---- @param parent_session_id string|nil The parent agent's session id, for a child agent's session
 --- @param epoch integer The `_session_epoch` of the load
-function SessionManager:_continue_as_fork(
-    session_id,
-    file,
-    missing_cwd,
-    parent_session_id,
-    epoch
-)
+--- @param opts agentic.SessionManager.ContinueOpts
+function SessionManager:_continue_in(cwd, session_id, file, epoch, opts)
+    self:_set_cwd(cwd)
     self.agent:create_session(
         self._cwd,
         self:_build_handlers(),
@@ -3234,25 +3273,25 @@ function SessionManager:_continue_as_fork(
             -- `create_session` has notified the error.
             if err or not response then
                 self._loading = false
-                self:_new_session_after_failed_load()
+                opts.on_failed()
                 return
             end
             local fork_id = response.sessionId
             self:_adopt_session(fork_id, response)
-            Logger.notify(
-                string.format(
-                    "Directory %s no longer exists; continued as fork %s in %s",
-                    missing_cwd,
-                    fork_id:sub(1, 8),
-                    self._cwd
-                ),
-                vim.log.levels.INFO
-            )
-            self:_show_transcript(epoch, function()
-                self:_announce_resume()
-            end, session_id)
+            if opts.reason then
+                Logger.notify(
+                    string.format(
+                        "%s; continued as fork %s in %s",
+                        opts.reason,
+                        fork_id:sub(1, 8),
+                        self._cwd
+                    ),
+                    vim.log.levels.INFO
+                )
+            end
+            self:_show_transcript(epoch, opts.after_render, session_id)
         end,
-        { fork_from = file, parent_session_id = parent_session_id }
+        { fork_from = file, parent_session_id = opts.parent_session_id }
     )
 end
 
@@ -3362,13 +3401,16 @@ end
 --- context panels, the config options and the file tally, and ends a
 --- running turn. Without one, keeps the context the user
 --- added before the first session. Leaves the load gate as it is.
-function SessionManager:_reset_conversation()
+--- @param keep_context boolean|nil Keep the context panels, which the user filled for the next prompt of the same conversation, as when it moves to another directory
+function SessionManager:_reset_conversation(keep_context)
     if self.session_id then
         self:clear_chat()
         self.todo_list:clear()
-        self.file_list:clear()
-        self.code_selection:clear()
-        self.diagnostics_list:clear()
+        if not keep_context then
+            self.file_list:clear()
+            self.code_selection:clear()
+            self.diagnostics_list:clear()
+        end
         self.config_options:clear()
         -- The tally belongs to the conversation. A load records the
         -- incoming one as it renders the transcript.
@@ -3492,9 +3534,26 @@ end
 ---   `{ id }`.
 --- - `report`: send `text` to this session's parent as its report, see
 ---   `_report_to_parent`. Replies `{}`, also without a parent.
+--- - `enter`, `exit`: move the session into a worktree and back, see
+---   `_enter_worktree` and `_exit_worktree`.
 --- @param op agentic.pi.PiAgents.Op
 --- @param respond fun(reply: table|nil, err: string|nil)
 function SessionManager:_on_agent_request(op, respond)
+    if op.op == "enter" or op.op == "exit" then
+        local refusal = self:_move_refusal()
+        if refusal then
+            respond(nil, refusal)
+        elseif op.op == "enter" then
+            self:_enter_worktree(op.branch --[[@as string]], respond)
+        else
+            self:_exit_worktree(
+                op.base --[[@as string]],
+                op.origin --[[@as string]],
+                respond
+            )
+        end
+        return
+    end
     if op.op == "spawn" then
         self:_spawn_agent(
             op.prompt --[[@as string]],
@@ -3516,6 +3575,263 @@ function SessionManager:_on_agent_request(op, respond)
     end
     target:stop_generation()
     respond({ id = op.id }, nil)
+end
+
+--- Why the session cannot move to another directory now, or nil when it
+--- can. A child agent stays in its parent's checkout, and the agents of a
+--- session would stay in the checkout it leaves.
+--- @return string|nil refusal
+function SessionManager:_move_refusal()
+    if self.parent_id then
+        return "A spawned agent works in its parent's checkout."
+    end
+    if self._move then
+        return "The session is already moving."
+    end
+    if #SessionRegistry.descendants(self) > 0 then
+        return "Your agents would stay in this checkout: wait for them to finish and close them first."
+    end
+    return nil
+end
+
+--- Move the session into the worktree of `branch`: wt makes it, and the
+--- branch from the current branch when the branch does not exist. The
+--- session continues in the subdirectory of the worktree that matches its
+--- cwd, else in the worktree's root. Replies `{ cwd, base, origin }`: the
+--- session's directory in the worktree, the current branch and the current
+--- cwd. Refuses a detached HEAD.
+--- @param branch string
+--- @param respond fun(reply: table|nil, err: string|nil)
+function SessionManager:_enter_worktree(branch, respond)
+    local origin = self._cwd
+    local epoch = self._session_epoch
+    Worktree.branch(origin, function(base, branch_err)
+        if not base then
+            respond(
+                nil,
+                branch_err or "HEAD is detached: check out a branch first."
+            )
+            return
+        end
+        Worktree.prefix(origin, function(prefix, prefix_err)
+            if not prefix then
+                respond(nil, prefix_err)
+                return
+            end
+            Worktree.create(origin, branch, base, function(path, err)
+                if not path then
+                    respond(nil, err)
+                    return
+                end
+                local cwd = vim.fs.normalize(vim.fs.joinpath(path, prefix))
+                if vim.fn.isdirectory(cwd) == 0 then
+                    cwd = path
+                end
+                if self:_refuse_if_ended(epoch, respond) then
+                    return
+                end
+                self:_begin_move({ cwd = cwd, branch = branch, resend = {} })
+                respond({ cwd = cwd, base = base, origin = origin }, nil)
+            end)
+        end)
+    end)
+end
+
+--- Merge the branch of the worktree the session works in into `base`, then
+--- move the session to `origin` and remove the worktree (`Worktree.remove`).
+--- Replies `{ cwd }`: `origin`. Refuses a worktree with uncommitted
+--- changes, with their list, and a checkout of `base` itself, and gives
+--- wt's error when the merge fails.
+--- @param base string The branch the worktree was made from
+--- @param origin string The directory the session entered the worktree from
+--- @param respond fun(reply: table|nil, err: string|nil)
+function SessionManager:_exit_worktree(base, origin, respond)
+    local cwd = self._cwd
+    local epoch = self._session_epoch
+    Worktree.changes(cwd, function(changes, changes_err)
+        if not changes then
+            respond(nil, changes_err)
+            return
+        end
+        if #changes > 0 then
+            respond(
+                nil,
+                "The worktree has uncommitted changes. Commit or remove them first:\n"
+                    .. table.concat(changes, "\n")
+            )
+            return
+        end
+        Worktree.branch(cwd, function(branch, branch_err)
+            if not branch then
+                respond(
+                    nil,
+                    branch_err
+                        or "HEAD is detached: check out the worktree's branch."
+                )
+                return
+            end
+            if branch == base then
+                respond(
+                    nil,
+                    "This checkout is on "
+                        .. base
+                        .. ", the branch to merge into: the session is not in its worktree."
+                )
+                return
+            end
+            Worktree.merge(cwd, base, function(err)
+                if err then
+                    respond(nil, err)
+                    return
+                end
+                if self:_refuse_if_ended(epoch, respond) then
+                    return
+                end
+                self:_begin_move({
+                    cwd = origin,
+                    branch = base,
+                    remove_branch = branch,
+                    resend = {},
+                })
+                respond({ cwd = origin }, nil)
+            end)
+        end)
+    end)
+end
+
+--- Refuse the move when the run of the worktree tool's call ended while wt
+--- ran: the session was closed, went on to another conversation, or the
+--- run stopped. No turn end would then start the move.
+--- @param epoch integer The `_session_epoch` when the request came
+--- @param respond fun(reply: table|nil, err: string|nil)
+--- @return boolean refused
+function SessionManager:_refuse_if_ended(epoch, respond)
+    if
+        self.destroyed
+        or epoch ~= self._session_epoch
+        or not self:_turn_open()
+    then
+        respond(nil, "The run ended while wt ran: the session stays here.")
+        return true
+    end
+    return false
+end
+
+--- End `move` without moving: the prompts it held go back to the input,
+--- newest first, and a warning says why.
+--- @param move agentic.SessionManager.Move
+--- @param why string
+function SessionManager:_abandon_move(move, why)
+    for i = #move.resend, 1, -1 do
+        local on_returned = move.resend[i].sent.on_returned
+        if on_returned then
+            on_returned()
+        end
+    end
+    Logger.notify(
+        string.format("The session did not move to %s: %s", move.cwd, why),
+        vim.log.levels.WARN
+    )
+end
+
+--- Start `move`: hold the prompts the user sends meanwhile, and take the
+--- prompts the agent has queued out of its queue, to send them again after
+--- the move. The move goes on when the agent's run ends (`_continue_move`).
+--- @param move agentic.SessionManager.Move
+function SessionManager:_begin_move(move)
+    self._move = move
+    -- A queued prompt would make the run go on in this directory.
+    self.agent:clear_queue(self.session_id --[[@as string]])
+end
+
+--- Go on with the move once the agent works no more and holds no prompt:
+--- move the session (`_move_session`). No-op without a move.
+function SessionManager:_continue_move()
+    local move = self._move
+    if move and not self:_in_flight() then
+        self:_move_session(move)
+    end
+end
+
+--- Move the session to `move.cwd`: stop its pi process, then continue the
+--- session there as a fork (`_continue_in`). The new process's first turn
+--- starts with a message that names the directory and branch
+--- (`PiAgents.MOVED_COMMAND`), and takes the prompts the move held. Then
+--- the worktree of `move.remove` goes. When pi cannot fork, the session
+--- loads again where it was.
+--- @param move agentic.SessionManager.Move
+function SessionManager:_move_session(move)
+    local session_id = self.session_id --[[@as string]]
+    local from = self._cwd
+    local file = self.agent:session_file(session_id)
+    -- Taken first: an epoch advance returns a pending move's prompts.
+    self._move = nil
+    if not file then
+        self:_abandon_move(move, "pi has not saved the session.")
+        return
+    end
+    self:_advance_session_epoch()
+    self._loading = true
+    local epoch = self._session_epoch
+    self:_reset_conversation(true)
+    self.session_id = session_id
+    self.tail_lines:show_step("moving session")
+    -- pi writes the session file until its process exits.
+    self.agent:close_session(session_id, function()
+        if self.destroyed or epoch ~= self._session_epoch then
+            return
+        end
+        self:_continue_in(move.cwd, session_id, file, epoch, {
+            after_render = function()
+                self:_announce_resume()
+                self:_start_moved_turn(move)
+                local remove_branch = move.remove_branch
+                if remove_branch then
+                    Worktree.remove(move.cwd, remove_branch, function(err)
+                        if err then
+                            Logger.notify(
+                                string.format(
+                                    "Could not remove the worktree of %s: %s",
+                                    remove_branch,
+                                    err
+                                ),
+                                vim.log.levels.WARN
+                            )
+                        end
+                    end)
+                end
+            end,
+            on_failed = function()
+                self:_do_load_acp_session(session_id, from, { file = file })
+                self:_abandon_move(move, "pi could not fork the session.")
+            end,
+        })
+    end)
+end
+
+--- Start the first turn of the session after `move`: the moved command, then
+--- the prompts the move held, oldest first.
+--- @param move agentic.SessionManager.Move
+function SessionManager:_start_moved_turn(move)
+    local command = "/"
+        .. PiAgents.MOVED_COMMAND
+        .. " "
+        .. vim.json.encode({ cwd = self._cwd, branch = move.branch })
+    self.agent:send_command(
+        self.session_id --[[@as string]],
+        command,
+        function(err)
+            if err then
+                Logger.notify(
+                    "The moved session did not start: " .. err.message,
+                    vim.log.levels.WARN
+                )
+            end
+        end
+    )
+    for _, held in ipairs(move.resend) do
+        self:_dispatch_turn(held.prompt, held.sent)
+    end
 end
 
 --- Spawn an agent on `prompt`, see `_on_agent_request`. The child's pi gets

@@ -202,6 +202,13 @@ function AgentClient:stop_generation(_session_id)
     not_implemented("stop_generation")
 end
 
+--- Drop the prompts the provider queued for the session's running turn,
+--- which fail with `REQUEST_CANCELLED`. The turn goes on.
+--- @param _session_id string
+function AgentClient:clear_queue(_session_id)
+    not_implemented("clear_queue")
+end
+
 --- Unsubscribe the session and stop its work. Updates the stop provokes are
 --- not delivered.
 --- @param _session_id string
@@ -249,7 +256,7 @@ end
 --- @field on_turn_state? fun(state: agentic.AgentClient.TurnState): nil The root session's foreground work changed state
 --- @field on_prompt_taken? fun(entry_backed: boolean): nil The agent took in the oldest prompt sent to the root session and not yet taken. `entry_backed`: the session holds a user entry for it, which a prompt an extension command handled does not have
 --- @field on_agent_note? fun(note: agentic.pi.PiAgents.Note): nil The agent took in a note from another agent
---- @field on_agent_request? fun(op: agentic.pi.PiAgents.Op, respond: fun(reply: table|nil, err: string|nil)): nil The agent asks to spawn, message or stop an agent; `respond` answers it once, with `{ id? }` or the error
+--- @field on_agent_request? fun(op: agentic.pi.PiAgents.Op, respond: fun(reply: table|nil, err: string|nil)): nil The agent asks to spawn or stop an agent, send a report, or move into a worktree and back (`agentic.pi.PiAgents.Op`); `respond` answers it once, with the reply or the error
 --- @field on_system_message? fun(message: agentic.SystemMessage): nil The model got its system prompt, a change to it, or a change of tools
 --- @field on_view? fun(id: string, deltas: agentic.pi.PiViews.Delta[]|nil): nil An open view changed; nil `deltas` when it closed
 --- @field on_session_name? fun(name: string|nil): nil The session's name changed; nil when it was cleared
