@@ -2191,11 +2191,17 @@ describe("agentic.SessionManager", function()
         end
 
         it("records a completed edit against the tracker's path", function()
+            -- One hunk only adds lines, the other has old lines: an edit.
             local session, recorded = make_session({
                 kind = "edit",
                 status = "completed",
                 argument = "/repo/a.lua",
-                diff = { old = { "before" }, new = { "after" } },
+                diff = {
+                    hunks = {
+                        { old_lines = {}, new_lines = { "added" } },
+                        { old_lines = { "before" }, new_lines = { "after" } },
+                    },
+                },
             })
 
             session:_record_file_op("tc-1")
@@ -2214,7 +2220,9 @@ describe("agentic.SessionManager", function()
                 status = "completed",
                 argument = "/repo/a.lua",
                 file_created = false,
-                diff = { old = {}, new = { "whole file" } },
+                diff = {
+                    hunks = { { old_lines = {}, new_lines = { "whole file" } } },
+                },
             })
 
             session:_record_file_op("tc-1")
@@ -2227,7 +2235,9 @@ describe("agentic.SessionManager", function()
                 kind = "edit",
                 status = "completed",
                 argument = "/repo/new.lua",
-                diff = { old = {}, new = { "hello" } },
+                diff = {
+                    hunks = { { old_lines = {}, new_lines = { "hello" } } },
+                },
             })
 
             session:_record_file_op("tc-1")
@@ -2252,7 +2262,9 @@ describe("agentic.SessionManager", function()
                 kind = "edit",
                 status = "completed",
                 argument = "/repo/a.lua",
-                diff = { old = { "x" }, new = { "y" } },
+                diff = {
+                    hunks = { { old_lines = { "x" }, new_lines = { "y" } } },
+                },
                 hunk_ranges = { { start_line = 9, end_line = 11 } },
             })
 
@@ -2270,7 +2282,9 @@ describe("agentic.SessionManager", function()
                 kind = "Edit",
                 status = "completed",
                 argument = "/repo/a.lua",
-                diff = { old = { "x" }, new = { "y" } },
+                diff = {
+                    hunks = { { old_lines = { "x" }, new_lines = { "y" } } },
+                },
             })
 
             session:_record_file_op("tc-1")
@@ -2468,7 +2482,9 @@ describe("agentic.SessionManager", function()
                 kind = "edit",
                 status = "completed",
                 argument = "/repo/a.lua",
-                diff = { old = { "x" }, new = { "y" } },
+                diff = {
+                    hunks = { { old_lines = { "x" }, new_lines = { "y" } } },
+                },
             })
 
             session:_record_file_op("tc-1")

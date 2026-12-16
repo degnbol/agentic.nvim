@@ -886,8 +886,14 @@ describe("agentic.pi.PiClient", function()
 
             local update = named(log, "tool_call_update")[1][2]
             assert.same({
-                old = { "one", "two", "three" },
-                new = { "1", "two", "3" },
+                hunks = {
+                    {
+                        old_lines = { "one", "two", "three" },
+                        new_lines = { "1", "two", "3" },
+                        old_start = 1,
+                        new_start = 1,
+                    },
+                },
             }, update.diff)
             local permission = named(log, "permission")[1]
             assert.equal(dir .. "/f.txt", permission[2].toolCall.rawInput.path)

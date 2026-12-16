@@ -303,10 +303,19 @@ describe("agentic.pi.PiTranscript", function()
 
             local block = calls_of(writer, "write_tool_call_block")[1][2]
             assert.equal("/w/a.txt", block.argument)
-            assert.same({ old = { "a", "b" }, new = { "a", "B" } }, block.diff)
+            assert.same({
+                hunks = {
+                    {
+                        old_lines = { "a", "b" },
+                        new_lines = { "a", "B" },
+                        old_start = 1,
+                        new_start = 1,
+                    },
+                },
+            }, block.diff)
         end)
 
-        it("gives a failed edit without a patch its arguments' text", function()
+        it("gives a failed edit without a patch one hunk per edit", function()
             local writer = replay(chain({
                 message("assistant", {
                     content = {
@@ -335,8 +344,10 @@ describe("agentic.pi.PiTranscript", function()
 
             local block = calls_of(writer, "write_tool_call_block")[1][2]
             assert.same({
-                old = { "x", "y", "z" },
-                new = { "X", "Z", "Z2" },
+                hunks = {
+                    { old_lines = { "x", "y" }, new_lines = { "X" } },
+                    { old_lines = { "z" }, new_lines = { "Z", "Z2" } },
+                },
             }, block.diff)
             local update = calls_of(writer, "update_tool_call_block")[1][2]
             assert.equal("failed", update.status)

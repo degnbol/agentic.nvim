@@ -54,7 +54,7 @@ local M = {}
 --- @field titled integer[] Opening fence row of each titled section
 --- @field dim? [integer, integer] First and last dimmed row
 --- @field command_offset? integer Index in `lines` of the first row of the section marked `command`
---- @field diff_blocks? agentic.ui.ToolCallDiff.DiffBlock[] Matched hunks, nil when none matched. Kept because matching again fails once the file holds post-edit content
+--- @field diff_blocks? agentic.ui.ToolCallDiff.DiffBlock[] The diff's blocks with a file position, nil when none has one. Kept because a hunk without starts is found by its text, which fails once the file changed again
 
 --- @class agentic.ui.ToolCallLayout.Fold
 --- @field anchor integer First row inside the fold
@@ -71,7 +71,7 @@ local M = {}
 --- @field failure? string[] `failure_reason` of a failed call; nil when not failed or empty
 --- @field rejection_line? string `CanonicalToolCall.rejection_line` of the block; nil when the call was not rejected
 --- @field head_line? integer Line appended to a path head as `path:N`
---- @field diff? { hunks: agentic.ui.ToolCallDiff.DiffBlock[], source_lines: string[], is_create: boolean }
+--- @field diff? { blocks: agentic.ui.ToolCallDiff.DiffBlock[], source_lines: string[], is_create: boolean, new_count: integer } `new_count`: new lines of all record hunks
 
 --- @alias agentic.ui.ToolCallLayout.Builder fun(call: agentic.ui.ToolCallLayout.Call): agentic.ui.ToolCallLayout.Section[]
 
@@ -783,31 +783,36 @@ local function diff_section(call)
     --- @cast diff -nil
     --- @cast call_diff -nil
     local source_lines = call_diff.source_lines
-    local hunks = vim.list_extend({}, call_diff.hunks)
+    local blocks = vim.list_extend({}, call_diff.blocks)
 
-    -- No hunk and a non-empty `diff.old` means neither side is in the file,
-    -- as when the file changed again after the edit. Render the diff from
-    -- the old/new arrays without file matching.
-    if #hunks == 0 and diff.old and #diff.old > 0 then
-        table.insert(hunks, {
-            start_line = 1,
-            end_line = #diff.old,
-            new_start = 1,
-            old_lines = diff.old,
-            new_lines = diff.new or {},
-            -- The old text was not found, so these coordinates index
-            -- nothing — splicing at them would fabricate context.
-            unmatched = true,
-        })
+    -- No block while a hunk has old lines means a hunk without starts is
+    -- not in the file, as when the file changed again after the edit.
+    -- Render each such hunk from its own lines. These blocks have no file
+    -- position, so they stay out of `diff_blocks`, the jump targets.
+    if #blocks == 0 then
+        for _, hunk in ipairs(diff.hunks) do
+            if #hunk.old_lines > 0 then
+                table.insert(blocks, {
+                    start_line = 1,
+                    end_line = #hunk.old_lines,
+                    new_start = 1,
+                    old_lines = hunk.old_lines,
+                    new_lines = hunk.new_lines,
+                    unmatched = true,
+                })
+            end
+        end
     end
 
     -- `lang` (inferred from the path) is the language for context-aware
     -- highlighting. Contents inform the type only when the filename can't
     -- (extensionless files like zsh `#compdef` completions); the file's own
     -- head beats the diff's.
+    local first_hunk = diff.hunks[1]
     local lang = Treesitter.language_for_path(
         call.argument,
-        #source_lines > 0 and source_lines or diff.new
+        #source_lines > 0 and source_lines
+            or (first_hunk and first_hunk.new_lines or {})
     )
 
     -- Context-aware syntax highlighting: the chat buffer's fence injection
@@ -820,20 +825,20 @@ local function diff_section(call)
     --
     -- Reparse cost grows with the reconstructed file, so gate on its size.
     -- This bounds one parse, not the render: the map is rebuilt per block
-    -- per side, so a multi-block diff still costs 2 × #hunks
+    -- per side, so a multi-block diff still costs 2 × #blocks
     -- reconstructions of a file up to the threshold.
     local context_max = Config.tool_call_display.diff_context_max_lines or 0
     local use_context_highlights = context_max > 0
-        and math.max(#source_lines, #diff.new) <= context_max
+        and math.max(#source_lines, call_diff.new_count) <= context_max
         and lang ~= ""
 
     --- @type string[]
     local rows = {}
     --- @type agentic.ui.ToolCallLayout.HighlightRange[]
     local highlights = {}
-    for _, hunk in ipairs(hunks) do
+    for _, diff_block in ipairs(blocks) do
         local hunk_lines, hunk_highlights = hunk_rows(
-            hunk,
+            diff_block,
             source_lines,
             use_context_highlights and lang or nil
         )
@@ -857,9 +862,7 @@ end
 --- @type agentic.ui.ToolCallLayout.Builder
 local function diff_body(call)
     local block = call.block
-    local diff = block.diff
     local call_diff = call.diff
-    --- @cast diff -nil
     --- @cast call_diff -nil
     local section = diff_section(call)
 
@@ -868,7 +871,7 @@ local function diff_body(call)
     local create_max = Config.tool_call_display.create_max_lines or 0
     local collapse = call_diff.is_create
         and create_max > 0
-        and #diff.new > create_max
+        and call_diff.new_count > create_max
     local open = block.status ~= "failed" and not collapse
 
     --- @type agentic.ui.ToolCallLayout.Section[]
@@ -958,27 +961,34 @@ function M.build(block, wrap_width, measure, cwd)
     end
 
     if block.diff then
-        local hunks, source_lines = ToolCallDiff.extract_diff_blocks({
-            path = call.argument,
-            old_text = block.diff.old,
-            new_text = block.diff.new,
-            replace_all = block.diff.all,
-        })
-        -- Both clauses are load-bearing: Write sends no old_string even when
-        -- overwriting an existing file (empty diff.old alone would call a
+        local hunks = block.diff.hunks
+        local blocks, source_lines = ToolCallDiff.diff_blocks(
+            hunks,
+            call.argument,
+            block.status == "completed"
+        )
+        -- Both clauses are load-bearing: a write has no old lines even when
+        -- it overwrites an existing file (no old lines alone would call a
         -- fragment diff a creation), and an unresolved path yields no source
-        -- content even though old_string does anchor a fragment.
-        local is_create = #source_lines == 0
-            and (not block.diff.old or #block.diff.old == 0)
+        -- content even though old lines do anchor a fragment.
+        local no_old = vim.iter(hunks):all(function(hunk)
+            return #hunk.old_lines == 0
+        end)
+        local new_count = 0
+        for _, hunk in ipairs(hunks) do
+            new_count = new_count + #hunk.new_lines
+        end
+        local is_create = #source_lines == 0 and no_old
         call.diff = {
-            hunks = hunks,
+            blocks = blocks,
             source_lines = source_lines,
             is_create = is_create,
+            new_count = new_count,
         }
         -- A creation's diff is the whole file: line 1 is where every file
         -- starts, so the suffix would carry no information.
-        if #hunks > 0 and not is_create then
-            call.head_line = hunks[1].new_start
+        if #blocks > 0 and not is_create then
+            call.head_line = blocks[1].new_start
         end
     end
 
@@ -1007,8 +1017,8 @@ function M.build(block, wrap_width, measure, cwd)
     end
 
     local layout = assemble(sections)
-    if call.diff and #call.diff.hunks > 0 then
-        layout.diff_blocks = call.diff.hunks
+    if call.diff and #call.diff.blocks > 0 then
+        layout.diff_blocks = call.diff.blocks
     end
     return layout
 end

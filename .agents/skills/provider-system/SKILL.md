@@ -65,11 +65,7 @@ through the same `MessageWriter` calls as the live handlers.
   An `immediate` command (§ Slash commands) never reaches `PiTurns`.
 - **Permissions.** The permission extension (`pi/dist/permissions.js`)
   decides every tool call and asks with a `select` after a request record;
-  `PiPermission` pairs the two and reads the decision records. An edit's diff
-  is the first one written: from disk (`PiToolCalls.edit_diff`) before a
-  request, when every `oldText` matches exactly; else from the patch of a
-  completed result (`PiToolCalls.patch_diff`). A replayed edit without a
-  patch takes it from its arguments.
+  `PiPermission` pairs the two and reads the decision records.
   Flow: `permissions` skill.
 - **Process output.** Non-JSON stdout and all stderr go to the debug log.
 - **Fork.** `PiClient:fork` starts a process of its own with `--session
@@ -131,7 +127,7 @@ pi sends "tool_execution_end"
   -> handlers.on_tool_call_update(partial)
   -> MessageWriter:update_tool_call_block(partial)
      1. Looks up tracker = tool_call_blocks[id]
-     2. Deep-merges via tbl_deep_extend("force", tracker, partial); a diff already written is kept
+     2. Deep-merges via tbl_deep_extend("force", tracker, partial), except a diff the tracker already holds
      3. Appends body (if both old and new exist and differ)
      4. Locates block position via range extmark
      5. If range extmark collapsed (start >= end): bails out, removes block
@@ -162,8 +158,15 @@ current status, not by turn, so it assumes sequential turns.
   arrive at the start and are absent from the end update. Code that inspects
   completed tool calls must read from the accumulated `tracker`
   (`message_writer.tool_call_blocks[id]`), not from one update.
-- **Diffs are immutable after first render:** Once a diff is written to the
-  buffer, content is frozen. Only status/decorations refresh on later updates.
+- **Diffs are immutable after first render:** The tracker keeps the first
+  diff, and the buffer shows it unchanged, except that a failed (not
+  `ended_as`) or rejected call is laid out again with its reason below.
+  An edit's diff is the first of: the file read before the permission
+  prompt (`PiToolCalls.edit_diff`, one hunk with its start, sent as a
+  `pending` update), when every `oldText` matches exactly; the patch of a
+  completed result (`PiToolCalls.result_diff`, its hunks with their
+  starts); on replay without a patch, its arguments (one hunk per edit,
+  without starts).
 - **Body accumulates:** Multiple updates with different body content get
   concatenated with `---` dividers, not replaced.
 - **Sign column for borders:** Block decorations (glyph │ ╰─) use `sign_text`
@@ -214,13 +217,15 @@ shows `Glyphs.KIND_DEFAULT`.
 
 ### Buffer/disk divergence in diff matching
 
-`ToolCallDiff.extract_diff_blocks` matches the edit's old text against the
-file content to locate edit positions. `read_from_buffer_or_disk` returns
-the loaded buffer when there is one, but the agent operates on disk, so
-unsaved user edits or autoread lag make the two diverge. When the buffer
-match fails, `extract_diff_blocks` retries against
-`FileSystem.read_from_disk()` (bypasses loaded buffers). New diff code must
-include this disk fallback.
+`ToolCallDiff.diff_blocks` places hunks by their starts and reads the file
+for context. Hunks without starts, or whose starts the file does not hold
+(`pre_edit_lines`), it finds by their old text, which then gives the
+positions too. `read_from_buffer_or_disk` returns the loaded buffer when
+there is one, but the agent operates on disk, so unsaved user edits or
+autoread lag make the two diverge. Each check (starts, then text) is tried
+against the buffer, then against `FileSystem.read_from_disk()` (bypasses
+loaded buffers). New diff code must include this disk fallback
+(`with_disk_retry` in `tool_call_diff.lua`).
 
 When neither holds the old text, the edit may already be applied:
 `ToolCallDiff.unapply` finds the new text in the file content and rebuilds

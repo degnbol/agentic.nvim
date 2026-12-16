@@ -41,7 +41,7 @@ function M.find_block_at_row(bufnr, row, tool_call_blocks)
 end
 
 --- Map a chat (row, col) inside a diff block to a target file position.
---- Hunks are laid out in order; within each hunk, all "old" lines
+--- Diff blocks are laid out in order; within each block, all "old" lines
 --- come before all "new" lines (see `hunk_rows` in
 --- tool_call_layout.lua). We replay that order to count rows per pair
 --- without storing extra state.
@@ -55,20 +55,16 @@ function M.compute_target(block, block_start_row, chat_row, chat_col)
         return nil
     end
 
-    -- Prefer the diff_blocks captured by the renderer at first render. The
-    -- target file's loaded buffer may have been refreshed to post-edit
-    -- content since (e.g. by a previous tabedit triggering a reload), which
-    -- breaks OLD-based matching. The cached result was correct at render
-    -- time, so reuse it instead of re-extracting against possibly-stale
-    -- buffer state.
+    -- Prefer the diff_blocks captured by the renderer at first render: a
+    -- hunk without starts is found by its text, which can fail once the
+    -- file changed again.
     local diff_blocks = block.cached_diff_blocks
     if not diff_blocks or #diff_blocks == 0 then
-        diff_blocks = ToolCallDiff.extract_diff_blocks({
-            path = block.argument,
-            old_text = block.diff.old,
-            new_text = block.diff.new,
-            replace_all = block.diff.all,
-        })
+        diff_blocks = ToolCallDiff.diff_blocks(
+            block.diff.hunks,
+            block.argument,
+            block.status == "completed"
+        )
     end
 
     if #diff_blocks == 0 then

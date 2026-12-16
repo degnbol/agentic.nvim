@@ -78,8 +78,12 @@ describe("agentic.ui.ToolCallLayout", function()
                     kind = "edit",
                     argument = "/context.py",
                     diff = {
-                        old = { "placeholder" },
-                        new = { "for_helper = 1" },
+                        hunks = {
+                            {
+                                old_lines = { "placeholder" },
+                                new_lines = { "for_helper = 1" },
+                            },
+                        },
                     },
                 }
 
@@ -106,6 +110,64 @@ describe("agentic.ui.ToolCallLayout", function()
             end
         )
 
+        it("tags each hunk of a patch in file context at its start", function()
+            if not has_parser("python") then
+                return
+            end
+
+            -- The file after the edit. A search could not place "BAR": it
+            -- is in the file twice, and only line 8 is inside a string.
+            read_stub:invokes(function()
+                return {
+                    "a = 1",
+                    'doc = """',
+                    "FOO",
+                    '"""',
+                    "b = 2",
+                    "c = 3",
+                    's = """',
+                    "BAR",
+                    '"""',
+                    "BAR",
+                },
+                    nil
+            end)
+
+            --- @type agentic.ui.MessageWriter.ToolCallBlock
+            local block = {
+                tool_call_id = "edit-patch",
+                status = "completed",
+                kind = "edit",
+                argument = "/patch.py",
+                diff = {
+                    hunks = {
+                        {
+                            old_lines = { "foo" },
+                            new_lines = { "FOO" },
+                            old_start = 3,
+                            new_start = 3,
+                        },
+                        {
+                            old_lines = { "bar" },
+                            new_lines = { "BAR" },
+                            old_start = 8,
+                            new_start = 8,
+                        },
+                    },
+                },
+            }
+
+            local layout = Layout.build(block, 0, strwidth, CWD)
+
+            assert.equal("### `/patch.py:3`", layout.lines[1])
+            local captures = {}
+            for _, hr in ipairs(layout.highlights) do
+                local cap = hr.block_col_hl and hr.block_col_hl[0]
+                table.insert(captures, cap and cap:match("string") or false)
+            end
+            assert.same({ "string", "string", "string", "string" }, captures)
+        end)
+
         it("tags an unmatched hunk without file context", function()
             if not has_parser("python") then
                 return
@@ -122,8 +184,12 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = "edit",
                 argument = "/unmatched.py",
                 diff = {
-                    old = { "gone = 1" },
-                    new = { "kept = 'two'" },
+                    hunks = {
+                        {
+                            old_lines = { "gone = 1" },
+                            new_lines = { "kept = 'two'" },
+                        },
+                    },
                 },
             }
 
@@ -150,8 +216,12 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = "edit",
                 argument = "/plain.agentic_no_parser_xyz",
                 diff = {
-                    old = { "placeholder" },
-                    new = { "replacement" },
+                    hunks = {
+                        {
+                            old_lines = { "placeholder" },
+                            new_lines = { "replacement" },
+                        },
+                    },
                 },
             }
 
@@ -184,7 +254,9 @@ describe("agentic.ui.ToolCallLayout", function()
                 status = "pending",
                 kind = "write",
                 argument = "/large.py",
-                diff = { old = {}, new = { "y = 1" } },
+                diff = {
+                    hunks = { { old_lines = {}, new_lines = { "y = 1" } } },
+                },
             }
 
             local highlight_ranges =
@@ -225,7 +297,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 "### `/tmp/file.txt:3`",
                 diff_heading(
                     "edit",
-                    { old = { "c" }, new = { "C" } },
+                    { hunks = { { old_lines = { "c" }, new_lines = { "C" } } } },
                     { "a", "b", "c", "d" }
                 )
             )
@@ -240,35 +312,45 @@ describe("agentic.ui.ToolCallLayout", function()
         it("heads a replacement hunk below the matched block", function()
             assert.equal(
                 "### `/tmp/file.txt:3`",
-                diff_heading(
-                    "edit",
-                    { old = { "b", "c", "d" }, new = { "b", "C", "d" } },
-                    { "a", "b", "c", "d" }
-                )
+                diff_heading("edit", {
+                    hunks = {
+                        {
+                            old_lines = { "b", "c", "d" },
+                            new_lines = { "b", "C", "d" },
+                        },
+                    },
+                }, { "a", "b", "c", "d" })
             )
         end)
 
         it("heads a pure insertion at the inserted line", function()
             assert.equal(
                 "### `/tmp/file.txt:3`",
-                diff_heading(
-                    "edit",
-                    { old = { "b", "c" }, new = { "b", "X", "c" } },
-                    { "a", "b", "c", "d" }
-                )
+                diff_heading("edit", {
+                    hunks = {
+                        {
+                            old_lines = { "b", "c" },
+                            new_lines = { "b", "X", "c" },
+                        },
+                    },
+                }, { "a", "b", "c", "d" })
             )
         end)
 
-        it("heads a replace_all edit with its earliest site", function()
-            -- The head is one number, so a later site's line must not win —
-            -- only the first is still valid post-edit, the rest have shifted.
+        it("heads a positioned hunk with its start, file or not", function()
+            -- The file holds neither side, so only the start places it.
             assert.equal(
-                "### `/tmp/file.txt:2`",
-                diff_heading(
-                    "edit",
-                    { old = { "x" }, new = { "y" }, all = true },
-                    { "a", "x", "b", "x" }
-                )
+                "### `/tmp/file.txt:7`",
+                diff_heading("edit", {
+                    hunks = {
+                        {
+                            old_lines = { "x" },
+                            new_lines = { "y" },
+                            old_start = 6,
+                            new_start = 7,
+                        },
+                    },
+                }, { "a", "b" })
             )
         end)
 
@@ -276,11 +358,14 @@ describe("agentic.ui.ToolCallLayout", function()
             -- The file holds the new text, as after pi applied the edit.
             assert.equal(
                 "### `/tmp/file.txt:3`",
-                diff_heading(
-                    "edit",
-                    { old = { "b", "c" }, new = { "b", "C" } },
-                    { "a", "b", "C", "d" }
-                )
+                diff_heading("edit", {
+                    hunks = {
+                        {
+                            old_lines = { "b", "c" },
+                            new_lines = { "b", "C" },
+                        },
+                    },
+                }, { "a", "b", "C", "d" })
             )
         end)
 
@@ -289,11 +374,11 @@ describe("agentic.ui.ToolCallLayout", function()
             -- indexes nothing, so a number here would be fabricated.
             assert.equal(
                 "### `/tmp/file.txt`",
-                diff_heading(
-                    "edit",
-                    { old = { "gone" }, new = { "new" } },
-                    { "a", "b" }
-                )
+                diff_heading("edit", {
+                    hunks = {
+                        { old_lines = { "gone" }, new_lines = { "new" } },
+                    },
+                }, { "a", "b" })
             )
         end)
 
@@ -301,7 +386,11 @@ describe("agentic.ui.ToolCallLayout", function()
             -- The diff is the whole file, so line 1 names nothing.
             assert.equal(
                 "### `/tmp/file.txt`",
-                diff_heading("create", { old = {}, new = { "a", "b" } }, {})
+                diff_heading(
+                    "create",
+                    { hunks = { { old_lines = {}, new_lines = { "a", "b" } } } },
+                    {}
+                )
             )
         end)
 
@@ -310,10 +399,14 @@ describe("agentic.ui.ToolCallLayout", function()
             -- by the file having content to diff against.
             assert.equal(
                 "### `/tmp/file.txt:1`",
-                diff_heading("write", { old = {}, new = { "A", "b" } }, {
-                    "a",
-                    "b",
-                })
+                diff_heading(
+                    "write",
+                    { hunks = { { old_lines = {}, new_lines = { "A", "b" } } } },
+                    {
+                        "a",
+                        "b",
+                    }
+                )
             )
         end)
     end)
@@ -872,7 +965,14 @@ describe("agentic.ui.ToolCallLayout", function()
                 status = "in_progress",
                 kind = "edit",
                 argument = "/some_file.py",
-                diff = { old = { "placeholder" }, new = { "replacement" } },
+                diff = {
+                    hunks = {
+                        {
+                            old_lines = { "placeholder" },
+                            new_lines = { "replacement" },
+                        },
+                    },
+                },
             }
 
             local n_created, _ = render_counting_buffers(block)
@@ -895,7 +995,11 @@ describe("agentic.ui.ToolCallLayout", function()
                 status = "in_progress",
                 kind = "edit",
                 argument = "",
-                diff = { old = { "before" }, new = { "after" } },
+                diff = {
+                    hunks = {
+                        { old_lines = { "before" }, new_lines = { "after" } },
+                    },
+                },
             }
 
             local n_created, lines = render_counting_buffers(block)
@@ -956,8 +1060,12 @@ describe("agentic.ui.ToolCallLayout", function()
                     argument = "/tmp/foo.lua",
                     status = "failed",
                     diff = {
-                        old = { "old content" },
-                        new = { "new content" },
+                        hunks = {
+                            {
+                                old_lines = { "old content" },
+                                new_lines = { "new content" },
+                            },
+                        },
                     },
                     failure_reason = { "Permission denied." },
                 }
@@ -1027,14 +1135,23 @@ describe("agentic.ui.ToolCallLayout", function()
             it("folds a large created file closed", function()
                 assert.equal(
                     "closed",
-                    fold_state_for({ old = {}, new = { "a", "b", "c", "d" } })
+                    fold_state_for({
+                        hunks = {
+                            {
+                                old_lines = {},
+                                new_lines = { "a", "b", "c", "d" },
+                            },
+                        },
+                    })
                 )
             end)
 
             it("leaves a small created file open", function()
                 assert.equal(
                     "open",
-                    fold_state_for({ old = {}, new = { "a", "b" } })
+                    fold_state_for({
+                        hunks = { { old_lines = {}, new_lines = { "a", "b" } } },
+                    })
                 )
             end)
 
@@ -1042,8 +1159,12 @@ describe("agentic.ui.ToolCallLayout", function()
                 assert.equal(
                     "open",
                     fold_state_for({
-                        old = { "x" },
-                        new = { "a", "b", "c", "d" },
+                        hunks = {
+                            {
+                                old_lines = { "x" },
+                                new_lines = { "a", "b", "c", "d" },
+                            },
+                        },
                     })
                 )
             end)
@@ -1057,7 +1178,7 @@ describe("agentic.ui.ToolCallLayout", function()
                     kind = "create",
                     argument = "/tmp/foo.lua",
                     status = "completed",
-                    diff = { old = {}, new = new },
+                    diff = { hunks = { { old_lines = {}, new_lines = new } } },
                 }
                 assert.same({}, Layout.build(block, 0, strwidth, CWD).folds)
             end
@@ -1163,7 +1284,7 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = "create",
                 argument = "/tmp/foo.lua",
                 status = "failed",
-                diff = { old = {}, new = {} },
+                diff = { hunks = { { old_lines = {}, new_lines = {} } } },
                 failure_reason = { "reason 1", "reason 2" },
             }
 
@@ -1478,7 +1599,9 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = "edit",
                 argument = "/tmp/rej.lua",
                 status = "failed",
-                diff = { old = { "old" }, new = { "new" } },
+                diff = {
+                    hunks = { { old_lines = { "old" }, new_lines = { "new" } } },
+                },
                 rejection = REJECTED,
                 failure_reason = { "Denied." },
             }, 0, strwidth, CWD)
@@ -2431,8 +2554,17 @@ describe("agentic.ui.ToolCallLayout", function()
                 kind = "edit",
                 argument = "/test.lua",
                 diff = {
-                    old = { "line1", "line2", "line3" },
-                    new = { "line1", "inserted", "line2", "line3" },
+                    hunks = {
+                        {
+                            old_lines = { "line1", "line2", "line3" },
+                            new_lines = {
+                                "line1",
+                                "inserted",
+                                "line2",
+                                "line3",
+                            },
+                        },
+                    },
                 },
             }
 
@@ -2708,7 +2840,9 @@ describe("agentic.ui.ToolCallLayout", function()
                 status = "failed",
                 kind = "edit",
                 argument = "/tmp/f.lua",
-                diff = { old = { "a" }, new = { "b" } },
+                diff = {
+                    hunks = { { old_lines = { "a" }, new_lines = { "b" } } },
+                },
                 failure_reason = { "denied" },
             },
         }
@@ -2749,8 +2883,12 @@ describe("agentic.ui.ToolCallLayout", function()
             kind = "edit",
             argument = "/tmp/doc.md",
             diff = {
-                old = { "```lua", "x = 1", "```" },
-                new = { "```python", "x = 1", "```" },
+                hunks = {
+                    {
+                        old_lines = { "```lua", "x = 1", "```" },
+                        new_lines = { "```python", "x = 1", "```" },
+                    },
+                },
             },
         }, 80, strwidth, CWD)
 

@@ -30,7 +30,7 @@ target overlaps the post-Read modification actually clobber.
 | --- | --- | --- |
 | `stat_snapshot` / `stat_unchanged` | `trust_safety.lua:368–399` | Capture and compare mtime_sec/nsec/size — generic external-change detector |
 | `find_subsequence` / `find_unique_subsequence` | `trust_safety.lua:171–250` | Locate target lines in a file |
-| `edit_target_range` | `trust_safety.lua:340–362` | Resolve an Edit's `diff.old` to a line range in the current file |
+| `edit_target_range` | `trust_safety.lua:340–362` | Resolve an Edit's old lines (`diff.hunks`) to a line range in the current file |
 | `range_overlaps` | `trust_safety.lua:203–227` | Range arithmetic |
 | `_try_record_edit_range` | `session_manager.lua:779` | Pattern for hooking `_on_tool_call` and stashing per-tool state on `PermissionManager` |
 | `_check_trust` | `permission_manager.lua:208` | Per-tool gate run before approval UI; new check inserts here |

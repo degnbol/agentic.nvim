@@ -24,7 +24,7 @@ _G.s.message_writer:write_tool_call_block({
     status = "completed",
     kind = "edit",
     argument = _G.edited,
-    diff = { old = { "old1", "old2" }, new = { "new1", "see " .. _G.mentioned } },
+    diff = { hunks = { { old_lines = { "old1", "old2" }, new_lines = { "new1", "see " .. _G.mentioned } } } },
 })
 _G.chat_win = _G.s.widget:home_win()
 ]])

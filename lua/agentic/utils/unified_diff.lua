@@ -6,6 +6,19 @@ local M = {}
 --- @class agentic.utils.UnifiedDiff.Hunk
 --- @field old_lines string[] Context and removed lines, without their prefix
 --- @field new_lines string[] Context and added lines, without their prefix
+--- @field old_start? integer Line of the first old line in the file before the change; for no old line, the line the new lines go before
+--- @field new_start? integer Line of the first new line in the file after the change; for no new line, the line after the removed lines
+
+--- The start of one side of a hunk header, as `Hunk` holds it: a side of
+--- count 0 is written as the line before it.
+--- @param start string
+--- @param count string Empty when the header gives none, which means 1
+--- @return integer start
+--- @return integer count
+local function side(start, count)
+    local n = tonumber(count) or 1
+    return tonumber(start) + (n == 0 and 1 or 0), n
+end
 
 --- The hunks of a unified diff, in order. A hunk's line counts decide where
 --- it ends, so a removed line that starts with `--` is not read as a header.
@@ -32,14 +45,13 @@ function M.hunks(text)
                 new_left = new_left - 1
             end
         elseif prefix ~= "\\" then
-            local old_count, new_count =
-                line:match("^@@ %-%d+,?(%d*) %+%d+,?(%d*) @@")
-            if old_count then
+            local old_start, old_count, new_start, new_count =
+                line:match("^@@ %-(%d+),?(%d*) %+(%d+),?(%d*) @@")
+            if old_start then
                 hunk = { old_lines = {}, new_lines = {} }
+                hunk.old_start, old_left = side(old_start, old_count)
+                hunk.new_start, new_left = side(new_start, new_count)
                 table.insert(hunks, hunk)
-                -- A range without a count spans one line.
-                old_left = tonumber(old_count) or 1
-                new_left = tonumber(new_count) or 1
             end
         end
     end

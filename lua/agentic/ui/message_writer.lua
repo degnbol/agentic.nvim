@@ -93,10 +93,10 @@ local function is_final_status(status)
     return status == "completed" or status == "failed" or status == "cancelled"
 end
 
+--- The change a file-mutating call makes, hunk by hunk. A hunk without
+--- starts has no known position in the file.
 --- @class agentic.ui.MessageWriter.ToolCallDiff
---- @field new string[]
---- @field old string[]
---- @field all? boolean
+--- @field hunks agentic.utils.UnifiedDiff.Hunk[]
 
 --- An inclusive 1-based line range in a file's post-edit content.
 --- @class agentic.ui.MessageWriter.HunkRange

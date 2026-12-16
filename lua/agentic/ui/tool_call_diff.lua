@@ -4,7 +4,7 @@
 --- @field new_start integer First new row's line in the file after the edit; for no new row, the line after the removed rows
 --- @field old_lines string[]
 --- @field new_lines string[]
---- @field unmatched? boolean Set when start_line/end_line index no real source
+--- @field unmatched? boolean Set when the source lines do not hold the block, so each side is parsed alone
 
 --- @class agentic.ui.ToolCallDiff.ChangedPair
 --- @field old_idx integer|nil Original index in old_lines (nil if pure insertion)
@@ -16,13 +16,6 @@
 --- @field old_lines string[] Filtered old lines (only changed)
 --- @field new_lines string[] Filtered new lines (only changed)
 --- @field pairs agentic.ui.ToolCallDiff.ChangedPair[] Paired changed lines with indices
-
---- @class agentic.ui.ToolCallDiff.ExtractOpts
---- @field path string
---- @field new_text string[]
---- @field old_text? string[]
---- @field replace_all? boolean
---- @field strict? boolean When true, don't return fallback blocks if match fails
 
 --- @class agentic.ui.ToolCallDiff
 local M = {}
@@ -36,71 +29,289 @@ function M.is_empty_lines(lines)
     return #lines == 0 or (#lines == 1 and lines[1] == "")
 end
 
---- @param opts agentic.ui.ToolCallDiff.ExtractOpts
---- @return agentic.ui.ToolCallDiff.DiffBlock[] diff_blocks
---- @return string[] source_lines Content the blocks' line numbers index into
-function M.extract_diff_blocks(opts)
+--- `lines` as the text of a line diff: every line ends in a newline, so a
+--- change on the last line diffs like one on any other.
+--- @param lines string[]
+--- @return string
+local function diff_text(lines)
+    return #lines == 0 and "" or table.concat(lines, "\n") .. "\n"
+end
+
+--- The candidate whose `start_line` is nearest `line`.
+--- @generic T: { start_line: integer }
+--- @param candidates T[] Not empty
+--- @param line integer|nil nil takes the first candidate
+--- @return T candidate
+local function nearest(candidates, line)
+    local best = candidates[1]
+    if not line then
+        return best
+    end
+    for _, candidate in ipairs(candidates) do
+        if
+            math.abs(candidate.start_line - line)
+            < math.abs(best.start_line - line)
+        then
+            best = candidate
+        end
+    end
+    return best
+end
+
+--- Whether `file_lines` holds `lines` from line `start` on.
+--- @param file_lines string[]
+--- @param lines string[]
+--- @param start integer
+--- @return boolean
+local function holds(file_lines, lines, start)
+    if start < 1 or start + #lines - 1 > #file_lines then
+        return false
+    end
+    for i, line in ipairs(lines) do
+        if file_lines[start + i - 1] ~= line then
+            return false
+        end
+    end
+    return true
+end
+
+--- `file_lines` with the lines from each place's `first` to its `last`
+--- replaced by its `lines`.
+--- @param file_lines string[]
+--- @param places { first: integer, last: integer, lines: string[] }[] In file order; `last` is `first - 1` to insert before `first`
+--- @return string[]|nil spliced nil when two places overlap or are out of order
+--- @return integer[] starts Line in `spliced` of each place's first line
+local function splice(file_lines, places)
+    local spliced, starts = {}, {}
+    local next_line = 1
+    for _, place in ipairs(places) do
+        if place.first < next_line then
+            return nil, {}
+        end
+        vim.list_extend(spliced, file_lines, next_line, place.first - 1)
+        table.insert(starts, #spliced + 1)
+        vim.list_extend(spliced, place.lines)
+        next_line = place.last + 1
+    end
+    vim.list_extend(spliced, file_lines, next_line, #file_lines)
+    return spliced, starts
+end
+
+--- The diff blocks of hunks that carry their starts, without reading a file.
+--- @param hunks agentic.utils.UnifiedDiff.Hunk[] Each with `old_start` and `new_start`
+--- @return agentic.ui.ToolCallDiff.DiffBlock[] blocks Changed lines only, by `start_line`
+function M.positioned_blocks(hunks)
+    local blocks = vim.tbl_map(function(hunk)
+        --- @type agentic.ui.ToolCallDiff.DiffBlock
+        local block = {
+            start_line = hunk.old_start,
+            end_line = hunk.old_start + #hunk.old_lines - 1,
+            new_start = hunk.new_start,
+            old_lines = hunk.old_lines,
+            new_lines = hunk.new_lines,
+        }
+        return block
+    end, hunks)
+    return M.minimize_diff_blocks(blocks)
+end
+
+--- The file before the hunks were applied, given the file now. The file is
+--- before the edit when it holds every old side at its `old_start`, and
+--- after it when it holds every new side at its `new_start`. Both can be
+--- true, as for an append, so `applied` says which to check first.
+--- @param file_lines string[]
+--- @param hunks agentic.utils.UnifiedDiff.Hunk[] Each with `old_start` and `new_start`, in file order
+--- @param applied boolean The edit is known to have run
+--- @return string[]|nil pre_edit_lines nil when the file is in neither state
+function M.pre_edit_lines(file_lines, hunks, applied)
+    local function holds_old()
+        return vim.iter(hunks):all(function(hunk)
+            return holds(file_lines, hunk.old_lines, hunk.old_start)
+        end)
+    end
+    if not applied and holds_old() then
+        return file_lines
+    end
+    local holds_new = vim.iter(hunks):all(function(hunk)
+        return holds(file_lines, hunk.new_lines, hunk.new_start)
+    end)
+    if holds_new then
+        local places = vim.tbl_map(function(hunk)
+            return {
+                first = hunk.new_start,
+                last = hunk.new_start + #hunk.new_lines - 1,
+                lines = hunk.old_lines,
+            }
+        end, hunks)
+        return (splice(file_lines, places))
+    end
+    if applied and holds_old() then
+        return file_lines
+    end
+    return nil
+end
+
+--- Set each block's `new_start` from its `start_line` and the line count
+--- change of the blocks above it.
+--- @param blocks agentic.ui.ToolCallDiff.DiffBlock[] Sorted in place by `start_line`
+local function shift_new_starts(blocks)
+    table.sort(blocks, function(a, b)
+        return a.start_line < b.start_line
+    end)
+    local shift = 0
+    for _, block in ipairs(blocks) do
+        block.new_start = block.start_line + shift
+        shift = shift + #block.new_lines - #block.old_lines
+    end
+end
+
+--- One block per hunk where `file_lines` holds its old side; with several
+--- places, the nearest the hunk's `old_start`, else the first.
+--- @param file_lines string[]
+--- @param hunks agentic.utils.UnifiedDiff.Hunk[]
+--- @return agentic.ui.ToolCallDiff.DiffBlock[]|nil blocks nil when an old side is empty or not in the file, or two places overlap
+local function search(file_lines, hunks)
     --- @type agentic.ui.ToolCallDiff.DiffBlock[]
-    local diff_blocks = {}
-
-    if not opts.path or opts.path == "" or not opts.new_text then
-        return diff_blocks, {}
-    end
-
-    local old_lines = M.normalize_to_lines(opts.old_text)
-    local new_lines = M.normalize_to_lines(opts.new_text)
-
-    local abs_path = FileSystem.to_absolute_path(opts.path)
-    local source_lines = FileSystem.read_from_buffer_or_disk(abs_path) or {}
-
-    -- When old_text is nil/empty but file exists, treat as full file replacement
-    if M.is_empty_lines(old_lines) and #source_lines > 0 then
-        old_lines = source_lines
-    end
-
-    if M.is_empty_lines(old_lines) then
-        -- Both empty: nothing to diff (e.g. Write tool initial call with empty content)
-        if not M.is_empty_lines(new_lines) then
-            table.insert(diff_blocks, M._create_new_file_diff_block(new_lines))
+    local blocks = {}
+    for _, hunk in ipairs(hunks) do
+        local found = not M.is_empty_lines(hunk.old_lines)
+            and M.match_or_substring_fallback(
+                file_lines,
+                hunk.old_lines,
+                hunk.new_lines
+            )
+        if not found then
+            return nil
         end
-    else
-        local blocks =
-            M.match_or_substring_fallback(source_lines, old_lines, new_lines)
+        table.insert(blocks, nearest(found, hunk.old_start))
+    end
+    shift_new_starts(blocks)
+    for i = 2, #blocks do
+        if blocks[i].start_line <= blocks[i - 1].end_line then
+            return nil
+        end
+    end
+    return blocks
+end
 
-        -- Buffer may lag disk (autoread). Retry once against fresh disk content.
-        if not blocks then
-            local disk_lines = FileSystem.read_from_disk(abs_path)
-            if disk_lines and #disk_lines > 0 then
-                blocks = M.match_or_substring_fallback(
-                    disk_lines,
-                    old_lines,
-                    new_lines
+--- `fn` of the buffer lines, else of the file on disk, which the buffer
+--- can lag (autoread).
+--- @generic T
+--- @param abs_path string
+--- @param buffer_lines string[]
+--- @param fn fun(lines: string[]): T|nil
+--- @return T|nil result
+--- @return string[] lines The lines `fn` gave `result` for; `buffer_lines` when `result` is nil
+local function with_disk_retry(abs_path, buffer_lines, fn)
+    local result = fn(buffer_lines)
+    if result ~= nil then
+        return result, buffer_lines
+    end
+    local disk_lines = FileSystem.read_from_disk(abs_path)
+    if disk_lines and #disk_lines > 0 then
+        result = fn(disk_lines)
+        if result ~= nil then
+            return result, disk_lines
+        end
+    end
+    return nil, buffer_lines
+end
+
+--- Find the hunks by their text: their old sides in the buffer or on disk,
+--- else their new sides in the buffer, an edit already applied.
+--- @param abs_path string
+--- @param buffer_lines string[]
+--- @param hunks agentic.utils.UnifiedDiff.Hunk[]
+--- @return agentic.ui.ToolCallDiff.DiffBlock[]|nil blocks nil when a hunk is not found
+--- @return string[]|nil source_lines The file before the edit, which the blocks index into
+local function locate(abs_path, buffer_lines, hunks)
+    local blocks, source_lines = with_disk_retry(
+        abs_path,
+        buffer_lines,
+        function(lines)
+            return search(lines, hunks)
+        end
+    )
+    if blocks then
+        return M.minimize_diff_blocks(blocks), source_lines
+    end
+    local unapplied, pre_edit_lines = M.unapply(buffer_lines, hunks)
+    if not unapplied then
+        return nil, nil
+    end
+    return M.minimize_diff_blocks(unapplied), pre_edit_lines
+end
+
+--- The diff blocks of a call's hunks in the file at `path`, and the file
+--- they index into. Hunks with starts are placed by them, and the file gives
+--- context when it holds them at their starts (`pre_edit_lines`); else the
+--- hunks are found by their text, and failing that keep their starts as
+--- `unmatched` blocks. Hunks without starts are found by their text. A hunk
+--- without starts or old lines is a whole-file write.
+--- @param hunks agentic.utils.UnifiedDiff.Hunk[]
+--- @param path string
+--- @param applied boolean The edit is known to have run
+--- @return agentic.ui.ToolCallDiff.DiffBlock[] blocks Changed lines only, by `start_line`; empty when a hunk without starts is not found
+--- @return string[] source_lines The file before the edit; empty for a created file or for `unmatched` blocks; the buffer's lines when a hunk without starts is not found
+function M.diff_blocks(hunks, path, applied)
+    if path == "" then
+        return {}, {}
+    end
+    local abs_path = FileSystem.to_absolute_path(path)
+    local buffer_lines = FileSystem.read_from_buffer_or_disk(abs_path) or {}
+
+    local positioned = vim.iter(hunks):all(function(hunk)
+        return hunk.old_start ~= nil and hunk.new_start ~= nil
+    end)
+    if positioned then
+        local pre_edit_lines = with_disk_retry(
+            abs_path,
+            buffer_lines,
+            function(lines)
+                return M.pre_edit_lines(lines, hunks, applied)
+            end
+        )
+        if pre_edit_lines then
+            return M.positioned_blocks(hunks), pre_edit_lines
+        end
+        local found, source_lines = locate(abs_path, buffer_lines, hunks)
+        if found then
+            return found, source_lines --[[@as string[] ]]
+        end
+        local blocks = M.positioned_blocks(hunks)
+        for _, block in ipairs(blocks) do
+            block.unmatched = true
+        end
+        return blocks, {}
+    end
+
+    local sides = vim.tbl_map(function(hunk)
+        local old_lines = M.normalize_to_lines(hunk.old_lines)
+        --- @type agentic.utils.UnifiedDiff.Hunk
+        local normalised = {
+            old_lines = M.is_empty_lines(old_lines) and buffer_lines
+                or old_lines,
+            new_lines = M.normalize_to_lines(hunk.new_lines),
+        }
+        return normalised
+    end, hunks)
+    local is_create = vim.iter(sides):all(function(hunk)
+        return M.is_empty_lines(hunk.old_lines)
+    end)
+    if is_create then
+        local blocks = {}
+        for _, hunk in ipairs(sides) do
+            if not M.is_empty_lines(hunk.new_lines) then
+                table.insert(
+                    blocks,
+                    M._create_new_file_diff_block(hunk.new_lines)
                 )
-                -- The returned coordinates now index disk, not the buffer.
-                if blocks then
-                    source_lines = disk_lines
-                end
             end
         end
-
-        -- The edit may already be applied: the file holds `new_lines`.
-        if not blocks then
-            local pre_edit_lines
-            blocks, pre_edit_lines =
-                M.unapply(source_lines, old_lines, new_lines, opts.replace_all)
-            source_lines = pre_edit_lines or source_lines
-        end
-
-        if blocks then
-            if opts.replace_all then
-                vim.list_extend(diff_blocks, blocks)
-            else
-                table.insert(diff_blocks, blocks[1])
-            end
-        end
+        return M.minimize_diff_blocks(blocks), {}
     end
-
-    return M.minimize_diff_blocks(diff_blocks), source_lines
+    local found, source_lines = locate(abs_path, buffer_lines, sides)
+    return found or {}, source_lines or buffer_lines
 end
 
 --- Convert a hunk to a minimized diff block
@@ -164,8 +375,8 @@ function M.minimize_diff_blocks(diff_blocks)
     local minimized = {}
 
     for _, diff_block in ipairs(diff_blocks) do
-        local old_string = table.concat(diff_block.old_lines, "\n")
-        local new_string = table.concat(diff_block.new_lines, "\n")
+        local old_string = diff_text(diff_block.old_lines)
+        local new_string = diff_text(diff_block.new_lines)
 
         if old_string ~= new_string then
             if #diff_block.old_lines == 1 and #diff_block.new_lines == 1 then
@@ -263,8 +474,8 @@ function M.filter_unchanged_lines(old_lines, new_lines)
     --- @type agentic.ui.ToolCallDiff.FilteredLines
     local result = { old_lines = {}, new_lines = {}, pairs = {} }
 
-    local old_string = table.concat(old_lines, "\n")
-    local new_string = table.concat(new_lines, "\n")
+    local old_string = diff_text(old_lines)
+    local new_string = diff_text(new_lines)
 
     if old_string == new_string then
         return result
@@ -335,24 +546,24 @@ function M.normalize_to_lines(lines)
     return lines
 end
 
---- Try fuzzy match for all occurrences, fallback to substring replacement for single-line cases
+--- Every place `file_lines` holds `old_lines`: fuzzy matches, else matches
+--- of a partial last line, else, for one line each, substring matches. Each
+--- block's `new_start` is its `start_line`, as if it were the only change.
 --- @param file_lines string[]
 --- @param old_lines string[]
 --- @param new_lines string[]
 --- @return agentic.ui.ToolCallDiff.DiffBlock[]|nil blocks Nil if no match
 function M.match_or_substring_fallback(file_lines, old_lines, new_lines)
     local matches = TextMatcher.find_all_matches(file_lines, old_lines)
-    -- Each match above another shifts its post-edit line by this much.
-    local line_delta = #new_lines - #old_lines
 
     if #matches > 0 then
         --- @type agentic.ui.ToolCallDiff.DiffBlock[]
         local blocks = {}
-        for i, match in ipairs(matches) do
+        for _, match in ipairs(matches) do
             table.insert(blocks, {
                 start_line = match.start_line,
                 end_line = match.end_line,
-                new_start = match.start_line + (i - 1) * line_delta,
+                new_start = match.start_line,
                 old_lines = old_lines,
                 new_lines = new_lines,
             })
@@ -367,7 +578,7 @@ function M.match_or_substring_fallback(file_lines, old_lines, new_lines)
     if #prefix_matches > 0 then
         --- @type agentic.ui.ToolCallDiff.DiffBlock[]
         local blocks = {}
-        for i, match in ipairs(prefix_matches) do
+        for _, match in ipairs(prefix_matches) do
             -- Expand partial last line to full file line
             local expanded_old = vim.list_extend({}, old_lines)
             local expanded_new = vim.list_extend({}, new_lines)
@@ -381,7 +592,7 @@ function M.match_or_substring_fallback(file_lines, old_lines, new_lines)
             table.insert(blocks, {
                 start_line = match.start_line,
                 end_line = match.end_line,
-                new_start = match.start_line + (i - 1) * line_delta,
+                new_start = match.start_line,
                 old_lines = expanded_old,
                 new_lines = expanded_new,
             })
@@ -401,47 +612,50 @@ function M.match_or_substring_fallback(file_lines, old_lines, new_lines)
     return nil
 end
 
---- Undo an applied edit: put `old_lines` back where the file holds
---- `new_lines`.
+--- Undo an applied edit: put each hunk's old lines back where the file
+--- holds its new lines. With several places, a hunk takes the nearest its
+--- `new_start`; without a start, it needs exactly one.
 --- @param file_lines string[] the file after the edit
---- @param old_lines string[]
---- @param new_lines string[]
---- @param all boolean|nil undo at every place the file holds `new_lines`, else at its only place
---- @return agentic.ui.ToolCallDiff.DiffBlock[]|nil blocks One per place. nil when `new_lines` is empty, not in the file, or, without `all`, in it more than once
+--- @param hunks agentic.utils.UnifiedDiff.Hunk[]
+--- @return agentic.ui.ToolCallDiff.DiffBlock[]|nil blocks One per hunk, by `start_line`. nil when a new side is empty, not in the file, in it more than once without a start, or overlaps another
 --- @return string[]|nil pre_edit_lines The file before the edit. nil when `blocks` is nil
-function M.unapply(file_lines, old_lines, new_lines, all)
-    if M.is_empty_lines(new_lines) then
-        return nil, nil
+function M.unapply(file_lines, hunks)
+    local places = {}
+    for _, hunk in ipairs(hunks) do
+        if M.is_empty_lines(hunk.new_lines) then
+            return nil, nil
+        end
+        local matches = TextMatcher.find_all_matches(file_lines, hunk.new_lines)
+        if #matches == 0 or (not hunk.new_start and #matches > 1) then
+            return nil, nil
+        end
+        local match = nearest(matches, hunk.new_start)
+        table.insert(places, {
+            first = match.start_line,
+            last = match.end_line,
+            lines = hunk.old_lines,
+            hunk = hunk,
+        })
     end
-    local matches = TextMatcher.find_all_matches(file_lines, new_lines)
-    if #matches == 0 or (not all and #matches > 1) then
-        return nil, nil
-    end
+    table.sort(places, function(a, b)
+        return a.first < b.first
+    end)
 
+    local pre_edit_lines, starts = splice(file_lines, places)
+    if not pre_edit_lines then
+        return nil, nil
+    end
     --- @type agentic.ui.ToolCallDiff.DiffBlock[]
     local blocks = {}
-    --- @type string[]
-    local pre_edit_lines = {}
-    local next_line = 1
-    for _, match in ipairs(matches) do
-        vim.list_extend(
-            pre_edit_lines,
-            file_lines,
-            next_line,
-            match.start_line - 1
-        )
-        local start_line = #pre_edit_lines + 1
-        vim.list_extend(pre_edit_lines, old_lines)
+    for i, place in ipairs(places) do
         table.insert(blocks, {
-            start_line = start_line,
-            end_line = start_line + #old_lines - 1,
-            new_start = match.start_line,
-            old_lines = old_lines,
-            new_lines = new_lines,
+            start_line = starts[i],
+            end_line = starts[i] + #place.lines - 1,
+            new_start = place.first,
+            old_lines = place.lines,
+            new_lines = place.hunk.new_lines,
         })
-        next_line = match.end_line + 1
     end
-    vim.list_extend(pre_edit_lines, file_lines, next_line, #file_lines)
     return blocks, pre_edit_lines
 end
 

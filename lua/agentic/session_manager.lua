@@ -1382,7 +1382,10 @@ function SessionManager:_record_file_op(tool_call_id)
 
     local created = tracker.file_created
     if created == nil then
-        created = #((tracker.diff and tracker.diff.old) or {}) == 0
+        created = vim.iter(tracker.diff and tracker.diff.hunks or {})
+            :all(function(hunk)
+                return #hunk.old_lines == 0
+            end)
     end
 
     --- @type agentic.ui.FileActivity.OpClass

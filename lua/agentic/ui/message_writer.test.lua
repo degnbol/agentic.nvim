@@ -5571,7 +5571,9 @@ describe("agentic.ui.MessageWriter", function()
                     status = "completed",
                     kind = "create",
                     argument = "/tmp/agentic_diff_probe.lua",
-                    diff = { old = {}, new = diff_new },
+                    diff = {
+                        hunks = { { old_lines = {}, new_lines = diff_new } },
+                    },
                 })
 
                 local fence = diff_fence_line()
@@ -5607,7 +5609,7 @@ describe("agentic.ui.MessageWriter", function()
                 status = "completed",
                 kind = "create",
                 argument = "/tmp/agentic_diff_open.lua",
-                diff = { old = {}, new = diff_new },
+                diff = { hunks = { { old_lines = {}, new_lines = diff_new } } },
             })
 
             local body_start = diff_fence_line() + 1
@@ -5626,7 +5628,11 @@ describe("agentic.ui.MessageWriter", function()
                     status = "failed",
                     kind = "edit",
                     argument = "/tmp/agentic_diff_fail.lua",
-                    diff = { old = { "stub" }, new = diff_new },
+                    diff = {
+                        hunks = {
+                            { old_lines = { "stub" }, new_lines = diff_new },
+                        },
+                    },
                     failure_reason = { "User refused permission to run tool" },
                 })
 
@@ -5657,7 +5663,11 @@ describe("agentic.ui.MessageWriter", function()
                     status = "in_progress",
                     kind = "edit",
                     argument = "/tmp/agentic_diff_trans.lua",
-                    diff = { old = { "stub" }, new = diff_new },
+                    diff = {
+                        hunks = {
+                            { old_lines = { "stub" }, new_lines = diff_new },
+                        },
+                    },
                 })
                 -- Open while in progress.
                 assert.equal(-1, vim.fn.foldclosed(diff_fence_line() + 1))
@@ -5697,7 +5707,9 @@ describe("agentic.ui.MessageWriter", function()
             writer:update_tool_call_block({
                 tool_call_id = "diff-late",
                 status = "completed",
-                diff = { old = { "stub" }, new = diff_new },
+                diff = {
+                    hunks = { { old_lines = { "stub" }, new_lines = diff_new } },
+                },
             })
             local text = table.concat(
                 vim.api.nvim_buf_get_lines(bufnr, 0, -1, false),
@@ -5707,7 +5719,8 @@ describe("agentic.ui.MessageWriter", function()
         end)
 
         it("keeps the first diff when an update brings another", function()
-            local first = { old = { "stub" }, new = diff_new }
+            local first =
+                { hunks = { { old_lines = { "stub" }, new_lines = diff_new } } }
             writer:write_tool_call_block({
                 tool_call_id = "diff-keep",
                 status = "pending",
@@ -5718,7 +5731,9 @@ describe("agentic.ui.MessageWriter", function()
             writer:update_tool_call_block({
                 tool_call_id = "diff-keep",
                 status = "completed",
-                diff = { old = { "other" }, new = { "x" } },
+                diff = {
+                    hunks = { { old_lines = { "other" }, new_lines = { "x" } } },
+                },
             })
             assert.same(first, writer.tool_call_blocks["diff-keep"].diff)
         end)
@@ -5739,7 +5754,11 @@ describe("agentic.ui.MessageWriter", function()
                     status = "in_progress",
                     kind = "edit",
                     argument = "/tmp/agentic_diff_cancel.lua",
-                    diff = { old = { "stub" }, new = diff_new },
+                    diff = {
+                        hunks = {
+                            { old_lines = { "stub" }, new_lines = diff_new },
+                        },
+                    },
                 })
                 local fence = diff_fence_line()
                 assert.equal(-1, vim.fn.foldclosed(fence + 1))
@@ -5798,7 +5817,9 @@ describe("agentic.ui.MessageWriter", function()
                         status = first_status,
                         kind = "create",
                         argument = "/tmp/agentic_diff_leak.lua",
-                        diff = { old = {}, new = diff_new },
+                        diff = {
+                            hunks = { { old_lines = {}, new_lines = diff_new } },
+                        },
                     })
                     local edit_body = diff_fence_line() + 1
                     deferred.drain()
@@ -5834,7 +5855,7 @@ describe("agentic.ui.MessageWriter", function()
                 status = "pending",
                 kind = "create",
                 argument = "/tmp/agentic_diff_fetch.lua",
-                diff = { old = {}, new = diff_new },
+                diff = { hunks = { { old_lines = {}, new_lines = diff_new } } },
             })
             deferred.drain()
             writer:update_tool_call_block({
@@ -5901,7 +5922,9 @@ describe("agentic.ui.MessageWriter", function()
                     status = "pending",
                     kind = "create",
                     argument = "/tmp/agentic_diff_" .. id .. ".lua",
-                    diff = { old = {}, new = diff_new },
+                    diff = {
+                        hunks = { { old_lines = {}, new_lines = diff_new } },
+                    },
                 })
                 return diff_fence_line() + 1
             end
@@ -5972,7 +5995,9 @@ describe("agentic.ui.MessageWriter", function()
                 status = "pending",
                 kind = "edit",
                 argument = "/tmp/agentic_diff_reason.lua",
-                diff = { old = { "stub" }, new = diff_new },
+                diff = {
+                    hunks = { { old_lines = { "stub" }, new_lines = diff_new } },
+                },
             })
             local body_start = diff_fence_line() + 1
             deferred.drain()
@@ -5994,7 +6019,9 @@ describe("agentic.ui.MessageWriter", function()
                 status = "in_progress",
                 kind = "edit",
                 argument = "/tmp/agentic_diff_ended.lua",
-                diff = { old = { "stub" }, new = diff_new },
+                diff = {
+                    hunks = { { old_lines = { "stub" }, new_lines = diff_new } },
+                },
             })
             deferred.drain()
             local before = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
@@ -6019,7 +6046,9 @@ describe("agentic.ui.MessageWriter", function()
                 status = "pending",
                 kind = "edit",
                 argument = "/tmp/agentic_diff_noreason.lua",
-                diff = { old = { "stub" }, new = diff_new },
+                diff = {
+                    hunks = { { old_lines = { "stub" }, new_lines = diff_new } },
+                },
             })
             local body_start = diff_fence_line() + 1
             deferred.drain()
@@ -6044,7 +6073,11 @@ describe("agentic.ui.MessageWriter", function()
                 status = "failed",
                 kind = "create",
                 argument = "/tmp/agentic_diff_onerow.lua",
-                diff = { old = {}, new = { "local a = 1" } },
+                diff = {
+                    hunks = {
+                        { old_lines = {}, new_lines = { "local a = 1" } },
+                    },
+                },
                 failure_reason = { "reason 1", "reason 2" },
             })
             local fence = diff_fence_line()
@@ -6095,7 +6128,11 @@ describe("agentic.ui.MessageWriter", function()
                     status = "pending",
                     kind = "edit",
                     argument = "/tmp/agentic_diff_reject.lua",
-                    diff = { old = { "stub" }, new = diff_new },
+                    diff = {
+                        hunks = {
+                            { old_lines = { "stub" }, new_lines = diff_new },
+                        },
+                    },
                 })
                 writer:update_tool_call_block({
                     tool_call_id = "diff-reject",
@@ -6151,7 +6188,9 @@ describe("agentic.ui.MessageWriter", function()
                     status = "pending",
                     kind = "create",
                     argument = "/tmp/agentic_diff_reopen.lua",
-                    diff = { old = {}, new = diff_new },
+                    diff = {
+                        hunks = { { old_lines = {}, new_lines = diff_new } },
+                    },
                 })
                 local body_start = diff_fence_line() + 1
                 writer:update_tool_call_block({
@@ -6179,7 +6218,9 @@ describe("agentic.ui.MessageWriter", function()
                 status = "pending",
                 kind = "edit",
                 argument = "/tmp/agentic_diff_stale.lua",
-                diff = { old = { "stub" }, new = diff_new },
+                diff = {
+                    hunks = { { old_lines = { "stub" }, new_lines = diff_new } },
+                },
             })
             deferred.drain()
 
@@ -6207,7 +6248,9 @@ describe("agentic.ui.MessageWriter", function()
                     status = "in_progress",
                     kind = "create",
                     argument = "/tmp/agentic_diff_orphan.lua",
-                    diff = { old = {}, new = diff_new },
+                    diff = {
+                        hunks = { { old_lines = {}, new_lines = diff_new } },
+                    },
                 })
                 writer:update_tool_call_block({
                     tool_call_id = "diff-orphan",
@@ -6383,8 +6426,9 @@ describe("agentic.ui.MessageWriter", function()
                 kind = "write",
                 argument = "/tmp/notes.md",
                 diff = {
-                    old = {},
-                    new = { "new note line" },
+                    hunks = {
+                        { old_lines = {}, new_lines = { "new note line" } },
+                    },
                 },
             }
             writer:write_tool_call_block(block)

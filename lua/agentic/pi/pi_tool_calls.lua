@@ -1,4 +1,5 @@
 local FileSystem = require("agentic.utils.file_system")
+local UnifiedDiff = require("agentic.utils.unified_diff")
 
 --- Tool call blocks from pi's tool execution events.
 --- @class agentic.pi.PiToolCalls
@@ -87,8 +88,12 @@ function M.from_start(event, cwd)
         block.search_pattern = args.pattern
     elseif name == "write" and type(args.content) == "string" then
         block.diff = {
-            old = {},
-            new = vim.split(args.content, "\n", { plain = true }),
+            hunks = {
+                {
+                    old_lines = {},
+                    new_lines = vim.split(args.content, "\n", { plain = true }),
+                },
+            },
         }
     end
     return block
@@ -121,9 +126,10 @@ function M.from_end(event)
     return update
 end
 
---- The one diff pair covering every replacement of an edit call: `old` is the
---- file's lines from the first replacement's line to the last one's, `new` is
---- those lines with every replacement applied.
+--- The one hunk covering every replacement of an edit call: its old lines
+--- are the file's lines from the first replacement's line to the last one's,
+--- its new lines are those lines with every replacement applied, and both
+--- start at the first replacement's line.
 --- @param input table The edit call's input after pi's normalisation: `{ path, edits = { { oldText, newText }, ... } }`
 --- @param cwd string Absolute working directory of the session
 --- Matching is exact, while pi's edit tool also matches after normalising
@@ -189,40 +195,36 @@ function M.edit_diff(input, cwd)
     end
     table.insert(pieces, content:sub(at, line_last))
 
+    local _, newlines_before = content:sub(1, line_first - 1):gsub("\n", "")
+    local start = newlines_before + 1
     --- @type agentic.ui.MessageWriter.ToolCallDiff
     local diff = {
-        old = vim.split(
-            content:sub(line_first, line_last),
-            "\n",
-            { plain = true }
-        ),
-        new = vim.split(table.concat(pieces), "\n", { plain = true }),
+        hunks = {
+            {
+                old_lines = vim.split(
+                    content:sub(line_first, line_last),
+                    "\n",
+                    { plain = true }
+                ),
+                new_lines = vim.split(
+                    table.concat(pieces),
+                    "\n",
+                    { plain = true }
+                ),
+                old_start = start,
+                new_start = start,
+            },
+        },
     }
     return diff
 end
 
---- The two sides of a unified patch of one file: `old` holds the context
---- and removed lines of every hunk, `new` the context and added lines,
---- hunks in order. The lines between hunks are not in the patch, so neither side has
---- them.
+--- The diff of a unified patch of one file: its hunks with their starts.
 --- @param patch string
 --- @return agentic.ui.MessageWriter.ToolCallDiff|nil diff Nil when the patch has no hunk
 function M.patch_diff(patch)
-    --- @type agentic.ui.MessageWriter.ToolCallDiff
-    local diff = { old = {}, new = {} }
-    local in_hunk = false
-    for _, line in ipairs(vim.split(patch, "\n", { plain = true })) do
-        local mark, text = line:sub(1, 1), line:sub(2)
-        if vim.startswith(line, "@@") then
-            in_hunk = true
-        elseif in_hunk and (mark == " " or mark == "-") then
-            table.insert(diff.old, text)
-        end
-        if in_hunk and (mark == " " or mark == "+") then
-            table.insert(diff.new, text)
-        end
-    end
-    return in_hunk and diff or nil
+    local hunks = UnifiedDiff.hunks(patch)
+    return #hunks > 0 and { hunks = hunks } or nil
 end
 
 --- The diff of an edit result's patch (`details.patch`).

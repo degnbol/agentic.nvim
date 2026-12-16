@@ -37,7 +37,7 @@ describe("diff_jump", function()
             kind = "edit",
             argument = "/file.lua",
             status = "completed",
-            diff = { old = old, new = new },
+            diff = { hunks = { { old_lines = old, new_lines = new } } },
         } --[[@as agentic.ui.MessageWriter.ToolCallBlock]]
     end
 
@@ -149,6 +149,42 @@ describe("diff_jump", function()
                 assert.equal(4, target.file_row)
             end
         )
+
+        it("maps a later hunk of an applied patch to its start", function()
+            -- "Y" is in the file twice, so a search could not place it.
+            read_stub:returns({ "Y", "A", "b", "c", "Y", "d" })
+
+            local block = make_edit_block({}, {})
+            block.diff = {
+                hunks = {
+                    {
+                        old_lines = { "a" },
+                        new_lines = { "A" },
+                        old_start = 2,
+                        new_start = 2,
+                    },
+                    {
+                        old_lines = { "x" },
+                        new_lines = { "Y" },
+                        old_start = 5,
+                        new_start = 5,
+                    },
+                },
+            }
+
+            -- Layout:
+            --   row 0: ### `/file.lua`
+            --   row 1: ```lua
+            --   row 2: a    ← old
+            --   row 3: A    ← new
+            --   row 4: x    ← old
+            --   row 5: Y    ← new (cursor here)
+            local target = DiffJump.compute_target(block, 0, 5, 0)
+
+            assert.is_not_nil(target)
+            ---@cast target -nil
+            assert.equal(5, target.file_row)
+        end)
 
         it("returns first hunk fallback when cursor on header", function()
             read_stub:returns({ "a", "b", "c" })

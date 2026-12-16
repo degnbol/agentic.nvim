@@ -66,7 +66,6 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @field file_path? string
 --- @field new_string? string
 --- @field old_string? string
---- @field replace_all? boolean
 --- @field description? string
 --- @field command? string
 --- @field pattern? string Search pattern from Grep/search tools

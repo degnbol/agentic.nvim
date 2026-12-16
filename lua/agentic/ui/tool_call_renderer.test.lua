@@ -96,7 +96,14 @@ describe("ToolCallRenderer", function()
             status = "pending",
             kind = "edit",
             argument = "/context.py",
-            diff = { old = { "placeholder" }, new = { "for_helper = 1" } },
+            diff = {
+                hunks = {
+                    {
+                        old_lines = { "placeholder" },
+                        new_lines = { "for_helper = 1" },
+                    },
+                },
+            },
         })
 
         -- Find a HighlightRange with block_col_hl, then verify an extmark

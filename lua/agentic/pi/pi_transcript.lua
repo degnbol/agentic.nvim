@@ -115,26 +115,28 @@ function M.user_entry_id(branch, index, input)
 end
 
 --- A diff of an edit's arguments, for an edit whose result has no patch:
---- the file is not read, as it may have changed since. Every `oldText` is
---- one side and every `newText` the other, each joined in order, without
---- the lines around them.
+--- the file is not read, as it may have changed since. One hunk per edit,
+--- its `oldText` and `newText`, without the lines around them or a start.
 --- @param args table The edit call's arguments: `{ path, edits = { { oldText, newText }, ... } }`
 --- @return agentic.ui.MessageWriter.ToolCallDiff|nil diff Nil without edits
 local function arguments_diff(args)
     if type(args.edits) ~= "table" or #args.edits == 0 then
         return nil
     end
+    --- @param text any
+    --- @return string[]
+    local function lines(text)
+        return type(text) == "string"
+                and vim.split(text, "\n", { plain = true })
+            or {}
+    end
     --- @type agentic.ui.MessageWriter.ToolCallDiff
-    local diff = { old = {}, new = {} }
+    local diff = { hunks = {} }
     for _, edit in ipairs(args.edits) do
-        for side, text in pairs({ old = edit.oldText, new = edit.newText }) do
-            if type(text) == "string" then
-                vim.list_extend(
-                    diff[side],
-                    vim.split(text, "\n", { plain = true })
-                )
-            end
-        end
+        table.insert(diff.hunks, {
+            old_lines = lines(edit.oldText),
+            new_lines = lines(edit.newText),
+        })
     end
     return diff
 end

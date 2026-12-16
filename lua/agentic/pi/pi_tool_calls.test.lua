@@ -57,7 +57,10 @@ describe("agentic.pi.PiToolCalls", function()
                 toolName = "write",
                 args = { path = "f.txt", content = "a\nb" },
             }, "/w")
-            assert.same({ old = {}, new = { "a", "b" } }, block.diff)
+            assert.same(
+                { hunks = { { old_lines = {}, new_lines = { "a", "b" } } } },
+                block.diff
+            )
         end)
 
         it("names an unknown tool by itself", function()
@@ -153,7 +156,16 @@ describe("agentic.pi.PiToolCalls", function()
                     details = { patch = "--- a\n+++ a\n@@ -1 +1 @@\n-x\n+y" },
                 },
             })
-            assert.same({ old = { "x" }, new = { "y" } }, edit.diff)
+            assert.same({
+                hunks = {
+                    {
+                        old_lines = { "x" },
+                        new_lines = { "y" },
+                        old_start = 1,
+                        new_start = 1,
+                    },
+                },
+            }, edit.diff)
         end)
     end)
 
@@ -171,7 +183,7 @@ describe("agentic.pi.PiToolCalls", function()
             vim.fs.rm(dir, { recursive = true })
         end)
 
-        it("covers every replacement with one pair of whole lines", function()
+        it("covers every replacement with one hunk of whole lines", function()
             local diff = PiToolCalls.edit_diff({
                 path = "f.txt",
                 edits = {
@@ -180,8 +192,14 @@ describe("agentic.pi.PiToolCalls", function()
                 },
             }, dir)
             assert.same({
-                old = { "two", "three", "four" },
-                new = { "TWo", "three", "fOUR" },
+                hunks = {
+                    {
+                        old_lines = { "two", "three", "four" },
+                        new_lines = { "TWo", "three", "fOUR" },
+                        old_start = 2,
+                        new_start = 2,
+                    },
+                },
             }, diff)
         end)
 
@@ -194,40 +212,25 @@ describe("agentic.pi.PiToolCalls", function()
     end)
 
     describe("patch_diff", function()
-        it("reads each hunk's two sides, in order", function()
+        it("reads each hunk's two sides and starts, in order", function()
             -- pi's `generateUnifiedPatch` of a 15-line file "a".."o" without
             -- a final newline: "c" becomes "C", "C2"; "o" becomes "O".
             local patch =
                 "--- /x.txt\n+++ /x.txt\n@@ -1,7 +1,8 @@\n a\n b\n-c\n+C\n+C2\n d\n e\n f\n g\n@@ -11,5 +12,5 @@\n k\n l\n m\n n\n-o\n\\ No newline at end of file\n+O\n\\ No newline at end of file\n"
             assert.same({
-                old = {
-                    "a",
-                    "b",
-                    "c",
-                    "d",
-                    "e",
-                    "f",
-                    "g",
-                    "k",
-                    "l",
-                    "m",
-                    "n",
-                    "o",
-                },
-                new = {
-                    "a",
-                    "b",
-                    "C",
-                    "C2",
-                    "d",
-                    "e",
-                    "f",
-                    "g",
-                    "k",
-                    "l",
-                    "m",
-                    "n",
-                    "O",
+                hunks = {
+                    {
+                        old_lines = { "a", "b", "c", "d", "e", "f", "g" },
+                        new_lines = { "a", "b", "C", "C2", "d", "e", "f", "g" },
+                        old_start = 1,
+                        new_start = 1,
+                    },
+                    {
+                        old_lines = { "k", "l", "m", "n", "o" },
+                        new_lines = { "k", "l", "m", "n", "O" },
+                        old_start = 11,
+                        new_start = 12,
+                    },
                 },
             }, PiToolCalls.patch_diff(patch))
         end)
@@ -238,8 +241,14 @@ describe("agentic.pi.PiToolCalls", function()
                 local patch =
                     "--- /x\n+++ /x\n@@ -1,3 +1,3 @@\n \n---- a\n+++++ b\n z\n"
                 assert.same({
-                    old = { "", "--- a", "z" },
-                    new = { "", "++++ b", "z" },
+                    hunks = {
+                        {
+                            old_lines = { "", "--- a", "z" },
+                            new_lines = { "", "++++ b", "z" },
+                            old_start = 1,
+                            new_start = 1,
+                        },
+                    },
                 }, PiToolCalls.patch_diff(patch))
             end
         )
