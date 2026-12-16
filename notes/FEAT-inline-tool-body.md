@@ -7,7 +7,7 @@ Depends: FEAT-tool-body-placement.md
 - `lua/agentic/ui/body.lua`, `lua/agentic/ui/body_placement.lua` — from `FEAT-tool-body-placement.md`
 - `lua/agentic/ui/tool_call_layout.lua` — `M.build`, `assemble` (fences, fold markers, `Layout.folds`, `Layout.titled`)
 - `lua/agentic/ui/message_writer.lua` — `_rerender_tool_call_block` (`shift_across_block`, `NS_TOOL_BLOCKS` range), `_render_block_folds`, `_queue_fold`, `_own_edit`, `_schedule_follow`
-- `lua/agentic/ui/line_numbers.lua` — from `FEAT-diff-line-numbers.md`
+- `lua/agentic/ui/line_numbers.lua` — from plan `diff-line-numbers` (plan store)
 - `lua/agentic/ui/folds.lua`, `queries/agentic/folds.scm` (`-foldnext` needs a `console` fence after it), `queries/agentic/injections.scm`
 - `lua/agentic/ui/fence_rows.lua`, `lua/agentic/utils/text_wrap.lua` (`safe_fence`)
 - `lua/agentic/config_default.lua` — `tool_call_display.*_max_lines`

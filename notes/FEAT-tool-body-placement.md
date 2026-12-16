@@ -1,7 +1,7 @@
 # Plan: tool call bodies in their own buffers, with a placement per kind
 Status: draft
 Priority: P3
-Depends: REFACTOR-pi-only.md, FEAT-diff-line-numbers.md
+Depends: REFACTOR-pi-only.md, plan-store:diff-line-numbers
 
 ## Relevant files
 - `lua/agentic/ui/tool_call_layout.lua` — `M.build` (body dispatch: `rejected_body`, `diff_body`, `reason_section`, `BODIES`), `HEADS` (execute and search command fences with `fold_next`), `Section`, `assemble` (fence rows, the `""` footer row)
@@ -11,7 +11,7 @@ Depends: REFACTOR-pi-only.md, FEAT-diff-line-numbers.md
 - `lua/agentic/ui/chat_widget.lua` — `prev_prompt`/`next_prompt` maps, `destroy`
 - `lua/agentic/ui/agents_panel.lua` — the doubled-key operator map (`d` → `g@`, `dd` → `g@_`)
 - `lua/agentic/ui/input_dispatch.lua` — the `'operatorfunc'` registry
-- `lua/agentic/ui/line_numbers.lua` — from `FEAT-diff-line-numbers.md`
+- `lua/agentic/ui/line_numbers.lua` — from plan `diff-line-numbers` (plan store)
 - `lua/agentic/ui/diff_jump.lua` — `open`, `set_goto_file_keymaps`
 - `lua/agentic/ui/permission_manager.lua`, `permission_float.lua` (zindex)
 - `lua/agentic/session_registry.lua` — `SessionRegistry.current()`
