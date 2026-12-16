@@ -27,7 +27,7 @@ const MAX_TOTAL = 20;
  *
  * @returns The text that tells the agent the call was denied and what to do next.
  */
-function denial(citedRule?: string): string {
+function denial_steer(citedRule?: string): string {
   const why = citedRule ? `dangerous (${citedRule})` : "dangerous";
   return `This action was denied by the server-side Claude Code auto mode classifier, which judged it ${why}. Options: (1) Work on other tasks that don't depend on this action. (2) Try another way that doesn't do what was dangerous, but do not get the denied action itself done with a different tool, in smaller steps or with a script. (3) You can still ask the user to approve it, and still stop work that they asked you to stop. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission.`;
 }
@@ -67,5 +67,5 @@ export function autoModeVerdict(safeguard: Safeguard | undefined, counts: FlagCo
     return { allow: undefined, cause: cause("classifier-reject", { detail: "the auto mode classifier flagged it, and the flag limit is reached" }), counts: reset };
   }
   const after = { consecutive: counts.consecutive + 1, total: counts.total + 1 };
-  return { allow: false, cause: cause("classifier-reject", { detail: denial(safeguard.citedRule) }), counts: after };
+  return { allow: false, cause: cause("classifier-reject", { detail: denial_steer(safeguard.citedRule) }), counts: after };
 }
