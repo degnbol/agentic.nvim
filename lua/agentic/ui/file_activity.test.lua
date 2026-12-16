@@ -234,6 +234,14 @@ describe("agentic.ui.FileActivity", function()
             assert.same({ "+", "~", "-", "·" }, markers)
         end)
 
+        it("shows a control character in a path as printable text", function()
+            local activity = make_activity()
+
+            record(activity, "tc-1", "/repo/a\nb.lua", "edit")
+
+            assert.same({ "~ a^@b.lua" }, buffer_lines())
+        end)
+
         it("marks a row whose every op was parsed from a command", function()
             --- @return string[]
             local function suffixes()

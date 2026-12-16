@@ -477,12 +477,13 @@ function FileActivity:render()
     --- @type string[]
     local lines = {}
     for _, row in ipairs(rows) do
+        -- A path may hold a newline, which a buffer line cannot.
         table.insert(
             lines,
             string.format(
                 "%s %s",
                 OP_MARKER[row.op] or "~",
-                FileSystem.to_smart_path(row.path, cwd)
+                vim.fn.strtrans(FileSystem.to_smart_path(row.path, cwd))
             )
         )
     end
