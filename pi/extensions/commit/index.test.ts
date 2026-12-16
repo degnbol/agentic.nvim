@@ -88,7 +88,7 @@ describe("commit", () => {
     const text = await s.commit({ message: "Upper one" });
     assert.equal(show(root, "HEAD:a.txt"), "ONE\ntwo\nthree");
     assert.equal(git(root, "show", "--name-only", "--format=", "HEAD"), "a.txt");
-    assert.match(text, /Differ from the work tree.*a\.txt/);
+    assert.match(text, /Changes left in the work tree.*a\.txt/);
     // b.txt stays staged; a.txt is not staged in reverse.
     assert.equal(git(root, "diff", "--cached", "--name-only"), "b.txt");
   });
@@ -148,7 +148,7 @@ describe("commit", () => {
     ]);
     const text = await s.commit({ message: "x" });
     assert.equal(git(root, "cat-file", "blob", "HEAD:a.txt"), ["first", ...lines.slice(1, 19), "last"].join("\n"));
-    assert.doesNotMatch(text, /Differ/);
+    assert.doesNotMatch(text, /Changes left/);
   });
 
   test("an insertion that repeats the lines around it commits whole, also beside another writer's line", async () => {
@@ -159,7 +159,7 @@ describe("commit", () => {
     await s.edit("b.lua", "x\n", "x\n  if a\n  end\n");
     put(root, "b.lua", `-- foreign\n${readFileSync(join(root, "b.lua"), "utf8")}`);
     const text = await s.commit({ message: "x" });
-    assert.match(text, /Differ from the work tree.*: b\.lua$/m);
+    assert.match(text, /Changes left in the work tree.*: b\.lua$/m);
     assert.equal(git(root, "status", "--porcelain"), "M b.lua");
     assert.equal(show(root, "HEAD:b.lua"), "x\n  if a\n  end\n  end\nend");
   });
@@ -171,7 +171,7 @@ describe("commit", () => {
     await s.edit("a.json", `${block("c").join("\n")}\n`, "");
     await s.edit("b.lua", "  if a\n  end\n", "");
     const text = await s.commit({ message: "x" });
-    assert.doesNotMatch(text, /Differ|Left out/);
+    assert.doesNotMatch(text, /Changes left|Left out/);
     assert.equal(git(root, "status", "--porcelain"), "");
   });
 
@@ -412,7 +412,7 @@ describe("commit", () => {
     await s.write("b.txt", "1\n2\n");
     await child.edit("b.txt", "1", "one");
     const text = await s.commit({ message: "x" });
-    assert.doesNotMatch(text, /Differ|Left out/);
+    assert.doesNotMatch(text, /Changes left|Left out/);
     assert.equal(show(root, "HEAD:a.txt"), "a\nB");
     assert.equal(show(root, "HEAD:b.txt"), "one\n2");
   });
@@ -424,7 +424,7 @@ describe("commit", () => {
     await s.write("b.txt", "1\n");
     await s.commit({ message: "A", only: ["a.txt"] });
     const text = await s.commit({ message: "B" });
-    assert.doesNotMatch(text, /Differ|Left out/);
+    assert.doesNotMatch(text, /Changes left|Left out/);
     assert.equal(show(root, "HEAD:b.txt"), "1");
   });
 

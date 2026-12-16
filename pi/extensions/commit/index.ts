@@ -385,7 +385,10 @@ export default function (pi: ExtensionAPI) {
           lines.push(`${sha.slice(0, 8)} in ${tree.root}${params.amend ? ` (amends ${tree.base!.slice(0, 8)})` : ""}: ${tree.files.map((file) => file.rel).join(", ")}`);
           if (warning) lines.push(warning);
           const differing = tree.files.filter((file) => file.differs).map((file) => file.rel);
-          if (differing.length) lines.push(`Differ from the work tree after the commit (changes of other writers stay uncommitted): ${differing.join(", ")}`);
+          if (differing.length)
+            lines.push(
+              `Changes left in the work tree, made by bash commands, formatters or other writers, not by your edit and write calls (to commit a file as it is, amend with it in include): ${differing.join(", ")}`,
+            );
         } catch (error) {
           failure = `No commit in ${tree.root}: ${(error as Error).message}`;
           break;
