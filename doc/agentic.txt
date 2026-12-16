@@ -693,7 +693,7 @@ Global `<Plug>` mappings for binding from any buffer:
 - a path in the chat, the panels and the views, from any window
 - a buffer name (|agentic-buffer-names|)
 - `/name`: the file that defines the command, else the skill's SKILL.md
-- `/skill:name`: the skill's SKILL.md
+- `/skill:name` or a skill's bare `name`: the skill's SKILL.md
 - a diff row: the edited file at that row's line
 - a row of the agents panel: that row's chat
 

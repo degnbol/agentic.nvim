@@ -116,7 +116,25 @@ describe("agentic.GotoFile", function()
             assert.equal(skill_md, GotoFile.resolve("x"))
         end)
 
-        for _, fname in ipairs({ "/missing", "x", "/a/b", "/plain" }) do
+        it("gives the reported SKILL.md for a bare skill name", function()
+            show("", 0)
+
+            assert.equal(skill_md, GotoFile.resolve("x"))
+        end)
+
+        it("gives the skill, not the command, for a bare name", function()
+            show("", 0)
+
+            assert.equal("/skills/both/SKILL.md", GotoFile.resolve("both"))
+        end)
+
+        for _, fname in ipairs({
+            "/missing",
+            "missing",
+            "template",
+            "/a/b",
+            "/plain",
+        }) do
             it("returns " .. fname .. " unchanged", function()
                 show("", 0)
 
@@ -152,6 +170,32 @@ describe("agentic.GotoFile", function()
 
         assert.equal(
             vim.fn.resolve(skill_md),
+            vim.fn.resolve(vim.api.nvim_buf_get_name(0))
+        )
+    end)
+
+    it("makes gf open a file over a skill of the same name", function()
+        local dir = vim.fn.tempname()
+        vim.fn.mkdir(dir, "p")
+        local file = dir .. "/x"
+        vim.fn.writefile({ "file" }, file)
+        local cwd = vim.fn.getcwd()
+        vim.cmd.lcd(dir)
+        MiniTest.finally(function()
+            local file_buf = vim.fn.bufnr(file)
+            if file_buf ~= -1 then
+                vim.api.nvim_buf_delete(file_buf, { force = true })
+            end
+            vim.cmd.lcd(cwd)
+            vim.fn.delete(dir, "rf")
+        end)
+        local bufnr = show("see x now", 4)
+        vim.bo[bufnr].includeexpr = GotoFile.EXPR
+
+        vim.cmd.normal({ "gf", bang = true })
+
+        assert.equal(
+            vim.fn.resolve(file),
             vim.fn.resolve(vim.api.nvim_buf_get_name(0))
         )
     end)

@@ -9,9 +9,11 @@ GotoFile.EXPR = "v:lua.require'agentic.goto_file'.resolve(v:fname)"
 
 --- The file that defines the command under the cursor, as the provider of the
 --- session that owns the current buffer reported it. `/skill:name` names a
---- skill; `/name` names the command `name`, else the skill `name`. Returns
---- `fname` unchanged when the cursor is on no command, the buffer has no
---- session, or the session has no such command, so gf reports its own E447.
+--- skill; `/name` names the command `name`, else the skill `name`; a bare
+--- `name` names the skill `name`. gf calls 'includeexpr' only when no file
+--- `fname` exists, so a file of that name wins. Returns `fname` unchanged when
+--- the cursor is on no command, the buffer has no session, or the session has
+--- no such command, so gf reports its own E447.
 --- @param fname string Name under the cursor (`v:fname`)
 --- @return string path
 function GotoFile.resolve(fname)
@@ -25,12 +27,12 @@ function GotoFile.resolve(fname)
         return session:command_path("skill:" .. skill) or fname
     end
     local name = fname:match("^/([%w_.-]+)$")
-    if not name then
-        return fname
+    if name then
+        return session:command_path(name)
+            or session:command_path("skill:" .. name)
+            or fname
     end
-    return session:command_path(name)
-        or session:command_path("skill:" .. name)
-        or fname
+    return session:command_path("skill:" .. fname) or fname
 end
 
 return GotoFile
