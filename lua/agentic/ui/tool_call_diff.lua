@@ -1,6 +1,7 @@
 --- @class agentic.ui.ToolCallDiff.DiffBlock
---- @field start_line integer
+--- @field start_line integer First old row's line in the file before the edit; for no old row, the line the new rows go before
 --- @field end_line integer
+--- @field new_start integer First new row's line in the file after the edit; for no new row, the line after the removed rows
 --- @field old_lines string[]
 --- @field new_lines string[]
 --- @field unmatched? boolean Set when start_line/end_line index no real source
@@ -82,6 +83,14 @@ function M.extract_diff_blocks(opts)
             end
         end
 
+        -- The edit may already be applied: the file holds `new_lines`.
+        if not blocks then
+            local pre_edit_lines
+            blocks, pre_edit_lines =
+                M.unapply(source_lines, old_lines, new_lines, opts.replace_all)
+            source_lines = pre_edit_lines or source_lines
+        end
+
         if blocks then
             if opts.replace_all then
                 vim.list_extend(diff_blocks, blocks)
@@ -105,6 +114,8 @@ local function hunk_to_block(diff_block, hunk)
     local start_line
     --- @type number
     local end_line
+    --- @type number
+    local new_start
     --- @type string[]
     local old_lines
     --- @type string[]
@@ -125,14 +136,18 @@ local function hunk_to_block(diff_block, hunk)
     if count_b > 0 then
         local end_b = math.min(start_b + count_b - 1, #diff_block.new_lines)
         new_lines = vim.list_slice(diff_block.new_lines, start_b, end_b)
+        new_start = diff_block.new_start + start_b - 1
     else
+        -- Pure deletion: start_b is the new row the removed rows follow
         new_lines = {}
+        new_start = diff_block.new_start + start_b
     end
 
     --- @type agentic.ui.ToolCallDiff.DiffBlock
     local result = {
         start_line = start_line,
         end_line = end_line,
+        new_start = new_start,
         old_lines = old_lines,
         new_lines = new_lines,
     }
@@ -189,6 +204,7 @@ function M._create_new_file_diff_block(new_lines)
     return {
         start_line = 1,
         end_line = math.max(1, #new_lines),
+        new_start = 1,
         old_lines = {},
         new_lines = new_lines,
     }
@@ -326,16 +342,22 @@ end
 --- @return agentic.ui.ToolCallDiff.DiffBlock[]|nil blocks Nil if no match
 function M.match_or_substring_fallback(file_lines, old_lines, new_lines)
     local matches = TextMatcher.find_all_matches(file_lines, old_lines)
+    -- Each match above another shifts its post-edit line by this much.
+    local line_delta = #new_lines - #old_lines
 
     if #matches > 0 then
-        return vim.tbl_map(function(match)
-            return {
+        --- @type agentic.ui.ToolCallDiff.DiffBlock[]
+        local blocks = {}
+        for i, match in ipairs(matches) do
+            table.insert(blocks, {
                 start_line = match.start_line,
                 end_line = match.end_line,
+                new_start = match.start_line + (i - 1) * line_delta,
                 old_lines = old_lines,
                 new_lines = new_lines,
-            }
-        end, matches)
+            })
+        end
+        return blocks
     end
 
     -- Fallback: prefix boundary matching (ACP may send partial last line)
@@ -343,7 +365,9 @@ function M.match_or_substring_fallback(file_lines, old_lines, new_lines)
         TextMatcher.find_all_prefix_boundary_matches(file_lines, old_lines)
 
     if #prefix_matches > 0 then
-        return vim.tbl_map(function(match)
+        --- @type agentic.ui.ToolCallDiff.DiffBlock[]
+        local blocks = {}
+        for i, match in ipairs(prefix_matches) do
             -- Expand partial last line to full file line
             local expanded_old = vim.list_extend({}, old_lines)
             local expanded_new = vim.list_extend({}, new_lines)
@@ -354,13 +378,15 @@ function M.match_or_substring_fallback(file_lines, old_lines, new_lines)
                     .. match.suffix
             end
 
-            return {
+            table.insert(blocks, {
                 start_line = match.start_line,
                 end_line = match.end_line,
+                new_start = match.start_line + (i - 1) * line_delta,
                 old_lines = expanded_old,
                 new_lines = expanded_new,
-            }
-        end, prefix_matches)
+            })
+        end
+        return blocks
     end
 
     if #old_lines == 1 and #new_lines == 1 then
@@ -373,6 +399,50 @@ function M.match_or_substring_fallback(file_lines, old_lines, new_lines)
     end
 
     return nil
+end
+
+--- Undo an applied edit: put `old_lines` back where the file holds
+--- `new_lines`.
+--- @param file_lines string[] the file after the edit
+--- @param old_lines string[]
+--- @param new_lines string[]
+--- @param all boolean|nil undo at every place the file holds `new_lines`, else at its only place
+--- @return agentic.ui.ToolCallDiff.DiffBlock[]|nil blocks One per place. nil when `new_lines` is empty, not in the file, or, without `all`, in it more than once
+--- @return string[]|nil pre_edit_lines The file before the edit. nil when `blocks` is nil
+function M.unapply(file_lines, old_lines, new_lines, all)
+    if M.is_empty_lines(new_lines) then
+        return nil, nil
+    end
+    local matches = TextMatcher.find_all_matches(file_lines, new_lines)
+    if #matches == 0 or (not all and #matches > 1) then
+        return nil, nil
+    end
+
+    --- @type agentic.ui.ToolCallDiff.DiffBlock[]
+    local blocks = {}
+    --- @type string[]
+    local pre_edit_lines = {}
+    local next_line = 1
+    for _, match in ipairs(matches) do
+        vim.list_extend(
+            pre_edit_lines,
+            file_lines,
+            next_line,
+            match.start_line - 1
+        )
+        local start_line = #pre_edit_lines + 1
+        vim.list_extend(pre_edit_lines, old_lines)
+        table.insert(blocks, {
+            start_line = start_line,
+            end_line = start_line + #old_lines - 1,
+            new_start = match.start_line,
+            old_lines = old_lines,
+            new_lines = new_lines,
+        })
+        next_line = match.end_line + 1
+    end
+    vim.list_extend(pre_edit_lines, file_lines, next_line, #file_lines)
+    return blocks, pre_edit_lines
 end
 
 --- Find all substring replacement occurrences in file lines
@@ -396,6 +466,7 @@ function M._find_substring_replacements(file_lines, search_text, replace_text)
             local block = {
                 start_line = line_idx,
                 end_line = line_idx,
+                new_start = line_idx,
                 old_lines = { line_content },
                 new_lines = { modified_line },
             }

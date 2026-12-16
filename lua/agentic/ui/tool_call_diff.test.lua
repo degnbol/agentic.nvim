@@ -263,6 +263,45 @@ describe("tool_call_diff", function()
             disk_stub:revert()
         end)
 
+        it("rebuilds the pre-edit file when the file holds the edit", function()
+            local file_lines = { "a", "x = 1", "y = 3", "z" }
+            read_stub:returns(file_lines)
+            local disk_stub = spy.stub(FileSystem, "read_from_disk")
+            disk_stub:returns(file_lines)
+
+            local blocks, source_lines = ToolCallDiff.extract_diff_blocks({
+                path = "/test.py",
+                old_text = { "x = 1", "y = 2" },
+                new_text = { "x = 1", "y = 3" },
+            })
+
+            assert.same({ "a", "x = 1", "y = 2", "z" }, source_lines)
+            assert.equal(1, #blocks)
+            assert.equal(3, blocks[1].start_line)
+            assert.same({ "y = 2" }, blocks[1].old_lines)
+            assert.same({ "y = 3" }, blocks[1].new_lines)
+
+            disk_stub:revert()
+        end)
+
+        it("gives each replace_all site its post-edit line", function()
+            read_stub:returns({ "x", "a", "x", "b" })
+
+            local blocks = ToolCallDiff.extract_diff_blocks({
+                path = "/test.lua",
+                old_text = { "x" },
+                new_text = { "y1", "y2" },
+                replace_all = true,
+            })
+
+            assert.same(
+                { { 1, 1 }, { 3, 4 } },
+                vim.tbl_map(function(block)
+                    return { block.start_line, block.new_start }
+                end, blocks)
+            )
+        end)
+
         it("returns empty source lines for a created file", function()
             read_stub:returns(nil)
 
@@ -352,12 +391,47 @@ describe("tool_call_diff", function()
         end)
     end)
 
+    describe("unapply", function()
+        it("puts the old lines back at every place with all", function()
+            local blocks, pre_edit_lines = ToolCallDiff.unapply(
+                { "a", "N", "b", "N", "c" },
+                { "o1", "o2" },
+                { "N" },
+                true
+            )
+
+            assert.same(
+                { "a", "o1", "o2", "b", "o1", "o2", "c" },
+                pre_edit_lines
+            )
+            assert.same(
+                { { 2, 3, 2 }, { 5, 6, 4 } },
+                vim.tbl_map(function(block)
+                    return { block.start_line, block.end_line, block.new_start }
+                end, blocks --[[@as agentic.ui.ToolCallDiff.DiffBlock[] ]])
+            )
+        end)
+
+        it("returns nil without all when the new lines occur twice", function()
+            local blocks, pre_edit_lines = ToolCallDiff.unapply(
+                { "N", "b", "N" },
+                { "o" },
+                { "N" },
+                false
+            )
+
+            assert.is_nil(blocks)
+            assert.is_nil(pre_edit_lines)
+        end)
+    end)
+
     describe("minimize_diff_blocks", function()
         it("filters unchanged blocks (single and multi-line)", function()
             local single = {
                 {
                     start_line = 1,
                     end_line = 1,
+                    new_start = 1,
                     old_lines = { "same" },
                     new_lines = { "same" },
                 },
@@ -366,6 +440,7 @@ describe("tool_call_diff", function()
                 {
                     start_line = 1,
                     end_line = 3,
+                    new_start = 1,
                     old_lines = { "a", "b", "c" },
                     new_lines = { "a", "b", "c" },
                 },
@@ -380,6 +455,7 @@ describe("tool_call_diff", function()
                 {
                     start_line = 1,
                     end_line = 1,
+                    new_start = 1,
                     old_lines = { "old" },
                     new_lines = { "new" },
                 },
@@ -396,6 +472,7 @@ describe("tool_call_diff", function()
                 {
                     start_line = 5,
                     end_line = 5,
+                    new_start = 5,
                     old_lines = { "ignore-scripts=false" },
                     new_lines = { "ignore-scripts=false", "test=true" },
                 },
@@ -416,6 +493,7 @@ describe("tool_call_diff", function()
                 {
                     start_line = 1,
                     end_line = 4,
+                    new_start = 1,
                     old_lines = { "a", "old2", "c", "old4" },
                     new_lines = { "a", "new2", "c", "new4" },
                 },
@@ -424,6 +502,8 @@ describe("tool_call_diff", function()
             local minimized = ToolCallDiff.minimize_diff_blocks(diff_blocks)
 
             assert.equal(2, #minimized)
+            assert.equal(2, minimized[1].new_start)
+            assert.equal(4, minimized[2].new_start)
             assert.same({ "old2" }, minimized[1].old_lines)
             assert.same({ "new2" }, minimized[1].new_lines)
             assert.same({ "old4" }, minimized[2].old_lines)
@@ -435,6 +515,7 @@ describe("tool_call_diff", function()
                 {
                     start_line = 2,
                     end_line = 2,
+                    new_start = 2,
                     old_lines = {},
                     new_lines = { "new line" },
                 },
@@ -443,6 +524,7 @@ describe("tool_call_diff", function()
                 {
                     start_line = 1,
                     end_line = 1,
+                    new_start = 1,
                     old_lines = { "deleted" },
                     new_lines = {},
                 },

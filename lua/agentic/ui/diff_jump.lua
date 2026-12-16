@@ -2,7 +2,6 @@ local BufHelpers = require("agentic.utils.buf_helpers")
 local FileSystem = require("agentic.utils.file_system")
 local Logger = require("agentic.utils.logger")
 local Renderer = require("agentic.ui.tool_call_renderer")
-local TextMatcher = require("agentic.utils.text_matcher")
 local ToolCallDiff = require("agentic.ui.tool_call_diff")
 
 --- @class agentic.ui.DiffJump.Target
@@ -72,33 +71,6 @@ function M.compute_target(block, block_start_row, chat_row, chat_col)
         })
     end
 
-    -- Reverse-match fallback: extract_diff_blocks searches for OLD in the
-    -- file. After an edit is applied, the file holds NEW, so OLD won't be
-    -- found. Locate NEW directly to recover usable hunk positions. This is
-    -- the only path that works for blocks rendered before the cache code
-    -- was deployed.
-    if #diff_blocks == 0 then
-        local new_lines = ToolCallDiff.normalize_to_lines(block.diff.new)
-        if not ToolCallDiff.is_empty_lines(new_lines) then
-            local abs = FileSystem.to_absolute_path(block.argument)
-            local file_lines = FileSystem.read_from_buffer_or_disk(abs) or {}
-            local matches = TextMatcher.find_all_matches(file_lines, new_lines)
-            if #matches > 0 then
-                local m = matches[1]
-                local old_lines =
-                    ToolCallDiff.normalize_to_lines(block.diff.old)
-                --- @type agentic.ui.ToolCallDiff.DiffBlock
-                local synth = {
-                    start_line = m.start_line,
-                    end_line = m.end_line,
-                    old_lines = old_lines,
-                    new_lines = new_lines,
-                }
-                diff_blocks = { synth }
-            end
-        end
-    end
-
     if #diff_blocks == 0 then
         return nil
     end
@@ -122,7 +94,7 @@ function M.compute_target(block, block_start_row, chat_row, chat_col)
     local row_in_body = chat_row - body_offset
 
     if row_in_body < 0 then
-        return at(diff_blocks[1].start_line, 0)
+        return at(diff_blocks[1].new_start, 0)
     end
 
     local cursor = 0
@@ -134,7 +106,7 @@ function M.compute_target(block, block_start_row, chat_row, chat_col)
         if is_new_file then
             for ni = 1, new_count do
                 if cursor == row_in_body then
-                    return at(db.start_line + ni - 1, chat_col)
+                    return at(db.new_start + ni - 1, chat_col)
                 end
                 cursor = cursor + 1
             end
@@ -149,12 +121,9 @@ function M.compute_target(block, block_start_row, chat_row, chat_col)
                             -- Paired modification: jump to the matching new
                             -- line. Column is best-effort (chat shows old
                             -- content here, file has new — same byte index).
-                            return at(
-                                db.start_line + pair.new_idx - 1,
-                                chat_col
-                            )
+                            return at(db.new_start + pair.new_idx - 1, chat_col)
                         end
-                        return at(db.start_line, 0)
+                        return at(db.new_start, 0)
                     end
                     cursor = cursor + 1
                 end
@@ -163,7 +132,7 @@ function M.compute_target(block, block_start_row, chat_row, chat_col)
             for _, pair in ipairs(filtered.pairs) do
                 if pair.new_line and pair.new_idx then
                     if cursor == row_in_body then
-                        return at(db.start_line + pair.new_idx - 1, chat_col)
+                        return at(db.new_start + pair.new_idx - 1, chat_col)
                     end
                     cursor = cursor + 1
                 end
@@ -172,7 +141,7 @@ function M.compute_target(block, block_start_row, chat_row, chat_col)
     end
 
     -- Past last hunk row (closing fence / footer). Use the last hunk start.
-    return at(diff_blocks[#diff_blocks].start_line, 0)
+    return at(diff_blocks[#diff_blocks].new_start, 0)
 end
 
 --- Open `target.path` with `open_cmd` and place the cursor at `target`, on

@@ -663,7 +663,7 @@ local BODIES = {
 --- range of each.
 --- @param hunk agentic.ui.ToolCallDiff.DiffBlock
 --- @param source_lines string[] the file the hunk was matched in
---- @param context_lang string|nil language to reparse each side in its file context with; nil skips that
+--- @param context_lang string|nil language to parse each side in, within `source_lines` when the hunk matched. nil skips parsing
 --- @return string[] rows
 --- @return agentic.ui.ToolCallLayout.HighlightRange[] highlights `line_index` 0-based within `rows`
 local function hunk_rows(hunk, source_lines, context_lang)
@@ -702,14 +702,17 @@ local function hunk_rows(hunk, source_lines, context_lang)
 
     -- The same splice range works for both old and new: splicing
     -- old_lines back at the matched location reconstructs the pre-edit
-    -- file state; splicing new_lines gives the post-edit state.
+    -- file state; splicing new_lines gives the post-edit state. An
+    -- unmatched hunk has no location, so each side is parsed alone.
     local old_map, new_map
-    if context_lang and not hunk.unmatched then
-        local splice_start = math.max(0, hunk.start_line - 1)
-        local splice_end = hunk.end_line
+    if context_lang then
+        local context = hunk.unmatched and {} or source_lines
+        local splice_start = hunk.unmatched and 0
+            or math.max(0, hunk.start_line - 1)
+        local splice_end = hunk.unmatched and 0 or hunk.end_line
         if not is_new_file then
             old_map = Treesitter.highlight_map_in_context(
-                source_lines,
+                context,
                 context_lang,
                 splice_start,
                 splice_end,
@@ -717,7 +720,7 @@ local function hunk_rows(hunk, source_lines, context_lang)
             )
         end
         new_map = Treesitter.highlight_map_in_context(
-            source_lines,
+            context,
             context_lang,
             splice_start,
             splice_end,
@@ -782,13 +785,14 @@ local function diff_section(call)
     local source_lines = call_diff.source_lines
     local hunks = vim.list_extend({}, call_diff.hunks)
 
-    -- No hunk and a non-empty `diff.old` means the old text is not in the
-    -- file, as when the diff arrives after the edit is applied. Render the
-    -- diff from the old/new arrays without file matching.
+    -- No hunk and a non-empty `diff.old` means neither side is in the file,
+    -- as when the file changed again after the edit. Render the diff from
+    -- the old/new arrays without file matching.
     if #hunks == 0 and diff.old and #diff.old > 0 then
         table.insert(hunks, {
             start_line = 1,
             end_line = #diff.old,
+            new_start = 1,
             old_lines = diff.old,
             new_lines = diff.new or {},
             -- The old text was not found, so these coordinates index
@@ -971,13 +975,10 @@ function M.build(block, wrap_width, measure, cwd)
             source_lines = source_lines,
             is_create = is_create,
         }
-        -- `start_line` is a coordinate in the matched (pre-edit) source, but
-        -- for the *first* hunk pre- and post-edit agree: nothing above it
-        -- moved. Later hunks do shift — the second reason the head names one
-        -- line only. A creation's diff is the whole file: line 1 is where
-        -- every file starts, so the suffix would carry no information.
+        -- A creation's diff is the whole file: line 1 is where every file
+        -- starts, so the suffix would carry no information.
         if #hunks > 0 and not is_create then
-            call.head_line = hunks[1].start_line
+            call.head_line = hunks[1].new_start
         end
     end
 

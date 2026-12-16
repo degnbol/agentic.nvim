@@ -123,6 +123,33 @@ describe("diff_jump", function()
             end
         )
 
+        it(
+            "maps a later hunk of an applied edit to its post-edit row",
+            function()
+                -- The file holds the new text; the first hunk removed a line.
+                read_stub:returns({ "a", "B", "c", "E", "z" })
+
+                local block = make_edit_block(
+                    { "a", "b1", "b2", "c", "e" },
+                    { "a", "B", "c", "E" }
+                )
+
+                -- Layout:
+                --   row 0: ### `/file.lua`
+                --   row 1: ```lua
+                --   row 2: b1   ← old
+                --   row 3: b2   ← old
+                --   row 4: B    ← new
+                --   row 5: e    ← old
+                --   row 6: E    ← new (cursor here)
+                local target = DiffJump.compute_target(block, 0, 6, 0)
+
+                assert.is_not_nil(target)
+                ---@cast target -nil
+                assert.equal(4, target.file_row)
+            end
+        )
+
         it("returns first hunk fallback when cursor on header", function()
             read_stub:returns({ "a", "b", "c" })
 

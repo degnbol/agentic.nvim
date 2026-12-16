@@ -106,6 +106,36 @@ describe("agentic.ui.ToolCallLayout", function()
             end
         )
 
+        it("tags an unmatched hunk without file context", function()
+            if not has_parser("python") then
+                return
+            end
+
+            read_stub:invokes(function()
+                return { "unrelated = 0" }, nil
+            end)
+
+            --- @type agentic.ui.MessageWriter.ToolCallBlock
+            local block = {
+                tool_call_id = "edit-unmatched",
+                status = "completed",
+                kind = "edit",
+                argument = "/unmatched.py",
+                diff = {
+                    old = { "gone = 1" },
+                    new = { "kept = 'two'" },
+                },
+            }
+
+            local highlight_ranges =
+                Layout.build(block, 0, strwidth, CWD).highlights
+
+            assert.equal(2, #highlight_ranges)
+            for _, hr in ipairs(highlight_ranges) do
+                assert.is_not_nil(hr.block_col_hl)
+            end
+        end)
+
         it("falls back silently when no parser is available", function()
             -- An extension neovim resolves no filetype for yields lang == "",
             -- so use_context_highlights stays false.
@@ -238,6 +268,18 @@ describe("agentic.ui.ToolCallLayout", function()
                     "edit",
                     { old = { "x" }, new = { "y" }, all = true },
                     { "a", "x", "b", "x" }
+                )
+            )
+        end)
+
+        it("heads an applied edit with the first changed line", function()
+            -- The file holds the new text, as after pi applied the edit.
+            assert.equal(
+                "### `/tmp/file.txt:3`",
+                diff_heading(
+                    "edit",
+                    { old = { "b", "c" }, new = { "b", "C" } },
+                    { "a", "b", "C", "d" }
                 )
             )
         end)

@@ -222,8 +222,9 @@ match fails, `extract_diff_blocks` retries against
 `FileSystem.read_from_disk()` (bypasses loaded buffers). New diff code must
 include this disk fallback.
 
-`diff_jump.lua` adds a reverse match (locate the new text) for an edit that
-has already been applied, where the old text is gone from the file.
+When neither holds the old text, the edit may already be applied:
+`ToolCallDiff.unapply` finds the new text in the file content and rebuilds
+the pre-edit file.
 
 ### Slash commands
 
