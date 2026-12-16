@@ -78,7 +78,6 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 - P3 [REFACTOR-widget-clear-chat.md](notes/REFACTOR-widget-clear-chat.md): the widget clears only the chat buffer — reviewed spec
 - [FEAT-file-activity-reads.md](notes/FEAT-file-activity-reads.md): file activity lists files the agent read — draft
 - [FEAT-record-bare-name.md](notes/FEAT-record-bare-name.md): bare program name in the shell leaves of a decision record — spec
-- [FEAT-shell-changes-from-git.md](notes/FEAT-shell-changes-from-git.md): file activity infers shell-command changes from git — draft
 
 ### Ideas and audits
 

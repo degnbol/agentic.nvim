@@ -8,6 +8,7 @@ import { git, makeRepo } from "../../test/git-fixture.ts";
 import { ledgerCalls } from "../../test/ledger-fixture.ts";
 import { assistant, toolCall, toolResult, user } from "../../test/session-fixture.ts";
 import { stubPi } from "../../test/stub-pi.ts";
+import { beginActivity } from "../../lib/activity.ts";
 import { add, create } from "../../plans/ops.ts";
 import { registerRepo } from "../../plans/repos.ts";
 import commitExtension from "./index.ts";
@@ -49,6 +50,10 @@ function session(cwd: string) {
     write: calls.write,
     /** Runs a call and leaves its result to `finish`, as in a batch whose turn has not ended. */
     ran: calls.ran,
+    /** Runs a function as a bash call in a turn of its own. */
+    bash: calls.bash,
+    /** Runs a function as a bash call and leaves its result to `finish`. */
+    ranBash: calls.ranBash,
     /** Emits the start of a call of any tool without running it. */
     start: calls.start,
     /** Ends the turn of the calls that `ran` ran. */
@@ -388,7 +393,7 @@ describe("commit", () => {
     const before = head(root);
     await assert.rejects(
       s.commit({ message: "C", only: ["c.txt"] }),
-      /No edit or write calls of yours under these only paths \(relative paths resolve against [^)]+\)[\s\S]*c\.txt/,
+      /No edit, write or bash changes of yours under these only paths \(relative paths resolve against [^)]+\)[\s\S]*c\.txt/,
     );
     assert.equal(head(root), before);
   });
@@ -510,5 +515,104 @@ describe("commit", () => {
     const before = head(root);
     await assert.rejects(s.commit({ message: "x", trailer: ["Plan-Change: nope/c1"] }), /nope/);
     assert.equal(head(root), before);
+  });
+
+  test("a formatter run through bash on an edited file commits with the edit", async () => {
+    const root = repo({ "a.txt": "one\ntwo\n" });
+    const s = session(root);
+    await s.edit("a.txt", "one", "ONE  ");
+    await s.bash(() => put(root, "a.txt", "ONE\ntwo\n"));
+    const text = await s.commit({ message: "x" });
+    assert.equal(show(root, "HEAD:a.txt"), "ONE\ntwo");
+    assert.doesNotMatch(text, /Changes left/);
+  });
+
+  test("bash creations and deletions commit; a file the session changed before commits only the sessions' lines", async () => {
+    const root = repo({ "gone.txt": "g\n", "a.txt": "1\n2\n3\n" });
+    const s = session(root);
+    put(root, "a.txt", "0\n1\n2\n3\n");
+    await s.edit("a.txt", "1", "one");
+    await s.bash(() => {
+      put(root, "new.txt", "n\n");
+      rmSync(join(root, "gone.txt"));
+      put(root, "a.txt", "0\none\n2\nthree\n");
+    });
+    await s.commit({ message: "x" });
+    assert.equal(git(root, "show", "--name-status", "--format=", "HEAD"), "M\ta.txt\nD\tgone.txt\nA\tnew.txt");
+    assert.equal(show(root, "HEAD:a.txt"), "one\n2\nthree");
+  });
+
+  test("a file another session or Neovim changed during the bash call is left out; its other files commit", async () => {
+    const root = repo({ "a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n" });
+    const s = session(root);
+    const other = session(root);
+    const call = await s.ranBash(() => {
+      put(root, "a.txt", "A\n");
+      put(root, "b.txt", "B\n");
+      put(root, "c.txt", "C\n");
+    });
+    await other.edit("b.txt", "B", "BB");
+    const end = await beginActivity(join(root, ".git"), "nvim-1", "w1", [join(root, "c.txt")]);
+    await end();
+    await call.finish();
+    await s.endTurn();
+    const text = await s.commit({ message: "x" });
+    assert.equal(git(root, "show", "--name-only", "--format=", "HEAD"), "a.txt");
+    assert.match(text, new RegExp(`b\\.txt: changed by pi-${other.manager.getSessionId()} while your bash call ran`));
+    assert.match(text, /c\.txt: changed by nvim-1 while your bash call ran/);
+  });
+
+  test("a bash call that overlaps another session's bash call is left out until its text is committed", async () => {
+    const root = repo({ "a.txt": "a\nb\n" });
+    const s = session(root);
+    const other = session(root);
+    const running = await other.ranBash(() => {});
+    await s.bash(() => put(root, "a.txt", "A\nb\n"));
+    await running.finish();
+    await other.endTurn();
+    await assert.rejects(s.commit({ message: "x" }), /a\.txt: changed by pi-.* while your bash call ran/);
+    await s.commit({ message: "x", include: ["a.txt"] });
+    await s.edit("a.txt", "b", "B");
+    await s.commit({ message: "y" });
+    assert.equal(show(root, "HEAD:a.txt"), "A\nB");
+  });
+
+  test("an edit and a bash call of one file in one batch commit together; a spawned agent's call during the bash call is no other writer", async () => {
+    const root = repo({ "a.txt": "1\n2\n", "b.txt": "b\n" });
+    const child = session(root);
+    const s = session(root);
+    s.manager.appendMessage(assistant(toolCall("spawn1", "spawn_agent", { prompt: "p" })));
+    s.manager.appendMessage({ ...toolResult("spawn1", "spawn_agent"), details: { id: child.manager.getSessionId() } } as never);
+    const edit = await s.ran("edit", { path: "a.txt", edits: [{ oldText: "1", newText: "one " }] });
+    const bash = await s.ranBash(() => put(root, "a.txt", "one\n2\n"));
+    await child.edit("b.txt", "b", "B");
+    await edit.finish();
+    await bash.finish();
+    await s.endTurn();
+    const text = await s.commit({ message: "x" });
+    assert.equal(show(root, "HEAD:a.txt"), "one\n2");
+    assert.equal(show(root, "HEAD:b.txt"), "B");
+    assert.doesNotMatch(text, /Left out/);
+  });
+
+  test("bash changes of a file that another writer changed before are not the session's; a stash pop's are left out unless they equal HEAD", async () => {
+    const root = repo({ "a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n", "d.txt": "d\n" });
+    const s = session(root);
+    put(root, "c.txt", "stashed\n");
+    git(root, "stash", "-q");
+    put(root, "a.txt", "foreign\n");
+    await s.edit("d.txt", "d", "D");
+    await s.bash(() => {
+      put(root, "a.txt", "foreign\nmine\n");
+      put(root, "b.txt", "B\n");
+    });
+    await s.bash(() => {
+      git(root, "stash", "pop", "-q");
+      git(root, "checkout", "--", "d.txt");
+    });
+    const text = await s.commit({ message: "x" });
+    assert.equal(git(root, "show", "--name-only", "--format=", "HEAD"), "b.txt");
+    assert.match(text, /c\.txt: changed by git \(HEAD or refs\/stash moved\) while your bash call ran/);
+    assert.doesNotMatch(text, /a\.txt|d\.txt/);
   });
 });

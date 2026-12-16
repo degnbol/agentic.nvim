@@ -139,6 +139,19 @@ export async function treeBlob(root: string, commit: string | undefined, path: s
 }
 
 /**
+ * Returns the raw content of a blob.
+ *
+ * @param root The root of a work tree.
+ * @param sha The blob, or any revision that names one, such as `<commit>:<path>`.
+ *
+ * @returns Undefined when `sha` names no blob.
+ */
+export async function blobContent(root: string, sha: string): Promise<string | undefined> {
+  const result = await run(root, ["cat-file", "blob", sha]);
+  return result.code === 0 ? result.stdout : undefined;
+}
+
+/**
  * Writes a blob to the object database of the repository of `root`.
  *
  * @param root The root of a work tree.

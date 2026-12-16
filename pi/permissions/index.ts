@@ -218,7 +218,8 @@ export default function (pi: ExtensionAPI) {
         shellPrefix: settings.shellCommandPrefix,
         tmpRoots: roots,
         protectedPaths: [agentDir, settingsPath],
-        records: fileRecords(ctx.sessionManager.getBranch()),
+        // Another writer may have written the lines of a bash record that it overlapped.
+        records: fileRecords(ctx.sessionManager.getBranch()).filter((record) => record.overlapped === undefined),
         safeguard,
         bundled: tool !== undefined && isBundled(tool.sourceInfo.path),
         declared: declaredTargets(pi, event, ctx, tool?.sourceInfo.path),

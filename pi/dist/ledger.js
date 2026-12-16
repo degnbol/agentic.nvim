@@ -1,22 +1,94 @@
 import { createRequire } from "node:module"; const require = createRequire(import.meta.url);
 
 // ../pi/ledger.ts
-import { existsSync as existsSync3, readFileSync } from "node:fs";
-import { dirname as dirname2, relative } from "node:path";
+import { existsSync as existsSync4, readFileSync as readFileSync2, rmSync as rmSync4 } from "node:fs";
+import { dirname as dirname3, join as join4, relative } from "node:path";
+
+// ../pi/lib/activity.ts
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+// ../pi/lib/process.ts
+function processExists(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code !== "ESRCH";
+  }
+}
+
+// ../pi/lib/activity.ts
+var MAX_AGE_MS = 24 * 60 * 60 * 1e3;
+var sessionWriter = (sessionId) => `pi-${sessionId}`;
+var activityDir = (commonDir) => join(commonDir, "agentic", "activity");
+function readEntries(file) {
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return /* @__PURE__ */ new Map();
+    throw error;
+  }
+  const entries = /* @__PURE__ */ new Map();
+  for (const line of text.split("\n")) {
+    try {
+      const entry = JSON.parse(line);
+      if (typeof entry.id === "string" && typeof entry.start === "number") entries.set(entry.id, entry);
+    } catch {
+    }
+  }
+  return entries;
+}
+async function beginActivity(commonDir, writer, id, paths) {
+  const dir = activityDir(commonDir);
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `${writer}.jsonl`);
+  const now = Date.now();
+  for (const name of readdirSync(dir)) {
+    const other = join(dir, name);
+    const stat = statSync(other, { throwIfNoEntry: false });
+    if (other !== file && stat !== void 0 && stat.mtimeMs < now - MAX_AGE_MS) rmSync(other, { force: true });
+  }
+  const own = [...readEntries(file).values()];
+  const kept = own.filter((entry2) => (entry2.end ?? entry2.start) >= now - MAX_AGE_MS);
+  if (kept.length < own.length) writeFileSync(file, kept.map((entry2) => `${JSON.stringify(entry2)}
+`).join(""));
+  const entry = { id, pid: process.pid, start: now, ...paths && { paths } };
+  appendFileSync(file, `${JSON.stringify(entry)}
+`);
+  let ended = false;
+  return async () => {
+    if (ended) return;
+    ended = true;
+    appendFileSync(file, `${JSON.stringify({ ...entry, end: Date.now() })}
+`);
+  };
+}
+async function overlappingEntries(commonDir, start, end, except) {
+  const dir = activityDir(commonDir);
+  let names;
+  try {
+    names = readdirSync(dir).filter((name) => name.endsWith(".jsonl") && name !== `${except}.jsonl`);
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+  return names.flatMap(
+    (name) => [...readEntries(join(dir, name)).values()].filter((entry) => entry.start <= end && (entry.end ?? (processExists(entry.pid) ? Number.POSITIVE_INFINITY : entry.start)) >= start).map((entry) => ({ writer: name.slice(0, -".jsonl".length), ...entry.paths && { paths: entry.paths } }))
+  );
+}
 
 // ../pi/lib/edits.ts
 function editableText(raw) {
   return raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
 }
 
-// ../pi/lib/ledger.ts
-import { createHash } from "node:crypto";
-
 // ../pi/lib/git-commit.ts
 import { execFile } from "node:child_process";
-import { existsSync, lstatSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, rmSync as rmSync2 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join as join2 } from "node:path";
 var REMOVED = `0 ${"0".repeat(40)}`;
 function run(root, args, options = {}) {
   return new Promise((done, fail) => {
@@ -48,15 +120,19 @@ var indexInfo = (blob) => blob === void 0 ? REMOVED : `${blob.mode} ${blob.sha}`
 async function treeBlob(root, commit, path) {
   return commit === void 0 ? void 0 : entryOf(await gitOut(root, ["ls-tree", "-z", commit, "--", path]), path);
 }
+async function blobContent(root, sha) {
+  const result = await run(root, ["cat-file", "blob", sha]);
+  return result.code === 0 ? result.stdout : void 0;
+}
 function writeBlob(root, path, content) {
   return gitOut(root, ["hash-object", "-w", "--stdin", path === void 0 ? "--no-filters" : `--path=${path}`], { input: content });
 }
 var SNAPSHOT_IDENTITY = { name: "agentic", email: "agentic@localhost" };
 async function snapshotCommit(root, parents, path, text) {
-  const dir = mkdtempSync(join(tmpdir(), "git-snapshot-"));
+  const dir = mkdtempSync(join2(tmpdir(), "git-snapshot-"));
   const { name, email } = SNAPSHOT_IDENTITY;
   const env = {
-    GIT_INDEX_FILE: join(dir, "index"),
+    GIT_INDEX_FILE: join2(dir, "index"),
     GIT_AUTHOR_NAME: name,
     GIT_AUTHOR_EMAIL: email,
     GIT_COMMITTER_NAME: name,
@@ -71,9 +147,79 @@ async function snapshotCommit(root, parents, path, text) {
     const tree = await gitOut(root, ["write-tree"], { env });
     return await gitOut(root, ["commit-tree", "--no-gpg-sign", tree, ...parents.flatMap((parent) => ["-p", parent]), "-m", "snapshot"], { env });
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync2(dir, { recursive: true, force: true });
   }
 }
+
+// ../pi/lib/git-tree.ts
+import { copyFileSync, existsSync as existsSync2, mkdirSync as mkdirSync2, rmSync as rmSync3, statSync as statSync2 } from "node:fs";
+import { dirname } from "node:path";
+var GITLINK = "160000";
+async function gitOk(root, args, env) {
+  const result = await run(root, args, { env });
+  if (result.code !== 0) throw new Error(`git ${args[0]} failed: ${result.stderr.trim()}`);
+  return result.stdout.trim();
+}
+var seeds = /* @__PURE__ */ new Map();
+function stampOf(file) {
+  const stat = statSync2(file, { throwIfNoEntry: false });
+  return stat === void 0 ? "none" : `${stat.mtimeMs}:${stat.size}:${stat.ino}`;
+}
+async function worktreeTree(root, index) {
+  const env = { GIT_INDEX_FILE: index };
+  const gitlinks = await seed(root, index);
+  const excluded = gitlinks.map((path) => `:(exclude,literal)${path}`);
+  await gitOk(root, ["add", "-A", "--", ".", ...excluded], { ...env, GIT_LITERAL_PATHSPECS: "0" });
+  return gitOk(root, ["write-tree"], env);
+}
+async function seed(root, index) {
+  const known = seeds.get(index);
+  const shared = known?.shared ?? await gitOk(root, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
+  const stamp = stampOf(shared);
+  if (known?.stamp === stamp && existsSync2(index)) return known.gitlinks;
+  mkdirSync2(dirname(index), { recursive: true });
+  try {
+    copyFileSync(shared, index);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    rmSync3(index, { force: true });
+  }
+  const env = { GIT_INDEX_FILE: index };
+  const gitlinks = [];
+  const flagged = [];
+  for (const line of (await gitOk(root, ["ls-files", "-s", "-v", "-z"], env)).split("\0")) {
+    const tab = line.indexOf("	");
+    if (tab < 0) continue;
+    const [tag, mode] = line.slice(0, tab).split(" ");
+    const path = line.slice(tab + 1);
+    if (mode === GITLINK) gitlinks.push(path);
+    else if (tag === "S" || tag !== tag.toUpperCase()) flagged.push(line.slice(tag.length + 1));
+  }
+  if (flagged.length) {
+    const result = await run(root, ["update-index", "-z", "--index-info"], { env, input: `${flagged.join("\0")}\0` });
+    if (result.code !== 0) throw new Error(`git update-index failed: ${result.stderr.trim()}`);
+  }
+  seeds.set(index, { shared, stamp, gitlinks });
+  return gitlinks;
+}
+async function treeChanges(root, from, to) {
+  const result = await run(root, ["diff-tree", "-r", "-z", "--no-renames", from, to]);
+  if (result.code !== 0) throw new Error(`git diff-tree failed: ${result.stderr.trim()}`);
+  const fields = result.stdout.split("\0");
+  const present = (mode, sha) => /^0+$/.test(mode) ? void 0 : sha;
+  const changes = [];
+  for (let k = 0; k + 1 < fields.length; k += 2) {
+    const [oldMode, newMode, oldSha, newSha] = fields[k].slice(1).split(" ");
+    if (oldMode === GITLINK || newMode === GITLINK) continue;
+    const before = present(oldMode, oldSha);
+    const after = present(newMode, newSha);
+    changes.push({ path: fields[k + 1], mode: after === void 0 ? oldMode : newMode, before, after });
+  }
+  return changes;
+}
+
+// ../pi/lib/ledger.ts
+import { createHash } from "node:crypto";
 
 // ../pi/node_modules/diff/libesm/util/string.js
 function hasOnlyWinLineEndings(string) {
@@ -685,6 +831,7 @@ function reverseText(patch, after) {
 
 // ../pi/lib/ledger.ts
 var FILE_ACCESS_ENTRY = "file-access";
+var REF_MOVE_WRITER = "git (HEAD or refs/stash moved)";
 function turnSnapshots(last, changes) {
   const snapshots = changes.map(() => void 0);
   let after = last;
@@ -693,6 +840,9 @@ function turnSnapshots(last, changes) {
     if (change.tool === "write") {
       snapshots[k] = { after: editableText(change.content) };
       after = void 0;
+    } else if (change.tool === "bash") {
+      snapshots[k] = { after: change.after, before: change.before };
+      after = change.before ?? void 0;
     } else if (after !== void 0) {
       const before = reverseText(change.patch, after);
       if (before !== void 0) snapshots[k] = { after, before };
@@ -702,6 +852,9 @@ function turnSnapshots(last, changes) {
   return snapshots;
 }
 var CHAIN_PREFIX = "refs/agentic/";
+function fileRecords(branch) {
+  return branch.flatMap((entry) => entry.type === "custom" && entry.customType === FILE_ACCESS_ENTRY ? [entry.data] : []);
+}
 function chainRef(sessionId, root) {
   return `${CHAIN_PREFIX}${sessionId}-${createHash("sha1").update(root).digest("hex").slice(0, 12)}`;
 }
@@ -709,15 +862,13 @@ async function gitTry(root, args, input) {
   const result = await run(root, args, { input });
   return result.code === 0 ? result.stdout.trim() : void 0;
 }
-async function gitOk(root, args, input) {
+async function gitOk2(root, args, input) {
   const result = await run(root, args, { input });
   if (result.code !== 0) throw new Error(`git ${args[0]} failed: ${result.stderr.trim()}`);
   return result.stdout;
 }
 async function blobText(root, commit, path) {
-  if (commit === void 0) return void 0;
-  const result = await run(root, ["cat-file", "blob", `${commit}:${path}`]);
-  return result.code === 0 ? result.stdout : void 0;
+  return commit === void 0 ? void 0 : blobContent(root, `${commit}:${path}`);
 }
 async function normalText(root, commit, path) {
   const raw = await blobText(root, commit, path);
@@ -730,20 +881,20 @@ async function appendSnapshot(root, ref, path, after, before) {
   let current;
   if (tip === void 0) current = await normalise();
   else if (head !== void 0 && await gitTry(root, ["merge-base", "--is-ancestor", head, tip]) === void 0)
-    current = await snapshotCommit(root, [tip, await normalise()], path, before ?? await normalText(root, tip, path));
+    current = await snapshotCommit(root, [tip, await normalise()], path, before === void 0 ? await normalText(root, tip, path) : before ?? void 0);
   else {
     current = tip;
     const raw = await blobText(root, head, path);
     if (raw !== void 0 && raw !== editableText(raw) && raw === await blobText(root, tip, path))
       current = await snapshotCommit(root, [current], path, editableText(raw));
   }
-  if (before !== void 0 && before !== await normalText(root, current, path)) current = await snapshotCommit(root, [current], path, before);
-  const commit = await snapshotCommit(root, [current], path, after);
-  await gitOk(root, ["update-ref", ref, commit, tip ?? "0".repeat(40)]);
+  if (before !== void 0 && (before ?? void 0) !== await normalText(root, current, path)) current = await snapshotCommit(root, [current], path, before ?? void 0);
+  const commit = await snapshotCommit(root, [current], path, after ?? void 0);
+  await gitOk2(root, ["update-ref", ref, commit, tip ?? "0".repeat(40)]);
   return commit;
 }
 async function pruneChains(root, maxAgeMs) {
-  const out = await gitOk(root, ["for-each-ref", "--format=%(refname) %(objectname) %(committerdate:unix)", CHAIN_PREFIX]);
+  const out = await gitOk2(root, ["for-each-ref", "--format=%(refname) %(objectname) %(committerdate:unix)", CHAIN_PREFIX]);
   const cutoff = (Date.now() - maxAgeMs) / 1e3;
   const old = out.split("\n").map((line) => line.split(" ")).filter(([ref, , time]) => ref && Number(time) < cutoff).map(([ref, sha]) => `delete ${ref} ${sha}`);
   if (old.length) await gitTry(root, ["update-ref", "--stdin"], `${old.join("\n")}
@@ -752,9 +903,9 @@ async function pruneChains(root, maxAgeMs) {
 
 // ../pi/lib/paths.ts
 import { execFile as execFile2 } from "node:child_process";
-import { existsSync as existsSync2, realpathSync } from "node:fs";
+import { existsSync as existsSync3, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join as join2, resolve } from "node:path";
+import { basename, dirname as dirname2, join as join3, resolve } from "node:path";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile2);
 function expandHome(path) {
@@ -766,11 +917,11 @@ function toolPath(path, cwd) {
 function canonical(path) {
   let head = resolve(path);
   const tail = [];
-  while (!existsSync2(head) && dirname(head) !== head) {
+  while (!existsSync3(head) && dirname2(head) !== head) {
     tail.unshift(basename(head));
-    head = dirname(head);
+    head = dirname2(head);
   }
-  return join2(realpathSync(head), ...tail);
+  return join3(realpathSync(head), ...tail);
 }
 async function git(dir, args) {
   try {
@@ -786,6 +937,10 @@ async function gitRoots(dir) {
   const [gitDir, commonDir, root] = lines;
   return { root: canonical(root), main: canonical(gitDir === commonDir ? root : await mainWorktree(commonDir, root)) };
 }
+async function gitDirs(dir) {
+  const lines = (await git(dir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]))?.trim().split("\n");
+  return lines?.length === 2 ? { gitDir: lines[0], commonDir: lines[1] } : void 0;
+}
 async function mainWorktree(commonDir, root) {
   const configured = (await git(commonDir, ["rev-parse", "--show-toplevel"]))?.trim();
   if (configured) return configured;
@@ -795,6 +950,55 @@ async function mainWorktree(commonDir, root) {
 
 // ../pi/ledger.ts
 var CHAIN_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1e3;
+function existingDir(path) {
+  let dir = dirname3(path);
+  while (!existsSync4(dir) && dirname3(dir) !== dir) dir = dirname3(dir);
+  return dir;
+}
+async function headAndStash(root) {
+  const verify = async (ref) => (await git(root, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]))?.trim();
+  return [await verify("HEAD"), await verify("refs/stash")];
+}
+async function pathBlobs(root, commit, paths) {
+  if (commit === void 0 || !paths.length) return /* @__PURE__ */ new Map();
+  const result = await run(root, ["cat-file", "-Z", "--batch-check=%(objectname) %(objecttype)"], { input: paths.map((path) => `${commit}:${path}\0`).join("") });
+  if (result.code !== 0) throw new Error(`git cat-file failed: ${result.stderr.trim()}`);
+  const lines = result.stdout.split("\0");
+  return new Map(paths.flatMap((path, k) => lines[k]?.endsWith(" blob") ? [[path, lines[k].split(" ")[0]]] : []));
+}
+async function blobText2(root, sha) {
+  if (sha === void 0) return null;
+  const raw = await blobContent(root, sha);
+  return raw === void 0 || raw.includes("\0") ? void 0 : editableText(raw);
+}
+async function bashChanges(state, index, bash, ref, recorded, batch, writer) {
+  const { root, commonDir } = state.tree;
+  const changes = (await treeChanges(root, state.sha, await worktreeTree(root, index))).filter((change) => change.before !== change.after);
+  const end = Date.now();
+  if (!changes.length) return [];
+  const [head, stash] = await headAndStash(root);
+  const moved = head !== state.head || stash !== state.stash;
+  const rels = changes.map((change) => change.path);
+  const headBlobs = await pathBlobs(root, state.head, rels);
+  const nowBlobs = moved ? await pathBlobs(root, head, rels) : headBlobs;
+  const overlaps = await overlappingEntries(commonDir, bash.start, end, writer);
+  const applied2 = [];
+  for (const change of changes) {
+    if (moved && change.after === nowBlobs.get(change.path)) continue;
+    const path = join4(root, change.path);
+    const before = await blobText2(root, change.before);
+    const after = await blobText2(root, change.after);
+    if (before === void 0 || after === void 0) continue;
+    const own = before === null || batch.has(path) || change.before === headBlobs.get(change.path) || recorded.has(path) && before === await normalText(root, ref, change.path);
+    if (!own) continue;
+    const writers = new Set(overlaps.filter((entry) => entry.paths === void 0 || entry.paths.includes(path)).map((entry) => entry.writer));
+    if (moved) writers.add(REF_MOVE_WRITER);
+    const op = before === null ? "create" : after === null ? "delete" : "edit";
+    const record = { toolCallId: bash.id, tool: "bash", path, op, source: "tool", ...writers.size && { overlapped: [...writers] } };
+    applied2.push({ record, order: bash.order, change: { tool: "bash", before, after }, text: after ?? void 0 });
+  }
+  return applied2;
+}
 function applied(event, cwd, started) {
   const input = event.input;
   if (typeof input.path !== "string") return void 0;
@@ -808,17 +1012,17 @@ function applied(event, cwd, started) {
   const call = { record: { toolCallId: event.toolCallId, tool: change.tool, path, op, source: "tool" }, order: started?.order ?? Number.MAX_SAFE_INTEGER, change };
   if (change.tool === "edit") {
     try {
-      call.text = editableText(readFileSync(path, "utf8"));
+      call.text = editableText(readFileSync2(path, "utf8"));
     } catch {
     }
   }
   return call;
 }
-async function fileRecords(calls, sessionId, pruneOnce, fail) {
+async function fileRecords2(calls, sessionId, pruneOnce, fail) {
   const records = calls.map((call) => call.record);
   const path = records[0].path;
   try {
-    const roots = await gitRoots(dirname2(path));
+    const roots = await gitRoots(dirname3(path));
     if (roots === void 0) return records;
     const rel = relative(roots.root, path);
     if (await git(roots.root, ["check-ignore", "-q", "--", rel]) !== void 0) return records;
@@ -837,13 +1041,97 @@ function ledger_default(pi) {
   const started = /* @__PURE__ */ new Map();
   let turn = [];
   const pruned = /* @__PURE__ */ new Set();
-  let warned = false;
+  const warned = /* @__PURE__ */ new Set();
+  let bash;
+  const trees = /* @__PURE__ */ new Map();
+  const open = /* @__PURE__ */ new Map();
+  const indexes = /* @__PURE__ */ new Set();
   const warn = (ctx, what, error) => {
-    if (warned) return;
-    warned = true;
+    if (warned.has(what)) return;
+    warned.add(what);
     ctx.ui.notify(`agentic ledger: ${what}: ${error?.message ?? error}`, "warning");
   };
+  const treeOf = (dir) => {
+    if (!trees.has(dir))
+      trees.set(
+        dir,
+        (async () => {
+          const roots = await gitRoots(dir);
+          const dirs = roots && await gitDirs(roots.root);
+          return roots && dirs && { root: roots.root, ...dirs };
+        })()
+      );
+    return trees.get(dir);
+  };
+  const bashTrees = async (ctx) => {
+    const records = fileRecords(ctx.sessionManager.getBranch()).filter((record) => record.commit !== void 0);
+    const dirs = /* @__PURE__ */ new Set([ctx.cwd, ...records.map((record) => existingDir(record.path))]);
+    const found = await Promise.all([...dirs].map(treeOf));
+    return [...new Map(found.flatMap((tree) => tree === void 0 ? [] : [[tree.root, tree]])).values()];
+  };
+  const indexOf = (tree, ctx) => join4(tree.gitDir, "agentic", `index-${ctx.sessionManager.getSessionId()}`);
+  const logCall = async (id, commonDirs, paths, ctx) => {
+    const writer = sessionWriter(ctx.sessionManager.getSessionId());
+    const begun = await Promise.allSettled([...new Set(commonDirs)].map((dir) => beginActivity(dir, writer, id, paths)));
+    open.set(
+      id,
+      begun.flatMap((result) => result.status === "fulfilled" ? [result.value] : [])
+    );
+    for (const result of begun) if (result.status === "rejected") warn(ctx, "the activity log was not written", result.reason);
+  };
+  const endCalls = async (ids, ctx) => {
+    for (const id of [...ids]) {
+      const ends = open.get(id) ?? [];
+      open.delete(id);
+      await Promise.all(ends.map((end) => end())).catch((error) => warn(ctx, "the activity log was not written", error));
+    }
+  };
+  const startBash = async (id, order, ctx) => {
+    const bashTreesNow = await bashTrees(ctx);
+    await logCall(
+      id,
+      bashTreesNow.map((tree) => tree.commonDir),
+      void 0,
+      ctx
+    );
+    if (bash !== void 0) {
+      Object.assign(bash, { id, order });
+      return;
+    }
+    const start = Date.now();
+    const states = [];
+    for (const tree of bashTreesNow) {
+      try {
+        const index = indexOf(tree, ctx);
+        indexes.add(index);
+        const [head, stash] = await headAndStash(tree.root);
+        states.push({ tree, sha: await worktreeTree(tree.root, index), head, stash });
+      } catch (error) {
+        warn(ctx, `no snapshot of ${tree.root} before bash, so its changes are not recorded`, error);
+      }
+    }
+    bash = { start, id, order, states };
+  };
+  const takeBash = async (ctx) => {
+    const batch = bash;
+    bash = void 0;
+    if (batch === void 0) return [];
+    const sessionId = ctx.sessionManager.getSessionId();
+    const recorded = new Set(fileRecords(ctx.sessionManager.getBranch()).map((record) => record.path));
+    const batchPaths = new Set(turn.map((call) => call.record.path));
+    const applied2 = [];
+    for (const state of batch.states) {
+      try {
+        const ref = chainRef(sessionId, state.tree.root);
+        applied2.push(...await bashChanges(state, indexOf(state.tree, ctx), batch, ref, recorded, batchPaths, sessionWriter(sessionId)));
+      } catch (error) {
+        warn(ctx, `no snapshot of ${state.tree.root} after bash, so its changes are not recorded`, error);
+      }
+    }
+    return applied2;
+  };
   const recordTurn = async (ctx) => {
+    turn.push(...await takeBash(ctx));
     const calls = turn.sort((a, b) => a.order - b.order);
     turn = [];
     started.clear();
@@ -855,21 +1143,43 @@ function ledger_default(pi) {
     };
     const fail = (error) => warn(ctx, "no snapshot, so the call's lines are not owned", error);
     const records = /* @__PURE__ */ new Map();
-    for (const group of byPath.values())
-      for (const record of await fileRecords(group, ctx.sessionManager.getSessionId(), pruneOnce, fail)) records.set(record.toolCallId, record);
-    for (const call of calls) pi.appendEntry(FILE_ACCESS_ENTRY, records.get(call.record.toolCallId));
+    for (const group of byPath.values()) {
+      const groupRecords = await fileRecords2(group, ctx.sessionManager.getSessionId(), pruneOnce, fail);
+      for (const [k, call] of group.entries()) records.set(call, groupRecords[k]);
+    }
+    for (const call of calls) pi.appendEntry(FILE_ACCESS_ENTRY, records.get(call));
   };
   pi.on("tool_call", async (event, ctx) => {
     const path = event.input.path;
-    const creates = event.toolName === "write" && typeof path === "string" && !existsSync3(toolPath(path, ctx.cwd));
-    started.set(event.toolCallId, { order: ++n_started, creates });
+    const creates = event.toolName === "write" && typeof path === "string" && !existsSync4(toolPath(path, ctx.cwd));
+    const order = ++n_started;
+    started.set(event.toolCallId, { order, creates });
+    try {
+      if (event.toolName === "bash") await startBash(event.toolCallId, order, ctx);
+      else if ((event.toolName === "edit" || event.toolName === "write") && typeof path === "string") {
+        const file = canonical(toolPath(path, ctx.cwd));
+        const tree = await treeOf(existingDir(file));
+        if (tree !== void 0) await logCall(event.toolCallId, [tree.commonDir], [file], ctx);
+      }
+    } catch (error) {
+      warn(ctx, "the activity log was not written", error);
+    }
     if (event.toolName === "commit" && event.parentToolCallId === void 0) await recordTurn(ctx);
   });
+  pi.on("tool_execution_end", (event, ctx) => endCalls([event.toolCallId], ctx));
   pi.on("tool_result", (event, ctx) => {
     const call = applied(event, ctx.cwd, started.get(event.toolCallId));
     if (call !== void 0) turn.push(call);
   });
-  pi.on("turn_end", (_event, ctx) => recordTurn(ctx));
+  pi.on("turn_end", async (_event, ctx) => {
+    await recordTurn(ctx);
+    await endCalls(open.keys(), ctx);
+  });
+  pi.on("agent_end", (_event, ctx) => endCalls(open.keys(), ctx));
+  pi.on("session_shutdown", async (_event, ctx) => {
+    await endCalls(open.keys(), ctx);
+    for (const index of indexes) rmSync4(index, { force: true });
+  });
 }
 export {
   ledger_default as default

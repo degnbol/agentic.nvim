@@ -9,7 +9,7 @@ import {
   isUnderTmp,
   splitFrontmatter,
   xdgCacheHome
-} from "./triggers-chunks/chunk-GZDO7HQP.js";
+} from "./triggers-chunks/chunk-B4F35UZP.js";
 
 // ../pi/node_modules/yaml/dist/nodes/identity.js
 var require_identity = __commonJS({
@@ -7696,7 +7696,7 @@ async function text(t, kind, opts) {
     return `Skill /${t.skill} (${match}).`;
   }
   if (t.inject && (kind === "required" || !t.require)) {
-    const { guidanceText } = await import("./triggers-chunks/guidance-text-LDE5GEQV.js");
+    const { guidanceText } = await import("./triggers-chunks/guidance-text-JIKZPSKL.js");
     return `${pointerLine(t)}
 ${await guidanceText(t.file, opts)}`;
   }

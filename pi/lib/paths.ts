@@ -163,6 +163,20 @@ export async function gitRoots(dir: string): Promise<{ root: string; main: strin
 }
 
 /**
+ * Returns the git directories of the git work tree that holds `dir`.
+ *
+ * @param dir An existing directory.
+ *
+ * @returns The absolute git directory of the work tree and the common git
+ *          directory of its repository, which differ for a linked worktree;
+ *          undefined outside a work tree.
+ */
+export async function gitDirs(dir: string): Promise<{ gitDir: string; commonDir: string } | undefined> {
+  const lines = (await git(dir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]))?.trim().split("\n");
+  return lines?.length === 2 ? { gitDir: lines[0], commonDir: lines[1] } : undefined;
+}
+
+/**
  * Returns the branch checked out in the git work tree that holds `dir`.
  *
  * @param dir An existing directory.

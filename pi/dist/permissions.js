@@ -123,7 +123,7 @@ async function gitTry(root, args2, input) {
   const result = await run2(root, args2, { input });
   return result.code === 0 ? result.stdout.trim() : void 0;
 }
-var commitsOf = (records, path, tool) => records.flatMap((r) => r.path === path && r.commit !== void 0 && (tool === void 0 || r.tool === tool) ? [r.commit] : []);
+var commitsOf = (records, path, edits = false) => records.flatMap((r) => r.path === path && r.commit !== void 0 && (!edits || r.tool !== "write") ? [r.commit] : []);
 async function ownedLines(records, root, path, text) {
   const commits = commitsOf(records, path);
   if (!commits.length) return /* @__PURE__ */ new Set();
@@ -23474,7 +23474,8 @@ function index_default(pi) {
         shellPrefix: settings2.shellCommandPrefix,
         tmpRoots: roots,
         protectedPaths: [agentDir, settingsPath],
-        records: fileRecords(ctx.sessionManager.getBranch()),
+        // Another writer may have written the lines of a bash record that it overlapped.
+        records: fileRecords(ctx.sessionManager.getBranch()).filter((record2) => record2.overlapped === void 0),
         safeguard,
         bundled: tool !== void 0 && isBundled(tool.sourceInfo.path),
         declared: declaredTargets(pi, event, ctx, tool?.sourceInfo.path),

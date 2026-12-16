@@ -43,6 +43,28 @@ map("n", "<Plug>(agentic-send-line)", function()
 end)
 map("x", "<Plug>(agentic-send)", agentic("add_selection"))
 
+-- Records each buffer write in the activity log of its repository
+local activity_group = vim.api.nvim_create_augroup("agentic.activity_log", {})
+vim.api.nvim_create_autocmd("BufWritePre", {
+    group = activity_group,
+    callback = function(args)
+        vim.b[args.buf].agentic_write_start =
+            require("agentic.utils.activity_log").now()
+    end,
+})
+vim.api.nvim_create_autocmd("BufWritePost", {
+    group = activity_group,
+    callback = function(args)
+        local start = vim.b[args.buf].agentic_write_start
+        if start then
+            require("agentic.utils.activity_log").record_write(
+                args.match,
+                start
+            )
+        end
+    end,
+})
+
 --- A subcommand of `:Agentic`.
 --- @class agentic.Subcommand
 --- @field run fun(args: string[], mods: vim.api.keyset.cmd_mods, text: string) Run with the arguments after the subcommand name, split and as typed
