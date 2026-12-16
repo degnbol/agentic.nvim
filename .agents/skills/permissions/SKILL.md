@@ -105,8 +105,10 @@ Classify a command by its effect without redirects: one that only prints is
 `safe_write`, with the options that write elsewhere or run other code as
 `ask`/`deny`, or as `effects` when the call names the path written.
 
-Known limits: an opaque token hides a write or exec in `sed` `e`/`w` and an
-`awk` program body. A bash/sh script, `-c` body or recipe is parsed as zsh.
+Known limits: `sed` scripts and `awk` programs are not parsed. Globs on their
+text withhold the allow instead (`rules.json`), so a harmless program can
+lose it (`s/hello/x/` holds `e`).
+A bash/sh script, `-c` body or recipe is parsed as zsh.
 `just` diamond dependencies give commands of exponential count.
 
 ## Session state

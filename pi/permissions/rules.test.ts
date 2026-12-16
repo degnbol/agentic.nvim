@@ -248,6 +248,29 @@ test("the bundled mlr rules ask on the verbs that write files, and withhold the 
   for (const [src, expected] of cases) assert.equal(gates(src), expected, src);
 });
 
+test("the bundled sed rules withhold the allow on a script that may hold a command that writes or runs code", () => {
+  const cases: [string, string][] = [
+    ["sed -n 1,10p f", "read_only"],
+    ["sed s/foo/bar/ notes.txt", "read_only"],
+    ["sed '/^#/d' f", "read_only"],
+    ["sed 'w out' f", "prompt"],
+    ["sed 'W out' f", "prompt"],
+    ["sed -n 's/a/b/w /tmp/out' f", "prompt"],
+    ["sed '1e touch x' f", "prompt"],
+    ["sed 's/a/b/e' f", "prompt"],
+    ["sed 's/hello/x/' f", "prompt"],
+    ["sed -e s/a/b/ f", "prompt"],
+    ["sed --expression=s/a/b/ f", "prompt"],
+    ["sed -f s.sed f", "prompt"],
+    ["sed --sandbox '1e touch x' f", "read_only"],
+    ["sed --sandbox -f s.sed f", "read_only"],
+    ["sed --sandbox -i s/a/b/ f", "prompt"],
+    ["gsed 'w out' f", "prompt"],
+    ["gsed --sandbox 'w out' f", "read_only"],
+  ];
+  for (const [src, expected] of cases) assert.equal(outcome(src), expected, src);
+});
+
 test("the bundled sed rule names the files an in-place edit writes in either flavour (GNU, BSD)", () => {
   const cases: [string, string[]][] = [
     ["sed -i s/a/b/ f g", ["f", "g"]],
@@ -284,8 +307,8 @@ test("the bundled rules ask on options that edit in place or run a program in ei
     ["sed -i s/a/b/ f", "prompt"],
     ["sort --compress-program=gzip f", "prompt"],
     ["sort --com gzip f", "prompt"],
-    ["sed -es/I/x/ f", "read_only"],
-    ["sed -es/i/x/ f", "read_only"],
+    ["sed --sandbox -es/I/x/ f", "read_only"],
+    ["sed --sandbox -es/i/x/ f", "read_only"],
     ["sed -n 1p f", "read_only"],
     ["sed -l 5 -n 1p f", "read_only"],
     ["gsed -n 1p f", "read_only"],

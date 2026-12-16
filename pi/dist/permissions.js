@@ -19885,6 +19885,43 @@ var rules_default = {
               "I",
               "in-place"
             ]
+          },
+          {
+            options: [
+              "e",
+              "expression",
+              "f",
+              "file"
+            ]
+          },
+          {
+            positionals: [
+              "*e*"
+            ]
+          },
+          {
+            positionals: [
+              "*w*"
+            ]
+          },
+          {
+            positionals: [
+              "*W*"
+            ]
+          }
+        ]
+      },
+      {
+        options: [
+          "sandbox"
+        ],
+        unless: [
+          {
+            options: [
+              "i",
+              "I",
+              "in-place"
+            ]
           }
         ]
       }
@@ -22903,6 +22940,43 @@ var rules_default = {
   gsed: {
     read_only: [
       {
+        unless: [
+          {
+            options: [
+              "i",
+              "I",
+              "in-place"
+            ]
+          },
+          {
+            options: [
+              "e",
+              "expression",
+              "f",
+              "file"
+            ]
+          },
+          {
+            positionals: [
+              "*e*"
+            ]
+          },
+          {
+            positionals: [
+              "*w*"
+            ]
+          },
+          {
+            positionals: [
+              "*W*"
+            ]
+          }
+        ]
+      },
+      {
+        options: [
+          "sandbox"
+        ],
         unless: [
           {
             options: [
