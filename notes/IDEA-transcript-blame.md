@@ -10,7 +10,6 @@ Depends:
   `details.patch` (a unified patch) and a `timestamp`. A `write` call has
   `path` and `content`. Claude turns through `pi-claude-bridge` are in
   these files too, as pi runs the tools.
-- `REFACTOR-pi-only.md` step 10 (harness and UI).
 
 ## Background
 `git blame` names the commit of a line, not the session, turn and prompt
@@ -32,8 +31,7 @@ from them.
    starts from now. A `write` call has no patch: it adds every line of its
    `content`.
 4. Neovim: a command that runs the tool for the cursor line and opens the
-   matched turn in the chat view. Designed separately (step 9 of
-   `REFACTOR-pi-only.md`).
+   matched turn in the chat view. Designed separately.
 
 ## Expected outcome
 - For a line written by an agent edit tool, the tool names the session,

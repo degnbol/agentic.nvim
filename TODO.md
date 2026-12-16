@@ -31,11 +31,10 @@ note without one sorts last. Loose ideas: [`IDEAS.md`](IDEAS.md).
 ### Tracks
 
 **markdown only inside prompts and agent messages**
-1. P3 [REFACTOR-pi-only.md](notes/REFACTOR-pi-only.md): pi as the only provider; remove the ACP layer — draft
-2. P3 [FEAT-tool-body-placement.md](notes/FEAT-tool-body-placement.md): tool call bodies in their own buffers, with a placement per kind — draft (after 1)
-3. P3 [FEAT-inline-tool-body.md](notes/FEAT-inline-tool-body.md): inline and float_inline tool call bodies, without folds — draft (after 2)
-4. P3 [REFACTOR-chat-item-shape.md](notes/REFACTOR-chat-item-shape.md): one shape for every collapsible chat item; no fold markers — draft (after 3)
-5. P3 [REFACTOR-chat-markdown-regions.md](notes/REFACTOR-chat-markdown-regions.md): markdown only inside prompts and agent messages — draft (after 4)
+1. P3 [FEAT-tool-body-placement.md](notes/FEAT-tool-body-placement.md): tool call bodies in their own buffers, with a placement per kind — draft
+2. P3 [FEAT-inline-tool-body.md](notes/FEAT-inline-tool-body.md): inline and float_inline tool call bodies, without folds — draft (after 1)
+3. P3 [REFACTOR-chat-item-shape.md](notes/REFACTOR-chat-item-shape.md): one shape for every collapsible chat item; no fold markers — draft (after 2)
+4. P3 [REFACTOR-chat-markdown-regions.md](notes/REFACTOR-chat-markdown-regions.md): markdown only inside prompts and agent messages — draft (after 3)
 
 **one-row fold rule and collapsed-region layout**
 1. P3 [REFACTOR-prose-run-rows.md](notes/REFACTOR-prose-run-rows.md): one shift rule for prose-run rows, one end-of-run reflow — spec

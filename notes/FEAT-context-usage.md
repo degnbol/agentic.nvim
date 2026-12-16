@@ -8,7 +8,7 @@ Depends:
   in this repo)
 - `lua/agentic/pi/pi_client.lua` — `EXTENSION` and the `--extension`
   arguments in `PiClient:_open`, `_send_usage` (the header figure)
-- `REFACTOR-pi-only.md` step 10 — the plugin's pi package (`pi/package.json`)
+- `pi/package.json` — the plugin's pi package
 - pi docs `extensions.md`: § `before_agent_start`, § `ctx.getContextUsage()`,
   § `pi.registerFlag`; `ContextUsage` in `dist/core/extensions/types.d.ts`
 - `pi/extensions/triggers/` — `node --test` setup to copy
@@ -57,8 +57,7 @@ where performance degrades, so it stays true for any flag value.
     the threshold, clear `guidanceSent` and return nothing. Else return
     `{ message: { customType: "context-usage", content: usageText(tokens, threshold, !guidanceSent), display: false } }`
     and set `guidanceSent`.
-- `pi/package.json` (the plugin's pi package; new if step 9 of
-  `REFACTOR-pi-only.md` has not created it): lists the extension.
+- `pi/package.json` (the plugin's pi package): lists the extension.
 - `pi_client.lua`: pass `--extension` for `pi/context-usage.ts`, next to
   `agentic.ts`. The user sets the threshold in the pi provider's `args`.
 - `doc/agentic.txt`: the flag, in the pi provider section.

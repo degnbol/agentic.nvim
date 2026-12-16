@@ -4,8 +4,7 @@ Claude Code's plan mode is two prompts: one that tells the model to plan and
 not edit, and one that tells it that planning is done and it can edit.
 Under pi a prompt change makes `pi-claude-bridge` import the history into a
 new Claude Code session, which drops the earlier thinking blocks and misses
-the prompt cache (`REFACTOR-pi-only.md` § Thinking across an instruction
-change).
+the prompt cache (plan store: `prompt-freeze`).
 
 A `/plan` command could instead put the session's `/grant` state into a
 planning state: every edit, write and file-changing shell command is

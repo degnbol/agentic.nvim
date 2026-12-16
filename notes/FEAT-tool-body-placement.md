@@ -1,7 +1,7 @@
 # Plan: tool call bodies in their own buffers, with a placement per kind
 Status: draft
 Priority: P3
-Depends: REFACTOR-pi-only.md, plan-store:diff-line-numbers
+Depends: plan-store:diff-line-numbers
 
 ## Relevant files
 - `lua/agentic/ui/tool_call_layout.lua` — `M.build` (body dispatch: `rejected_body`, `diff_body`, `reason_section`, `BODIES`), `HEADS` (execute and search command fences with `fold_next`), `Section`, `assemble` (fence rows, the `""` footer row)
