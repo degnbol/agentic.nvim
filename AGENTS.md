@@ -14,6 +14,9 @@ Don't invent UI elements, reminders, notifications, texts, that a human didn't s
 
 Don't come up with creative workarounds (e.g. hijacking events): don't fight vim, lean into it.
 
+In a similar vain, do not change or set opts (`'number'`, `'signcolumn'`, etc.) and do not link them or fight their behaviour.
+Vim opts are settings a user decides, not something a plugin controls.
+
 ## You are running through this plugin
 
 When working in this repo, you are hosted by agentic.nvim itself, on pi.
