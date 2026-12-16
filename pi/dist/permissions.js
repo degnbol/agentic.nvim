@@ -22901,6 +22901,19 @@ var rules_default = {
     ]
   },
   gsed: {
+    read_only: [
+      {
+        unless: [
+          {
+            options: [
+              "i",
+              "I",
+              "in-place"
+            ]
+          }
+        ]
+      }
+    ],
     arity: {
       "*": {
         takers: [

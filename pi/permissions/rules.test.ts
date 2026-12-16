@@ -288,6 +288,9 @@ test("the bundled rules ask on options that edit in place or run a program in ei
     ["sed -es/i/x/ f", "read_only"],
     ["sed -n 1p f", "read_only"],
     ["sed -l 5 -n 1p f", "read_only"],
+    ["gsed -n 1p f", "read_only"],
+    ["gsed -i s/a/b/ f", "prompt"],
+    ["gsed --in-place=.bak s/a/b/ f", "prompt"],
     ["sort -k2 f", "read_only"],
   ];
   for (const [src, expected] of cases) assert.equal(outcome(src), expected, src);
