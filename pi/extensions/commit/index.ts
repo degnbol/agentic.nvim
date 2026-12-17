@@ -1,6 +1,6 @@
 // The `commit` tool: commits the lines that this session and the agents it
-// spawned wrote and removed with `edit`, `write` and `bash` calls, one commit
-// per git work tree. The lines come from the sessions' file-access ledger
+// spawned wrote and removed with `edit` and `write` calls, one commit per
+// git work tree. The lines come from the sessions' file-access ledger
 // (`lib/ledger.ts`), so the changes of other writers and the shared index
 // stay out.
 import { lstatSync, readFileSync, readlinkSync } from "node:fs";
@@ -10,8 +10,7 @@ import { Type } from "typebox";
 import { editableText } from "../../lib/edits.ts";
 import { textLines } from "../../lib/git-blame.ts";
 import { type Blob, commitBlobs, fileMode, treeBlob, writeBlob } from "../../lib/git-commit.ts";
-import { sessionWriter } from "../../lib/activity.ts";
-import { type FileRecord, fileRecords, normalText, ownedLines, removedLines, soleWriter } from "../../lib/ledger.ts";
+import { type FileRecord, fileRecords, ownedLines, removedLines, soleWriter } from "../../lib/ledger.ts";
 import { type Hunk, lineHunks } from "../../lib/line-hunks.ts";
 import { canonical, git, gitRoots, isUnder, toolPath } from "../../lib/paths.ts";
 import { descendantSessions } from "../../lib/sessions.ts";
@@ -29,11 +28,11 @@ export interface CommitEntry {
 }
 
 const DESCRIPTION =
-  "git commit for the files you and the agents you spawned changed with edit, write and bash: it commits only the lines you wrote and " +
+  "git commit for the files you and the agents you spawned changed with edit and write: it commits only the lines you wrote and " +
   "removed in each file, so other writers' changes of the same file and the shared index stay out. One " +
   "commit per git repository, in the work tree of each file; git hooks run. As in git: `message` is the commit message, " +
   "`only` limits the commit to these paths, `include` adds these paths as they are in the work tree (deletions included, " +
-  "for changes not attributed to you, such as bash changes of files that another writer changed too), `amend` replaces HEAD (only the last commit this session made with this tool, " +
+  "for changes made another way, such as bash), `amend` replaces HEAD (only the last commit this session made with this tool, " +
   "and not one on a remote branch; without `message` it keeps the message), `trailer` adds trailers. A `Plan-Change: <plan>/<change id>` " +
   "trailer names a plan change the commit finishes; a plan whose changes are all done is completed. The result lists the commits, " +
   "the files left out and why, and the changes of the named plans that no trailer names and whose paths the commit touches.";
@@ -242,10 +241,7 @@ async function ownedFile(root: string, base: string | undefined, rel: string, le
   const path = join(root, rel);
   const before = await treeBlob(root, base, rel);
   const content = workTreeContent(path);
-  if (content === null) {
-    if (ledgers.some((records) => deletes(records, path))) return before && { rel, blob: undefined, differs: false };
-    return before && "deleted in the work tree; name it in include to commit the deletion";
-  }
+  if (content === null) return before && "deleted in the work tree; name it in include to commit the deletion";
   const headRaw = before === undefined ? undefined : await git(root, ["cat-file", "blob", before.sha]);
   if (content.includes("\0") || headRaw?.includes("\0")) return "binary";
   // The splice works on the content as git stores it: the work tree's content after git's filters.
@@ -293,43 +289,6 @@ async function ownedFile(root: string, base: string | undefined, rel: string, le
 }
 
 /**
- * Returns whether the last record of a file is a bash deletion with a snapshot.
- *
- * @param records The file records of one session.
- * @param path The canonical absolute path.
- */
-function deletes(records: readonly FileRecord[], path: string): boolean {
-  const last = records.findLast((record) => record.path === path);
-  return last?.tool === "bash" && last.op === "delete" && last.commit !== undefined;
-}
-
-/**
- * Returns the writers outside a set that changed a file while a bash call of
- * the sessions ran. A bash record whose text HEAD now holds counts no more:
- * its lines are committed.
- *
- * @param ledgers The file records of each session.
- * @param root The root of the work tree of the file.
- * @param base The HEAD commit; undefined for none.
- * @param rel The path relative to `root`.
- * @param writers The writers that count as the sessions.
- *
- * @returns The other writers, without repeats.
- */
-async function foreignWriters(ledgers: readonly FileRecord[][], root: string, base: string | undefined, rel: string, writers: ReadonlySet<string>): Promise<string[]> {
-  const path = join(root, rel);
-  const head = await normalText(root, base, rel);
-  const foreign = new Set<string>();
-  for (const record of ledgers.flat()) {
-    const others = (record.overlapped ?? []).filter((writer) => !writers.has(writer));
-    if (record.path !== path || !others.length) continue;
-    if (record.commit !== undefined && (await normalText(root, record.commit, rel)) === head) continue;
-    for (const writer of others) foreign.add(writer);
-  }
-  return [...foreign];
-}
-
-/**
  * Returns a work-tree file as it is.
  *
  * @param root The root of the work tree.
@@ -362,7 +321,6 @@ export default function (pi: ExtensionAPI) {
       const branch = ctx.sessionManager.getBranch();
       const sessions = descendantSessions({ id: ctx.sessionManager.getSessionId(), branch, cwd: ctx.cwd }, ctx.sessionManager.getSessionDir());
       const ledgers = sessions.map((session) => fileRecords(session.branch));
-      const writers = new Set(sessions.map((session) => sessionWriter(session.id)));
       const whole = new Set(namedPaths(params.include, ctx.cwd));
       const only = params.only && namedPaths(params.only, ctx.cwd);
       const selected = [...new Set(ledgers.flat().map((record) => record.path))].filter((path) => only === undefined || only.some((dir) => isUnder(path, dir)));
@@ -370,7 +328,7 @@ export default function (pi: ExtensionAPI) {
       if (unowned.length)
         throw new Error(
           [
-            `No edit, write or bash changes of yours under these only paths (relative paths resolve against ${ctx.cwd}); to commit them as they are, name them in include:`,
+            `No edit or write calls of yours under these only paths (relative paths resolve against ${ctx.cwd}); to commit them as they are, name them in include:`,
             ...unowned.map((path) => `- ${path}`),
           ].join("\n"),
         );
@@ -393,11 +351,6 @@ export default function (pi: ExtensionAPI) {
         }
         const tree = await treeOf(roots);
         const rel = relative(roots.root, path);
-        const foreign = whole.has(path) ? [] : await foreignWriters(ledgers, tree.root, tree.base, rel, writers);
-        if (foreign.length) {
-          leftOut.push(`${path}: changed by ${foreign.join(", ")} while your bash call ran; name it in include to commit it as it is`);
-          continue;
-        }
         const file = whole.has(path) ? await wholeFile(tree.root, tree.base, rel) : await ownedFile(tree.root, tree.base, rel, ledgers);
         if (file === null) missing.push(path);
         else if (typeof file === "string") leftOut.push(`${path}: ${file}`);
@@ -434,7 +387,7 @@ export default function (pi: ExtensionAPI) {
           const differing = tree.files.filter((file) => file.differs).map((file) => file.rel);
           if (differing.length)
             lines.push(
-              `Changes left in the work tree, made by other writers or by bash commands whose changes are not attributed to you (to commit a file as it is, amend with it in include): ${differing.join(", ")}`,
+              `Changes left in the work tree, made by bash commands, formatters or other writers, not by your edit and write calls (to commit a file as it is, amend with it in include): ${differing.join(", ")}`,
             );
         } catch (error) {
           failure = `No commit in ${tree.root}: ${(error as Error).message}`;
@@ -445,7 +398,7 @@ export default function (pi: ExtensionAPI) {
       if (leftOut.length) lines.push("Left out:", ...leftOut.map((line) => `- ${line}`));
       if (failure !== undefined) throw new Error([...lines, failure].join("\n"));
       if (!targets.length)
-        throw new Error([params.amend ? "Nothing to amend: no commit of this session and no changed file." : "Nothing to commit: no file changed by your edit, write and bash calls, and no include.", ...lines].join("\n"));
+        throw new Error([params.amend ? "Nothing to amend: no commit of this session and no changed file." : "Nothing to commit: no file changed by your edit and write calls, and no include.", ...lines].join("\n"));
       lines.push(...(await planLines(ctx.cwd, keys, committed, pi.getFlag(REMOVE_COMPLETED_FLAG) === true)));
       return { content: [{ type: "text", text: lines.join("\n") }], details: { commits: recorded.commits } };
     },

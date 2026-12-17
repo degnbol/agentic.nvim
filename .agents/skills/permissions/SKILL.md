@@ -137,8 +137,7 @@ sufficient:
 3. **Recoverability** — `unrecoverableReason`; a git failure refuses.
 4. **Owned lines** — an edit may overwrite an unstaged hunk whose every
    line the session owns: `ownedLines` (`lib/ledger.ts`) over the
-   `file-access` records of the active branch (written by `pi/ledger.ts`),
-   less the records marked `overlapped`.
+   `file-access` records of the active branch, which `pi/ledger.ts` writes.
 5. **TOCTOU** — `changedSnapshot`; a retargeted symlink refuses.
 6. **Cache precedence** — the cache runs before the grants.
 7. **Wide scope** — `wideScopeReason` warns.

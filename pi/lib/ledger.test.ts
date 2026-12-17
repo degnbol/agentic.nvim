@@ -153,49 +153,6 @@ describe("ledger", () => {
       { after: "a\nB\n", before: "a\nb\n" },
     ]);
     assert.deepEqual(turnSnapshots("x\n", [edit("a\n", "b\n"), edit("b\n", "c\n")]), [undefined, undefined]);
-    assert.deepEqual(turnSnapshots("c\n", [edit("a\n", "b\n"), { tool: "bash", before: "b\n", after: "c\n" }]), [
-      { after: "b\n", before: "a\n" },
-      { after: "c\n", before: "b\n" },
-    ]);
-    assert.deepEqual(turnSnapshots(undefined, [edit("a\n", "b\n"), { tool: "bash", before: null, after: "c\n" }]), [undefined, { after: "c\n", before: null }]);
-  });
-
-  test("a bash change of an edited file owns its lines and removals, and keeps the session the sole writer", async () => {
-    const root = repo({ "a.txt": "1\n2\n3\n" });
-    const s = session(root);
-    await s.edit("a.txt", "1", "one");
-    await s.bash(() => rewrite(root, "a.txt", (text) => text.replace("3\n", "")));
-    assert.deepEqual(
-      s.records.map((r) => [r.tool, r.op, r.commit !== undefined]),
-      [
-        ["edit", "edit", true],
-        ["bash", "edit", true],
-      ],
-    );
-    assert.deepEqual(await s.owned(root, "a.txt"), [1]);
-    assert.deepEqual(await s.removed(root, "a.txt"), [1, 3]);
-    assert.equal(await s.sole(root, "a.txt"), true);
-  });
-
-  test("bash creations and deletions are snapshots with and without the file", async () => {
-    const root = repo({ "gone.txt": "g\n" });
-    const s = session(root);
-    await s.bash(() => {
-      writeFileSync(join(root, "new.txt"), "n\n");
-      rmSync(join(root, "gone.txt"));
-    });
-    assert.deepEqual(
-      s.records.map((r) => [r.path, r.op]),
-      [
-        [join(root, "gone.txt"), "delete"],
-        [join(root, "new.txt"), "create"],
-      ],
-    );
-    const [gone, created] = s.records.map((r) => r.commit!);
-    assert.equal(git(root, "ls-tree", "--name-only", gone, "gone.txt"), "");
-    assert.equal(git(root, "cat-file", "blob", `${gone}^:gone.txt`), "g");
-    assert.equal(git(root, "cat-file", "blob", `${created}:new.txt`), "n");
-    assert.deepEqual(await s.owned(root, "new.txt"), [1]);
   });
 
   test("an edit whose patch does not reverse on the file gives a record without a snapshot", async () => {
