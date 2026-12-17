@@ -103,6 +103,8 @@ test("paths match the target as written or resolved, globs included; a dir targe
   assert.equal((await first(rules, { kind: "read", path: join(dir, "secrets/a") }))[0], "deny");
   assert.equal((await first(rules, { kind: "read", path: join(dir, "link/a") }))[0], "deny");
   assert.equal((await first(rules, { kind: "read", path: "/home/u/gh-token.txt" }))[0], "deny");
+  assert.equal((await first(rules, { kind: "read", path: "/home/u/.ssh/token" }))[0], "deny");
+  assert.equal((await first(rules, { kind: "read", path: "/home/u/.gh-token" }))[0], "deny");
   assert.equal((await first(rules, { kind: "read", path: join(dir, "other") }))[0], "none");
   assert.equal((await first(rules, { kind: "read", dir: join(dir, "secrets") }))[0], "deny");
   assert.equal((await first(rules, { kind: "read", dir: dir }))[0], "none");

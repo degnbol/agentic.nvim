@@ -1030,9 +1030,9 @@ all its modes, or a kind and mode: `write/truncate`, `write/append`,
               subdomains.
     `paths`   Paths or globs, read as `/grant` reads them: relative ones
               resolve against the session's directory. `/**/*token*`
-              matches anywhere. `*` and `**` match no name that starts
-              with `.`. In an allow, as in a grant, a `.` segment below
-              the path must be named.
+              matches anywhere, `~/.ssh/token` too. In an allow, as in a
+              grant, a name that starts with `.` below the path's literal
+              part must be named.
     `scope`   Every listed scope holds the target: `granted`
               (|agentic-permissions-grant|), `tmp`, `project` (the git
               root of the session's directory), `home`, `store` (the plan

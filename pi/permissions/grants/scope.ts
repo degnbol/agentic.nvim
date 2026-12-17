@@ -1,6 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { posix } from "node:path";
+import { minimatch } from "minimatch";
 import { gitRoot } from "../../lib/paths.ts";
 
 /** One form of a scope's pattern: on its literal root, or on the resolved root. */
@@ -72,9 +73,19 @@ export function resolvePath(path: string): string | undefined {
   }
 }
 
-/** Whether a whole path matches a normalised pattern: a glob, or a literal path that covers itself and the paths below it. */
-function patternMatches(pattern: string, path: string): boolean {
-  return hasGlobSyntax(pattern) ? posix.matchesGlob(path, pattern) : isAtOrBelow(path, pattern);
+/**
+ * Whether a whole path matches a normalised pattern: a glob, or a literal
+ * path that covers itself and the paths below it.
+ *
+ * @param pattern The pattern.
+ * @param path An absolute normalised path.
+ * @param dot A glob's `*` and `**` also match names that start with `.`.
+ *
+ * @returns True when the pattern matches the path.
+ */
+function patternMatches(pattern: string, path: string, dot = false): boolean {
+  if (!hasGlobSyntax(pattern)) return isAtOrBelow(path, pattern);
+  return dot ? minimatch(path, pattern, { dot: true }) : posix.matchesGlob(path, pattern);
 }
 
 /**
@@ -103,8 +114,9 @@ export function compileScope(pattern: string, display: string): Scope {
 }
 
 /**
- * Whether the pattern of one of a scope's forms matches a path. The dot
- * segments of the path are not checked.
+ * Whether the pattern of one of a scope's forms matches a path. A glob's `*`
+ * and `**` also match names that start with `.`, and the dot segments of
+ * the path are not checked: an ask or deny covers `~/.ssh/token`.
  *
  * @param scope The scope.
  * @param path An absolute normalised path.
@@ -112,7 +124,7 @@ export function compileScope(pattern: string, display: string): Scope {
  * @returns True when a form's pattern matches the path.
  */
 export function scopeMatches(scope: Scope, path: string): boolean {
-  return scope.forms.some((form) => patternMatches(form.pattern, path));
+  return scope.forms.some((form) => patternMatches(form.pattern, path, true));
 }
 
 /**

@@ -26,8 +26,8 @@ function gitRoot(dir) {
     if (dirname(at) === at) return void 0;
   }
 }
-function isUnder(path, dir) {
-  return path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
+function isUnder(path2, dir) {
+  return path2 === dir || path2.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
 }
 function sameFile(a, b) {
   try {
@@ -36,10 +36,10 @@ function sameFile(a, b) {
     return false;
   }
 }
-async function isIgnored(root, path) {
+async function isIgnored(root, path2) {
   try {
     const env = Object.fromEntries(Object.entries(process.env).filter(([name2]) => !name2.startsWith("GIT_")));
-    await execFileAsync("git", ["-C", root, "check-ignore", "-q", "--", path], { env });
+    await execFileAsync("git", ["-C", root, "check-ignore", "-q", "--", path2], { env });
     return true;
   } catch (error) {
     return error.code === 1 ? false : void 0;
@@ -115,11 +115,11 @@ function textLines(text) {
   if (lines.at(-1) === "") lines.pop();
   return lines;
 }
-async function blameCommits(root, rev, path, text, since) {
+async function blameCommits(root, rev, path2, text, since) {
   const expected = textLines(text);
-  const blamed = await blame(root, ["--contents", "-", ...since === void 0 ? [] : [`^${since}`], rev, "--", path], text);
+  const blamed = await blame(root, ["--contents", "-", ...since === void 0 ? [] : [`^${since}`], rev, "--", path2], text);
   if (blamed.length !== expected.length || blamed.some((b, i2) => b.line !== i2 + 1 || b.content !== expected[i2]))
-    throw new Error(`git blame does not give the lines of the text of ${path}`);
+    throw new Error(`git blame does not give the lines of the text of ${path2}`);
   return blamed.map((b) => /^0+$/.test(b.commit) ? "" : b.commit);
 }
 
@@ -132,12 +132,12 @@ async function gitTry(root, args2, input) {
   const result = await run2(root, args2, { input });
   return result.code === 0 ? result.stdout.trim() : void 0;
 }
-var commitsOf = (records, path, tool) => records.flatMap((r) => r.path === path && r.commit !== void 0 && (tool === void 0 || r.tool === tool) ? [r.commit] : []);
-async function ownedLines(records, root, path, text) {
-  const commits = commitsOf(records, path);
+var commitsOf = (records, path2, tool) => records.flatMap((r) => r.path === path2 && r.commit !== void 0 && (tool === void 0 || r.tool === tool) ? [r.commit] : []);
+async function ownedLines(records, root, path2, text) {
+  const commits = commitsOf(records, path2);
   if (!commits.length) return /* @__PURE__ */ new Set();
   const head2 = await gitTry(root, ["rev-parse", "-q", "--verify", "HEAD^{commit}"]);
-  const blamed = await blameCommits(root, commits.at(-1), relative(root, path), text, head2);
+  const blamed = await blameCommits(root, commits.at(-1), relative(root, path2), text, head2);
   const mine = new Set(commits);
   return new Set(blamed.flatMap((commit, i2) => mine.has(commit) ? [i2 + 1] : []));
 }
@@ -913,8 +913,8 @@ var arguments_exports = {};
 __export(arguments_exports, {
   Match: () => Match
 });
-function Match(args2, match) {
-  return match[args2.length]?.(...args2) ?? (() => {
+function Match(args2, match2) {
+  return match2[args2.length]?.(...args2) ?? (() => {
     throw Error("Invalid Arguments");
   })();
 }
@@ -5638,16 +5638,16 @@ function Decode2(value) {
       if (inIdx >= value.length)
         ThrowDontCare();
       const ch = value.charCodeAt(inIdx++);
-      let digit;
+      let digit2;
       if (ch >= 97 && ch <= 122)
-        digit = ch - 97;
+        digit2 = ch - 97;
       else if (ch >= 48 && ch <= 57)
-        digit = ch - 48 + 26;
+        digit2 = ch - 48 + 26;
       else
         ThrowDontCare();
-      i2 += digit * w;
+      i2 += digit2 * w;
       const t = k <= bias ? PUNYCODE_TMIN : k >= bias + PUNYCODE_TMAX ? PUNYCODE_TMAX : k - bias;
-      if (digit < t)
+      if (digit2 < t)
         break;
       w *= PUNYCODE_BASE - t;
       k += PUNYCODE_BASE;
@@ -5661,28 +5661,28 @@ function Decode2(value) {
   }
   return String.fromCodePoint(...output);
 }
-function DigitToChar(digit) {
-  return digit < 26 ? String.fromCharCode(digit + 97) : String.fromCharCode(digit - 26 + 48);
+function DigitToChar(digit2) {
+  return digit2 < 26 ? String.fromCharCode(digit2 + 97) : String.fromCharCode(digit2 - 26 + 48);
 }
 var RE_REPLACE_NON_ASCII = new RegExp(RE_NON_ASCII.source, "gu");
 function Encode2(input) {
   const basic = input.replace(RE_REPLACE_NON_ASCII, "");
   const basicLength = basic.length;
   const result = basicLength > 0 ? [basic, "-"] : [];
-  const codePoints = Array.from(input, (char) => char.codePointAt(0));
+  const codePoints2 = Array.from(input, (char) => char.codePointAt(0));
   let n = PUNYCODE_INITIAL_N;
   let delta = 0;
   let bias = PUNYCODE_INITIAL_BIAS;
   let handledCPCount = basicLength;
-  while (handledCPCount < codePoints.length) {
+  while (handledCPCount < codePoints2.length) {
     let m = Infinity;
-    for (const cp of codePoints) {
+    for (const cp of codePoints2) {
       if (cp >= n && cp < m)
         m = cp;
     }
     delta += (m - n) * (handledCPCount + 1);
     n = m;
-    for (const cp of codePoints) {
+    for (const cp of codePoints2) {
       if (cp < n)
         delta++;
       if (cp === n) {
@@ -5691,8 +5691,8 @@ function Encode2(input) {
           const t = k <= bias ? PUNYCODE_TMIN : k >= bias + PUNYCODE_TMAX ? PUNYCODE_TMAX : k - bias;
           if (q < t)
             break;
-          const digit = t + (q - t) % (PUNYCODE_BASE - t);
-          result.push(DigitToChar(digit));
+          const digit2 = t + (q - t) % (PUNYCODE_BASE - t);
+          result.push(DigitToChar(digit2));
           q = Math.floor((q - t) / (PUNYCODE_BASE - t));
         }
         result.push(DigitToChar(q));
@@ -5777,15 +5777,15 @@ function IsUnicodeLabel(value) {
   if (HasRightToLeftCharacters(value) && !SatisfiesBidiRule(value))
     return false;
   const chars = [...value];
-  const codePoints = chars.map((c) => c.codePointAt(0));
-  const length = codePoints.length;
+  const codePoints2 = chars.map((c) => c.codePointAt(0));
+  const length = codePoints2.length;
   if (HasInvalidHyphens(chars))
     return false;
   if (RE_COMBINING_MARK.test(chars[0]))
     return false;
   let hasJapanese = false;
   for (let i2 = 0; i2 < length; i2++) {
-    const codePoint = codePoints[i2];
+    const codePoint = codePoints2[i2];
     const char = chars[i2];
     if (RE_RFC5892_DISALLOWED.test(char))
       return false;
@@ -5793,7 +5793,7 @@ function IsUnicodeLabel(value) {
       return false;
     if (RE_SCRIPT_JAPANESE.test(char))
       hasJapanese = true;
-    const prev = codePoints[i2 - 1], next = codePoints[i2 + 1];
+    const prev = codePoints2[i2 - 1], next = codePoints2[i2 + 1];
     switch (codePoint) {
       case 183:
         if (prev !== 108 || next !== 108)
@@ -6774,8 +6774,8 @@ function Match4(schema, base, ref) {
 }
 function FromArray6(schema, base, ref) {
   return schema.reduce((result, item) => {
-    const match = FromValue3(item, base, ref);
-    return !guard_exports.IsUndefined(match) ? match : result;
+    const match2 = FromValue3(item, base, ref);
+    return !guard_exports.IsUndefined(match2) ? match2 : result;
   }, void 0);
 }
 function SkipProperty(key) {
@@ -6785,8 +6785,8 @@ function FromObject10(schema, base, ref) {
   return guard_exports.Keys(schema).reduce((result, key) => {
     if (SkipProperty(key))
       return result;
-    const match = FromValue3(schema[key], base, ref);
-    return !guard_exports.IsUndefined(match) ? match : result;
+    const match2 = FromValue3(schema[key], base, ref);
+    return !guard_exports.IsUndefined(match2) ? match2 : result;
   }, void 0);
 }
 function FromValue3(schema, base, ref) {
@@ -8307,23 +8307,23 @@ function Parse(...args2) {
 }
 
 // ../pi/node_modules/typebox/build/value/delta/diff.mjs
-function CreateUpdate(path, value) {
-  return { type: "update", path, value };
+function CreateUpdate(path2, value) {
+  return { type: "update", path: path2, value };
 }
-function CreateInsert(path, value) {
-  return { type: "insert", path, value };
+function CreateInsert(path2, value) {
+  return { type: "insert", path: path2, value };
 }
-function CreateDelete(path) {
-  return { type: "delete", path };
+function CreateDelete(path2) {
+  return { type: "delete", path: path2 };
 }
 function AssertCanDiffObject(value) {
   if (guard_exports.IsObject(value) && guard_exports.IsEqual(guard_exports.Symbols(value).length, 0))
     return;
   throw new Error("Cannot create diffs for objects with symbols keys");
 }
-function* FromObject17(path, left, right) {
+function* FromObject17(path2, left, right) {
   if (!guard_exports.IsObject(right) || guard_exports.IsArray(right))
-    return yield CreateUpdate(path, right);
+    return yield CreateUpdate(path2, right);
   AssertCanDiffObject(left);
   AssertCanDiffObject(right);
   const leftKeys = guard_exports.Keys(left);
@@ -8333,7 +8333,7 @@ function* FromObject17(path, left, right) {
       continue;
     if (guard_exports.IsUnsafePropertyKey(key))
       continue;
-    yield CreateInsert(`${path}/${key}`, right[key]);
+    yield CreateInsert(`${path2}/${key}`, right[key]);
   }
   for (const key of leftKeys) {
     if (!guard_exports.HasPropertyKey(right, key))
@@ -8342,52 +8342,52 @@ function* FromObject17(path, left, right) {
       continue;
     if (Equal(left, right))
       continue;
-    yield* FromValue4(`${path}/${key}`, left[key], right[key]);
+    yield* FromValue4(`${path2}/${key}`, left[key], right[key]);
   }
   for (const key of leftKeys) {
     if (guard_exports.HasPropertyKey(right, key))
       continue;
     if (guard_exports.IsUnsafePropertyKey(key))
       continue;
-    yield CreateDelete(`${path}/${key}`);
+    yield CreateDelete(`${path2}/${key}`);
   }
 }
-function* FromArray13(path, left, right) {
+function* FromArray13(path2, left, right) {
   if (!guard_exports.IsArray(right))
-    return yield CreateUpdate(path, right);
+    return yield CreateUpdate(path2, right);
   for (let i2 = 0; i2 < Math.min(left.length, right.length); i2++) {
-    yield* FromValue4(`${path}/${i2}`, left[i2], right[i2]);
+    yield* FromValue4(`${path2}/${i2}`, left[i2], right[i2]);
   }
   for (let i2 = 0; i2 < right.length; i2++) {
     if (i2 < left.length)
       continue;
-    yield CreateInsert(`${path}/${i2}`, right[i2]);
+    yield CreateInsert(`${path2}/${i2}`, right[i2]);
   }
   for (let i2 = left.length - 1; i2 >= 0; i2--) {
     if (i2 < right.length)
       continue;
-    yield CreateDelete(`${path}/${i2}`);
+    yield CreateDelete(`${path2}/${i2}`);
   }
 }
-function* FromTypedArray2(path, left, right) {
+function* FromTypedArray2(path2, left, right) {
   const typeLeft = globalThis.Object.getPrototypeOf(left).constructor.name;
   const typeRight = globalThis.Object.getPrototypeOf(right).constructor.name;
   const predicate = globals_exports.IsTypeArray(right) && guard_exports.IsEqual(left.length, right.length) && guard_exports.IsEqual(typeLeft, typeRight);
   if (predicate) {
     for (let index = 0; index < Math.min(left.length, right.length); index++) {
-      yield* FromValue4(`${path}/${index}`, left[index], right[index]);
+      yield* FromValue4(`${path2}/${index}`, left[index], right[index]);
     }
   } else {
-    return yield CreateUpdate(path, right);
+    return yield CreateUpdate(path2, right);
   }
 }
-function* FromUnknown(path, left, right) {
+function* FromUnknown(path2, left, right) {
   if (left === right)
     return;
-  yield CreateUpdate(path, right);
+  yield CreateUpdate(path2, right);
 }
-function* FromValue4(path, left, right) {
-  return globals_exports.IsTypeArray(left) ? yield* FromTypedArray2(path, left, right) : guard_exports.IsArray(left) ? yield* FromArray13(path, left, right) : guard_exports.IsObject(left) ? yield* FromObject17(path, left, right) : yield* FromUnknown(path, left, right);
+function* FromValue4(path2, left, right) {
+  return globals_exports.IsTypeArray(left) ? yield* FromTypedArray2(path2, left, right) : guard_exports.IsArray(left) ? yield* FromArray13(path2, left, right) : guard_exports.IsObject(left) ? yield* FromObject17(path2, left, right) : yield* FromUnknown(path2, left, right);
 }
 function Diff(current, next) {
   return [...FromValue4("", current, next)];
@@ -8575,10 +8575,10 @@ function ScoreVariant(context, type, value) {
   const keys = guard_exports.Keys(value);
   const entries = guard_exports.Entries(type.properties);
   return entries.reduce((result, [key, schema]) => {
-    const literal = IsLiteral(schema) && guard_exports.IsEqual(schema.const, value[key]) ? 100 : 0;
+    const literal2 = IsLiteral(schema) && guard_exports.IsEqual(schema.const, value[key]) ? 100 : 0;
     const checks = Check2(context, schema, value[key]) ? 10 : 0;
     const exists = keys.includes(key) ? 1 : 0;
-    return result + (literal + checks + exists);
+    return result + (literal2 + checks + exists);
   }, 0);
 }
 function UnionScoreSelect(context, type, value) {
@@ -8699,8 +8699,8 @@ function uniqueIndex(text, needle) {
 function editParts(text, edits) {
   return edits.map((e) => {
     const at = uniqueIndex(text, e.oldText);
-    const range = at === void 0 ? void 0 : [lineAt(text, at), lineAt(text, at + e.oldText.length - 1)];
-    return { range, insertsOnly: e.oldText !== "" && e.newText.includes(e.oldText) };
+    const range2 = at === void 0 ? void 0 : [lineAt(text, at), lineAt(text, at + e.oldText.length - 1)];
+    return { range: range2, insertsOnly: e.oldText !== "" && e.newText.includes(e.oldText) };
   });
 }
 
@@ -8708,9 +8708,9 @@ function editParts(text, edits) {
 var isScratch = (s) => s.tmp && !s.tracked && !s.gitUnknown;
 var overlaps = (a, b) => !(a[1] < b[0] || b[1] < a[0]);
 function overwrittenHunks(part, hunks) {
-  const range = part.range;
-  if (range === void 0 || part.insertsOnly) return [];
-  return hunks.filter((h) => overlaps(range, [h.startLine, h.endLine]));
+  const range2 = part.range;
+  if (range2 === void 0 || part.insertsOnly) return [];
+  return hunks.filter((h) => overlaps(range2, [h.startLine, h.endLine]));
 }
 function partRisk(part, s) {
   if (!part.range) return "could not locate the edit target";
@@ -8740,23 +8740,2567 @@ function unrecoverableReason(kind, s, parts2 = []) {
 import { lstatSync, realpathSync as realpathSync2 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { posix } from "node:path";
-var WIDE_TOPLEVEL = ["/", "/var", "/usr", "/etc", "/home", "/Users", "/opt"];
-var segments = (path) => path.split("/").filter((s) => s !== "");
-var hasGlobSyntax = (text) => /[*?[{]/.test(text);
-function isAtOrBelow(path, root) {
-  return path === root || path.startsWith(root === "/" ? "/" : `${root}/`);
+
+// ../pi/node_modules/balanced-match/dist/esm/index.js
+var balanced = (a, b, str) => {
+  const ma = a instanceof RegExp ? maybeMatch(a, str) : a;
+  const mb = b instanceof RegExp ? maybeMatch(b, str) : b;
+  const r = ma !== null && mb != null && range(ma, mb, str);
+  return r && {
+    start: r[0],
+    end: r[1],
+    pre: str.slice(0, r[0]),
+    body: str.slice(r[0] + ma.length, r[1]),
+    post: str.slice(r[1] + mb.length)
+  };
+};
+var maybeMatch = (reg, str) => {
+  const m = str.match(reg);
+  return m ? m[0] : null;
+};
+var range = (a, b, str) => {
+  let begs, beg, left, right = void 0, result;
+  let ai = str.indexOf(a);
+  let bi = str.indexOf(b, ai + 1);
+  let i2 = ai;
+  if (ai >= 0 && bi > 0) {
+    if (a === b) {
+      return [ai, bi];
+    }
+    begs = [];
+    left = str.length;
+    while (i2 >= 0 && !result) {
+      if (i2 === ai) {
+        begs.push(i2);
+        ai = str.indexOf(a, i2 + 1);
+      } else if (begs.length === 1) {
+        const r = begs.pop();
+        if (r !== void 0)
+          result = [r, bi];
+      } else {
+        beg = begs.pop();
+        if (beg !== void 0 && beg < left) {
+          left = beg;
+          right = bi;
+        }
+        bi = str.indexOf(b, i2 + 1);
+      }
+      i2 = ai < bi && ai >= 0 ? ai : bi;
+    }
+    if (begs.length && right !== void 0) {
+      result = [left, right];
+    }
+  }
+  return result;
+};
+
+// ../pi/node_modules/brace-expansion/dist/esm/index.js
+var escSlash = "\0SLASH" + Math.random() + "\0";
+var escOpen = "\0OPEN" + Math.random() + "\0";
+var escClose = "\0CLOSE" + Math.random() + "\0";
+var escComma = "\0COMMA" + Math.random() + "\0";
+var escPeriod = "\0PERIOD" + Math.random() + "\0";
+var escSlashPattern = new RegExp(escSlash, "g");
+var escOpenPattern = new RegExp(escOpen, "g");
+var escClosePattern = new RegExp(escClose, "g");
+var escCommaPattern = new RegExp(escComma, "g");
+var escPeriodPattern = new RegExp(escPeriod, "g");
+var slashPattern = /\\\\/g;
+var openPattern = /\\{/g;
+var closePattern = /\\}/g;
+var commaPattern = /\\,/g;
+var periodPattern = /\\\./g;
+var EXPANSION_MAX = 1e5;
+var EXPANSION_MAX_LENGTH = 4e6;
+var EXPANSION_MAX_DEPTH = 1e3;
+var EXPANSION_MAX_REWRITES = 1e3;
+function numeric(str) {
+  return !isNaN(str) ? parseInt(str, 10) : str.charCodeAt(0);
 }
-function realpath(path) {
+function escapeBraces(str) {
+  return str.replace(slashPattern, escSlash).replace(openPattern, escOpen).replace(closePattern, escClose).replace(commaPattern, escComma).replace(periodPattern, escPeriod);
+}
+function unescapeBraces(str) {
+  return str.replace(escSlashPattern, "\\").replace(escOpenPattern, "{").replace(escClosePattern, "}").replace(escCommaPattern, ",").replace(escPeriodPattern, ".");
+}
+function pushAll(target, items) {
+  for (let i2 = 0; i2 < items.length; i2++) {
+    target.push(items[i2]);
+  }
+}
+function parseCommaParts(str) {
+  const parts2 = [];
+  let carry = "";
+  for (; ; ) {
+    const m = balanced("{", "}", str);
+    if (!m) {
+      const tail = str.split(",");
+      tail[0] = carry + tail[0];
+      pushAll(parts2, tail);
+      return parts2;
+    }
+    const { pre, body: body2, post } = m;
+    const p = pre.split(",");
+    p[0] = carry + p[0];
+    p[p.length - 1] += "{" + body2 + "}";
+    if (!post.length) {
+      pushAll(parts2, p);
+      return parts2;
+    }
+    carry = p.pop();
+    pushAll(parts2, p);
+    str = post;
+  }
+}
+function expand(str, options = {}) {
+  if (!str) {
+    return [];
+  }
+  const { max = EXPANSION_MAX, maxLength = EXPANSION_MAX_LENGTH, maxDepth = EXPANSION_MAX_DEPTH, maxRewrites = EXPANSION_MAX_REWRITES } = options;
+  if (str.slice(0, 2) === "{}") {
+    str = "\\{\\}" + str.slice(2);
+  }
+  return expand_(escapeBraces(str), max, maxLength, maxDepth, 0, maxRewrites, true).map(unescapeBraces);
+}
+function embrace(str) {
+  return "{" + str + "}";
+}
+function isPadded(el) {
+  return /^-?0\d/.test(el);
+}
+function lte(i2, y) {
+  return i2 <= y;
+}
+function gte(i2, y) {
+  return i2 >= y;
+}
+function combine(acc, pre, values, max, maxLength, dropEmpties) {
+  const out2 = [];
+  let length = 0;
+  for (let a = 0; a < acc.length; a++) {
+    for (let v = 0; v < values.length; v++) {
+      if (out2.length >= max)
+        return out2;
+      const expansion = acc[a] + pre + values[v];
+      if (dropEmpties && !expansion)
+        continue;
+      if (length + expansion.length > maxLength)
+        return out2;
+      out2.push(expansion);
+      length += expansion.length;
+    }
+  }
+  return out2;
+}
+function expandSequence(body2, isAlphaSequence, max, maxLength) {
+  const n = body2.split(/\.\./);
+  const N = [];
+  if (n[0] === void 0 || n[1] === void 0) {
+    return N;
+  }
+  const x = numeric(n[0]);
+  const y = numeric(n[1]);
+  const width = Math.max(n[0].length, n[1].length);
+  let incr = n.length === 3 && n[2] !== void 0 ? Math.max(Math.abs(numeric(n[2])), 1) : 1;
+  let test = lte;
+  const reverse = y < x;
+  if (reverse) {
+    incr *= -1;
+    test = gte;
+  }
+  const pad = n.some(isPadded);
+  let length = 0;
+  for (let i2 = x; test(i2, y) && N.length < max; i2 += incr) {
+    let c;
+    if (isAlphaSequence) {
+      c = String.fromCharCode(i2);
+      if (c === "\\") {
+        c = "";
+      }
+    } else {
+      c = String(i2);
+      if (pad) {
+        const need = width - c.length;
+        if (need > 0) {
+          const z = new Array(need + 1).join("0");
+          if (i2 < 0) {
+            c = "-" + z + c.slice(1);
+          } else {
+            c = z + c;
+          }
+        }
+      }
+    }
+    if (length + c.length > maxLength)
+      break;
+    N.push(c);
+    length += c.length;
+  }
+  return N;
+}
+function expand_(str, max, maxLength, maxDepth, depth, maxRewrites, isTop) {
+  if (depth > maxDepth) {
+    return [str];
+  }
+  let acc = [""];
+  let rewrites = 0;
+  let dropEmpties = false;
+  let firstGroup = true;
+  for (; ; ) {
+    const m = balanced("{", "}", str);
+    if (!m) {
+      return combine(acc, str, [""], max, maxLength, dropEmpties);
+    }
+    const pre = m.pre;
+    if (/\$$/.test(pre)) {
+      acc = combine(acc, pre + "{" + m.body + "}", [""], max, maxLength, dropEmpties && !m.post.length);
+      firstGroup = false;
+      if (!m.post.length)
+        break;
+      str = m.post;
+      continue;
+    }
+    const isNumericSequence = /^-?\d+\.\.-?\d+(?:\.\.-?\d+)?$/.test(m.body);
+    const isAlphaSequence = /^[a-zA-Z]\.\.[a-zA-Z](?:\.\.-?\d+)?$/.test(m.body);
+    const isSequence = isNumericSequence || isAlphaSequence;
+    const isOptions = m.body.indexOf(",") >= 0;
+    if (!isSequence && !isOptions) {
+      if (rewrites < maxRewrites && m.post.match(/,(?!,).*\}/)) {
+        rewrites++;
+        str = m.pre + "{" + m.body + escClose + m.post;
+        isTop = true;
+        continue;
+      }
+      return combine(acc, pre + "{" + m.body + "}" + m.post, [""], max, maxLength, dropEmpties);
+    }
+    if (firstGroup) {
+      dropEmpties = isTop && !isSequence;
+      firstGroup = false;
+    }
+    let values;
+    if (isSequence) {
+      values = expandSequence(m.body, isAlphaSequence, max, maxLength);
+    } else {
+      let n = parseCommaParts(m.body);
+      if (n.length === 1 && n[0] !== void 0) {
+        n = expand_(n[0], max, maxLength, maxDepth, depth + 1, maxRewrites, false).map(embrace);
+        if (n.length === 1) {
+          acc = combine(acc, pre + n[0], [""], max, maxLength, dropEmpties && !m.post.length);
+          if (!m.post.length)
+            break;
+          str = m.post;
+          continue;
+        }
+      }
+      let dropsEmpties = dropEmpties && !m.post.length && !pre;
+      for (let d = 0; dropsEmpties && d < acc.length; d++) {
+        if (acc[d]) {
+          dropsEmpties = false;
+        }
+      }
+      values = [];
+      let valuesLength = 0;
+      outer: for (let j = 0; j < n.length; j++) {
+        const expanded = expand_(n[j], max, maxLength, maxDepth, depth + 1, maxRewrites, false);
+        for (let k = 0; k < expanded.length; k++) {
+          const v = expanded[k];
+          if (dropsEmpties && !v)
+            continue;
+          if (values.length >= max || valuesLength + v.length > maxLength) {
+            break outer;
+          }
+          values.push(v);
+          valuesLength += v.length;
+        }
+      }
+    }
+    acc = combine(acc, pre, values, max, maxLength, dropEmpties && !m.post.length);
+    if (!m.post.length)
+      break;
+    str = m.post;
+  }
+  return acc;
+}
+
+// ../pi/node_modules/@isaacs/nonrecursive-glob-match/dist/esm/numeric-range.js
+var digit = (a, b) => a === b ? { t: "lit", ch: String(a) } : { t: "class", re: new RegExp(`^[${a}-${b}]$`) };
+var prefix = (d, alts) => alts.map((s) => [digit(d, d), ...s]);
+var fixed = (a, b) => {
+  if (!a)
+    return [[]];
+  let lo = +a[0];
+  let hi = +b[0];
+  const ra = a.slice(1);
+  const rb = b.slice(1);
+  if (lo === hi)
+    return prefix(lo, fixed(ra, rb));
+  const zeros = "0".repeat(ra.length);
+  const nines = "9".repeat(ra.length);
+  const out2 = [];
+  if (ra !== zeros)
+    out2.push(...prefix(lo++, fixed(ra, nines)));
+  const last = rb === nines ? [] : prefix(hi--, fixed(zeros, rb));
+  if (lo <= hi) {
+    out2.push([digit(lo, hi), ...Array.from(ra, () => digit(0, 9))]);
+  }
+  out2.push(...last);
+  return out2;
+};
+var nonneg = (a, b, width) => {
+  if (width) {
+    return fixed(String(a).padStart(width, "0"), String(b).padStart(width, "0"));
+  }
+  const out2 = [];
+  for (let len = String(a).length; len <= String(b).length; len++) {
+    const lo = Math.max(a, len === 1 ? 0 : 10 ** (len - 1));
+    const hi = Math.min(b, 10 ** len - 1);
+    out2.push(...fixed(String(lo), String(hi)));
+  }
+  return out2;
+};
+var numericRange = (loStr, hiStr) => {
+  let lo = Number(loStr);
+  let hi = Number(hiStr);
+  if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi))
+    return;
+  if (lo > hi)
+    [lo, hi] = [hi, lo];
+  const padded = /^-?0\d/.test(loStr) || /^-?0\d/.test(hiStr);
+  const width = padded ? Math.max(loStr.length, hiStr.length) : 0;
+  const out2 = [];
+  if (lo < 0) {
+    const neg = nonneg(Math.max(-hi, 1), -lo, width && width - 1);
+    out2.push(...neg.map((s) => [{ t: "lit", ch: "-" }, ...s]));
+  }
+  if (hi >= 0)
+    out2.push(...nonneg(Math.max(lo, 0), hi, width));
+  return out2;
+};
+
+// ../pi/node_modules/@isaacs/nonrecursive-glob-match/dist/esm/parse-class.js
+var posixClasses = {
+  "[:alnum:]": ["\\p{L}\\p{Nl}\\p{Nd}"],
+  "[:alpha:]": ["\\p{L}\\p{Nl}"],
+  "[:ascii:]": ["\\x00-\\x7f"],
+  "[:blank:]": ["\\p{Zs}\\t"],
+  "[:cntrl:]": ["\\p{Cc}"],
+  "[:digit:]": ["\\p{Nd}"],
+  "[:graph:]": ["\\p{Z}\\p{C}", true],
+  "[:lower:]": ["\\p{Ll}"],
+  "[:print:]": ["\\p{C}", true],
+  "[:punct:]": ["\\p{P}\\p{S}"],
+  "[:space:]": ["\\p{Z}\\t\\r\\n\\v\\f"],
+  "[:upper:]": ["\\p{Lu}"],
+  "[:word:]": ["\\p{L}\\p{Nl}\\p{Nd}\\p{Pc}"],
+  "[:xdigit:]": ["A-Fa-f0-9"]
+};
+var braceEscape = (s) => s.replace(/[[\]\\-]/g, "\\$&");
+var noMatch = /$./;
+var parseClass = (glob, position, nocase = false, form) => {
+  const norm = (c) => {
+    const n = form ? c.normalize(form) : c;
+    return [...n].length === 1 ? n : c;
+  };
+  const pos = position;
+  if (glob.charAt(pos) !== "[") {
+    throw new Error("not in a brace expression");
+  }
+  const ranges = [];
+  const negs = [];
+  let i2 = pos + 1;
+  let sawStart = false;
+  let escaping = false;
+  let negate = false;
+  let endPos = pos;
+  let rangeStart = "";
+  WHILE: while (i2 < glob.length) {
+    const c = String.fromCodePoint(glob.codePointAt(i2));
+    if ((c === "!" || c === "^") && i2 === pos + 1) {
+      negate = true;
+      i2++;
+      continue;
+    }
+    if (c === "]" && sawStart && !escaping) {
+      endPos = i2 + 1;
+      break;
+    }
+    sawStart = true;
+    if (c === "\\") {
+      if (!escaping) {
+        escaping = true;
+        i2++;
+        continue;
+      }
+    }
+    if (c === "[" && !escaping) {
+      for (const [cls, [unip, neg]] of Object.entries(posixClasses)) {
+        if (glob.startsWith(cls, i2)) {
+          if (rangeStart) {
+            return [noMatch, glob.length - pos];
+          }
+          i2 += cls.length;
+          if (neg)
+            negs.push(unip);
+          else
+            ranges.push(unip);
+          continue WHILE;
+        }
+      }
+    }
+    escaping = false;
+    const n = norm(c);
+    if (rangeStart) {
+      if (n.codePointAt(0) > rangeStart.codePointAt(0)) {
+        ranges.push(braceEscape(rangeStart) + "-" + braceEscape(n));
+      } else if (n === rangeStart) {
+        ranges.push(braceEscape(n));
+      }
+      rangeStart = "";
+      i2 += c.length;
+      continue;
+    }
+    if (glob.startsWith("-]", i2 + c.length)) {
+      ranges.push(braceEscape(n + "-"));
+      i2 += c.length + 1;
+      continue;
+    }
+    if (glob.startsWith("-", i2 + c.length)) {
+      rangeStart = n;
+      i2 += c.length + 1;
+      continue;
+    }
+    ranges.push(braceEscape(n));
+    i2 += c.length;
+  }
+  if (endPos < i2) {
+    return [noMatch, 0];
+  }
+  if (!ranges.length && !negs.length) {
+    return [noMatch, glob.length - pos];
+  }
+  const sranges = "[" + (negate ? "^" : "") + ranges.join("") + "]";
+  const snegs = "[" + (negate ? "" : "^") + negs.join("") + "]";
+  const comb = "^" + (ranges.length && negs.length ? "(" + sranges + "|" + snegs + ")" : ranges.length ? sranges : snegs);
+  return [new RegExp(comb, nocase ? "iu" : "u"), endPos - pos];
+};
+
+// ../pi/node_modules/@isaacs/nonrecursive-glob-match/dist/esm/index.js
+var MATCH = { t: "match", id: 0 };
+var extTypes = "!?+*@";
+var lit = (ch) => ({ t: "lit", ch });
+var reEscape = (s) => s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+var newFoldRe = (s) => new RegExp(`^${reEscape(s)}$`, "iu");
+var foldCache = /* @__PURE__ */ new Map();
+var foldRe = (ch) => {
+  let re = foldCache.get(ch);
+  if (!re) {
+    re = newFoldRe(ch);
+    if (foldCache.size >= 1e3)
+      foldCache.clear();
+    foldCache.set(ch, re);
+  }
+  return re;
+};
+var litMatch = (l, c) => {
+  if (c === l.ch)
+    return true;
+  if (!l.re)
+    return false;
+  const code = c.charCodeAt(0);
+  if (code >= 128)
+    return l.re.test(c);
+  const ascii = l.ascii ??= new Uint8Array(128);
+  ascii[code] ||= l.re.test(c) ? 1 : 2;
+  return ascii[code] === 1;
+};
+var tokenize = (p, nocase, noext, form, mark) => {
+  const toks = [];
+  for (let i2 = 0; i2 < p.length; ) {
+    const c = String.fromCodePoint(p.codePointAt(i2));
+    if (mark) {
+      const m = c === "\\" && p.startsWith(mark, i2 + 1) ? 1 : 0;
+      if (m || c === mark) {
+        const start3 = i2 + m + mark.length;
+        const end = p.indexOf(mark, start3);
+        const r = /^(-?\d+)\.\.(-?\d+)$/.exec(p.slice(start3, end));
+        const alts = end !== -1 && r && numericRange(r[1], r[2]);
+        if (alts) {
+          toks.push({ t: "ext", type: "@", alts });
+          i2 = end + mark.length;
+          continue;
+        }
+      }
+    }
+    if (c === "\\") {
+      const e = p.codePointAt(i2 + 1);
+      const ch = e === void 0 ? c : String.fromCodePoint(e);
+      toks.push(lit(ch));
+      i2 += 1 + ch.length;
+      continue;
+    }
+    if (c === "[") {
+      const [re, consumed] = parseClass(p, i2, nocase, form);
+      if (consumed) {
+        toks.push({ t: "class", re });
+        i2 += consumed;
+        continue;
+      }
+    }
+    if (!noext && extTypes.includes(c) && p[i2 + 1] === "(") {
+      toks.push({ t: "open", type: c });
+      i2 += 2;
+      continue;
+    }
+    toks.push(!noext && c === "|" ? { t: "bar" } : !noext && c === ")" ? { t: "close" } : c === "*" ? { t: "star" } : c === "?" ? { t: "any" } : lit(c));
+    i2 += c.length;
+  }
+  return toks;
+};
+var pair = (toks) => {
+  const pairs = /* @__PURE__ */ new Map();
+  const stack = [];
+  toks.forEach((tok, i2) => {
+    if (tok.t === "open")
+      stack.push(i2);
+    else if (tok.t === "close" && stack.length)
+      pairs.set(stack.pop(), i2);
+  });
+  return pairs;
+};
+var build = (toks, pairs, start3, end, top) => {
+  let seq = [];
+  const alts = [seq];
+  for (let i2 = start3; i2 < end; i2++) {
+    const tok = toks[i2];
+    const close = pairs.get(i2);
+    if (tok.t === "open" && close !== void 0) {
+      const sub = build(toks, pairs, i2 + 1, close, false);
+      seq.push({ t: "ext", type: tok.type, alts: sub });
+      i2 = close;
+    } else if (tok.t === "bar" && !top) {
+      alts.push(seq = []);
+    } else if (tok.t === "open") {
+      seq.push(lit(tok.type), lit("("));
+    } else if (tok.t === "bar") {
+      seq.push(lit("|"));
+    } else if (tok.t === "close") {
+      seq.push(lit(")"));
+    } else {
+      seq.push(tok);
+    }
+  }
+  return alts;
+};
+var normalize = (items, form) => {
+  const out2 = [];
+  let run4 = "";
+  const flush = () => {
+    for (const ch of run4.normalize(form))
+      out2.push(lit(ch));
+    run4 = "";
+  };
+  for (const it of items) {
+    if (it.t === "lit") {
+      run4 += it.ch;
+      continue;
+    }
+    flush();
+    out2.push(it.t === "ext" ? { ...it, alts: it.alts.map((a) => normalize(a, form)) } : it);
+  }
+  flush();
+  return out2;
+};
+var compile = (items, nocase) => {
+  let id = 1;
+  const split = (out2) => ({ t: "split", id: id++, out: out2 });
+  const seq = (items2, next) => items2.reduceRight((next2, it) => item(it, next2), next);
+  const item = (it, next) => {
+    switch (it.t) {
+      case "lit":
+        const re = nocase ? foldRe(it.ch) : void 0;
+        return { t: "lit", id: id++, ch: it.ch, re, next };
+      case "any":
+      case "star":
+        return { t: it.t, id: id++, next };
+      case "class":
+        return { t: "class", id: id++, re: it.re, next };
+    }
+    const alts = (next2) => it.alts.map((a) => seq(a, next2));
+    switch (it.type) {
+      case "@":
+        return split(alts(next));
+      case "?":
+        return split([next, ...alts(next)]);
+      case "!":
+        return { t: "neg", id: id++, sub: split(alts(MATCH)), next };
+    }
+    const after = split([]);
+    const entry = split(alts(after));
+    after.out.push(next, entry);
+    return it.type === "*" ? after : entry;
+  };
+  const start3 = seq(items, MATCH);
+  return [start3, id];
+};
+var show = (start3) => {
+  const lines = [];
+  const seen = /* @__PURE__ */ new Set();
+  const ref = (n) => n.t === "match" ? "match" : String(n.id);
+  const walk = (n, indent) => {
+    if (n.t === "match" || seen.has(n))
+      return;
+    seen.add(n);
+    const line = (desc) => lines.push(`${indent}${n.id}: ${desc}`);
+    switch (n.t) {
+      case "split":
+        line(`split -> ${n.out.map(ref).join(", ")}`);
+        for (const o of n.out)
+          walk(o, indent);
+        return;
+      case "neg":
+        line(`!(${ref(n.sub)}) -> ${ref(n.next)}`);
+        walk(n.sub, indent + "  ");
+        return walk(n.next, indent);
+      case "lit":
+        line(`${JSON.stringify(n.ch)} -> ${ref(n.next)}`);
+        break;
+      case "class":
+        line(`${n.re} -> ${ref(n.next)}`);
+        break;
+      default:
+        line(`${n.t === "any" ? "?" : "*"} -> ${ref(n.next)}`);
+    }
+    walk(n.next, indent);
+  };
+  walk(start3, "");
+  return [`start -> ${ref(start3)}`, ...lines].join("\n");
+};
+var State2 = class {
+  // set by the Sim, to mark the nodes that this state has
+  gen;
+  threads = [];
+  match = false;
+  runs = [];
+  // the sorted ids of the threads, with 0 for a match, once the
+  // state is done
+  ids = [];
+  constructor(gen) {
+    this.gen = gen;
+  }
+  // no threads, so nothing more can match
+  get dead() {
+    return !this.threads.length && !this.match && !this.runs.length;
+  }
+};
+var sameState = (a, b) => {
+  if (a.ids.length !== b.ids.length)
+    return false;
+  if (a.runs.length !== b.runs.length)
+    return false;
+  if (a.ids.some((id, i2) => id !== b.ids[i2]))
+    return false;
+  return a.runs.every((r) => b.runs.some((o) => o.neg === r.neg && sameState(o.state, r.state)));
+};
+var marks = (size) => ({
+  has: new Float64Array(size),
+  seen: new Float64Array(size),
+  gen: 0
+});
+var Sim = class {
+  // `.` and `..` only match literal dots, even with `dot:true`
+  dots;
+  // the string starts with `.`, and `dot:true` is not set
+  dotStart;
+  #marks;
+  constructor(dots, dotStart, marks2) {
+    this.dots = dots;
+    this.dotStart = dotStart;
+    this.#marks = marks2;
+  }
+  state() {
+    return new State2(++this.#marks.gen);
+  }
+  // sort the ids of a state, once it has all of its threads
+  done(state) {
+    state.ids = state.threads.map((n) => n.id).sort((a, b) => a - b);
+    if (state.match)
+      state.ids.unshift(MATCH.id);
+    return state;
+  }
+  // true the first time that the state walks through the node, so
+  // that loops in the graph stop
+  #visit(state, node) {
+    const { seen } = this.#marks;
+    if (seen[node.id] === state.gen)
+      return false;
+    seen[node.id] = state.gen;
+    return true;
+  }
+  #addThread(state, node) {
+    const { has } = this.#marks;
+    if (has[node.id] === state.gen)
+      return false;
+    has[node.id] = state.gen;
+    state.threads.push(node);
+    return true;
+  }
+  // wildcards only match a leading dot if `dot:true`. In a negated
+  // sub-pattern, this does not apply, because the negation itself
+  // can not match a leading dot.
+  restricted(i2, top) {
+    return top && (this.dots || this.dotStart && i2 === 0);
+  }
+  add(state, node, i2, top) {
+    switch (node.t) {
+      case "split":
+        if (!this.#visit(state, node))
+          return;
+        for (const o of node.out)
+          this.add(state, o, i2, top);
+        return;
+      case "neg":
+        if (!this.#visit(state, node))
+          return;
+        const sub = this.state();
+        this.add(sub, node.sub, i2, false);
+        this.done(sub);
+        return this.addRun(state, { t: "run", neg: node, state: sub }, i2, top);
+      case "star":
+        if (this.restricted(i2, top))
+          return;
+        if (this.#addThread(state, node))
+          this.add(state, node.next, i2, top);
+        return;
+      case "match":
+        state.match = true;
+        return;
+      default:
+        this.#addThread(state, node);
+    }
+  }
+  addRun(state, run4, i2, top) {
+    for (const r of state.runs) {
+      if (r.neg === run4.neg && sameState(r.state, run4.state))
+        return;
+    }
+    state.runs.push(run4);
+    if (!run4.state.match) {
+      this.add(state, run4.neg.next, i2, top);
+    }
+  }
+  // the threads after char `c`, at index `i`
+  step(state, c, i2, top) {
+    const next = this.state();
+    for (const th of state.threads) {
+      switch (th.t) {
+        case "lit":
+          if (litMatch(th, c)) {
+            this.add(next, th.next, i2 + 1, top);
+          }
+          break;
+        case "any":
+          if (!this.restricted(i2, top))
+            this.add(next, th.next, i2 + 1, top);
+          break;
+        case "class":
+          if (!this.restricted(i2, top) && th.re.test(c)) {
+            this.add(next, th.next, i2 + 1, top);
+          }
+          break;
+        case "star":
+          if (!this.restricted(i2, top))
+            this.add(next, th, i2 + 1, top);
+      }
+    }
+    if (!this.restricted(i2, top)) {
+      for (const run4 of state.runs) {
+        if (run4.state.dead) {
+          this.addRun(next, run4, i2 + 1, top);
+          continue;
+        }
+        const sub = this.step(run4.state, c, i2, false);
+        this.addRun(next, { t: "run", neg: run4.neg, state: sub }, i2 + 1, top);
+      }
+    }
+    return this.done(next);
+  }
+};
+var stateKey = (state) => {
+  const ids = state.ids.join();
+  if (!state.runs.length)
+    return ids;
+  const runs = state.runs.map((r) => `${r.neg.id}(${stateKey(r.state)})`);
+  return `${ids}|${runs.sort().join("|")}`;
+};
+var DFA_BUDGET = 1 << 18;
+var Dfa = class {
+  #start;
+  #states = /* @__PURE__ */ new Map();
+  #size = 0;
+  #plain;
+  #dotStart;
+  #sim;
+  #dotSim;
+  constructor(start3, marks2) {
+    this.#start = start3;
+    this.#sim = new Sim(false, false, marks2);
+    this.#dotSim = new Sim(false, true, marks2);
+  }
+  #make(state) {
+    return {
+      state,
+      match: state.match,
+      dead: state.dead,
+      next: /* @__PURE__ */ new Map()
+    };
+  }
+  #intern(state) {
+    const key = stateKey(state);
+    const found = this.#states.get(key);
+    if (found)
+      return found;
+    if (this.#size > DFA_BUDGET)
+      this.#clear();
+    const d = this.#make(state);
+    this.#states.set(key, d);
+    this.#size += key.length + 1;
+    return d;
+  }
+  #clear() {
+    this.#states.clear();
+    this.#size = 0;
+    this.#plain = void 0;
+    this.#dotStart = void 0;
+  }
+  start(dotStart) {
+    if (dotStart) {
+      if (this.#dotStart)
+        return this.#dotStart;
+      const state2 = this.#dotSim.state();
+      this.#dotSim.add(state2, this.#start, 0, true);
+      return this.#dotStart = this.#make(this.#dotSim.done(state2));
+    }
+    if (this.#plain)
+      return this.#plain;
+    const state = this.#sim.state();
+    this.#sim.add(state, this.#start, 0, true);
+    return this.#plain = this.#intern(this.#sim.done(state));
+  }
+  // the next state, after a miss in `d.ascii`
+  next(d, c) {
+    const code = c.charCodeAt(0);
+    const found = code < 128 ? void 0 : d.next.get(c);
+    if (found)
+      return found;
+    const n = d === this.#dotStart ? this.#intern(this.#dotSim.step(d.state, c, 0, true)) : this.#intern(this.#sim.step(d.state, c, 1, true));
+    if (code < 128) {
+      if (!d.ascii) {
+        d.ascii = new Array(128);
+        this.#size += 128;
+      }
+      d.ascii[code] = n;
+    } else {
+      d.next.set(c, n);
+    }
+    this.#size++;
+    return n;
+  }
+};
+var linear = (start3) => {
+  const nodes = [];
+  for (let n = start3; n.t !== "match"; n = n.next) {
+    if (n.t === "split" || n.t === "neg")
+      return void 0;
+    nodes.push(n);
+  }
+  return nodes;
+};
+var testLinear = (nodes, chars, start3, end) => {
+  let ni = 0;
+  let ci = start3;
+  let starNi = -1;
+  let starCi = 0;
+  while (ci < end) {
+    const n = nodes[ni];
+    if (n?.t === "star") {
+      starNi = ni++;
+      starCi = ci;
+      continue;
+    }
+    const c = chars[ci];
+    if (n && (n.t === "any" || n.t === "lit" && litMatch(n, c) || n.t === "class" && n.re.test(c))) {
+      ni++;
+      ci++;
+      continue;
+    }
+    if (starNi === -1)
+      return false;
+    ni = starNi + 1;
+    ci = ++starCi;
+  }
+  while (nodes[ni]?.t === "star")
+    ni++;
+  return ni === nodes.length;
+};
+var lengths = (items) => {
+  let min = 0;
+  let max = 0;
+  for (const it of items) {
+    const [lo, hi] = itemLengths(it);
+    min += lo;
+    max += hi;
+  }
+  return [min, max];
+};
+var itemLengths = (it) => {
+  if (it.t === "star")
+    return [0, Infinity];
+  if (it.t !== "ext")
+    return [1, 1];
+  if (it.type === "!")
+    return [0, Infinity];
+  const alts = it.alts.map(lengths);
+  const min = Math.min(...alts.map((a) => a[0]));
+  const max = Math.max(...alts.map((a) => a[1]));
+  const loop = max === 0 ? 0 : Infinity;
+  return it.type === "@" ? [min, max] : it.type === "?" ? [0, max] : it.type === "*" ? [0, loop] : [min, loop];
+};
+var hasAffix = (lits, chars, start3) => {
+  for (let j = 0; j < lits.length; j++) {
+    if (!litMatch(lits[j], chars[start3 + j]))
+      return false;
+  }
+  return true;
+};
+var slashOrSurrogate = /[/\ud800-\udfff]/;
+var surrogate = /[\ud800-\udfff]/;
+var codePoints = (s) => surrogate.test(s) ? [...s] : s;
+var noSlash = (s) => {
+  if (s.includes("/")) {
+    throw new Error("can only match a single path portion, got: " + s);
+  }
+};
+var Matcher = class {
+  pattern;
+  options;
+  #start;
+  // the number of node ids
+  #size;
+  #marks;
+  // the Sim for strings that are only `.` or `..`
+  #dotsSim;
+  // the string to compare, if the pattern has no magic. With
+  // `nocase:true`, the RegExp that folds case is made when it is
+  // first used.
+  #literal;
+  #literalFold = false;
+  #literalRe;
+  // the nodes between the prefix and suffix, if the graph is a
+  // single chain
+  #linear;
+  // the linear nodes are only `*` and `?`, so the length bounds and
+  // the prefix and suffix decide the match
+  #wild = false;
+  // the least and most chars that a match can have
+  #min = 0;
+  #max = Infinity;
+  // the literals that a match must start and end with. Each one
+  // matches exactly one char, and they are distinct items in the
+  // pattern, so a string that does not have them can not match.
+  #prefix = [];
+  #suffix = [];
+  // the prefix and suffix as strings, if they do not fold case
+  #prefixStr;
+  #suffixStr;
+  // there is a prefix or suffix to check
+  #affix = false;
+  #dfa;
+  #form;
+  constructor(pattern, options = {}) {
+    if (pattern.includes("/")) {
+      throw new Error("can only match a single path portion, got pattern: " + pattern);
+    }
+    this.pattern = pattern;
+    this.options = options;
+    const { nocase = false, noext = false, normalize: n } = options;
+    this.#form = n === true ? "NFC" : n || void 0;
+    const literal2 = /^[?*+@]\(\)$/.test(pattern);
+    const toks = tokenize(pattern, nocase, noext || literal2, this.#form, options.rangeMark);
+    let [items] = build(toks, pair(toks), 0, toks.length, true);
+    if (this.#form)
+      items = normalize(items, this.#form);
+    const [start3, size] = compile(items, nocase);
+    this.#start = start3;
+    this.#size = size;
+    if (items.every((it) => it.t === "lit")) {
+      this.#literal = items.map((it) => it.ch).join("");
+      this.#literalFold = nocase;
+    } else {
+      const lit2 = (it) => it.t !== "lit" ? void 0 : nocase ? { ch: it.ch, re: foldRe(it.ch) } : { ch: it.ch };
+      for (const it of items) {
+        const l = lit2(it);
+        if (!l)
+          break;
+        this.#prefix.push(l);
+      }
+      for (let j = items.length - 1; j >= 0; j--) {
+        const l = lit2(items[j]);
+        if (!l)
+          break;
+        this.#suffix.unshift(l);
+      }
+      this.#affix = !!(this.#prefix.length || this.#suffix.length);
+      if (!nocase) {
+        this.#prefixStr = this.#prefix.map((l) => l.ch).join("");
+        this.#suffixStr = this.#suffix.map((l) => l.ch).join("");
+      }
+      this.#linear = linear(this.#start)?.slice(this.#prefix.length, -this.#suffix.length || void 0);
+      this.#wild = !!this.#linear?.every((n2) => n2.t === "star" || n2.t === "any");
+      const [min, max] = lengths(items);
+      this.#min = min;
+      this.#max = max;
+    }
+  }
+  test(s) {
+    if (this.#form) {
+      noSlash(s);
+      return this.#test(s.normalize(this.#form));
+    }
+    if (slashOrSurrogate.test(s)) {
+      noSlash(s);
+      return this.#test(s, [...s]);
+    }
+    return this.#test(s, s);
+  }
+  /**
+   * The same as {@link Matcher#test}, but the string is not checked
+   * for `/` chars, so the result for a string that has one is not
+   * defined. Only use it for a string that is known to be one path
+   * portion, such as a part of a path that was split on `/`. It can
+   * be faster, because some patterns do not need to look at each char
+   * of the string.
+   */
+  testUnchecked(s) {
+    return this.#test(this.#form ? s.normalize(this.#form) : s);
+  }
+  // Test a string that has no `/`. `chars` indexes it by code point.
+  // If it is not given, it is only found if a step needs it.
+  #test(s, chars) {
+    if (this.#literal !== void 0) {
+      return this.#literalFold ? (this.#literalRe ??= newFoldRe(this.#literal)).test(s) : s === this.#literal;
+    }
+    const min = this.#min;
+    const max = this.#max;
+    if (chars === void 0) {
+      const most = s.length;
+      const least = most + 1 >> 1;
+      if (most < min || least > max)
+        return false;
+      if (least < min || most > max)
+        chars = codePoints(s);
+    }
+    if (chars !== void 0 && (chars.length < min || chars.length > max)) {
+      return false;
+    }
+    const prefix2 = this.#prefix.length;
+    if (this.#affix) {
+      if (this.#prefixStr !== void 0 && this.#suffixStr !== void 0) {
+        if (!s.startsWith(this.#prefixStr) || !s.endsWith(this.#suffixStr)) {
+          return false;
+        }
+      } else {
+        chars ??= codePoints(s);
+        const end = chars.length - this.#suffix.length;
+        if (!hasAffix(this.#prefix, chars, 0) || !hasAffix(this.#suffix, chars, end)) {
+          return false;
+        }
+      }
+    }
+    const dotStart = !this.options.dot && s.startsWith(".");
+    if (this.#linear) {
+      if (s === "." || s === "..")
+        return false;
+      if (dotStart && !prefix2)
+        return false;
+      if (this.#wild)
+        return true;
+      chars ??= codePoints(s);
+      const end = chars.length - this.#suffix.length;
+      return testLinear(this.#linear, chars, prefix2, end);
+    }
+    chars ??= codePoints(s);
+    if (s === "." || s === "..") {
+      this.#marks ??= marks(this.#size);
+      const sim = this.#dotsSim ??= new Sim(true, false, this.#marks);
+      const start3 = sim.state();
+      sim.add(start3, this.#start, 0, true);
+      let state = sim.done(start3);
+      for (let i2 = 0; i2 < chars.length; i2++) {
+        state = sim.step(state, chars[i2], i2, true);
+      }
+      return state.match;
+    }
+    this.#marks ??= marks(this.#size);
+    const dfa = this.#dfa ??= new Dfa(this.#start, this.#marks);
+    let d = dfa.start(dotStart);
+    const str = chars === s;
+    for (let i2 = 0; i2 < chars.length; i2++) {
+      if (d.dead)
+        return false;
+      const code = str ? s.charCodeAt(i2) : chars[i2].charCodeAt(0);
+      d = d.ascii?.[code] ?? dfa.next(d, chars[i2]);
+    }
+    return d.match;
+  }
+  /** a readable listing of the state machine */
+  toString() {
+    return show(this.#start);
+  }
+};
+
+// ../pi/node_modules/minimatch/dist/esm/assert-valid-pattern.js
+var MAX_PATTERN_LENGTH = 1024 * 64;
+var assertValidPattern = (pattern) => {
+  if (typeof pattern !== "string") {
+    throw new TypeError("invalid pattern");
+  }
+  if (pattern.length > MAX_PATTERN_LENGTH) {
+    throw new TypeError("pattern is too long");
+  }
+};
+
+// ../pi/node_modules/minimatch/dist/esm/escape.js
+var escape = (s, { windowsPathsNoEscape = false, magicalBraces = false } = {}) => {
+  const e = magicalBraces ? windowsPathsNoEscape ? s.replace(/[?*()[\]{}]/g, "[$&]") : s.replace(/[?*()[\]\\{}]/g, "\\$&") : windowsPathsNoEscape ? s.replace(/[?*()[\]]/g, "[$&]") : s.replace(/[?*()[\]\\]/g, "\\$&");
+  const c = e.charAt(0);
+  if (c === "#") {
+    return (windowsPathsNoEscape ? "[#]" : "\\#") + e.slice(1);
+  }
+  if (c === "!") {
+    return (windowsPathsNoEscape ? "@(!)" : "\\!") + e.slice(1);
+  }
+  return e;
+};
+
+// ../pi/node_modules/minimatch/dist/esm/unescape.js
+var unescape = (s, { windowsPathsNoEscape = false, magicalBraces = true } = {}) => {
+  if (windowsPathsNoEscape && s.startsWith("@(!)")) {
+    return "!" + unescape(s.slice(4), { windowsPathsNoEscape, magicalBraces });
+  }
+  if (magicalBraces) {
+    return windowsPathsNoEscape ? s.replace(/\[([^/\\])\]/g, "$1") : s.replace(/((?!\\).|^)\[([^/\\])\]/g, "$1$2").replace(/\\([^/])/g, "$1");
+  }
+  return windowsPathsNoEscape ? s.replace(/\[([^/\\{}])\]/g, "$1") : s.replace(/((?!\\).|^)\[([^/\\{}])\]/g, "$1$2").replace(/\\([^/{}])/g, "$1");
+};
+
+// ../pi/node_modules/minimatch/dist/esm/index.js
+var DEFAULT_BRACE_EXPAND_MAX = 1e5;
+var DEFAULT_GLOB_STAR_RECURSION_MAX = 200;
+var AWE_KEY = "allowWindowsEscape";
+var minimatch = (p, pattern, options) => {
+  assertValidPattern(pattern);
+  if (!options?.nocomment && pattern.charAt(0) === "#") {
+    return false;
+  }
+  return cachedMinimatch(pattern, options).match(p);
+};
+var cache = /* @__PURE__ */ new Map();
+var oldCache = /* @__PURE__ */ new Map();
+var cacheSize = 0;
+var cacheTotalWeight = 0;
+var cacheMax = 256;
+var cacheMaxWeight = 1 << 15;
+var cacheMaxEntryWeight = 1 << 12;
+var cacheWeight = (mm) => {
+  let w = mm.pattern.length;
+  for (const s of mm.globSet) {
+    w += s.length + 1;
+    if (w > cacheMaxEntryWeight)
+      break;
+  }
+  return w;
+};
+var tri = (v) => v === void 0 ? 0 : v ? 2 : 1;
+var booleanWeights = new Map(Object.keys({
+  nobrace: 0,
+  nocomment: 0,
+  nonegate: 0,
+  noglobstar: 0,
+  noext: 0,
+  nonull: 0,
+  partial: 0,
+  dot: 0,
+  nocase: 0,
+  nocaseMagicOnly: 0,
+  magicalBraces: 0,
+  matchBase: 0,
+  flipNegate: 0,
+  preserveMultipleSlashes: 0,
+  windowsNoMagicRoot: 0
+}).map((k, i2) => [k, 24 * 3 ** i2]));
+var optionsKey = (o) => {
+  let n = 0;
+  let wpe = false;
+  for (const k in o) {
+    const v = o[k];
+    switch (k) {
+      // the same test as the Minimatch constructor
+      case "windowsPathsNoEscape":
+        if (v)
+          wpe = true;
+        break;
+      case AWE_KEY:
+        if (v === false)
+          wpe = true;
+        break;
+      case "platform": {
+        const p = v || defaultPlatform;
+        if (p === defaultPlatform)
+          break;
+        if (p === "darwin")
+          n += 3;
+        else if (p === "win32")
+          n += 6;
+        else if (p === "linux")
+          n += 9;
+        else
+          return JSON.stringify(o);
+        break;
+      }
+      case "optimizationLevel":
+        if (v === void 0)
+          break;
+        n += v >= 2 ? 1 : v >= 1 ? 0 : 2;
+        break;
+      case "braceExpandMax":
+        if (v !== void 0 && v !== DEFAULT_BRACE_EXPAND_MAX) {
+          return JSON.stringify(o);
+        }
+        break;
+      case "maxGlobstarRecursion":
+        if (v !== void 0 && v !== DEFAULT_GLOB_STAR_RECURSION_MAX) {
+          return JSON.stringify(o);
+        }
+        break;
+      case "normalize":
+        if (v !== void 0)
+          return JSON.stringify(o);
+        break;
+      default:
+        n += (booleanWeights.get(k) ?? 0) * tri(v);
+    }
+  }
+  return wpe ? n + 12 : n;
+};
+var copyOptions = (o) => {
+  const copy = {};
+  for (const k in o)
+    copy[k] = o[k];
+  return copy;
+};
+var cachedMinimatch = (pattern, options) => {
+  const key = options ? optionsKey(options) : 0;
+  let mm = cache.get(key)?.get(pattern);
+  if (mm)
+    return mm;
+  mm = oldCache.get(key)?.get(pattern) ?? new Minimatch(pattern, copyOptions(options));
+  const weight = cacheWeight(mm);
+  if (weight > cacheMaxEntryWeight)
+    return mm;
+  if (cacheSize >= cacheMax || cacheTotalWeight + weight > cacheMaxWeight) {
+    oldCache = cache;
+    cache = /* @__PURE__ */ new Map();
+    cacheSize = 0;
+    cacheTotalWeight = 0;
+  }
+  let byPattern = cache.get(key);
+  if (!byPattern)
+    cache.set(key, byPattern = /* @__PURE__ */ new Map());
+  byPattern.set(pattern, mm);
+  cacheSize++;
+  cacheTotalWeight += weight;
+  return mm;
+};
+var defaultPlatform = typeof process === "object" && process ? process.env?.__MINIMATCH_TESTING_PLATFORM__ || process.platform : "posix";
+var path = {
+  win32: { sep: "\\" },
+  posix: { sep: "/" }
+};
+var sep = defaultPlatform === "win32" ? path.win32.sep : path.posix.sep;
+minimatch.sep = sep;
+var GLOBSTAR = /* @__PURE__ */ Symbol("globstar **");
+minimatch.GLOBSTAR = GLOBSTAR;
+var filter = (pattern, options) => {
+  let mm;
+  return (p) => (mm ??= cachedMinimatch(pattern, options)).match(p);
+};
+minimatch.filter = filter;
+var ext = (a, b = {}) => Object.assign({}, a, b);
+var defaults = (def) => {
+  if (!def || typeof def !== "object" || !Object.keys(def).length) {
+    return minimatch;
+  }
+  const orig = minimatch;
+  const m = (p, pattern, options = {}) => orig(p, pattern, ext(def, options));
+  return Object.assign(m, {
+    Minimatch: class Minimatch extends orig.Minimatch {
+      constructor(pattern, options = {}) {
+        super(pattern, ext(def, options));
+      }
+      static defaults(options) {
+        return orig.defaults(ext(def, options)).Minimatch;
+      }
+    },
+    unescape: (s, options = {}) => orig.unescape(s, ext(def, options)),
+    escape: (s, options = {}) => orig.escape(s, ext(def, options)),
+    filter: (pattern, options = {}) => orig.filter(pattern, ext(def, options)),
+    defaults: (options) => orig.defaults(ext(def, options)),
+    braceExpand: (pattern, options = {}) => orig.braceExpand(pattern, ext(def, options)),
+    match: (list, pattern, options = {}) => orig.match(list, pattern, ext(def, options)),
+    sep: orig.sep,
+    GLOBSTAR
+  });
+};
+minimatch.defaults = defaults;
+var braceExpand = (pattern, options = {}) => {
+  assertValidPattern(pattern);
+  if (options.nobrace || !/\{(?:(?!\{).)*\}/.test(pattern)) {
+    return [pattern];
+  }
+  let p = pattern.replace(/\\\\/g, "\\\\\\\\");
+  if (options.windowsPathsNoEscape || options[AWE_KEY] === false) {
+    p = p.replace(/\[([{}])\]/g, "[\\$1]");
+  }
+  return expand(p, { max: options.braceExpandMax });
+};
+minimatch.braceExpand = braceExpand;
+var RANGE_MIN = 100;
+var rangeRe = /(?<![\\$])\{(-?\d+)\.\.(-?\d+)\}/g;
+var inRepeatOrNegExt = (portion, mark) => {
+  const stack = [];
+  for (let i2 = 0; i2 < portion.length; i2++) {
+    const c = portion.charAt(i2);
+    if (c === "\\") {
+      i2++;
+    } else if (c === mark) {
+      if (stack.some((t) => t !== "@" && t !== "?"))
+        return true;
+    } else if (portion.charAt(i2 + 1) === "(" && "!?+*@".includes(c)) {
+      stack.push(c);
+      i2++;
+    } else if (c === ")") {
+      stack.pop();
+    }
+  }
+  return false;
+};
+var match = (list, pattern, options = {}) => {
+  const mm = new Minimatch(pattern, options);
+  list = list.filter((f) => mm.match(f));
+  if (mm.options.nonull && !list.length) {
+    list.push(pattern);
+  }
+  return list;
+};
+minimatch.match = match;
+var globMagic = /[?*]|[+@!]\(.*?\)|\[|\]/;
+var classEnd = (pattern, start3) => {
+  let i2 = start3 + 1;
+  if (pattern.charAt(i2) === "!" || pattern.charAt(i2) === "^")
+    i2++;
+  let sawStart = false;
+  for (; i2 < pattern.length; i2++) {
+    const c = pattern.charAt(i2);
+    if (c === "]" && sawStart)
+      return i2;
+    sawStart = true;
+    if (c === "\\")
+      i2++;
+  }
+  return -1;
+};
+var literal = (pattern, noext) => {
+  if (!noext && (pattern === "+()" || pattern === "@()"))
+    return pattern;
+  let lit2 = "";
+  for (let i2 = 0; i2 < pattern.length; i2++) {
+    const c = pattern.charAt(i2);
+    if (c === "\\") {
+      lit2 += pattern.charAt(++i2) || c;
+    } else if (c === "*" || c === "?") {
+      return void 0;
+    } else if (c === "[") {
+      const close = classEnd(pattern, i2);
+      if (close === -1) {
+        lit2 += c;
+        continue;
+      }
+      let body2 = pattern.slice(i2 + 1, close);
+      if (body2.startsWith("\\"))
+        body2 = body2.slice(1);
+      if ([...body2].length !== 1 || "!^".includes(pattern.charAt(i2 + 1))) {
+        return void 0;
+      }
+      lit2 += body2;
+      i2 = close;
+    } else if (!noext && "+@!".includes(c) && pattern.charAt(i2 + 1) === "(" && pattern.includes(")", i2 + 2)) {
+      return void 0;
+    } else {
+      lit2 += c;
+    }
+  }
+  return lit2;
+};
+var MAX_EXTGLOBS = 256;
+var extglobCount = (pattern) => {
+  let n = 0;
+  for (let i2 = 0; i2 < pattern.length - 1; i2++) {
+    const c = pattern.charAt(i2);
+    if (c === "\\") {
+      i2++;
+    } else if ("+@!?*".includes(c) && pattern.charAt(i2 + 1) === "(") {
+      n++;
+      i2++;
+    }
+  }
+  return n;
+};
+var assertValidExtglobs = (pattern) => {
+  if (extglobCount(pattern) > MAX_EXTGLOBS) {
+    throw new TypeError("pattern has too many extglobs");
+  }
+};
+var extSafe = (pattern) => {
+  if (/^[?*+@]\(\)$/.test(pattern) || pattern.includes("[:"))
+    return false;
+  let depth = 0;
+  for (let i2 = 0; i2 < pattern.length; i2++) {
+    const c = pattern.charAt(i2);
+    if (c === "\\") {
+      if (++i2 === pattern.length)
+        return false;
+    } else if (c === "[") {
+      const close = classEnd(pattern, i2);
+      if (close !== -1)
+        i2 = close;
+    } else if ("+@!?*".includes(c) && pattern.charAt(i2 + 1) === "(") {
+      depth++;
+      i2++;
+    } else if (c === ")") {
+      if (!depth--)
+        return false;
+    } else if (c === "|" && !depth) {
+      return false;
+    }
+  }
+  return !depth;
+};
+var lastSplit;
+var lastChecked;
+var portionMatch = (p, f) => typeof p === "string" ? f === p : f !== "" && p.testUnchecked(f);
+var endIndex = (p, last, lastStart, prev, prevStart) => portionMatch(p, last) ? lastStart : prev !== void 0 && portionMatch(p, prev) ? prevStart : -1;
+var isDots = (p) => p === "." || p === "..";
+var isDrive = (p) => typeof p === "string" && /^[a-z]:$/i.test(p);
+var isLongUNC = (p) => typeof p === "string" && /^unc$/i.test(p);
+var uncHost = (p) => {
+  if (p[0] !== "" || p[1] !== "")
+    return -1;
+  const h = p[2] !== "?" ? 2 : isLongUNC(p[3]) ? 4 : -1;
+  const host = p[h];
+  const share = p[h + 1];
+  return h !== -1 && host !== void 0 && host !== "" && host !== GLOBSTAR && share !== void 0 && share !== "" && share !== GLOBSTAR ? h : -1;
+};
+var walkable = (p, dot) => !isDots(p) && (dot || !p.startsWith("."));
+var dotPortion = (f, start3, end, dot, sep2) => {
+  for (let k = start3; k < end; ) {
+    if (f.charCodeAt(k) === 46) {
+      if (!dot)
+        return true;
+      const n = f.charCodeAt(k + 1) === 46 ? k + 2 : k + 1;
+      if (n >= end || isSep(f.charCodeAt(n), sep2))
+        return true;
+    }
+    const s = nextSep(f, k, sep2);
+    if (s === -1)
+      return false;
+    k = s + 1;
+    while (k < end && isSep(f.charCodeAt(k), sep2))
+      k++;
+  }
+  return false;
+};
+var isSep = (c, sep2) => sep2 === "/" ? c === 47 : sep2 === "\\" ? c === 92 : c === 47 || c === 92;
+var nextSep = (f, from, sep2) => {
+  if (sep2 !== "both")
+    return f.indexOf(sep2, from);
+  const s = f.indexOf("/", from);
+  const b = f.indexOf("\\", from);
+  return s === -1 ? b : b === -1 ? s : Math.min(s, b);
+};
+var lastSep = (f, from, sep2) => sep2 !== "both" ? f.lastIndexOf(sep2, from) : Math.max(f.lastIndexOf("/", from), f.lastIndexOf("\\", from));
+var PENDING = {};
+var Minimatch = class {
+  options;
+  set;
+  pattern;
+  windowsPathsNoEscape;
+  nonegate;
+  negate;
+  comment;
+  empty;
+  preserveMultipleSlashes;
+  partial;
+  globSet;
+  globParts;
+  nocase;
+  isWindows;
+  platform;
+  windowsNoMagicRoot;
+  maxGlobstarRecursion;
+  // the path can be checked against the last portion, and the string
+  // portions, of each row before it is split. See #canMatch.
+  #endCheck;
+  #literalCheck;
+  // level 2 resolves `.` and `..` portions in the path
+  #level2;
+  // the unicode normalization form, if any
+  #form;
+  // the string portions of each row in the set
+  #literals = [];
+  // the rows that #canMatch can match without splitting the path
+  #shapes = [];
+  // the rows whose last portion can be checked against the path's
+  #endRows = [];
+  // brace expansion can make the same portion in many rows, so they
+  // share one Matcher, and the states that it caches
+  #matchers = /* @__PURE__ */ new Map();
+  // parse() returns PENDING in place of a Matcher
+  #pending = false;
+  // the char that marks numeric ranges in globSet, if any
+  #rangeMark;
+  // the GlobstarParts of each pattern row, by start index and partial
+  #globstarParts = /* @__PURE__ */ new WeakMap();
+  constructor(pattern, options = {}) {
+    assertValidPattern(pattern);
+    options = options || {};
+    this.options = options;
+    this.maxGlobstarRecursion = options.maxGlobstarRecursion ?? DEFAULT_GLOB_STAR_RECURSION_MAX;
+    this.pattern = pattern;
+    this.platform = options.platform || defaultPlatform;
+    this.isWindows = this.platform === "win32";
+    this.windowsPathsNoEscape = !!options.windowsPathsNoEscape || options[AWE_KEY] === false;
+    if (this.windowsPathsNoEscape) {
+      this.pattern = this.pattern.replace(/\\/g, "/");
+    }
+    this.preserveMultipleSlashes = !!options.preserveMultipleSlashes;
+    this.negate = false;
+    this.nonegate = !!options.nonegate;
+    this.comment = false;
+    this.empty = false;
+    this.partial = !!options.partial;
+    this.nocase = !!this.options.nocase;
+    this.windowsNoMagicRoot = options.windowsNoMagicRoot !== void 0 ? options.windowsNoMagicRoot : !!(this.isWindows && this.nocase);
+    this.globSet = [];
+    this.globParts = [];
+    this.set = [];
+    this.#endCheck = !this.preserveMultipleSlashes;
+    this.#level2 = (options.optimizationLevel ?? 1) >= 2;
+    const n = options.normalize;
+    this.#form = n === true ? "NFC" : n || void 0;
+    this.make();
+    const drives = this.set.map((row) => this.#rootIndex(row));
+    this.#endRows = this.set.map((row, r) => this.#endCheck && row.length - 1 > drives[r]);
+    this.#literals = this.set.map((row, r) => {
+      const end = this.#endRows[r] ? row.length - 1 : row.length;
+      const lits = row.slice(drives[r] + 1, end).filter((p) => typeof p === "string" && !!p);
+      return [...new Set(lits)];
+    });
+    this.#literalCheck = this.#literals.some((l) => l.length);
+    this.#shapes = this.set.map((row, r) => {
+      const [p0, p1, p2] = row;
+      if (this.#endRows[r] && row.length === 2) {
+        if (p0 === GLOBSTAR && p1 !== GLOBSTAR)
+          return "tail";
+      }
+      if (this.#endRows[r] && options.matchBase && row.length === 1 && p0 !== GLOBSTAR && p0 !== "") {
+        return "base";
+      }
+      if (!this.#endCheck || drives[r] !== -1)
+        return void 0;
+      if (row.length === 3 && p0 === GLOBSTAR && p2 === GLOBSTAR && p1 !== GLOBSTAR && p1 !== "" && // the portion between is only matched below this limit
+      this.maxGlobstarRecursion > 0) {
+        return "mid";
+      }
+      if (row.length === 2 && p1 === GLOBSTAR && p0 !== GLOBSTAR && p0 !== "") {
+        return "head";
+      }
+      return void 0;
+    });
+  }
+  // a string portion of a pattern, normalized if the option is set
+  #norm(p) {
+    return this.#form ? p.normalize(this.#form) : p;
+  }
+  // On Windows, the index of the last root portion of a row, as
+  // #matchRow finds it: 0 for `c:/...`, 3 for `//?/c:/...` and
+  // `//host/share/...`, and 5 for `//?/UNC/host/share/...`. Otherwise
+  // -1.
+  #rootIndex(row) {
+    if (!this.isWindows)
+      return -1;
+    if (isDrive(row[0]))
+      return 0;
+    const uncDrive = row[0] === "" && row[1] === "" && row[2] === "?" && isDrive(row[3]);
+    if (uncDrive)
+      return 3;
+    const h = uncHost(row);
+    return h === -1 ? -1 : h + 1;
+  }
+  hasMagic() {
+    if (this.options.magicalBraces && this.set.length > 1) {
+      return true;
+    }
+    for (const pattern of this.set) {
+      for (const part of pattern) {
+        if (typeof part !== "string")
+          return true;
+      }
+    }
+    return false;
+  }
+  make() {
+    const pattern = this.pattern;
+    const options = this.options;
+    if (!options.nocomment && pattern.charAt(0) === "#") {
+      this.comment = true;
+      return;
+    }
+    if (!pattern) {
+      this.empty = true;
+      return;
+    }
+    this.parseNegate();
+    this.globSet = [...new Set(this.#expandBraces())];
+    const rawGlobParts = this.globSet.map((s) => this.#slashSplit(s));
+    this.globParts = this.preprocess(rawGlobParts);
+    this.#pending = true;
+    let set = this.globParts.map((s, _, __) => {
+      if (this.isWindows && this.windowsNoMagicRoot) {
+        const n = s[2] === "?" && isLongUNC(s[3]) ? 6 : 4;
+        const isUNC = s[0] === "" && s[1] === "" && (s[2] === "?" || !globMagic.test(s[2])) && s.slice(3, n).every((p) => !globMagic.test(p));
+        const isDrive2 = /^[a-z]:/i.test(s[0]);
+        if (isUNC) {
+          return [
+            ...s.slice(0, n).map((p) => this.#norm(p)),
+            ...s.slice(n).map((ss) => this.parse(ss))
+          ];
+        } else if (isDrive2) {
+          return [
+            this.#norm(s[0]),
+            ...s.slice(1).map((ss) => this.parse(ss))
+          ];
+        }
+      }
+      return s.map((ss) => this.parse(ss));
+    });
+    this.set = set.filter((s) => s.indexOf(false) === -1);
+    if (this.isWindows) {
+      for (let i2 = 0; i2 < this.set.length; i2++) {
+        const p = this.set[i2];
+        if (p[0] === "" && p[1] === "" && this.globParts[i2][2] === "?" && (isDrive(p[3]) || isLongUNC(this.globParts[i2][3]))) {
+          if (isLongUNC(this.globParts[i2][3]))
+            p[3] = "UNC";
+          p[2] = "?";
+        }
+      }
+    }
+    if (!options.noext)
+      this.mergeRows();
+    this.#pending = false;
+    this.set.forEach((row, i2) => {
+      for (let k = 0; k < row.length; k++) {
+        if (row[k] === PENDING) {
+          row[k] = this.parse(this.globParts[i2][k]);
+        }
+      }
+    });
+  }
+  // Merge rows that only differ in one portion, where each of them
+  // is a Matcher, into one row that matches any of them with
+  // `@(a|b|...)`. Then a path is only walked once for all of them,
+  // for example with `**/*.{js,ts}`.
+  mergeRows() {
+    let merged = true;
+    while (merged) {
+      merged = false;
+      if (this.set.length < 2)
+        return;
+      let keys = this.#mergeKeys();
+      const len = Math.max(0, ...this.set.map((r) => r.length));
+      for (let k = 0; k < len; k++) {
+        const groups = /* @__PURE__ */ new Map();
+        const R = this.set.length + 1;
+        this.set.forEach((row, i2) => {
+          if (!(row[k] instanceof Matcher || row[k] === PENDING) || !extSafe(this.globParts[i2][k])) {
+            return;
+          }
+          const { pre, suf } = keys[i2];
+          const key = pre[k] * R + suf[k + 1];
+          const g = groups.get(key);
+          if (g)
+            g.push(i2);
+          else
+            groups.set(key, [i2]);
+        });
+        const drop = /* @__PURE__ */ new Set();
+        for (const g of groups.values()) {
+          if (g.length < 2)
+            continue;
+          const [first, ...rest] = g;
+          const alts = g.map((i2) => this.globParts[i2][k]);
+          const glob = `@(${alts.join("|")})`;
+          if (extglobCount(glob) > MAX_EXTGLOBS)
+            continue;
+          this.globParts[first][k] = glob;
+          this.set[first][k] = this.parse(glob);
+          for (const i2 of rest)
+            drop.add(i2);
+        }
+        if (drop.size) {
+          merged = true;
+          this.set = this.set.filter((_, i2) => !drop.has(i2));
+          this.globParts = this.globParts.filter((_, i2) => !drop.has(i2));
+          if (this.set.length < 2)
+            return;
+          keys = this.#mergeKeys();
+        }
+      }
+    }
+  }
+  // For each row, number ids for its prefixes and suffixes, such that
+  // pre[k] identifies parts[0..k) and suf[k] identifies parts[k..n).
+  // Two rows are the same other than at portion k exactly when they
+  // have the same pre[k] and suf[k + 1]. This is linear in the size of
+  // the rows, where joining the whole row for every k was quadratic.
+  #mergeKeys() {
+    const partIds = /* @__PURE__ */ new Map();
+    const ids = this.globParts.map((parts2) => parts2.map((s) => {
+      let id = partIds.get(s);
+      if (id === void 0)
+        partIds.set(s, id = partIds.size);
+      return id;
+    }));
+    const P = partIds.size;
+    const len = Math.max(0, ...ids.map((r) => r.length));
+    const keys = ids.map((r) => ({
+      pre: [0],
+      suf: new Array(r.length + 1).fill(0)
+    }));
+    for (let k = 0; k < len; k++) {
+      const m = /* @__PURE__ */ new Map();
+      ids.forEach((r, i2) => {
+        if (k >= r.length)
+          return;
+        const { pre } = keys[i2];
+        const key = pre[k] * P + r[k];
+        let id = m.get(key);
+        if (id === void 0)
+          m.set(key, id = m.size + 1);
+        pre.push(id);
+      });
+    }
+    for (let k = len - 1; k >= 0; k--) {
+      const m = /* @__PURE__ */ new Map();
+      ids.forEach((r, i2) => {
+        if (k >= r.length)
+          return;
+        const { suf } = keys[i2];
+        const key = suf[k + 1] * P + r[k];
+        let id = m.get(key);
+        if (id === void 0)
+          m.set(key, id = m.size + 1);
+        suf[k] = id;
+      });
+    }
+    return keys;
+  }
+  // various transforms to equivalent pattern sets that are
+  // faster to process in a filesystem walk.  The goal is to
+  // eliminate what we can, and push all ** patterns as far
+  // to the right as possible, even if it increases the number
+  // of patterns that we have to process.
+  preprocess(globParts) {
+    if (this.options.noglobstar) {
+      for (const partset of globParts) {
+        for (let j = 0; j < partset.length; j++) {
+          if (partset[j] === "**") {
+            partset[j] = "*";
+          }
+        }
+      }
+    }
+    const { optimizationLevel = 1 } = this.options;
+    if (optimizationLevel >= 2) {
+      globParts = this.firstPhasePreProcess(globParts);
+      globParts = this.secondPhasePreProcess(globParts);
+    } else if (optimizationLevel >= 1) {
+      globParts = this.levelOneOptimize(globParts);
+    } else {
+      globParts = this.adjascentGlobstarOptimize(globParts);
+    }
+    return globParts;
+  }
+  // just get rid of adjascent ** portions
+  adjascentGlobstarOptimize(globParts) {
+    return globParts.map((parts2) => {
+      let gs = -1;
+      while (-1 !== (gs = parts2.indexOf("**", gs + 1))) {
+        let i2 = gs;
+        while (parts2[i2 + 1] === "**") {
+          i2++;
+        }
+        if (i2 !== gs) {
+          parts2.splice(gs, i2 - gs);
+        }
+      }
+      return parts2;
+    });
+  }
+  // get rid of adjascent ** and resolve .. portions
+  levelOneOptimize(globParts) {
+    return globParts.map((parts2) => {
+      const root = this.#rootIndex(parts2) + 1;
+      parts2 = parts2.reduce((set, part) => {
+        const prev = set[set.length - 1];
+        if (part === "**" && prev === "**") {
+          return set;
+        }
+        if (part === "..") {
+          if (set.length > root && prev && prev !== ".." && prev !== "." && prev !== "**") {
+            set.pop();
+            return set;
+          }
+        }
+        set.push(part);
+        return set;
+      }, []);
+      return parts2.length === 0 ? [""] : parts2;
+    });
+  }
+  // Check the path against each row before it is split. 'no' if no
+  // row can match, so it does not need to be split. 'yes' if a row of
+  // `**` and one more portion matches. 'maybe' if it must be split to
+  // know. None of this applies with partial, where the path can end
+  // before the row does.
+  //
+  // On Windows, `\` is a separator in the path too, and the portions of
+  // a row up to its drive letter or UNC share are not checked (see
+  // #rootIndex).
+  //
+  // Each string portion of a row must be a portion of the path, so the
+  // path must contain it. Level 2 can only take portions out of the
+  // path, so this is still true then.
+  //
+  // The last portion of a row must match the last portion of the path,
+  // or the one before a trailing `/` (as a/* and a/**/* match a/b/).
+  // This does not apply to rows that end in **, rows that end in a
+  // root, or preserveMultipleSlashes (which can leave more
+  // than one '' at the end). At level 2, it does not apply if that
+  // portion is `.` or `..`, which can be
+  // resolved away. Level 2 only takes other portions out of the
+  // middle of the path.
+  //
+  // A row of `**/x` then matches if the ** can walk the portions
+  // before the one that x matches, the same as #matchGlobstar. At
+  // level 2, this is only known if none of them are `.` or `..`, so
+  // that the path does not change when it is resolved.
+  #canMatch(f) {
+    const sep2 = !this.isWindows || !f.includes("\\") ? "/" : f.includes("/") ? "both" : "\\";
+    let ends = this.#endCheck ? 0 : -1;
+    let last = "";
+    let lastStart = 0;
+    let prev;
+    let prevStart = 0;
+    const dot = !!this.options.dot;
+    ROWS: for (let r = 0; r < this.set.length; r++) {
+      const row = this.set[r];
+      const p = row[row.length - 1];
+      let end = ends !== -1 && this.#endRows[r] && p !== GLOBSTAR;
+      if (end && ends === 0) {
+        const i2 = lastSep(f, f.length, sep2);
+        lastStart = i2 + 1;
+        last = f.slice(lastStart);
+        if (last === "" && i2 >= 0) {
+          let j = i2;
+          while (j > 0 && isSep(f.charCodeAt(j - 1), sep2))
+            j--;
+          prevStart = j === 0 ? 0 : lastSep(f, j - 1, sep2) + 1;
+          prev = f.slice(prevStart, j);
+        }
+        const resolves = this.#level2 && (isDots(last) || last === "" && prev !== void 0 && isDots(prev));
+        ends = resolves ? -1 : 1;
+        end = !resolves;
+      }
+      let tailStart = -1;
+      if (end && typeof p === "string") {
+        tailStart = endIndex(p, last, lastStart, prev, prevStart);
+        if (tailStart === -1)
+          continue;
+      }
+      if (this.#literalCheck) {
+        for (const l of this.#literals[r]) {
+          if (!f.includes(l))
+            continue ROWS;
+        }
+      }
+      if (end && typeof p === "object") {
+        tailStart = endIndex(p, last, lastStart, prev, prevStart);
+        if (tailStart === -1)
+          continue;
+      }
+      const shape = this.#shapes[r];
+      if (shape === "base" && end)
+        return "yes";
+      if (shape === "tail" && end) {
+        if (this.#level2 && dotPortion(f, 0, tailStart, true, sep2)) {
+          return "maybe";
+        }
+        if (!dotPortion(f, 0, tailStart, dot, sep2))
+          return "yes";
+        continue;
+      }
+      if (shape === "mid" || shape === "head") {
+        const m = this.#walk(f, row, shape === "head", dot, sep2);
+        if (m !== "no")
+          return m;
+        continue;
+      }
+      return "maybe";
+    }
+    return "no";
+  }
+  // Match a row of a known shape against the split path, the same as
+  // #matchGlobstar and #matchGlobStarBodySections do. None of these
+  // rows have a drive letter, so they start at the first portion.
+  #matchShape(file, row, shape) {
+    const dot = !!this.options.dot;
+    const n = file.length;
+    if (shape === "head") {
+      if (n < 2 || !portionMatch(row[0], file[0])) {
+        return false;
+      }
+      for (let i2 = 1; i2 < n; i2++)
+        if (!walkable(file[i2], dot))
+          return false;
+      return true;
+    }
+    const x = row[1];
+    if (shape === "tail") {
+      let t = n - 1;
+      if (!portionMatch(x, file[t])) {
+        if (file[t] !== "" || n === 1 || !portionMatch(x, file[--t])) {
+          return false;
+        }
+      }
+      for (let i2 = 0; i2 < t; i2++)
+        if (!walkable(file[i2], dot))
+          return false;
+      return true;
+    }
+    for (let k = 0; k < n; k++) {
+      if (portionMatch(x, file[k]) && k + 1 < n) {
+        let i2 = k + 1;
+        while (i2 < n && walkable(file[i2], dot))
+          i2++;
+        if (i2 === n)
+          return true;
+      }
+      if (!walkable(file[k], dot))
+        return false;
+    }
+    return false;
+  }
+  // Match a row of `**/x/**` or `x/**` against the path, the same as
+  // #matchGlobstar and #matchGlobStarBodySections do once it is split.
+  // x must match a portion (the first one, for `x/**`), the ** before
+  // it must be able to walk the portions before that one, and there
+  // must be a portion after it, which the ** after it can walk. At
+  // level 2, this is only known if no portion is `.` or `..`.
+  #walk(f, row, head2, dot, sep2) {
+    if (this.#level2 && dotPortion(f, 0, f.length, true, sep2))
+      return "maybe";
+    const x = row[head2 ? 0 : 1];
+    let s = 0;
+    for (let e = nextSep(f, s, sep2); e !== -1; e = nextSep(f, s, sep2)) {
+      let next = e + 1;
+      while (next < f.length && isSep(f.charCodeAt(next), sep2))
+        next++;
+      const hit = typeof x === "string" ? e - s === x.length && f.startsWith(x, s) : e > s && x.testUnchecked(f.slice(s, e));
+      if (hit && !dotPortion(f, next, f.length, dot, sep2))
+        return "yes";
+      if (head2 || dotPortion(f, s, next, dot, sep2))
+        return "no";
+      s = next;
+    }
+    return "no";
+  }
+  // the last split, if it was the same path with the same split
+  // settings
+  #cachedSplit(f) {
+    const last = lastSplit;
+    return last?.f === f && last.isWindows === this.isWindows && last.preserveMultipleSlashes === this.preserveMultipleSlashes && last.normalize === this.#form ? last : void 0;
+  }
+  // split a path for match(), and keep the parts for the next call
+  #split(f) {
+    const { isWindows, preserveMultipleSlashes } = this;
+    let parts2 = this.#slashSplit(isWindows ? f.split("\\").join("/") : f);
+    const normalize2 = this.#form;
+    if (normalize2)
+      parts2 = parts2.map((p) => p.normalize(normalize2));
+    lastSplit = {
+      f,
+      isWindows,
+      preserveMultipleSlashes,
+      normalize: normalize2,
+      parts: parts2
+    };
+    return lastSplit;
+  }
+  // resolve `.` and `..` portions of a path, for level 2
+  #levelTwoFileOptimize(file) {
+    const parts2 = [...file];
+    let didSomething = false;
+    do {
+      didSomething = false;
+      if (!this.preserveMultipleSlashes) {
+        for (let i2 = 1; i2 < parts2.length - 1; i2++) {
+          const p = parts2[i2];
+          if (i2 === 1 && p === "" && parts2[0] === "")
+            continue;
+          if (p === "." || p === "") {
+            didSomething = true;
+            parts2.splice(i2, 1);
+            i2--;
+          }
+        }
+        if (parts2[0] === "." && parts2.length === 2 && (parts2[1] === "." || parts2[1] === "")) {
+          didSomething = true;
+          parts2.pop();
+        }
+      }
+      const root = this.#rootIndex(parts2) + 1;
+      let dd = root;
+      while (-1 !== (dd = parts2.indexOf("..", dd + 1))) {
+        const p = parts2[dd - 1];
+        if (p && p !== "." && p !== ".." && p !== "**") {
+          didSomething = true;
+          parts2.splice(dd - 1, 2);
+          dd = Math.max(dd - 2, root);
+        }
+      }
+    } while (didSomething);
+    return parts2.length === 0 ? [""] : parts2;
+  }
+  // First phase: single-pattern processing
+  // <pre> is 1 or more portions
+  // <rest> is 1 or more portions
+  // <p> is any portion other than ., .., '', or **
+  // <e> is . or ''
+  //
+  // **/.. is *brutal* for filesystem walking performance, because
+  // it effectively resets the recursive walk each time it occurs,
+  // and ** cannot be reduced out by a .. pattern part like a regexp
+  // or most strings (other than .., ., and '') can be.
+  //
+  // <pre>/**/../<p>/<p>/<rest> -> {<pre>/../<p>/<p>/<rest>,<pre>/**/<p>/<p>/<rest>}
+  // <pre>/<e>/<rest> -> <pre>/<rest>
+  // <pre>/<p>/../<rest> -> <pre>/<rest>
+  // **/**/<rest> -> **/<rest>
+  //
+  // **/*/<rest> -> */**/<rest> <== not valid because ** doesn't follow
+  // this WOULD be allowed if ** did follow symlinks, or * didn't
+  firstPhasePreProcess(globParts) {
+    const { braceExpandMax = DEFAULT_BRACE_EXPAND_MAX } = this.options;
+    let splitCells = 0;
+    const maxSplitCells = 1e6;
+    let didSomething = false;
+    do {
+      didSomething = false;
+      for (let parts2 of globParts) {
+        let gs = -1;
+        while (-1 !== (gs = parts2.indexOf("**", gs + 1))) {
+          let gss = gs;
+          while (parts2[gss + 1] === "**") {
+            gss++;
+          }
+          if (gss > gs) {
+            parts2.splice(gs + 1, gss - gs);
+          }
+          let next = parts2[gs + 1];
+          const p = parts2[gs + 2];
+          const p2 = parts2[gs + 3];
+          if (next !== "..")
+            continue;
+          if (!p || p === "." || p === ".." || !p2 || p2 === "." || p2 === "..") {
+            continue;
+          }
+          const addedCells = parts2.length - 1;
+          if (globParts.length >= braceExpandMax || splitCells + addedCells > maxSplitCells) {
+            throw new RangeError(`optimizationLevel 2: too many patterns from '**/..'`);
+          }
+          didSomething = true;
+          parts2.splice(gs, 1);
+          const other = parts2.slice(0);
+          other[gs] = "**";
+          splitCells += addedCells;
+          globParts.push(other);
+          gs--;
+        }
+        if (!this.preserveMultipleSlashes) {
+          for (let i2 = 1; i2 < parts2.length - 1; i2++) {
+            const p = parts2[i2];
+            if (i2 === 1 && p === "" && parts2[0] === "")
+              continue;
+            if (p === "." || p === "") {
+              didSomething = true;
+              parts2.splice(i2, 1);
+              i2--;
+            }
+          }
+          if (parts2[0] === "." && parts2.length === 2 && (parts2[1] === "." || parts2[1] === "")) {
+            didSomething = true;
+            parts2.pop();
+          }
+        }
+        const root = this.#rootIndex(parts2) + 1;
+        let dd = root;
+        while (-1 !== (dd = parts2.indexOf("..", dd + 1))) {
+          const p = parts2[dd - 1];
+          if (p && p !== "." && p !== ".." && p !== "**") {
+            didSomething = true;
+            const needDot = dd === 1 && parts2[dd + 1] === "**";
+            const splin = needDot ? ["."] : [];
+            parts2.splice(dd - 1, 2, ...splin);
+            if (parts2.length === 0)
+              parts2.push("");
+            dd = Math.max(dd - 2, root);
+          }
+        }
+      }
+    } while (didSomething);
+    return globParts;
+  }
+  // second phase: multi-pattern dedupes
+  // {<pre>/<rest>,<pre>/<rest>} -> <pre>/<rest>
+  // {<pre>/*/<rest>,<pre>/<p>/<rest>} -> <pre>/*/<rest>
+  secondPhasePreProcess(globParts) {
+    const keys = /* @__PURE__ */ new Set();
+    const rows = globParts.filter((parts2) => {
+      const key = parts2.join("/");
+      if (keys.has(key))
+        return false;
+      keys.add(key);
+      return true;
+    });
+    const stars = /* @__PURE__ */ new Map();
+    for (const parts2 of rows) {
+      const s = [];
+      for (let i2 = 0; i2 < parts2.length; i2++) {
+        if (parts2[i2] === "*")
+          s.push(i2);
+      }
+      if (s.length)
+        stars.set(s.join(","), s);
+    }
+    if (!stars.size || rows.length * stars.size > 1e5)
+      return rows;
+    const { dot } = this.options;
+    return rows.filter((parts2) => {
+      for (const s of stars.values()) {
+        if (s[s.length - 1] >= parts2.length)
+          continue;
+        const c = [...parts2];
+        let ok = true;
+        let changed = false;
+        for (const i2 of s) {
+          const p = parts2[i2];
+          if (p === "*")
+            continue;
+          if (!p || p === "**" || !dot && p.startsWith(".")) {
+            ok = false;
+            break;
+          }
+          c[i2] = "*";
+          changed = true;
+        }
+        if (ok && changed && keys.has(c.join("/")))
+          return false;
+      }
+      return true;
+    });
+  }
+  parseNegate() {
+    if (this.nonegate)
+      return;
+    const pattern = this.pattern;
+    let negate = false;
+    let negateOffset = 0;
+    for (let i2 = 0; i2 < pattern.length && pattern.charAt(i2) === "!"; i2++) {
+      negate = !negate;
+      negateOffset++;
+    }
+    if (negateOffset)
+      this.pattern = pattern.slice(negateOffset);
+    this.negate = negate;
+  }
+  // Match the parts of a path against one row of the set. `resolved`
+  // is the parts after level 2 resolves `.` and `..` in them, or the
+  // same parts below level 2. Set partial to true to test if, for
+  // example, "/a/b" matches the start of "/*/b/*/d". Partial means, if
+  // you run out of file before you run out of pattern, then that's
+  // fine, as long as all the parts match.
+  #matchRow(file, resolved, pattern, partial) {
+    let fileStartIndex = 0;
+    let patternStartIndex = 0;
+    const fh = this.isWindows ? uncHost(resolved) : -1;
+    const ph = fh === -1 ? -1 : uncHost(pattern);
+    if (ph !== -1) {
+      const host = pattern[ph];
+      const share = pattern[ph + 1];
+      if (typeof host !== "string" || typeof share !== "string") {
+        fileStartIndex = fh;
+        patternStartIndex = ph;
+      } else if (resolved[fh].toLowerCase() === host.toLowerCase() && resolved[fh + 1].toLowerCase() === share.toLowerCase()) {
+        fileStartIndex = fh + 2;
+        patternStartIndex = ph + 2;
+      }
+    } else if (this.isWindows) {
+      const fileDrive = typeof file[0] === "string" && /^[a-z]:$/i.test(file[0]);
+      const fileUNC = !fileDrive && file[0] === "" && file[1] === "" && file[2] === "?" && /^[a-z]:$/i.test(file[3]);
+      const patternDrive = typeof pattern[0] === "string" && /^[a-z]:$/i.test(pattern[0]);
+      const patternUNC = !patternDrive && pattern[0] === "" && pattern[1] === "" && pattern[2] === "?" && typeof pattern[3] === "string" && /^[a-z]:$/i.test(pattern[3]);
+      const fdi = fileUNC ? 3 : fileDrive ? 0 : void 0;
+      const pdi = patternUNC ? 3 : patternDrive ? 0 : void 0;
+      if (typeof fdi === "number" && typeof pdi === "number") {
+        const [fd, pd] = [
+          file[fdi],
+          pattern[pdi]
+        ];
+        if (fd.toLowerCase() === pd.toLowerCase()) {
+          patternStartIndex = pdi + 1;
+          fileStartIndex = fdi + 1;
+        }
+      }
+    }
+    file = resolved;
+    if (pattern.includes(GLOBSTAR)) {
+      return this.#matchGlobstar(file, pattern, partial, fileStartIndex, patternStartIndex);
+    }
+    return this.#matchOne(file, pattern, partial, fileStartIndex, patternStartIndex);
+  }
+  #matchGlobstar(file, pattern, partial, fileIndex, patternIndex) {
+    const { head: head2, body: body2, tail, segments: segments2 } = this.#getGlobstarParts(pattern, partial, patternIndex);
+    if (head2.length) {
+      const headEnd = fileIndex + head2.length;
+      if (!this.#matchOne(file, head2, partial, fileIndex, 0, headEnd)) {
+        return false;
+      }
+      fileIndex += head2.length;
+      patternIndex += head2.length;
+    }
+    let fileTailMatch = 0;
+    if (tail.length) {
+      if (tail.length + fileIndex > file.length)
+        return false;
+      let tailStart = file.length - tail.length;
+      if (this.#matchOne(file, tail, partial, tailStart, 0)) {
+        fileTailMatch = tail.length;
+      } else {
+        if (file[file.length - 1] !== "" || fileIndex + tail.length === file.length) {
+          return false;
+        }
+        tailStart--;
+        if (!this.#matchOne(file, tail, partial, tailStart, 0)) {
+          return false;
+        }
+        fileTailMatch = tail.length + 1;
+      }
+    }
+    if (!body2.length) {
+      let sawSome = !!fileTailMatch;
+      for (let i2 = fileIndex; i2 < file.length - fileTailMatch; i2++) {
+        const f = String(file[i2]);
+        sawSome = true;
+        if (f === "." || f === ".." || !this.options.dot && f.startsWith(".")) {
+          return false;
+        }
+      }
+      return partial || sawSome;
+    }
+    return !!this.#matchGlobStarBodySections(file, segments2, file.length - fileTailMatch, fileIndex, 0, partial, 0, !!fileTailMatch, /* @__PURE__ */ new Set());
+  }
+  // Split the pattern into head, tail, and middle of ** delimited
+  // parts. The tail has to be at the end, and the others just have to
+  // be found in order from the head. These only depend on the pattern
+  // row, so they are kept for the next path.
+  #getGlobstarParts(pattern, partial, patternIndex) {
+    let byStart = this.#globstarParts.get(pattern);
+    if (!byStart) {
+      byStart = [];
+      this.#globstarParts.set(pattern, byStart);
+    }
+    const key = patternIndex * 2 + (partial ? 1 : 0);
+    const found = byStart[key];
+    if (found)
+      return found;
+    const firstgs = pattern.indexOf(GLOBSTAR, patternIndex);
+    const lastgs = pattern.lastIndexOf(GLOBSTAR);
+    const head2 = pattern.slice(patternIndex, firstgs);
+    const body2 = pattern.slice(firstgs + 1, partial ? void 0 : lastgs);
+    const tail = partial ? [] : pattern.slice(lastgs + 1);
+    const segments2 = [[[], 0]];
+    let current = segments2[0];
+    let nonGsParts = 0;
+    const nonGsPartsSums = [0];
+    for (const b of body2) {
+      if (b === GLOBSTAR) {
+        nonGsPartsSums.push(nonGsParts);
+        current = [[], 0];
+        segments2.push(current);
+      } else {
+        current[0].push(b);
+        nonGsParts++;
+      }
+    }
+    segments2.forEach((b, i2) => {
+      b[1] = nonGsParts - nonGsPartsSums[i2];
+    });
+    const parts2 = { head: head2, body: body2, tail, segments: segments2 };
+    byStart[key] = parts2;
+    return parts2;
+  }
+  // return false for "nope, not matching"
+  // return null for "not matching, cannot keep trying"
+  #matchGlobStarBodySections(file, bodySegments, fileLength, fileIndex, bodyIndex, partial, globStarDepth, sawTail, tried) {
+    const bs = bodySegments[bodyIndex];
+    if (!bs) {
+      if (partial) {
+        return fileIndex >= fileLength || fileIndex === fileLength - 1 && file[fileIndex] === "";
+      }
+      for (let i2 = fileIndex; i2 < fileLength; i2++) {
+        sawTail = true;
+        const f = file[i2];
+        if (f === "." || f === ".." || !this.options.dot && f.startsWith(".")) {
+          return false;
+        }
+      }
+      return sawTail;
+    }
+    const [body2, need] = bs;
+    const after = partial ? fileLength : fileLength - need;
+    while (fileIndex <= after) {
+      const key = bodyIndex * (file.length + 1) + fileIndex;
+      if (tried.has(key))
+        return false;
+      tried.add(key);
+      const m = this.#matchOne(file, body2, partial, fileIndex, 0, fileIndex + body2.length);
+      if (m && globStarDepth < this.maxGlobstarRecursion) {
+        const sub = this.#matchGlobStarBodySections(file, bodySegments, fileLength, fileIndex + body2.length, bodyIndex + 1, partial, globStarDepth + 1, sawTail, tried);
+        if (sub !== false) {
+          return sub;
+        }
+      }
+      if (fileIndex === after)
+        break;
+      const f = file[fileIndex];
+      if (f === "." || f === ".." || !this.options.dot && f.startsWith(".")) {
+        return false;
+      }
+      fileIndex++;
+    }
+    return partial || null;
+  }
+  #matchOne(file, pattern, partial, fileIndex, patternIndex, fileEnd = file.length) {
+    let fi;
+    let pi;
+    let pl;
+    let fl;
+    for (fi = fileIndex, pi = patternIndex, fl = Math.min(fileEnd, file.length), pl = pattern.length; fi < fl && pi < pl; fi++, pi++) {
+      let p = pattern[pi];
+      let f = file[fi];
+      if (p === false || p === GLOBSTAR) {
+        return false;
+      }
+      if (!portionMatch(p, f))
+        return false;
+    }
+    if (fi === fl && pi === pl) {
+      return true;
+    } else if (fi === fl) {
+      return partial;
+    } else if (pi === pl) {
+      return fi === fl - 1 && file[fi] === "";
+    } else {
+      throw new Error("wtf?");
+    }
+  }
+  braceExpand() {
+    return braceExpand(this.pattern, this.options);
+  }
+  // Expand braces, except numeric ranges such as {0..999} with at
+  // least RANGE_MIN values. Each of those stays in its pattern as
+  // `<mark>0..999<mark>`, for the Matcher to test. If a range might
+  // be inside a [...] class, expand all of them instead.
+  #expandBraces() {
+    const { pattern } = this;
+    if (this.options.nobrace)
+      return this.braceExpand();
+    let code = 57344;
+    while (pattern.includes(String.fromCharCode(code))) {
+      if (++code > 63743)
+        return this.braceExpand();
+    }
+    const mark = String.fromCharCode(code);
+    let found = false;
+    const marked = pattern.replace(rangeRe, (m, lo, hi) => {
+      const a = Number(lo);
+      const b = Number(hi);
+      if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || Math.abs(a - b) + 1 < RANGE_MIN) {
+        return m;
+      }
+      found = true;
+      return `${mark}${lo}..${hi}${mark}`;
+    });
+    if (!found)
+      return this.braceExpand();
+    const set = braceExpand(marked, this.options);
+    for (const p of set) {
+      for (const portion of p.split("/")) {
+        const c = portion.indexOf("[");
+        if (c !== -1 && c < portion.lastIndexOf(mark)) {
+          return this.braceExpand();
+        }
+        if (!this.options.noext && inRepeatOrNegExt(portion, mark)) {
+          return this.braceExpand();
+        }
+      }
+    }
+    this.#rangeMark = mark;
+    return set;
+  }
+  parse(pattern) {
+    assertValidPattern(pattern);
+    const options = this.options;
+    if (pattern === "**")
+      return GLOBSTAR;
+    if (pattern === "")
+      return "";
+    const { nocase, nocaseMagicOnly, noext = false, dot, normalize: normalize2 } = options;
+    const rangeMark = this.#rangeMark;
+    const lit2 = rangeMark && pattern.includes(rangeMark) ? void 0 : literal(pattern, noext);
+    if (lit2 !== void 0 && !(nocase && !nocaseMagicOnly && pattern.toUpperCase() !== pattern.toLowerCase())) {
+      return this.#norm(lit2);
+    }
+    if (this.#pending)
+      return PENDING;
+    let m = this.#matchers.get(pattern);
+    if (!m) {
+      if (!noext)
+        assertValidExtglobs(pattern);
+      m = new Matcher(pattern, {
+        nocase,
+        noext,
+        dot,
+        normalize: normalize2,
+        ...rangeMark && { rangeMark }
+      });
+      this.#matchers.set(pattern, m);
+    }
+    return m;
+  }
+  #slashSplit(p) {
+    if (this.preserveMultipleSlashes) {
+      return p.split("/");
+    } else if (this.isWindows && /^\/\/[^/]+/.test(p)) {
+      return ["", ...p.split(/\/+/)];
+    } else {
+      return p.split(/\/+/);
+    }
+  }
+  match(f, partial = this.partial) {
+    if (this.comment) {
+      return false;
+    }
+    if (this.empty) {
+      return f === "";
+    }
+    if (f === "/" && partial) {
+      return true;
+    }
+    const options = this.options;
+    let split = this.#cachedSplit(f);
+    if (!split) {
+      if (!partial && !this.#form && (this.#endCheck || this.#literalCheck) && lastChecked !== f) {
+        lastChecked = f;
+        const can = this.#canMatch(f);
+        if (can === "no")
+          return options.flipNegate ? false : this.negate;
+        if (can === "yes")
+          return options.flipNegate ? true : !this.negate;
+      }
+      split = this.#split(f);
+    }
+    const ff = split.parts;
+    const resolved = this.#level2 ? split.resolved ??= this.#levelTwoFileOptimize(ff) : ff;
+    const set = this.set;
+    let filename = ff[ff.length - 1];
+    if (!filename) {
+      for (let i2 = ff.length - 2; !filename && i2 >= 0; i2--) {
+        filename = ff[i2];
+      }
+    }
+    for (let r = 0; r < set.length; r++) {
+      const pattern = set[r];
+      const shape = partial ? void 0 : this.#shapes[r];
+      const hit = shape === "base" ? portionMatch(pattern[0], filename) : shape ? this.#matchShape(resolved, pattern, shape) : options.matchBase && pattern.length === 1 ? this.#matchRow([filename], [filename], pattern, partial) : this.#matchRow(ff, resolved, pattern, partial);
+      if (hit) {
+        if (options.flipNegate) {
+          return true;
+        }
+        return !this.negate;
+      }
+    }
+    if (options.flipNegate) {
+      return false;
+    }
+    return this.negate;
+  }
+  static defaults(def) {
+    return minimatch.defaults(def).Minimatch;
+  }
+};
+minimatch.Minimatch = Minimatch;
+minimatch.escape = escape;
+minimatch.unescape = unescape;
+
+// ../pi/permissions/grants/scope.ts
+var WIDE_TOPLEVEL = ["/", "/var", "/usr", "/etc", "/home", "/Users", "/opt"];
+var segments = (path2) => path2.split("/").filter((s) => s !== "");
+var hasGlobSyntax = (text) => /[*?[{]/.test(text);
+function isAtOrBelow(path2, root) {
+  return path2 === root || path2.startsWith(root === "/" ? "/" : `${root}/`);
+}
+function realpath(path2) {
   try {
-    return realpathSync2(path);
+    return realpathSync2(path2);
   } catch {
     return void 0;
   }
 }
-function resolvePath(path) {
-  if (segments(path).includes("..")) return void 0;
+function resolvePath(path2) {
+  if (segments(path2).includes("..")) return void 0;
   const tail = [];
-  for (let dir = posix.normalize(path); ; dir = posix.dirname(dir)) {
+  for (let dir = posix.normalize(path2); ; dir = posix.dirname(dir)) {
     const real = realpath(dir);
     if (real) return posix.join(real, ...tail);
     try {
@@ -8767,37 +11311,38 @@ function resolvePath(path) {
     tail.unshift(posix.basename(dir));
   }
 }
-function patternMatches(pattern, path) {
-  return hasGlobSyntax(pattern) ? posix.matchesGlob(path, pattern) : isAtOrBelow(path, pattern);
+function patternMatches(pattern, path2, dot = false) {
+  if (!hasGlobSyntax(pattern)) return isAtOrBelow(path2, pattern);
+  return dot ? minimatch(path2, pattern, { dot: true }) : posix.matchesGlob(path2, pattern);
 }
 function compileScope(pattern, display) {
   const key = posix.normalize(pattern).replace(/(.)\/+$/, "$1");
-  const literal = [];
+  const literal2 = [];
   for (const seg of segments(key)) {
     if (hasGlobSyntax(seg)) break;
-    literal.push(seg);
+    literal2.push(seg);
   }
-  const root = `/${literal.join("/")}`;
+  const root = `/${literal2.join("/")}`;
   const below = key.slice(root === "/" ? 0 : root.length);
   const forms = [{ root, pattern: key }];
   const realRoot = resolvePath(root);
   if (realRoot && realRoot !== root) forms.push({ root: realRoot, pattern: posix.join(realRoot, below) });
   return { key, display, root, forms, dotSegments: segments(below).filter((s) => s.startsWith(".")) };
 }
-function scopeMatches(scope, path) {
-  return scope.forms.some((form) => patternMatches(form.pattern, path));
+function scopeMatches(scope, path2) {
+  return scope.forms.some((form) => patternMatches(form.pattern, path2, true));
 }
-function scopeContains(scope, path) {
+function scopeContains(scope, path2) {
   return scope.forms.some(
-    (form) => patternMatches(form.pattern, path) && segments(path.slice(form.root.length)).filter((seg) => seg.startsWith(".")).every((seg) => scope.dotSegments.some((named) => posix.matchesGlob(seg, named)))
+    (form) => patternMatches(form.pattern, path2) && segments(path2.slice(form.root.length)).filter((seg) => seg.startsWith(".")).every((seg) => scope.dotSegments.some((named) => posix.matchesGlob(seg, named)))
   );
 }
 function tmpRoots() {
   const roots = ["/tmp", tmpdir()].flatMap((p) => [posix.normalize(p).replace(/(.)\/+$/, "$1"), realpath(p)]);
   return [...new Set(roots.filter((r) => r !== void 0))];
 }
-function isBelowAny(path, roots) {
-  return roots.some((root) => path !== root && isAtOrBelow(path, root));
+function isBelowAny(path2, roots) {
+  return roots.some((root) => path2 !== root && isAtOrBelow(path2, root));
 }
 function wideScopeReason(scope, roots) {
   if (roots.includes(scope.root)) return void 0;
@@ -8818,10 +11363,10 @@ function resolveScopeInput(input, cwd) {
   });
   return unset.length > 0 ? { error: `${unset.join(", ")} not set` } : { pattern: posix.resolve(cwd, expanded) };
 }
-function changeTarget(isDelete, path, real) {
+function changeTarget(isDelete, path2, real) {
   if (!isDelete) return real;
-  const dir = resolvePath(posix.dirname(path));
-  return dir === void 0 ? void 0 : posix.join(dir, posix.basename(path));
+  const dir = resolvePath(posix.dirname(path2));
+  return dir === void 0 ? void 0 : posix.join(dir, posix.basename(path2));
 }
 
 // ../pi/permissions/util/git.ts
@@ -8831,8 +11376,8 @@ import { promisify as promisify2 } from "node:util";
 
 // ../pi/lib/file-version.ts
 import { lstatSync as lstatSync2, statSync as statSync2 } from "node:fs";
-function fileVersion(path, { follow = true } = {}) {
-  const stat = (follow ? statSync2 : lstatSync2)(path, { bigint: true, throwIfNoEntry: false });
+function fileVersion(path2, { follow = true } = {}) {
+  const stat = (follow ? statSync2 : lstatSync2)(path2, { bigint: true, throwIfNoEntry: false });
   return stat ? `${stat.mtimeNs}:${stat.size}:${stat.ino}` : "missing";
 }
 
@@ -8845,27 +11390,27 @@ function git(args2, options = {}) {
 var caches = /* @__PURE__ */ new Map();
 async function trackedPaths(gitRoot2) {
   try {
-    let cache2 = caches.get(gitRoot2);
-    const indexPath = cache2?.indexPath ?? (await git(["-C", gitRoot2, "rev-parse", "--git-path", "index"])).stdout.trim();
+    let cache3 = caches.get(gitRoot2);
+    const indexPath = cache3?.indexPath ?? (await git(["-C", gitRoot2, "rev-parse", "--git-path", "index"])).stdout.trim();
     const absoluteIndex = isAbsolute(indexPath) ? indexPath : join2(gitRoot2, indexPath);
     const indexKey = fileVersion(absoluteIndex);
-    if (cache2?.indexKey === indexKey) return cache2.tracked;
+    if (cache3?.indexKey === indexKey) return cache3.tracked;
     const { stdout } = await git(["-C", gitRoot2, "ls-files", "-z", "--full-name"], { maxBuffer: 1 << 28 });
     const tracked = new Set(stdout.split("\0").filter(Boolean).map((entry) => join2(gitRoot2, entry)));
-    cache2 = { indexPath: absoluteIndex, indexKey, tracked };
-    caches.set(gitRoot2, cache2);
+    cache3 = { indexPath: absoluteIndex, indexKey, tracked };
+    caches.set(gitRoot2, cache3);
     return tracked;
   } catch {
     return void 0;
   }
 }
-async function isTracked(gitRoot2, path) {
-  return (await trackedPaths(gitRoot2))?.has(path);
+async function isTracked(gitRoot2, path2) {
+  return (await trackedPaths(gitRoot2))?.has(path2);
 }
-async function diffHunks(gitRoot2, path) {
+async function diffHunks(gitRoot2, path2) {
   let stdout;
   try {
-    ({ stdout } = await git(["-C", gitRoot2, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U0", "--", path], { maxBuffer: 1 << 28 }));
+    ({ stdout } = await git(["-C", gitRoot2, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U0", "--", path2], { maxBuffer: 1 << 28 }));
   } catch {
     return void 0;
   }
@@ -8914,12 +11459,12 @@ function allBelow(forms, dir) {
 }
 async function targetFacts(target, written, env) {
   const raw = "path" in target ? target.path : target.dir;
-  const literal = posix2.normalize(raw);
-  const written_earlier = written.has(literal);
+  const literal2 = posix2.normalize(raw);
+  const written_earlier = written.has(literal2);
   const real = resolvePath(raw);
-  const acted = real === void 0 ? void 0 : changeTarget(target.mode === "delete", literal, real);
+  const acted = real === void 0 ? void 0 : changeTarget(target.mode === "delete", literal2, real);
   if (real === void 0 || acted === void 0) return { written_earlier, scopes: /* @__PURE__ */ new Set() };
-  const forms = [literal, real, acted];
+  const forms = [literal2, real, acted];
   const scopes = /* @__PURE__ */ new Set();
   if (forms.every((p) => env.scopes.some((s) => scopeContains(s, p)))) scopes.add("granted");
   const tmp = forms.every((p) => isBelowAny(p, env.tmpRoots));
@@ -9115,7 +11660,7 @@ var FactsTarget = build_default.Object(
     paths: build_default.Optional(
       build_default.Array(build_default.String(), {
         minItems: 1,
-        description: "Paths or globs, read as `/grant` reads them (`root`, `~`, `$VAR`; a relative one resolves against the session's directory). `/**/*token*` matches anywhere. One holds the target as written or resolved. A glob's `*` and `**` match no name that starts with `.`; in an allow, as in a grant, neither does a literal directory: the pattern must name such a segment."
+        description: "Paths or globs, read as `/grant` reads them (`root`, `~`, `$VAR`; a relative one resolves against the session's directory). `/**/*token*` matches anywhere. One holds the target as written or resolved. In an ask or deny, a glob's `*` and `**` match names that start with `.`; in an allow, as in a grant, a name that starts with `.` below the path's literal part must be named by the pattern."
       })
     )
   },
@@ -9316,10 +11861,10 @@ var DEFAULT_OPTIONS = {
 function configPath(agentDir) {
   return join3(agentDir, "agentic", "permissions.json");
 }
-function readJson(path) {
+function readJson(path2) {
   let text;
   try {
-    text = readFileSync3(path, "utf8");
+    text = readFileSync3(path2, "utf8");
   } catch (error) {
     if (error.code === "ENOENT") return void 0;
     throw error;
@@ -9327,36 +11872,36 @@ function readJson(path) {
   try {
     return JSON.parse(text);
   } catch (error) {
-    throw new Error(`${path}: ${error.message}`);
+    throw new Error(`${path2}: ${error.message}`);
   }
 }
-function movedKeys(file, path) {
+function movedKeys(file, path2) {
   const record = (v) => v !== null && typeof v === "object" ? v : {};
   const options = record(record(file).options);
   return Object.entries(MOVED).flatMap(([key, note]) => {
     const [head2, name2] = key.split("/");
     const present = name2 === void 0 ? head2 in record(file) : name2 in options;
-    return present ? [`${path}/${key}: ${note}`] : [];
+    return present ? [`${path2}/${key}: ${note}`] : [];
   });
 }
-var cache;
-function loadConfig(bundled, path) {
-  const commandsPath = join3(dirname2(path), "commands.json");
-  const key = `${path}:${fileVersion(path)}:${fileVersion(commandsPath)}`;
-  if (cache?.bundled === bundled && cache?.key === key) return cache.config;
-  const file = readJson(path) ?? {};
-  const moved = movedKeys(file, path);
+var cache2;
+function loadConfig(bundled, path2) {
+  const commandsPath = join3(dirname2(path2), "commands.json");
+  const key = `${path2}:${fileVersion(path2)}:${fileVersion(commandsPath)}`;
+  if (cache2?.bundled === bundled && cache2?.key === key) return cache2.config;
+  const file = readJson(path2) ?? {};
+  const moved = movedKeys(file, path2);
   if (moved.length > 0) throw new Error(`Invalid permission config:
 ${moved.join("\n")}`);
   if (!value_default.Check(ConfigFile, file)) {
-    const errors = value_default.Errors(ConfigFile, file).slice(0, 10).map((e) => `${path}${e.instancePath}: ${e.message}`);
+    const errors = value_default.Errors(ConfigFile, file).slice(0, 10).map((e) => `${path2}${e.instancePath}: ${e.message}`);
     throw new Error(`Invalid permission config:
 ${errors.join("\n")}`);
   }
   const commands = commandsFrom(bundled, readJson(commandsPath) ?? {}, { bundled: "bundled command data", user: commandsPath });
   const options = file.options ?? {};
   const config = { commands, policy: [...file.policy ?? [], ...DEFAULT_POLICY], options: { ...DEFAULT_OPTIONS, ...options } };
-  cache = { bundled, key, config };
+  cache2 = { bundled, key, config };
   return config;
 }
 
@@ -9384,9 +11929,9 @@ function autoModeVerdict(safeguard, counts) {
 
 // ../pi/permissions/grants/check.ts
 import { posix as posix4 } from "node:path";
-function isProtectedPath(path, protectedPaths) {
+function isProtectedPath(path2, protectedPaths) {
   const roots = protectedPaths.flatMap((r) => [posix4.normalize(r), resolvePath(r)]).filter((r) => r !== void 0);
-  const forms = [posix4.normalize(path), resolvePath(path)].filter((p) => p !== void 0);
+  const forms = [posix4.normalize(path2), resolvePath(path2)].filter((p) => p !== void 0);
   return forms.some((p) => roots.some((r) => isAtOrBelow(p, r)));
 }
 function guardRefusal(targets, env) {
@@ -9394,12 +11939,12 @@ function guardRefusal(targets, env) {
   for (const t of targets) {
     const refuse = (detail) => ({ refusal: cause("guard", { subject: t.path, detail }) });
     if (!t.path.startsWith("/")) return refuse("a relative path");
-    const path = posix4.normalize(t.path);
+    const path2 = posix4.normalize(t.path);
     const real = resolvePath(t.path);
-    const target = real === void 0 ? void 0 : changeTarget(t.delete, path, real);
+    const target = real === void 0 ? void 0 : changeTarget(t.delete, path2, real);
     if (real === void 0 || target === void 0) return refuse("the path does not resolve");
-    if ([path, real, target].some((p) => isProtectedPath(p, env.protectedPaths))) return refuse("a protected path");
-    snapshots.push({ delete: t.delete, path, real, target, version: fileVersion(target, { follow: false }) });
+    if ([path2, real, target].some((p) => isProtectedPath(p, env.protectedPaths))) return refuse("a protected path");
+    snapshots.push({ delete: t.delete, path: path2, real, target, version: fileVersion(target, { follow: false }) });
   }
   return { snapshots };
 }
@@ -9527,7 +12072,7 @@ var isDashDash = (w) => isStatic(w) && w.text === "--";
 var isFlag = (w) => isStatic(w) && w.text.startsWith("-") && w.text !== "-" && w.text !== "--";
 var isPlain = (w) => !isFlag(w) && !isDashDash(w);
 var intersects = (a, b) => a.some((x) => b.includes(x));
-var stateKey = (s) => `${s.i}${s.open ? "+" : "-"}${s.seen ? "!" : ""}${s.scope}`;
+var stateKey2 = (s) => `${s.i}${s.open ? "+" : "-"}${s.seen ? "!" : ""}${s.scope}`;
 function leafContext(words2, arity2) {
   const exist = buildExist(words2, everyScopeTakers(arity2));
   let forall;
@@ -9687,7 +12232,7 @@ function steps(forall, s, after) {
 function walkStates(forall, after) {
   const { words: words2, arity: arity2 } = forall;
   const namedScopes = Object.keys(arity2 ?? {}).some((k) => k !== "" && k !== "*");
-  const reached = [/* @__PURE__ */ new Map([[stateKey(start2()), start2()]])];
+  const reached = [/* @__PURE__ */ new Map([[stateKey2(start2()), start2()]])];
   const absorbed = /* @__PURE__ */ new Set();
   let nOptions = words2.length;
   for (let i2 = 0; i2 < words2.length; i2++) {
@@ -9701,7 +12246,7 @@ function walkStates(forall, after) {
       for (const next of steps(forall, s, after)) {
         if (next.i === i2 + 2) absorbed.add(i2 + 1);
         reached[next.i] ??= /* @__PURE__ */ new Map();
-        reached[next.i].set(stateKey(next), next);
+        reached[next.i].set(stateKey2(next), next);
       }
     }
   }
@@ -9736,7 +12281,7 @@ function everyParse(forall, check) {
   const stack = [[start2(), 0]];
   while (stack.length) {
     const [s, mark] = stack.pop();
-    const key = `${mark}:${stateKey(s)}`;
+    const key = `${mark}:${stateKey2(s)}`;
     if (seen.has(key)) continue;
     seen.add(key);
     if (s.i >= forall.nStatic) return false;
@@ -10546,7 +13091,7 @@ function parseString(ctx) {
         let len = c === 120 ? 2 : c === 117 ? 4 : 8;
         for (let j = 0; j < len; j++, ctx.p++) {
           let hex = ctx.s.charCodeAt(ctx.p);
-          let digit = (
+          let digit2 = (
             /* 0-9 */
             hex >= 48 && hex <= 57 ? hex - 48 : (
               /* A-F */
@@ -10556,9 +13101,9 @@ function parseString(ctx) {
               )
             )
           );
-          if (digit < 0)
+          if (digit2 < 0)
             TomlError.x("invalid non-hex character in unicode escape", ctx);
-          value = value << 4 | digit;
+          value = value << 4 | digit2;
         }
         if (value < 0 || value > 1114111 || value >= 55296 && value <= 57343) {
           TomlError.x("invalid unicode escape", ctx, errPtr);
@@ -10634,18 +13179,18 @@ var TomlDate = class _TomlDate extends Date {
           hasTime = fasttype !== 3;
         }
       else {
-        let match = date.match(DATE_TIME_RE);
-        if (match) {
-          if (!match[1]) {
+        let match2 = date.match(DATE_TIME_RE);
+        if (match2) {
+          if (!match2[1]) {
             hasDate = false;
             date = `0000-01-01T${date}`;
           }
-          hasTime = !!match[2];
+          hasTime = !!match2[2];
           hasTime && date[10] === " " && (date = date.replace(" ", "T"));
-          if (match[2] && +match[2] > 23) {
+          if (match2[2] && +match2[2] > 23) {
             date = "";
           } else {
-            offset = match[3] || null;
+            offset = match2[3] || null;
             if (!offset && hasTime)
               date += "Z";
           }
@@ -11226,11 +13771,11 @@ var PathSet = class {
   paths = [];
   #seen = /* @__PURE__ */ new Set();
   /** Appends `path` when it is not in the set yet. */
-  add(path) {
-    const id = path.join("\0");
+  add(path2) {
+    const id = path2.join("\0");
     if (this.#seen.has(id)) return;
     this.#seen.add(id);
-    this.paths.push(path);
+    this.paths.push(path2);
   }
 };
 function isTable(value) {
@@ -11238,13 +13783,13 @@ function isTable(value) {
   const prototype = Object.getPrototypeOf(value);
   return prototype === null || prototype === Object.prototype;
 }
-function addLeafPaths(value, path, paths) {
+function addLeafPaths(value, path2, paths) {
   if (isTable(value) && Object.keys(value).length > 0) {
-    for (const [key, child] of Object.entries(value)) addLeafPaths(child, [...path, key], paths);
+    for (const [key, child] of Object.entries(value)) addLeafPaths(child, [...path2, key], paths);
   } else if (Array.isArray(value) && value.length > 0) {
-    for (const element of value) addLeafPaths(element, path, paths);
+    for (const element of value) addLeafPaths(element, path2, paths);
   } else {
-    paths.add(path);
+    paths.add(path2);
   }
 }
 function tomlRoot(text) {
@@ -11536,7 +14081,7 @@ var NAME = /^[A-Za-z0-9_.-]+$/;
 var AUTOMATIC = /* @__PURE__ */ new Set(["@", "<", "^"]);
 var words = (text) => text.match(/[^ \t\n\v\f\r]+/g) ?? [];
 var trim = (text) => text.replace(/^[ \t\n\v\f\r]+|[ \t\n\v\f\r]+$/g, "");
-function expand(text, lookup) {
+function expand2(text, lookup) {
   let expanded = "";
   let i2 = 0;
   for (; ; ) {
@@ -11572,7 +14117,7 @@ function scopeLookup(vars, automatic) {
     if (!v?.recursive) return v?.value;
     if (active.has(name2)) return void 0;
     active.add(name2);
-    const value = expand(v.value, lookup);
+    const value = expand2(v.value, lookup);
     active.delete(name2);
     return value;
   };
@@ -11583,7 +14128,7 @@ function assigned(base, op, value, lookup) {
   if (op === ":=") base = void 0;
   else if (op !== "+=" || !base) return void 0;
   if (base?.recursive) return { value: `${base.value} ${value}`, recursive: true };
-  const expanded = expand(value, lookup);
+  const expanded = expand2(value, lookup);
   if (expanded === void 0) return void 0;
   return { value: base ? `${base.value} ${expanded}` : expanded, recursive: false };
 }
@@ -11628,8 +14173,8 @@ function splitAssignment(text) {
   let op;
   let nameEnd;
   if (text[at] === "=") {
-    const prefix = text[at - 1] ?? "";
-    op = /^[+?!]$/.test(prefix) ? `${prefix}=` : "=";
+    const prefix2 = text[at - 1] ?? "";
+    op = /^[+?!]$/.test(prefix2) ? `${prefix2}=` : "=";
     nameEnd = at - op.length + 1;
   } else {
     const colon = /^::?=/.exec(text.slice(at));
@@ -11679,7 +14224,7 @@ function readLine(mk, line, makefile, settable) {
   }
   const colon = findOutsideRefs(line, ":");
   if (colon === void 0 || line[colon + 1] === ":") return void 0;
-  const targets = fileWords(expand(line.slice(0, colon), lookup));
+  const targets = fileWords(expand2(line.slice(0, colon), lookup));
   if (!targets?.length) return void 0;
   for (const target of targets) {
     const special = target.startsWith(".") && !(target === ".PHONY" && targets.length === 1);
@@ -11697,7 +14242,7 @@ function readLine(mk, line, makefile, settable) {
     return {};
   }
   if (findOutsideRefs(rest, ":;|") !== void 0) return void 0;
-  const prerequisites = fileWords(expand(rest, lookup));
+  const prerequisites = fileWords(expand2(rest, lookup));
   if (!prerequisites || prerequisites.some((p) => p.startsWith("-l"))) return void 0;
   for (const prerequisite of prerequisites) mk.mentioned.add(prerequisite);
   const rule = { targets, prerequisites };
@@ -11755,18 +14300,18 @@ function mergeRules(rules) {
 function patternStem(pattern, name2) {
   const percent = pattern.indexOf("%");
   if (percent < 0) return void 0;
-  const prefix = pattern.slice(0, percent);
+  const prefix2 = pattern.slice(0, percent);
   const suffix = pattern.slice(percent + 1);
-  if (name2.length <= prefix.length + suffix.length || !name2.startsWith(prefix) || !name2.endsWith(suffix)) return void 0;
-  return name2.slice(prefix.length, name2.length - suffix.length);
+  if (name2.length <= prefix2.length + suffix.length || !name2.startsWith(prefix2) || !name2.endsWith(suffix)) return void 0;
+  return name2.slice(prefix2.length, name2.length - suffix.length);
 }
-function buildable(path, patterns, known, inUse = /* @__PURE__ */ new Set(), depth = 0) {
-  const slash = path.lastIndexOf("/") + 1;
-  const dir = path.slice(0, slash);
+function buildable(path2, patterns, known, inUse = /* @__PURE__ */ new Set(), depth = 0) {
+  const slash = path2.lastIndexOf("/") + 1;
+  const dir = path2.slice(0, slash);
   return patterns.some((rule, i2) => {
     if (inUse.has(i2) || depth > 0 && rule.target === "%" && !rule.terminal) return false;
     const slashed = rule.target.includes("/");
-    const stem = patternStem(rule.target, slashed ? path : path.slice(slash));
+    const stem = patternStem(rule.target, slashed ? path2 : path2.slice(slash));
     if (stem === void 0) return false;
     inUse.add(i2);
     const applies = rule.prerequisites.every((pattern) => {
@@ -11790,14 +14335,14 @@ function recipeCommands2(text, targets, builtins, exists, makefile, isSafeName) 
   const mk = parse2(text, makefileName, settable);
   const rules = mk && mergeRules(mk.rules);
   if (!mk || !rules) return void 0;
-  const known = (path) => mk.mentioned.has(path) || exists(path);
+  const known = (path2) => mk.mentioned.has(path2) || exists(path2);
   const phonyRule = rules.get(".PHONY");
   if (phonyRule?.recipe || buildable(makefileName, builtins, known)) return void 0;
   const phony = new Set(phonyRule?.prerequisites);
   const commands = [];
   const done = /* @__PURE__ */ new Set();
   const active = /* @__PURE__ */ new Set();
-  const build = (target, scopes) => {
+  const build2 = (target, scopes) => {
     if (done.has(target)) return true;
     const rule = rules.get(target);
     const recipe = rule?.recipe;
@@ -11807,17 +14352,17 @@ function recipeCommands2(text, targets, builtins, exists, makefile, isSafeName) 
     const own2 = mk.targetVars.get(target);
     const inner2 = own2 ? [...scopes, own2] : scopes;
     const prerequisites = rule?.prerequisites ?? [];
-    if (!prerequisites.every((prerequisite) => build(prerequisite, inner2))) return false;
+    if (!prerequisites.every((prerequisite) => build2(prerequisite, inner2))) return false;
     const vars = scopedVars(mk.vars, inner2);
     if (!vars) return false;
     const lookup = scopeLookup(vars, { "@": target, "<": prerequisites[0] ?? "", "^": prerequisites.join(" ") });
     if (recipe && !allExpand(mk.vars, inner2, lookup)) return false;
     for (const line of recipe ?? []) {
-      const command = expand(line, lookup);
+      const command = expand2(line, lookup);
       if (command === void 0) return false;
-      const prefix = /^[ \t\n\v\f\r@+-]*/.exec(command)?.[0] ?? "";
-      if (prefix.includes("+")) return false;
-      if (command.length > prefix.length) commands.push(command.slice(prefix.length));
+      const prefix2 = /^[ \t\n\v\f\r@+-]*/.exec(command)?.[0] ?? "";
+      if (prefix2.includes("+")) return false;
+      if (command.length > prefix2.length) commands.push(command.slice(prefix2.length));
     }
     active.delete(target);
     done.add(target);
@@ -11826,7 +14371,7 @@ function recipeCommands2(text, targets, builtins, exists, makefile, isSafeName) 
   const goal = defaultGoal(mk);
   const goals = targets.length > 0 ? fileWords(targets.join(" ")) ?? [] : goal === void 0 ? [] : [goal];
   if (goals.length !== Math.max(targets.length, 1)) return void 0;
-  return goals.every((g) => build(g, [])) ? commands : void 0;
+  return goals.every((g) => build2(g, [])) ? commands : void 0;
 }
 function suffixRules(name2, suffixes) {
   const rules = [];
@@ -11857,8 +14402,8 @@ function builtinPatterns(dump) {
       }
       header = void 0;
     } else if (!/^[#\t]/.test(line)) {
-      const match = /^([^# \t\n\v\f\r=:][^=:]*)(::?)([^=]*)$/.exec(line);
-      header = match ? { targets: match[1], colons: match[2], rest: match[3] } : void 0;
+      const match2 = /^([^# \t\n\v\f\r=:][^=:]*)(::?)([^=]*)$/.exec(line);
+      header = match2 ? { targets: match2[1], colons: match2[2], rest: match2[3] } : void 0;
     }
   }
   return rules;
@@ -11867,10 +14412,10 @@ function builtinPatterns(dump) {
 // ../pi/permissions/shell/readers/index.ts
 var MAX_READ_BYTES = 64 * 1024;
 var SUBPROCESS_TIMEOUT_MS = 2e3;
-function readRegularFile(path) {
+function readRegularFile(path2) {
   let fd;
   try {
-    fd = openSync(path, "r");
+    fd = openSync(path2, "r");
     const st = fstatSync(fd);
     if (!st.isFile() || st.size > MAX_READ_BYTES) return void 0;
     const buf = Buffer.alloc(st.size);
@@ -11883,17 +14428,17 @@ function readRegularFile(path) {
   }
 }
 var nodeFileAccess = {
-  realpath: (path) => {
+  realpath: (path2) => {
     try {
-      return realpathSync3(path);
+      return realpathSync3(path2);
     } catch {
       return void 0;
     }
   },
-  exists: (path) => statSync3(path, { throwIfNoEntry: false }) !== void 0,
+  exists: (path2) => statSync3(path2, { throwIfNoEntry: false }) !== void 0,
   readFile: readRegularFile,
-  isDirectory: (path) => statSync3(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
-  isFile: (path) => statSync3(path, { throwIfNoEntry: false })?.isFile() ?? false
+  isDirectory: (path2) => statSync3(path2, { throwIfNoEntry: false })?.isDirectory() ?? false,
+  isFile: (path2) => statSync3(path2, { throwIfNoEntry: false })?.isFile() ?? false
 };
 function run3(cmd, args2, cwd) {
   const result = spawnSync(cmd, args2, { cwd, encoding: "utf8", timeout: SUBPROCESS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
@@ -11906,9 +14451,9 @@ function shellReader(name2) {
     const operand = scriptFileSource(name2, words2);
     if (operand === void 0) return void 0;
     if (!operand.startsWith("/") && cwd === void 0) return void 0;
-    const path = operand.startsWith("/") ? posix6.normalize(operand) : posix6.join(cwd, operand);
-    if ((name2 === "source" || name2 === ".") && read(`${path}.zwc`) !== void 0) return void 0;
-    const text = read(path);
+    const path2 = operand.startsWith("/") ? posix6.normalize(operand) : posix6.join(cwd, operand);
+    if ((name2 === "source" || name2 === ".") && read(`${path2}.zwc`) !== void 0) return void 0;
+    const text = read(path2);
     return typeof text === "string" ? { dir: cwd, commands: [text] } : void 0;
   };
 }
@@ -11930,7 +14475,7 @@ var makeReader = (words2, cwd, read) => {
       words2.map((w) => w.text),
       makeBuiltins,
       // A file of unknown bytes may exist.
-      (path) => read(posix6.join(cwd, path)) !== void 0,
+      (path2) => read(posix6.join(cwd, path2)) !== void 0,
       name2,
       isSafeVarName
     );
@@ -11987,14 +14532,14 @@ function globRegExp(glob) {
 }
 function underAny(keyPath, prefixes) {
   const dotted = `${keyPath.join(".")}.`;
-  return prefixes.some((prefix) => {
-    const pattern = `${prefix}.`.split("*").map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^.]+");
+  return prefixes.some((prefix2) => {
+    const pattern = `${prefix2}.`.split("*").map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^.]+");
     return new RegExp(`^${pattern}`, "s").test(dotted);
   });
 }
-function fileMatches(item, path) {
+function fileMatches(item, path2) {
   if (!item.keys && !item.except_keys) return true;
-  const text = readRegularFile(path);
+  const text = readRegularFile(path2);
   const paths = text === void 0 || !item.format ? void 0 : keyPaths(text, item.format);
   if (!paths) return true;
   return paths.some((p) => item.keys !== void 0 && underAny(p, item.keys) || item.except_keys !== void 0 && !underAny(p, item.except_keys));
@@ -12014,8 +14559,8 @@ function anchorDir(item, words2, cwd) {
   for (const w of words2) {
     if (w.knowledge !== "static") return void 0;
     if (w.text.startsWith("-")) continue;
-    const path = w.text.startsWith("/") ? w.text : posix6.join(cwd, w.text);
-    if (nodeFileAccess.isDirectory(path)) dirs.push(path);
+    const path2 = w.text.startsWith("/") ? w.text : posix6.join(cwd, w.text);
+    if (nodeFileAccess.isDirectory(path2)) dirs.push(path2);
   }
   return dirs.length === 1 ? dirs[0] : void 0;
 }
@@ -12028,7 +14573,7 @@ function runsCode(items, words2, cwd) {
       d = posix6.dirname(d);
       dirs.push(d);
     }
-    return dirs.some((dir) => globFiles(dir, item.path).some((path) => fileMatches(item, path)));
+    return dirs.some((dir) => globFiles(dir, item.path).some((path2) => fileMatches(item, path2)));
   });
 }
 
@@ -12144,10 +14689,10 @@ function pythonWrites(parser, code, dynamic) {
         reads ||= !modeNode || isMode && !writes;
       }
       if (mode === void 0) continue;
-      let path = resolve3(target, 0);
-      if (path !== void 0 && dynamic && /[$`]/.test(path)) path = void 0;
-      if (path?.startsWith("~")) path = `./${path}`;
-      targets.push(path === void 0 ? { mode } : { path, mode });
+      let path2 = resolve3(target, 0);
+      if (path2 !== void 0 && dynamic && /[$`]/.test(path2)) path2 = void 0;
+      if (path2?.startsWith("~")) path2 = `./${path2}`;
+      targets.push(path2 === void 0 ? { mode } : { path: path2, mode });
     }
     return { targets, reads };
   } finally {
@@ -12218,40 +14763,40 @@ var Edit2 = class {
    * operation. This is useful for editing ranges without requiring a tree
    * or node instance.
    */
-  editRange(range) {
+  editRange(range2) {
     const newRange = {
-      startIndex: range.startIndex,
-      startPosition: { ...range.startPosition },
-      endIndex: range.endIndex,
-      endPosition: { ...range.endPosition }
+      startIndex: range2.startIndex,
+      startPosition: { ...range2.startPosition },
+      endIndex: range2.endIndex,
+      endPosition: { ...range2.endPosition }
     };
-    if (range.endIndex >= this.oldEndIndex) {
-      if (range.endIndex !== Number.MAX_SAFE_INTEGER) {
-        newRange.endIndex = this.newEndIndex + (range.endIndex - this.oldEndIndex);
+    if (range2.endIndex >= this.oldEndIndex) {
+      if (range2.endIndex !== Number.MAX_SAFE_INTEGER) {
+        newRange.endIndex = this.newEndIndex + (range2.endIndex - this.oldEndIndex);
         newRange.endPosition = {
-          row: this.newEndPosition.row + (range.endPosition.row - this.oldEndPosition.row),
-          column: range.endPosition.row === this.oldEndPosition.row ? this.newEndPosition.column + (range.endPosition.column - this.oldEndPosition.column) : range.endPosition.column
+          row: this.newEndPosition.row + (range2.endPosition.row - this.oldEndPosition.row),
+          column: range2.endPosition.row === this.oldEndPosition.row ? this.newEndPosition.column + (range2.endPosition.column - this.oldEndPosition.column) : range2.endPosition.column
         };
         if (newRange.endIndex < this.newEndIndex) {
           newRange.endIndex = Number.MAX_SAFE_INTEGER;
           newRange.endPosition = { row: Number.MAX_SAFE_INTEGER, column: Number.MAX_SAFE_INTEGER };
         }
       }
-    } else if (range.endIndex > this.startIndex) {
+    } else if (range2.endIndex > this.startIndex) {
       newRange.endIndex = this.startIndex;
       newRange.endPosition = { ...this.startPosition };
     }
-    if (range.startIndex >= this.oldEndIndex) {
-      newRange.startIndex = this.newEndIndex + (range.startIndex - this.oldEndIndex);
+    if (range2.startIndex >= this.oldEndIndex) {
+      newRange.startIndex = this.newEndIndex + (range2.startIndex - this.oldEndIndex);
       newRange.startPosition = {
-        row: this.newEndPosition.row + (range.startPosition.row - this.oldEndPosition.row),
-        column: range.startPosition.row === this.oldEndPosition.row ? this.newEndPosition.column + (range.startPosition.column - this.oldEndPosition.column) : range.startPosition.column
+        row: this.newEndPosition.row + (range2.startPosition.row - this.oldEndPosition.row),
+        column: range2.startPosition.row === this.oldEndPosition.row ? this.newEndPosition.column + (range2.startPosition.column - this.oldEndPosition.column) : range2.startPosition.column
       };
       if (newRange.startIndex < this.newEndIndex) {
         newRange.startIndex = Number.MAX_SAFE_INTEGER;
         newRange.startPosition = { row: Number.MAX_SAFE_INTEGER, column: Number.MAX_SAFE_INTEGER };
       }
-    } else if (range.startIndex > this.startIndex) {
+    } else if (range2.startIndex > this.startIndex) {
       newRange.startIndex = this.startIndex;
       newRange.startPosition = { ...this.startPosition };
     }
@@ -12378,12 +14923,12 @@ var LookaheadIterator = class {
     };
   }
 };
-function getText(tree, startIndex, endIndex, startPosition) {
-  const length = endIndex - startIndex;
+function getText(tree, startIndex, endIndex2, startPosition) {
+  const length = endIndex2 - startIndex;
   let result = tree.textCallback(startIndex, startPosition);
   if (result) {
     startIndex += result.length;
-    while (startIndex < endIndex) {
+    while (startIndex < endIndex2) {
       const string = tree.textCallback(startIndex, startPosition);
       if (string && string.length > 0) {
         startIndex += string.length;
@@ -12392,7 +14937,7 @@ function getText(tree, startIndex, endIndex, startPosition) {
         break;
       }
     }
-    if (startIndex > endIndex) {
+    if (startIndex > endIndex2) {
       result = result.slice(0, length);
     }
   }
@@ -12620,10 +15165,10 @@ var TreeCursor = class _TreeCursor {
   get nodeText() {
     marshalTreeCursor(this);
     const startIndex = C._ts_tree_cursor_start_index_wasm(this.tree[0]);
-    const endIndex = C._ts_tree_cursor_end_index_wasm(this.tree[0]);
+    const endIndex2 = C._ts_tree_cursor_end_index_wasm(this.tree[0]);
     C._ts_tree_cursor_start_position_wasm(this.tree[0]);
     const startPosition = unmarshalPoint(TRANSFER_BUFFER);
-    return getText(this.tree, startIndex, endIndex, startPosition);
+    return getText(this.tree, startIndex, endIndex2, startPosition);
   }
   /** Get the start position of the cursor's current node. */
   get startPosition() {
@@ -13391,14 +15936,14 @@ function unmarshalPoint(address) {
   return result;
 }
 __name(unmarshalPoint, "unmarshalPoint");
-function marshalRange(address, range) {
-  marshalPoint(address, range.startPosition);
+function marshalRange(address, range2) {
+  marshalPoint(address, range2.startPosition);
   address += SIZE_OF_POINT;
-  marshalPoint(address, range.endPosition);
+  marshalPoint(address, range2.endPosition);
   address += SIZE_OF_POINT;
-  C.setValue(address, range.startIndex, "i32");
+  C.setValue(address, range2.startIndex, "i32");
   address += SIZE_OF_INT;
-  C.setValue(address, range.endIndex, "i32");
+  C.setValue(address, range2.endIndex, "i32");
   address += SIZE_OF_INT;
 }
 __name(marshalRange, "marshalRange");
@@ -13698,11 +16243,11 @@ async function Module22(moduleArg = {}) {
   }, "quit_");
   var _scriptName = import.meta.url;
   var scriptDirectory = "";
-  function locateFile(path) {
+  function locateFile(path2) {
     if (Module["locateFile"]) {
-      return Module["locateFile"](path, scriptDirectory);
+      return Module["locateFile"](path2, scriptDirectory);
     }
-    return scriptDirectory + path;
+    return scriptDirectory + path2;
   }
   __name(locateFile, "locateFile");
   var readAsync, readBinary;
@@ -15918,7 +18463,7 @@ var Query = class {
     const startPosition = options.startPosition ?? ZERO_POINT;
     const endPosition = options.endPosition ?? ZERO_POINT;
     const startIndex = options.startIndex ?? 0;
-    const endIndex = options.endIndex ?? 0;
+    const endIndex2 = options.endIndex ?? 0;
     const startContainingPosition = options.startContainingPosition ?? ZERO_POINT;
     const endContainingPosition = options.endContainingPosition ?? ZERO_POINT;
     const startContainingIndex = options.startContainingIndex ?? 0;
@@ -15930,7 +18475,7 @@ var Query = class {
       throw new Error("Arguments must be numbers");
     }
     this.matchLimit = matchLimit;
-    if (endIndex !== 0 && startIndex > endIndex) {
+    if (endIndex2 !== 0 && startIndex > endIndex2) {
       throw new Error("`startIndex` cannot be greater than `endIndex`");
     }
     if (endPosition !== ZERO_POINT && (startPosition.row > endPosition.row || startPosition.row === endPosition.row && startPosition.column > endPosition.column)) {
@@ -15954,7 +18499,7 @@ var Query = class {
       endPosition.row,
       endPosition.column,
       startIndex,
-      endIndex,
+      endIndex2,
       startContainingPosition.row,
       startContainingPosition.column,
       endContainingPosition.row,
@@ -16009,7 +18554,7 @@ var Query = class {
     const startPosition = options.startPosition ?? ZERO_POINT;
     const endPosition = options.endPosition ?? ZERO_POINT;
     const startIndex = options.startIndex ?? 0;
-    const endIndex = options.endIndex ?? 0;
+    const endIndex2 = options.endIndex ?? 0;
     const startContainingPosition = options.startContainingPosition ?? ZERO_POINT;
     const endContainingPosition = options.endContainingPosition ?? ZERO_POINT;
     const startContainingIndex = options.startContainingIndex ?? 0;
@@ -16021,7 +18566,7 @@ var Query = class {
       throw new Error("Arguments must be numbers");
     }
     this.matchLimit = matchLimit;
-    if (endIndex !== 0 && startIndex > endIndex) {
+    if (endIndex2 !== 0 && startIndex > endIndex2) {
       throw new Error("`startIndex` cannot be greater than `endIndex`");
     }
     if (endPosition !== ZERO_POINT && (startPosition.row > endPosition.row || startPosition.row === endPosition.row && startPosition.column > endPosition.column)) {
@@ -16045,7 +18590,7 @@ var Query = class {
       endPosition.row,
       endPosition.column,
       startIndex,
-      endIndex,
+      endIndex2,
       startContainingPosition.row,
       startContainingPosition.column,
       endContainingPosition.row,
@@ -16237,12 +18782,12 @@ function misparse(root, src) {
   const glued = nodes.find(isGluedRedirect);
   if (glued) return misparseCause("redirect", src, glued.startIndex, glued.endIndex, "a redirect glued to a glob or brace");
   if (/[`\\]/.test(src)) {
-    const literal = literalSpans(nodes);
-    const hidden = hiddenBacktick(nodes, src, literal);
+    const literal2 = literalSpans(nodes);
+    const hidden = hiddenBacktick(nodes, src, literal2);
     if (hidden !== void 0) {
       return misparseCause("unparsed", src, hidden, hidden + 1, "a backtick substitution the parse does not show");
     }
-    const continuation = continuationInWord(nodes, src, literal);
+    const continuation = continuationInWord(nodes, src, literal2);
     if (continuation !== void 0) {
       return misparseCause("unparsed", src, continuation, continuation + 2, "a line continuation inside a word");
     }
@@ -16293,7 +18838,7 @@ function literalSpans(nodes) {
     (n) => n.type === "raw_string" || n.type === "ansi_c_string" || n.type === "comment" || n.type === "heredoc_body" && heredocIsLiteral(n)
   ).map((n) => [n.startIndex, n.endIndex]);
 }
-function hiddenBacktick(nodes, src, literal) {
+function hiddenBacktick(nodes, src, literal2) {
   if (!src.includes("`")) return void 0;
   const delimiters = /* @__PURE__ */ new Set();
   const bodies = [];
@@ -16305,16 +18850,16 @@ function hiddenBacktick(nodes, src, literal) {
     }
   }
   const inBody = ascendingCover(bodies);
-  const inLiteral = ascendingCover(literal);
+  const inLiteral = ascendingCover(literal2);
   for (let i2 = src.indexOf("`"); i2 >= 0; i2 = src.indexOf("`", i2 + 1)) {
     if (inBody(i2)) return i2;
     if (!delimiters.has(i2) && !inLiteral(i2) && !isEscaped(src, i2)) return i2;
   }
   return void 0;
 }
-function continuationInWord(nodes, src, literal) {
+function continuationInWord(nodes, src, literal2) {
   if (!src.includes("\\\n")) return void 0;
-  const inLiteral = ascendingCover(literal);
+  const inLiteral = ascendingCover(literal2);
   const inQuoted = ascendingCover(
     nodes.filter((n) => n.type === "string_content" || n.type === "heredoc_body").map((n) => [n.startIndex, n.endIndex])
   );
@@ -16506,8 +19051,8 @@ function isSingleWord(node) {
   const first = node.namedChildren.find((c) => c.type !== "string_content");
   if (!first) return false;
   if (!node.namedChildren.every((c) => c.type === "string_content" || plainVariableName(c) !== void 0)) return false;
-  const prefix = unescapeDoubleQuoted(node.text.slice(1, first.startIndex - node.startIndex));
-  return prefix !== "" && !prefix.startsWith("-");
+  const prefix2 = unescapeDoubleQuoted(node.text.slice(1, first.startIndex - node.startIndex));
+  return prefix2 !== "" && !prefix2.startsWith("-");
 }
 function unescapeUnquoted(text) {
   return text.replace(/\\([\s\S])/g, (_, c) => c === "\n" ? "" : c);
@@ -16598,12 +19143,12 @@ function classifyRedirect(node, env) {
   const target = targets[0];
   if (DESCRIPTOR_OPERATORS.has(operator) && (target.type === "number" || target.type === "file_descriptor")) return { kind: "safe" };
   const word = deliver(target, env);
-  const path = word?.knowledge === "static" ? word.text : void 0;
-  if (operator === "<") return path === void 0 ? { kind: "read" } : { kind: "read", path };
+  const path2 = word?.knowledge === "static" ? word.text : void 0;
+  if (operator === "<") return path2 === void 0 ? { kind: "read" } : { kind: "read", path: path2 };
   const mode = WRITE_OPERATORS.get(operator);
-  if (mode === void 0 || path === void 0) return UNMODELLED;
-  if (path === "/dev/null") return { kind: "safe" };
-  return { kind: "write", path, mode };
+  if (mode === void 0 || path2 === void 0) return UNMODELLED;
+  if (path2 === "/dev/null") return { kind: "safe" };
+  return { kind: "write", path: path2, mode };
 }
 
 // ../pi/permissions/shell/redirected.ts
@@ -16811,21 +19356,21 @@ var Walker = class _Walker {
    * The canonical form of a path: the parent resolved by the file system, the
    * last component as written. Undefined for a relative path with no cwd.
    */
-  resolve(path, cwd) {
-    if (!path.startsWith("/")) {
+  resolve(path2, cwd) {
+    if (!path2.startsWith("/")) {
       if (cwd === void 0) return void 0;
-      path = posix7.join(cwd, path);
+      path2 = posix7.join(cwd, path2);
     }
-    const base = posix7.basename(path);
-    const parent = posix7.dirname(path);
-    if (base === "" || base === "." || base === "..") return this.options.fs.realpath(path) ?? posix7.normalize(path);
+    const base = posix7.basename(path2);
+    const parent = posix7.dirname(path2);
+    if (base === "" || base === "." || base === "..") return this.options.fs.realpath(path2) ?? posix7.normalize(path2);
     const real = this.options.fs.realpath(parent);
-    return real === void 0 ? posix7.normalize(path) : posix7.join(real, base);
+    return real === void 0 ? posix7.normalize(path2) : posix7.join(real, base);
   }
   /** Records that `paths` hold `content` after this point; a second write, or a write under several cwds, holds bytes that are not known. */
   recordWrites(paths, content, cwds) {
-    for (const path of paths) {
-      const keys = path.startsWith("/") ? [this.resolve(path, void 0)] : cwds === void 0 ? [] : cwds.map((d) => this.resolve(path, d));
+    for (const path2 of paths) {
+      const keys = path2.startsWith("/") ? [this.resolve(path2, void 0)] : cwds === void 0 ? [] : cwds.map((d) => this.resolve(path2, d));
       for (const key of keys) {
         if (key === void 0) continue;
         this.written.set(key, keys.length === 1 && !this.written.has(key) && content !== void 0 ? content : false);
@@ -17066,8 +19611,8 @@ var Walker = class _Walker {
       return void 0;
     }
     const values = items.map((item) => deliver(item, scope.env));
-    const literal = values.every((w) => w !== void 0 && isStatic3(w) && isSafeLiteral(w.text));
-    if (/^\w+$/.test(name2) && items.length > 0 && literal && values.length <= scope.forBudget) {
+    const literal2 = values.every((w) => w !== void 0 && isStatic3(w) && isSafeLiteral(w.text));
+    if (/^\w+$/.test(name2) && items.length > 0 && literal2 && values.length <= scope.forBudget) {
       const budget = Math.max(1, Math.floor(scope.forBudget / values.length));
       let end = cwds;
       for (const v of values) {
@@ -17335,9 +19880,9 @@ var Walker = class _Walker {
     }
     const func2 = scope.funcs.get(written);
     if (func2) {
-      const range = this.range(node, frame);
-      for (const { path, dir, ...e } of func2.effects) {
-        this.effect({ ...e, range }, path !== void 0 ? { path } : dir !== void 0 ? { dir } : void 0, cwds, frame);
+      const range2 = this.range(node, frame);
+      for (const { path: path2, dir, ...e } of func2.effects) {
+        this.effect({ ...e, range: range2 }, path2 !== void 0 ? { path: path2 } : dir !== void 0 ? { dir } : void 0, cwds, frame);
       }
       if (!func2.readOnly) this.taint = true;
       return { ok: cwds, fail: cwds };
@@ -17433,9 +19978,9 @@ var Walker = class _Walker {
         this.effect({ ...base, ...value === void 0 ? {} : netTarget(value) }, void 0, cwds, frame);
         continue;
       }
-      const path = value === void 0 ? void 0 : value.startsWith("~") ? `./${value}` : value;
-      this.effect(base, path === void 0 ? void 0 : { path }, cwds, frame);
-      if (path !== void 0 && e.kind === "write" && e.mode !== "delete") paths.push(path);
+      const path2 = value === void 0 ? void 0 : value.startsWith("~") ? `./${value}` : value;
+      this.effect(base, path2 === void 0 ? void 0 : { path: path2 }, cwds, frame);
+      if (path2 !== void 0 && e.kind === "write" && e.mode !== "delete") paths.push(path2);
     }
     if (c.runs.length > 0 && !fields.userAllowed && (this.taint || cwds === void 0 || cwds.some((d) => this.options.runsCode?.(c.runs, words2, d) ?? true))) {
       this.effect({ kind: "run", via: "rule", command: name2, ...fields, possible: true }, void 0, cwds, frame);
@@ -17589,8 +20134,8 @@ var Walker = class _Walker {
   }
   /** A file reader that sees writes earlier in the command, and nothing from disk once the taint is set. */
   fileReader() {
-    return (path) => {
-      const key = this.resolve(path, void 0);
+    return (path2) => {
+      const key = this.resolve(path2, void 0);
       if (key === void 0) return false;
       const bytes = this.written.get(key);
       if (bytes !== void 0) return bytes;
@@ -17764,9 +20309,9 @@ function updateEnv(scope, node, shadowed) {
 import { posix as posix8 } from "node:path";
 var INPLACE_KEY = "inplace";
 var PYTHON_KEY = "python";
-function isExempt(path, env) {
-  if (!path.startsWith("/") || posix8.normalize(path).startsWith("/dev/")) return true;
-  const real = env.fs.realpath(path);
+function isExempt(path2, env) {
+  if (!path2.startsWith("/") || posix8.normalize(path2).startsWith("/dev/")) return true;
+  const real = env.fs.realpath(path2);
   return real === void 0 || !env.fs.isFile(real) || isBelowAny(real, env.tmpRoots);
 }
 var isJudged = (effect) => effect.via === "redirect" || effect.via === "python" || effect.inPlace === true || effect.via === "rule" && effect.command === "tee";
@@ -17801,9 +20346,9 @@ import { homedir as homedir5 } from "node:os";
 import { isAbsolute as isAbsolute2, join as join4, resolve as resolve2 } from "node:path";
 import { fileURLToPath } from "node:url";
 var PATH_TOOLS = {
-  read: { effect: (path) => ({ kind: "read", path }), optional: false },
-  edit: { effect: (path, input) => ({ kind: "write", mode: "modify", path, ...replacementsOf(input) }), optional: false },
-  write: { effect: (path) => ({ kind: "write", mode: "truncate", path }), optional: false },
+  read: { effect: (path2) => ({ kind: "read", path: path2 }), optional: false },
+  edit: { effect: (path2, input) => ({ kind: "write", mode: "modify", path: path2, ...replacementsOf(input) }), optional: false },
+  write: { effect: (path2) => ({ kind: "write", mode: "truncate", path: path2 }), optional: false },
   grep: { effect: (dir) => ({ kind: "read", dir }), optional: true },
   find: { effect: (dir) => ({ kind: "read", dir }), optional: true },
   ls: { effect: (dir) => ({ kind: "read", dir }), optional: true }
@@ -17819,16 +20364,16 @@ function declaredEffects(declared, bundled) {
   if (declared.kind === "net") return [{ kind: "net", mode: declared.mode, ...declared.host ? { host: declared.host } : {} }];
   if (declared.kind === "read") return [{ kind: "read", path: declared.path }];
   const base = { kind: "write", mode: declared.mode, ...declared.store && bundled ? { store: true } : {} };
-  const targets = [...(declared.paths ?? []).map((path) => ({ path })), ...(declared.dirs ?? []).map((dir) => ({ dir }))];
+  const targets = [...(declared.paths ?? []).map((path2) => ({ path: path2 })), ...(declared.dirs ?? []).map((dir) => ({ dir }))];
   return targets.length > 0 ? targets.map((t) => ({ ...base, ...t })) : [base];
 }
 function toolEffects(toolName, input, cwd, bundled = false, declared = []) {
   if (toolName === "bash") return typeof input.command === "string" ? { command: input.command, effects: [] } : void 0;
   const tool = Object.hasOwn(PATH_TOOLS, toolName) ? PATH_TOOLS[toolName] : void 0;
   if (tool) {
-    const path = input.path;
-    if (typeof path === "string") return { effects: [tool.effect(resolveToolPath(path, cwd), input)] };
-    return path === void 0 && tool.optional ? { effects: [tool.effect(cwd, input)] } : void 0;
+    const path2 = input.path;
+    if (typeof path2 === "string") return { effects: [tool.effect(resolveToolPath(path2, cwd), input)] };
+    return path2 === void 0 && tool.optional ? { effects: [tool.effect(cwd, input)] } : void 0;
   }
   if (bundled && BUNDLED_READERS.has(toolName)) return { effects: [{ kind: "read" }] };
   if (declared.length === 0) return void 0;
@@ -17838,8 +20383,8 @@ function toolEffects(toolName, input, cwd, bundled = false, declared = []) {
 function approvedInput(toolName, input) {
   return toolName === "bash" ? input.command : input;
 }
-function resolveToolPath(path, cwd) {
-  let normalized = path.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ");
+function resolveToolPath(path2, cwd) {
+  let normalized = path2.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ");
   if (normalized.startsWith("@")) normalized = normalized.slice(1);
   if (normalized === "~") normalized = homedir5();
   else if (normalized.startsWith("~/")) normalized = join4(homedir5(), normalized.slice(2));
@@ -17894,9 +20439,9 @@ async function judgeEffects(effects, policy, env) {
   const judged = [];
   for (const effect of effects) {
     const absolute = (p) => p?.startsWith("/") ? p : void 0;
-    const path = absolute(effect.path);
+    const path2 = absolute(effect.path);
     const dir = absolute(effect.dir);
-    const target = path ? { path, ...effect.kind === "write" ? { mode: effect.mode } : {}, ...effect.replacements ? { replacements: effect.replacements } : {} } : dir ? { dir, ...effect.kind === "write" ? { mode: effect.mode } : {} } : void 0;
+    const target = path2 ? { path: path2, ...effect.kind === "write" ? { mode: effect.mode } : {}, ...effect.replacements ? { replacements: effect.replacements } : {} } : dir ? { dir, ...effect.kind === "write" ? { mode: effect.mode } : {} } : void 0;
     const before = new Set(written);
     let memo;
     const facts = async () => {
@@ -17908,12 +20453,12 @@ async function judgeEffects(effects, policy, env) {
       kind: effect.kind,
       ...effect.mode ? { mode: effect.mode } : {},
       ...effect.host ? { host: effect.host } : {},
-      ...path ? { path } : {},
+      ...path2 ? { path: path2 } : {},
       ...dir ? { dir } : {},
       ...effect.store ? { store: true } : {}
     };
     judged.push(judgement(effect, await policyVerdict(policyEffect, facts, policy)));
-    if (path && effect.kind === "write" && effect.mode !== "delete") written.add(path);
+    if (path2 && effect.kind === "write" && effect.mode !== "delete") written.add(path2);
   }
   return judged;
 }
@@ -17929,9 +20474,9 @@ async function decide(toolName, input, state, ctx) {
     if (call?.command !== void 0) {
       if (ctx.shellMismatch !== void 0) return done(undecided([cause("structure", { subject: call.command, detail: ctx.shellMismatch })]));
       const shell = await ctx.loadShell();
-      const prefix = ctx.shellPrefix ? `${ctx.shellPrefix}
+      const prefix2 = ctx.shellPrefix ? `${ctx.shellPrefix}
 ` : "";
-      analysis = analyse(prefix + call.command, {
+      analysis = analyse(prefix2 + call.command, {
         parser: shell.parser,
         classify: (leaf) => classify(leaf, shell.commands),
         cwd: ctx.cwd,
@@ -17941,7 +20486,7 @@ async function decide(toolName, input, state, ctx) {
         fs: nodeFileAccess,
         pythonParser: shell.python
       });
-      if (prefix) analysis = withoutPrefix(analysis, Buffer.byteLength(prefix));
+      if (prefix2) analysis = withoutPrefix(analysis, Buffer.byteLength(prefix2));
       effects = analysis.effects;
     }
     const env = { cwd: ctx.cwd, scopes: [...state.scopes.values()], tmpRoots: ctx.tmpRoots, records: ctx.records ?? [] };
@@ -24639,14 +27184,14 @@ function index_default(pi) {
         ctx.ui.notify(toggles.map((t) => t.label).join("\n"), "info");
         return;
       }
-      const path = "Path or glob\u2026";
+      const path2 = "Path or glob\u2026";
       const off = "Off";
-      const choice = await ctx.ui.select("Grant", [...toggles.map((t) => t.label), path, off]);
+      const choice = await ctx.ui.select("Grant", [...toggles.map((t) => t.label), path2, off]);
       const toggle = toggles.find((t) => t.label === choice);
       if (choice === off) {
         state.scopes.clear();
         ctx.ui.notify("grants cleared", "info");
-      } else if (choice === path) {
+      } else if (choice === path2) {
         const typed = (await ctx.ui.input("Path or glob"))?.trim();
         if (typed) notify(addGrant(state.scopes, typed, ctx.cwd, roots));
       } else if (toggle?.active) {

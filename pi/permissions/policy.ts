@@ -44,7 +44,7 @@ const FactsTarget = Type.Object(
       Type.Array(Type.String(), {
         minItems: 1,
         description:
-          "Paths or globs, read as `/grant` reads them (`root`, `~`, `$VAR`; a relative one resolves against the session's directory). `/**/*token*` matches anywhere. One holds the target as written or resolved. A glob's `*` and `**` match no name that starts with `.`; in an allow, as in a grant, neither does a literal directory: the pattern must name such a segment.",
+          "Paths or globs, read as `/grant` reads them (`root`, `~`, `$VAR`; a relative one resolves against the session's directory). `/**/*token*` matches anywhere. One holds the target as written or resolved. In an ask or deny, a glob's `*` and `**` match names that start with `.`; in an allow, as in a grant, a name that starts with `.` below the path's literal part must be named by the pattern.",
       }),
     ),
   },
@@ -144,7 +144,8 @@ const hostMatches = (hosts: readonly string[], host: string) => hosts.some((h) =
  * an allow, as for a grant, a segment below the scope's root that starts
  * with `.` must be named by the pattern (`scopeContains`): a rule that
  * allows `root` does not allow `.git/hooks`. An ask or deny reaches every
- * path below a literal directory.
+ * path below a literal directory, and its globs match `.` names
+ * (`scopeMatches`).
  *
  * @param paths The rule's compiled path scopes.
  * @param target An absolute path.
