@@ -3,42 +3,47 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import bundledRules from "../rules.json" with { type: "json" };
+import bundledCommands from "../rules/commands.json" with { type: "json" };
 import { classify } from "../rules/classify.ts";
-import { rulesFrom } from "../rules/load.ts";
+import { commandsFrom } from "../rules/load.ts";
 import { loadPython, loadZsh } from "./parse.ts";
 import { nodeFileAccess, READERS, runsCode } from "./readers/index.ts";
 import { redirectedParts } from "./redirected.ts";
-import { type Analysis, analyse, DYNAMIC_ASK, leafKey, type WalkOptions } from "./walk.ts";
+import { type Analysis, analyse, leafKey, netTarget, type WalkOptions } from "./walk.ts";
 
 const parser = await loadZsh(join(import.meta.dirname, "../../dist"));
 const pythonParser = await loadPython(join(import.meta.dirname, "../../dist"));
 
-const RULES = {
-  cat: { read_only: [{}] },
-  echo: { read_only: [{}] },
-  ls: { read_only: [{}] },
-  grep: { read_only: [{}] },
-  wc: { read_only: [{}] },
-  cd: { read_only: [{}] },
-  true: { read_only: [{}] },
-  touch: { safe_write: [{}] },
-  find: { read_only: [{}], ask: [{ options: ["exec", "execdir"] }], deny: [{ options: ["delete"] }], arity: { "*": { booleans: ["-delete"] } } },
-  rm: { ask: [{}], deny: [{ options: ["f", "force"] }], arity: { "*": { booleans: ["-r", "-f"] } } },
-  sort: { read_only: [{}], effects: [{ kind: "write", mode: "truncate", targets: { options: ["o", "output"] } }] },
-  sed: { read_only: [{ unless: [{ options: ["i"] }] }] },
-  git: { read_only: [{ positionals: ["log"] }] },
-  tool: { read_only: [{}], deny: [{ positionals: ["bad"] }] },
-  prettier: { read_only: [{}], runs: [{ path: "prettier.config.*", up: true }] },
+const COMMANDS = {
+  cat: {},
+  echo: {},
+  ls: {},
+  grep: {},
+  wc: {},
+  cd: {},
+  true: {},
+  touch: { effects: [{ kind: "write", mode: "modify", targets: { positionals: "1.." } }] },
+  find: { effects: [{ when: { options: ["exec", "execdir"] }, kind: "run" }], arity: { "*": { booleans: ["-delete"] } } },
+  rm: {
+    effects: [
+      { when: { unless: [{ options: ["r", "R", "recursive"] }] }, kind: "write", mode: "delete", targets: { positionals: "1.." }, opaque: ["*/"] },
+      { when: { options: ["r", "R", "recursive"] }, kind: "write", mode: "delete" },
+    ],
+    arity: { "*": { booleans: ["-r", "-f"] } },
+  },
+  sort: { effects: [{ kind: "write", mode: "truncate", targets: { options: ["o", "output"] } }] },
+  sed: { calls: [{ unless: [{ options: ["i"] }] }] },
+  git: { calls: [{ positionals: ["log"] }] },
+  tool: { effects: [{ when: { positionals: ["bad"] }, kind: "sys" }] },
+  prettier: { runs: [{ path: "prettier.config.*", up: true }] },
 };
 
-/** Analyses `src` with `RULES` at tier safe_write, readers on. */
+/** Analyses `src` with `COMMANDS`, readers on. `user`: a user layer of command data. */
 function run(src: string, extra: Partial<WalkOptions> & { user?: Record<string, unknown> } = {}): Analysis {
-  const rules = rulesFrom(RULES, extra.user ?? {});
+  const commands = commandsFrom(COMMANDS, extra.user ?? {});
   return analyse(src, {
     parser,
-    classify: (leaf) => classify(leaf, rules),
-    tier: "safe_write",
+    classify: (leaf) => classify(leaf, commands),
     cwd: undefined,
     readers: READERS,
     runsCode,
@@ -47,16 +52,18 @@ function run(src: string, extra: Partial<WalkOptions> & { user?: Record<string, 
   });
 }
 
-/** Each effect as `<mode> <via> <path>`, `?` for a path that is not known, and ` user` when user-allowed. */
+/** Each effect as `<kind>[/<mode>] <via> <target>`, `?` for no target, ` possible` and ` user` (a remembered command) when set. */
 function files(a: Analysis): string[] {
-  return a.effects.map((e) => `${e.mode} ${e.via} ${e.path ?? "?"}${e.userAllowed ? " user" : ""}`);
+  return a.effects.map(
+    (e) => `${e.kind}${e.mode ? `/${e.mode}` : ""} ${e.via} ${e.path ?? e.dir ?? e.url ?? e.host ?? "?"}${e.possible ? " possible" : ""}${e.userAllowed ? " user" : ""}`,
+  );
 }
 
-/** `allow`, `reject` or the refusal codes, sorted. */
+/** `reject`, `allow` (no refusal, no effect), `effects` (no refusal) or the refusal codes, sorted. */
 function outcome(a: Analysis): string {
   if (a.refusals.some((r) => r.code === "deny")) return "reject";
   if (a.refusals.length === 0) return a.effects.length === 0 ? "allow" : "effects";
-  return [...new Set(a.refusals.map((r) => (r.detail === DYNAMIC_ASK ? "dynamic" : r.code)))].sort().join(",");
+  return [...new Set(a.refusals.map((r) => r.code))].sort().join(",");
 }
 
 /** The text of each refusal's range in `src`. */
@@ -104,8 +111,10 @@ describe("structure", () => {
     for (const [src, expected] of cases) assert.equal(outcome(run(src)), expected, src);
   });
 
-  test("a substitution's output is a dynamic word, so it wildcards ask and deny gates", () => {
-    assert.equal(outcome(run("find . $(echo -exec rm)")), "dynamic");
+  test("a substitution's output is a dynamic word, so it wildcards a fixed deny and an effect's when", () => {
+    const a = run("find . $(echo -exec rm)");
+    assert.equal(outcome(a), "may-ask");
+    assert.deepEqual(files(a), ["run rule ? possible"]);
   });
 
   test("code-taking builtins and unsafe assignments are refused", () => {
@@ -118,7 +127,7 @@ describe("structure", () => {
       ["read path", "code-builtin"],
       ["x=$(ls) ls", "dirty-subst"],
     ];
-    for (const [src, expected] of cases) assert.equal(outcome(run(src, { user: { read: { read_only: [{}] } } })), expected, src);
+    for (const [src, expected] of cases) assert.equal(outcome(run(src, { user: { read: {} } })), expected, src);
   });
 
   test("a plain export is an assignment; any other declaration is refused", () => {
@@ -150,19 +159,19 @@ describe("known variables", () => {
     assert.equal(outcome(run("f=x; find $f")), "allow");
     assert.equal(outcome(run("f=-delete; find . $f")), "reject");
     assert.equal(outcome(run("f=x; find $f/y")), "allow");
-    assert.equal(outcome(run("find $f")), "dynamic");
-    assert.equal(outcome(run("find . $f")), "dynamic");
+    assert.equal(outcome(run("find $f")), "may-ask");
+    assert.equal(outcome(run("find . $f")), "may-ask");
   });
 
   test("a statement that may rebind a name drops it", () => {
-    assert.equal(outcome(run("f=x; f=$(ls); find . $f")), "dynamic");
-    assert.equal(outcome(run("f=x; if true; then f=$(ls); fi; find . $f")), "dynamic");
-    assert.equal(outcome(run("f=x; read f; find . $f", { user: { read: { read_only: [{}] } } })), "dynamic");
+    assert.equal(outcome(run("f=x; f=$(ls); find . $f")), "may-ask");
+    assert.equal(outcome(run("f=x; if true; then f=$(ls); fi; find . $f")), "may-ask");
+    assert.equal(outcome(run("f=x; read f; find . $f", { user: { read: {} } })), "may-ask");
     assert.equal(outcome(run("f=x; if true; then ls; fi; find $f")), "allow");
   });
 
   test("a loop body does not see values bound before the loop", () => {
-    assert.equal(outcome(run("f=x; for i in 1 2; do find . $f; f=-delete; done")), "dynamic");
+    assert.equal(outcome(run("f=x; for i in 1 2; do find . $f; f=-delete; done")), "may-ask");
   });
 
   test("a literal for-loop unrolls", () => {
@@ -172,9 +181,14 @@ describe("known variables", () => {
 });
 
 describe("functions", () => {
-  test("a call to a function defined clean approves", () => {
+  test("a call to a function defined clean approves, with the body's effects at the call", () => {
     assert.equal(outcome(run("f() { ls; }; f a b")), "allow");
     assert.equal(outcome(run("f() { frob; }")), "allow");
+    const src = "f() { touch x; }; f";
+    const a = run(src, { cwd: "/a" });
+    assert.deepEqual([outcome(a), files(a)], ["effects", ["write/modify rule /a/x"]]);
+    const [start, end] = a.effects[0]!.range;
+    assert.equal(Buffer.from(src).subarray(start, end).toString(), "f");
   });
 
   test("a definition with an unsafe body shadows the name in any order", () => {
@@ -193,12 +207,12 @@ describe("redirects and effects", () => {
   test("a write to a literal path is an effect, not a refusal", () => {
     const a = run("echo a > /tmp/x/f; cat < /tmp/y");
     assert.deepEqual(a.refusals, []);
-    assert.deepEqual(files(a), ["truncate redirect /tmp/x/f"]);
+    assert.deepEqual(files(a), ["write/truncate redirect /tmp/x/f", "read redirect /tmp/y"]);
   });
 
   test("effects are a set across re-walks and unrolls", () => {
     for (const src of ["echo a > /tmp/f & echo b", "echo a > /tmp/f | cat", "for i in 1 2; do echo a > /tmp/f; done"]) {
-      assert.deepEqual(files(run(src)), ["truncate redirect /tmp/f"], src);
+      assert.deepEqual(files(run(src)), ["write/truncate redirect /tmp/f"], src);
     }
   });
 
@@ -208,22 +222,24 @@ describe("redirects and effects", () => {
   });
 
   test("rm of literal files is a delete effect, against the cwd", () => {
-    assert.deepEqual(files(run("rm a /tmp/b", { cwd: "/w" })), ["delete rm /w/a", "delete rm /tmp/b"]);
-    assert.equal(outcome(run("rm -r a")), "ask");
-    assert.equal(outcome(run("rm $x")), "ask");
+    assert.deepEqual(files(run("rm a /tmp/b", { cwd: "/w" })), ["write/delete rule /w/a", "write/delete rule /tmp/b"]);
+    assert.deepEqual(files(run("rm -r a")), ["write/delete rule ?"]);
+    assert.deepEqual(files(run("rm a/")), ["write/delete rule ?"]);
+    assert.deepEqual(files(run("rm $x")), ["write/delete rule ?", "write/delete rule ?"]);
+    assert.deepEqual(run("rm $x").effects.map((e) => e.unknownTarget), [true, undefined]);
     assert.equal(outcome(run("rm -f a")), "reject");
   });
 
-  test("writes options give effects; an opaque value is refused", () => {
-    assert.deepEqual(files(run("sort -o /tmp/o f")), ["truncate rule /tmp/o"]);
-    assert.equal(outcome(run("sort -o $x f")), "dynamic");
+  test("writes options give effects; a value that is not known gives an effect with no target", () => {
+    assert.deepEqual(files(run("sort -o /tmp/o f")), ["write/truncate rule /tmp/o"]);
+    assert.deepEqual([outcome(run("sort -o $x f")), files(run("sort -o $x f"))], ["effects", ["write/truncate rule ?"]]);
   });
 
-  test("a user allow approves past the entry's effects, and marks them", () => {
-    const user = { sort: { read_only: [{}] } };
-    const a = run("sort -o /tmp/o f", { user });
-    assert.deepEqual(a.refusals, []);
-    assert.deepEqual(files(a), ["truncate rule /tmp/o user"]);
+  test("a user entry's effects are not marked; a remembered leaf's are", () => {
+    const user = { sort: { calls: [{}] } };
+    assert.deepEqual(files(run("sort -o /tmp/o f", { user })), ["write/truncate rule /tmp/o"]);
+    const remembered = new Set([leafKey({ name: "sort", words: ["-o", "/tmp/o", "f"].map((text) => ({ text, knowledge: "static" as const })) })]);
+    assert.deepEqual(files(run("sort -o /tmp/o f", { remembered })), ["write/truncate rule /tmp/o user"]);
   });
 
   test("a remembered leaf approves, but not past a deny", () => {
@@ -239,7 +255,7 @@ describe("prefixes and action hosts", () => {
       ["timeout 5 ls", "allow"],
       ["timeout 5 frob", "no-allow"],
       ["xargs grep x", "allow"],
-      ["xargs find .", "dynamic"],
+      ["xargs find .", "may-ask"],
       ["zsh -c 'ls | wc'", "allow"],
       ["sh -c 'frob'", "no-allow"],
       ["command ls", "allow"],
@@ -257,7 +273,7 @@ describe("prefixes and action hosts", () => {
 
   test("a refusal inside a wrapped command points at its place, clipped to the command", () => {
     const src = "printf x | xargs sed -i s/a/b/";
-    assert.deepEqual(refusedTexts(src, run(src, { user: { printf: { read_only: [{}] } } })), ["sed -i s/a/b/"]);
+    assert.deepEqual(refusedTexts(src, run(src, { user: { printf: {} } })), ["sed -i s/a/b/"]);
     const quoted = "zsh -c 'ls; frob x'";
     assert.deepEqual(refusedTexts(quoted, run(quoted)), ["frob x"]);
   });
@@ -265,10 +281,10 @@ describe("prefixes and action hosts", () => {
 
 describe("cwd", () => {
   test("cd moves later commands; a child shell does not move the rest", () => {
-    assert.deepEqual(files(run("cd /a && rm x")), ["delete rm /a/x"]);
-    assert.deepEqual(files(run("(cd /a); rm x", { cwd: "/w" })), ["delete rm /w/x"]);
-    assert.deepEqual(files(run("command cd /a; rm x", { cwd: "/w", user: { command: { read_only: [{}] } } })), ["delete rm /w/x"]);
-    assert.deepEqual(files(run("cd sub || rm x", { cwd: "/w" })), ["delete rm /w/x"]);
+    assert.deepEqual(files(run("cd /a && rm x")), ["write/delete rule /a/x"]);
+    assert.deepEqual(files(run("(cd /a); rm x", { cwd: "/w" })), ["write/delete rule /w/x"]);
+    assert.deepEqual(files(run("command cd /a; rm x", { cwd: "/w", user: { command: {} } })), ["write/delete rule /w/x"]);
+    assert.deepEqual(files(run("cd sub || rm x", { cwd: "/w" })), ["write/delete rule /w/x"]);
   });
 
   test("a cd in a loop body makes the cwd unknown", () => {
@@ -288,9 +304,10 @@ describe("code a command reads", () => {
     assert.equal(outcome(run("zsh bad.sh", { cwd: dir })), "no-allow");
     // A deny in read code prompts.
     assert.equal(outcome(run("zsh deny.sh", { cwd: dir })), "ask");
-    // So does a gate that holds in some parse only: the classifier sees only the command that reads the code.
-    assert.equal(outcome(run("tool -x bad", { cwd: dir })), "may-ask");
-    assert.equal(outcome(run("zsh may.sh", { cwd: dir })), "ask");
+    // An effect in read code is marked: the classifier sees only the command that reads the code.
+    assert.deepEqual(files(run("tool -x bad", { cwd: dir })), ["sys rule ? possible"]);
+    assert.deepEqual(run("zsh may.sh", { cwd: dir }).effects.map((e) => [e.kind, e.readCode]), [["sys", true]]);
+    assert.equal(run("tool -x bad", { cwd: dir }).effects[0]!.readCode, undefined);
     assert.deepEqual(refusedTexts("zsh bad.sh", run("zsh bad.sh", { cwd: dir })), ["zsh bad.sh"]);
     assert.equal(outcome(run("zsh ok.sh")), "no-allow");
   });
@@ -308,13 +325,21 @@ describe("code a command reads", () => {
     assert.equal(outcome(run("touch y; zsh ok.sh", { cwd: dir })), "no-allow");
   });
 
-  test("a runs item withholds the allow while a config file is present", () => {
+  test("a runs item gives a possible run effect while a config file is present", () => {
     const dir = tmp();
     mkdirSync(join(dir, "sub"));
     assert.equal(outcome(run("prettier --check .", { cwd: join(dir, "sub") })), "allow");
     writeFileSync(join(dir, "prettier.config.js"), "");
-    assert.equal(outcome(run("prettier --check .", { cwd: join(dir, "sub") })), "inner-code");
-    assert.equal(outcome(run("prettier --check .")), "inner-code");
+    assert.deepEqual(files(run("prettier --check .", { cwd: join(dir, "sub") })), ["run rule ? possible"]);
+    assert.deepEqual(files(run("prettier --check .")), ["run rule ? possible"]);
+    assert.deepEqual(files(run("touch x; prettier --check .", { cwd: join(dir, "sub") })), [`write/modify rule ${join(dir, "sub/x")}`, "run rule ? possible"]);
+  });
+
+  test("an unknown call taints the command: no file is read after it", () => {
+    const dir = tmp();
+    writeFileSync(join(dir, "ok.sh"), "ls\n");
+    assert.equal(outcome(run("frob; zsh ok.sh", { cwd: dir })), "no-allow");
+    assert.deepEqual(refusedTexts("frob; zsh ok.sh", run("frob; zsh ok.sh", { cwd: dir })), ["frob", "zsh ok.sh"]);
   });
 });
 
@@ -383,7 +408,7 @@ describe("redirectedParts", () => {
 
 describe("review cases", () => {
   test("an anonymous function's redirect is a write effect", () => {
-    assert.deepEqual(files(run("() { ls; } >> /tmp/rc")), ["append redirect /tmp/rc"]);
+    assert.deepEqual(files(run("() { ls; } >> /tmp/rc")), ["write/append redirect /tmp/rc"]);
   });
 
   test("xargs with a replacement string is not unwrapped", () => {
@@ -391,21 +416,21 @@ describe("review cases", () => {
   });
 
   test("known variables drop at a function call, an anonymous function, a prefixed builtin, =~ and an if condition", () => {
-    const user = { "*": { read_only: [{ positionals: ["*"] }] }, read: { read_only: [{}] } };
+    const user = { "*": { calls: [{ positionals: ["*"] }] }, read: {} };
     for (const src of [
       "x=a; f() { x=-delete; }; f; find . $x",
       "x=a; () { x=-delete }; find . $x",
       "x=a; time read x; find . $x",
       "match=a; [[ b =~ (b) ]]; find . $match",
     ]) {
-      assert.equal(outcome(run(src, { user })), "dynamic", src);
+      assert.equal(outcome(run(src, { user })), "may-ask", src);
     }
     assert.equal(outcome(run("x=a; if x=-delete; then find . $x; fi")), "reject");
     assert.equal(outcome(run("x=a; if x=-delete; then ls; else find . $x; fi")), "reject");
   });
 
   test("read and test arguments that zsh evaluates as arithmetic are refused", () => {
-    const user = { read: { read_only: [{}] }, test: { read_only: [{}] } };
+    const user = { read: {}, test: {} };
     for (const src of ["read 'a[$(id)]'", "read -t 'HOME[x]' v", "test -t 'HOME[x]'", "[[ -t 'HOME[x]' ]]"]) {
       assert.notEqual(outcome(run(src, { user })), "allow", src);
     }
@@ -421,7 +446,7 @@ describe("review cases", () => {
   });
 
   test("a redirect on an && chain applies to its last command, in the cwd it reaches", () => {
-    assert.deepEqual(files(run("cd /etc && echo x > hosts", { cwd: "/w" })), ["truncate redirect /etc/hosts"]);
+    assert.deepEqual(files(run("cd /etc && echo x > hosts", { cwd: "/w" })), ["write/truncate redirect /etc/hosts"]);
   });
 
   test("commands in unmodelled statements and behind refused words are still classified", () => {
@@ -430,8 +455,8 @@ describe("review cases", () => {
     }
   });
 
-  test("a user ask on rm keeps the prompt", () => {
-    assert.equal(outcome(run("rm important", { user: { rm: { ask: [{ positionals: ["important"] }] } } })), "ask");
+  test("a user entry's effects replace the bundled ones", () => {
+    assert.deepEqual(files(run("rm important", { user: { rm: { effects: [{ when: { positionals: ["important"] }, kind: "sys" }] } } })), ["sys rule ?"]);
   });
 
   test("nested loops that change directory stay fast", () => {
@@ -442,38 +467,39 @@ describe("review cases", () => {
 });
 
 describe("declared effects of every leaf", () => {
-  const bundled = rulesFrom(bundledRules);
+  const bundled = commandsFrom(bundledCommands);
   /** Analyses `src` with the bundled rules and the python parser, in `/w`. */
   const walk = (src: string) =>
-    analyse(src, { parser, classify: (leaf) => classify(leaf, bundled), tier: "safe_write", cwd: "/w", fs: nodeFileAccess, pythonParser });
+    analyse(src, { parser, classify: (leaf) => classify(leaf, bundled), cwd: "/w", fs: nodeFileAccess, pythonParser });
 
   test("each write redirect gives its operator's mode", () => {
     assert.deepEqual(files(walk("ls > a; ls >> b; ls >| c; ls &> d; ls &>> e; ls <> g")), [
-      "truncate redirect /w/a",
-      "append redirect /w/b",
-      "truncate redirect /w/c",
-      "truncate redirect /w/d",
-      "append redirect /w/e",
-      "modify redirect /w/g",
+      "write/truncate redirect /w/a",
+      "write/append redirect /w/b",
+      "write/truncate redirect /w/c",
+      "write/truncate redirect /w/d",
+      "write/append redirect /w/e",
+      "write/modify redirect /w/g",
     ]);
   });
 
   test("in-place editors and tee give effects and keep their refusal", () => {
     const cases: [string, string[]][] = [
-      ["sed -i 's/a/b/' f g", ["modify rule /w/f", "modify rule /w/g"]],
-      ["sed -i -e 's/a/b/' f", ["modify rule /w/f"]],
-      ["gsed --in-place 's/a/b/' f", ["modify rule /w/f"]],
-      ["perl -pi -e 's/a/b/' f", ["modify rule /w/f"]],
-      ["ruby -pi -e 'x' f", ["modify rule /w/f"]],
-      ["gawk -i inplace '{print}' f", ["modify rule /w/f"]],
-      ["echo x | tee f /tmp/g", ["truncate rule /w/f", "truncate rule /tmp/g"]],
-      ["echo x | tee -a f", ["append rule /w/f"]],
+      ["sed -i 's/a/b/' f g", ["write/modify rule /w/f", "write/modify rule /w/g"]],
+      ["sed -i -e 's/a/b/' f", ["write/modify rule /w/f"]],
+      ["gsed --in-place 's/a/b/' f", ["write/modify rule /w/f"]],
+      ["perl -pi -e 's/a/b/' f", ["write/modify rule /w/f"]],
+      ["ruby -pi -e 'x' f", ["write/modify rule /w/f"]],
+      ["gawk -i inplace '{print}' f", ["write/modify rule /w/f"]],
     ];
     for (const [src, expected] of cases) {
       const a = walk(src);
       assert.deepEqual(files(a), expected, src);
       assert.notDeepEqual(a.refusals, [], src);
     }
+    assert.deepEqual(files(walk("echo x | tee f /tmp/g")), ["write/truncate rule /w/f", "write/truncate rule /tmp/g"]);
+    assert.deepEqual(files(walk("echo x | tee -a f")), ["write/append rule /w/f"]);
+    assert.deepEqual(walk("echo x | tee f").refusals, []);
     assert.deepEqual(files(walk("sed 's/a/b/' f")), []);
   });
 
@@ -483,12 +509,14 @@ describe("declared effects of every leaf", () => {
       assert.deepEqual(files(a), [], src);
       assert.deepEqual(a.refusals, [], src);
     }
-    for (const src of ["git blame $c -- f", "git rev-list $r", "git $sub HEAD"]) assert.deepEqual(files(walk(src)), ["truncate rule ?"], src);
-    assert.deepEqual(files(walk("git diff --output=d.patch")), ["truncate rule /w/d.patch"]);
+    for (const src of ["git blame $c -- f", "git rev-list $r"]) assert.deepEqual(files(walk(src)), ["write/truncate rule ?"], src);
+    const any = walk("git $sub HEAD").effects;
+    assert.ok(any.length > 1 && any.every((e) => e.possible || e.mode === "truncate"));
+    assert.deepEqual(files(walk("git diff --output=d.patch")), ["write/truncate rule /w/d.patch"]);
   });
 
   test("uniq writes its second operand, and option values are not operands", () => {
-    assert.deepEqual(files(walk("uniq in out")), ["truncate rule /w/out"]);
+    assert.deepEqual(files(walk("uniq in out")), ["write/truncate rule /w/out"]);
     assert.deepEqual(files(walk("uniq -f 1 in")), []);
     assert.deepEqual(files(walk("uniq -c in")), []);
     assert.deepEqual(files(walk("uniq in -")), []);
@@ -496,49 +524,57 @@ describe("declared effects of every leaf", () => {
 
   test("output options of read-only commands give effects", () => {
     const cases: [string, string[]][] = [
-      ["xmllint --output o.xml f.xml", ["truncate rule /w/o.xml"]],
-      ["tree -o t.txt", ["truncate rule /w/t.txt"]],
-      ["info -o i.txt ls", ["truncate rule /w/i.txt"]],
+      ["xmllint --output o.xml f.xml", ["write/truncate rule /w/o.xml"]],
+      ["tree -o t.txt", ["write/truncate rule /w/t.txt"]],
+      ["info -o i.txt ls", ["write/truncate rule /w/i.txt"]],
       ["info -o - ls", []],
-      ["journalctl --cursor-file=c.txt", ["modify rule /w/c.txt"]],
-      ["h5dump -o d.bin f.h5", ["truncate rule /w/d.bin"]],
-      ["chktex -o r.txt f.tex", ["truncate rule /w/r.txt"]],
-      ["bandit -o r.txt f.py", ["truncate rule /w/r.txt"]],
-      ["flake8 --output-file=r.txt f.py", ["truncate rule /w/r.txt"]],
+      ["journalctl --cursor-file=c.txt", ["write/modify rule /w/c.txt"]],
+      ["h5dump -o d.bin f.h5", ["write/truncate rule /w/d.bin"]],
+      ["chktex -o r.txt f.tex", ["write/truncate rule /w/r.txt"]],
+      ["bandit -o r.txt f.py", ["write/truncate rule /w/r.txt"]],
+      ["flake8 --output-file=r.txt f.py", ["write/truncate rule /w/r.txt", "run rule ? possible"]],
     ];
     for (const [src, expected] of cases) assert.deepEqual(files(walk(src)), expected, src);
   });
 
   test("a target that is not known has no path", () => {
-    assert.deepEqual(files(walk("sed -i 's/a/b/' $f")), ["modify rule ?"]);
-    assert.deepEqual(files(walk("perl -pi -e 's/a/b/' *.txt")), ["modify rule ?"]);
-    assert.deepEqual(files(walk("echo x | tee $f")), ["truncate rule ?", "append rule ?"]);
+    assert.deepEqual(files(walk("sed -i 's/a/b/' $f")), ["write/modify rule ?"]);
+    assert.deepEqual(files(walk("perl -pi -e 's/a/b/' *.txt")), ["write/modify rule ?"]);
+    assert.deepEqual(files(walk("echo x | tee $f")), ["write/truncate rule ?", "write/append rule ? possible"]);
   });
 
-  test("the effects of a command none of whose effect gates holds in every parse are possible", () => {
+  test("an effect whose when holds in some parse only is possible", () => {
     const a = walk(`sed -n "$\{n}p" f`);
-    assert.deepEqual(files(a), ["modify rule ?"]);
+    assert.deepEqual(files(a), ["write/modify rule ? possible"]);
     assert.equal(a.effects[0]!.possible, true);
     assert.equal(walk("sed -i 's/a/b/' $f").effects[0]!.possible, undefined);
   });
 
-  test("rm records its deletes also when a user rule allows it", () => {
-    const a = run("rm a", { cwd: "/w", user: { rm: { read_only: [{}], ask: [] } } });
+  test("rm records its deletes also when a session allow remembers it", () => {
+    const a = run("rm a", { cwd: "/w", remembered: new Set([leafKey({ name: "rm", words: [{ text: "a", knowledge: "static" }] })]) });
     assert.deepEqual(a.refusals, []);
-    assert.deepEqual(files(a), ["delete rm /w/a user"]);
+    assert.deepEqual(files(a), ["write/delete rule /w/a user"]);
+  });
+
+  test("net effects: a URL gives the URL and its host, another value the host", () => {
+    assert.deepEqual(files(walk("curl -s https://example.com/a")), ["net/get rule https://example.com/a"]);
+    assert.deepEqual(walk("curl -s https://example.com/a").effects.map((e) => e.host), ["example.com"]);
+    assert.deepEqual(netTarget("example.com/x"), { host: "example.com" });
+    assert.deepEqual(netTarget("http://h.org:8080/p"), { url: "http://h.org:8080/p", host: "h.org" });
+    assert.deepEqual(files(walk("git push origin main")), ["net/send rule ?"]);
   });
 
   test("inline python gives the files it writes, from -c, a heredoc or a herestring", () => {
     const cases: [string, string[]][] = [
-      [`python3 -c 'open("f", "w").write("x")'`, ["truncate python /w/f"]],
-      [`python3 -u -c 'open("f", "a")'`, ["append python /w/f"]],
-      [`python3 -c'open("f","r+")'`, ["modify python /w/f"]],
-      ["python3 - <<'EOF'\nfrom pathlib import Path\np = Path('/x/f')\np.write_text('y')\nEOF", ["truncate python /x/f"]],
-      ["python <<< 'open(\"f\", \"w\")'", ["truncate python /w/f"]],
+      [`python3 -c 'open("f", "w").write("x")'`, ["write/truncate python /w/f"]],
+      [`python3 -u -c 'open("f", "a")'`, ["write/append python /w/f"]],
+      [`python3 -c'open("f","r+")'`, ["write/modify python /w/f"]],
+      ["python3 - <<'EOF'\nfrom pathlib import Path\np = Path('/x/f')\np.write_text('y')\nEOF", ["write/truncate python /x/f"]],
+      ["python <<< 'open(\"f\", \"w\")'", ["write/truncate python /w/f"]],
       [`python3 -c "open('$f', 'w')"`, []],
-      [`python3 -c "open('$f', 'w'); open('r').read()"`, ["truncate python ?"]],
-      ["uv run python - <<'EOF'\nopen('f', 'w')\nEOF", ["truncate python /w/f"]],
-      ["python3 - <<-'EOF'\n\tif True:\n\t    open('f', 'w')\n\tEOF", ["truncate python /w/f"]],
+      [`python3 -c "open('$f', 'w'); open('r').read()"`, ["write/truncate python ?"]],
+      ["uv run python - <<'EOF'\nopen('f', 'w')\nEOF", ["write/truncate python /w/f"]],
+      ["python3 - <<-'EOF'\n\tif True:\n\t    open('f', 'w')\n\tEOF", ["write/truncate python /w/f"]],
       ["xargs python3 - <<'EOF'\nopen('f', 'w')\nEOF", []],
       [`python3 script.py -c 'open("f", "w")'`, []],
       ["python3 -m json.tool <<'EOF'\nopen('f', 'w')\nEOF", []],

@@ -5,12 +5,11 @@ import { posix } from "node:path";
 import { type Cause, cause } from "./cause.ts";
 import { isBelowAny } from "./grants/scope.ts";
 import type { Analysis, Effect, FileAccess } from "./shell/walk.ts";
-import type { ToolKind } from "./tools.ts";
 
 /** What the steer check reads besides the analysis. */
 export type SteerEnv = {
-  /** The kind of each active tool, by name; a tool whose name gives no kind is absent. */
-  kinds: ReadonlyMap<string, ToolKind>;
+  /** The name of the active edit tool; undefined when none is active. */
+  editTool?: string;
   /** The temp roots, in literal and resolved form. */
   tmpRoots: readonly string[];
   fs: FileAccess;
@@ -35,17 +34,23 @@ function isExempt(path: string, env: SteerEnv): boolean {
   return real === undefined || !env.fs.isFile(real) || isBelowAny(real, env.tmpRoots);
 }
 
+/** The writes that the steer check judges: a redirect's, inline python's, `tee`'s and an in-place editor's. */
+const isJudged = (effect: Effect) =>
+  effect.via === "redirect" || effect.via === "python" || effect.inPlace === true || (effect.via === "rule" && effect.command === "tee");
+
 /**
  * The claim key of an effect that the steer check rejects, or undefined when
- * it passes. Appends, deletes and possible effects pass. An in-place editor's write (mode
- * `modify` of a rule) gives one key for all its files; any other write gives
- * the canonical path of its file. A target that is not known passes, except
- * for an in-place editor and for inline python.
+ * it passes. Only a judged write (`isJudged`) of mode truncate or modify
+ * that is certain can be rejected: other writes of a command's data (a
+ * formatter, an output file) pass. An in-place editor's write gives one key
+ * for all its files; any other write gives the canonical path of its file.
+ * A target that is not known passes, except for an in-place editor and for
+ * inline python.
  */
 function steerKey(effect: Effect, env: SteerEnv): string | undefined {
-  if ((effect.mode !== "truncate" && effect.mode !== "modify") || effect.possible) return undefined;
+  if (effect.kind !== "write" || (effect.mode !== "truncate" && effect.mode !== "modify") || effect.possible || !isJudged(effect)) return undefined;
   if (effect.path !== undefined && isExempt(effect.path, env)) return undefined;
-  if (effect.via === "rule" && effect.mode === "modify") return INPLACE_KEY;
+  if (effect.inPlace) return INPLACE_KEY;
   if (effect.path === undefined) return effect.via === "python" ? PYTHON_KEY : undefined;
   return `file\0${env.fs.realpath(effect.path)}`;
 }
@@ -60,10 +65,10 @@ function steerKey(effect: Effect, env: SteerEnv): string | undefined {
  *
  * @returns The `steer` cause, with the paths it steers as its subject and the
  *          range of the first write, and the keys to claim. Undefined when no
- *          write is steered or no active tool is of kind `edit`.
+ *          write is steered or no edit tool is active.
  */
 export function steerRejection(analysis: Analysis, env: SteerEnv): { cause: Cause; claims: string[] } | undefined {
-  const tool = [...env.kinds].find(([, kind]) => kind === "edit")?.[0];
+  const tool = env.editTool;
   if (tool === undefined) return undefined;
   const claims = new Set<string>();
   const paths = new Set<string>();

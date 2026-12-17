@@ -1,6 +1,6 @@
 {
   "*": {
-    "read_only": [
+    "calls": [
       {
         "leading_options": [
           "help",
@@ -9,23 +9,18 @@
       }
     ]
   },
-  "ls": {
-    "read_only": [
-      {}
-    ]
-  },
+  "ls": {},
   "tree": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
-      {
-        "options": [
-          "R"
-        ]
-      }
-    ],
     "effects": [
+      {
+        "when": {
+          "options": [
+            "R"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
       {
         "kind": "write",
         "mode": "truncate",
@@ -37,146 +32,118 @@
       }
     ]
   },
-  "du": {
-    "read_only": [
-      {}
-    ]
-  },
-  "df": {
-    "read_only": [
-      {}
-    ]
-  },
+  "du": {},
+  "df": {},
   "file": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "C",
-          "compile"
+        "when": {
+          "options": [
+            "C",
+            "compile"
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate"
+      }
+    ]
+  },
+  "stat": {},
+  "nm": {},
+  "wc": {
+    "arity": {
+      "*": {
+        "booleans": [
+          "-l",
+          "-c",
+          "-w",
+          "-m",
+          "-L"
+        ]
+      }
+    },
+    "effects": [
+      {
+        "kind": "read",
+        "targets": {
+          "positionals": "1.."
+        },
+        "not_files": [
+          "-"
         ]
       }
     ]
   },
-  "stat": {
-    "read_only": [
-      {}
-    ]
-  },
-  "nm": {
-    "read_only": [
-      {}
-    ]
-  },
-  "wc": {
-    "read_only": [
-      {}
-    ]
-  },
-  "column": {
-    "read_only": [
-      {}
-    ]
-  },
-  "eza": {
-    "read_only": [
-      {}
-    ]
-  },
-  "lsd": {
-    "read_only": [
-      {}
-    ]
-  },
+  "column": {},
+  "eza": {},
+  "lsd": {},
   "bat": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "pager",
-          "generate-config-file"
-        ]
+        "when": {
+          "options": [
+            "pager",
+            "generate-config-file"
+          ]
+        },
+        "kind": "run"
       },
       {
-        "positionals": [
-          "cache"
+        "when": {
+          "positionals": [
+            "cache"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "unless": [
+            {
+              "positionals": [
+                "cache"
+              ]
+            }
+          ]
+        },
+        "kind": "read",
+        "targets": {
+          "positionals": "1.."
+        },
+        "not_files": [
+          "-"
         ]
       }
     ]
   },
-  "mdfind": {
-    "read_only": [
-      {}
-    ]
-  },
-  "locate": {
-    "read_only": [
-      {}
-    ]
-  },
+  "mdfind": {},
+  "locate": {},
   "fc-list": {
-    "safe_write": [
-      {}
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "modify"
+      }
     ]
   },
   "fc-match": {
-    "safe_write": [
-      {}
-    ]
-  },
-  "which": {
-    "read_only": [
-      {}
-    ]
-  },
-  "whereis": {
-    "read_only": [
-      {}
-    ]
-  },
-  "type": {
-    "read_only": [
-      {}
-    ]
-  },
-  "whence": {
-    "read_only": [
-      {}
-    ]
-  },
-  "realpath": {
-    "read_only": [
-      {}
-    ]
-  },
-  "readlink": {
-    "read_only": [
-      {}
-    ]
-  },
-  "dirname": {
-    "read_only": [
-      {}
-    ]
-  },
-  "basename": {
-    "read_only": [
-      {}
-    ]
-  },
-  "command": {
-    "read_only": [
+    "effects": [
       {
-        "leading_options": [
-          "v",
-          "V"
-        ]
+        "kind": "write",
+        "mode": "modify"
       }
-    ],
+    ]
+  },
+  "which": {},
+  "whereis": {},
+  "type": {},
+  "whence": {},
+  "realpath": {},
+  "readlink": {},
+  "dirname": {},
+  "basename": {},
+  "command": {
     "arity": {
       "": {
         "booleans": [
@@ -184,40 +151,110 @@
           "-v"
         ]
       }
-    }
+    },
+    "calls": [
+      {
+        "leading_options": [
+          "v",
+          "V"
+        ]
+      }
+    ]
   },
   "cat": {
-    "read_only": [
-      {}
+    "effects": [
+      {
+        "kind": "read",
+        "targets": {
+          "positionals": "1.."
+        },
+        "not_files": [
+          "-"
+        ]
+      }
     ]
   },
   "head": {
-    "read_only": [
-      {}
+    "arity": {
+      "*": {
+        "takers": [
+          "-n",
+          "-c"
+        ],
+        "booleans": [
+          "-q",
+          "-v"
+        ]
+      }
+    },
+    "effects": [
+      {
+        "kind": "read",
+        "targets": {
+          "positionals": "1.."
+        },
+        "not_files": [
+          "-"
+        ]
+      }
     ]
   },
   "tail": {
-    "read_only": [
-      {}
+    "arity": {
+      "*": {
+        "takers": [
+          "-n",
+          "-c"
+        ],
+        "booleans": [
+          "-f",
+          "-F",
+          "-q",
+          "-v",
+          "-r"
+        ]
+      }
+    },
+    "effects": [
+      {
+        "kind": "read",
+        "targets": {
+          "positionals": "1.."
+        },
+        "not_files": [
+          "-"
+        ]
+      }
     ]
   },
-  "nl": {
-    "read_only": [
-      {}
-    ]
-  },
+  "nl": {},
   "less": {
-    "read_only": [
-      {}
+    "effects": [
+      {
+        "kind": "read",
+        "targets": {
+          "positionals": "1.."
+        },
+        "not_files": [
+          "-"
+        ]
+      }
     ]
   },
-  "zless": {
-    "read_only": [
-      {}
-    ]
-  },
+  "zless": {},
   "gzip": {
-    "read_only": [
+    "arity": {
+      "*": {
+        "takers": [
+          "-S",
+          "--suffix"
+        ],
+        "booleans": [
+          "-d"
+        ]
+      }
+    },
+    "calls": [
       {
         "options": [
           "c",
@@ -229,21 +266,21 @@
           "list"
         ]
       }
-    ],
-    "arity": {
-      "*": {
-        "takers": [
-          "-S",
-          "--suffix"
-        ],
-        "booleans": [
-          "-d"
-        ]
-      }
-    }
+    ]
   },
   "gunzip": {
-    "read_only": [
+    "arity": {
+      "*": {
+        "takers": [
+          "-S",
+          "--suffix"
+        ],
+        "booleans": [
+          "-d"
+        ]
+      }
+    },
+    "calls": [
       {
         "options": [
           "c",
@@ -255,46 +292,22 @@
           "list"
         ]
       }
-    ],
+    ]
+  },
+  "gzcat": {},
+  "bzcat": {},
+  "xzcat": {},
+  "lz4cat": {},
+  "zstdcat": {},
+  "tar": {
     "arity": {
       "*": {
-        "takers": [
-          "-S",
-          "--suffix"
-        ],
         "booleans": [
-          "-d"
+          "-v"
         ]
       }
-    }
-  },
-  "gzcat": {
-    "read_only": [
-      {}
-    ]
-  },
-  "bzcat": {
-    "read_only": [
-      {}
-    ]
-  },
-  "xzcat": {
-    "read_only": [
-      {}
-    ]
-  },
-  "lz4cat": {
-    "read_only": [
-      {}
-    ]
-  },
-  "zstdcat": {
-    "read_only": [
-      {}
-    ]
-  },
-  "tar": {
-    "read_only": [
+    },
+    "calls": [
       {
         "options": [
           "t",
@@ -308,9 +321,7 @@
         "bundle": [
           "t"
         ]
-      }
-    ],
-    "ask": [
+      },
       {
         "options": [
           "c",
@@ -353,16 +364,81 @@
         ]
       }
     ],
-    "arity": {
-      "*": {
-        "booleans": [
-          "-v"
-        ]
+    "effects": [
+      {
+        "when": {
+          "options": [
+            "c",
+            "create",
+            "x",
+            "extract",
+            "get",
+            "r",
+            "append",
+            "u",
+            "update",
+            "A",
+            "catenate",
+            "concatenate",
+            "delete",
+            "index-file",
+            "volno-file",
+            "W"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "options": [
+            "I",
+            "use-compress-program",
+            "to-command",
+            "checkpoint-action",
+            "rmt-command",
+            "rsh-command",
+            "F",
+            "info-script",
+            "new-volume-script"
+          ]
+        },
+        "kind": "run"
+      },
+      {
+        "when": {
+          "bundle": [
+            "c",
+            "x",
+            "r",
+            "u",
+            "A",
+            "W"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "bundle": [
+            "I",
+            "F"
+          ]
+        },
+        "kind": "run"
       }
-    }
+    ]
   },
   "bsdtar": {
-    "read_only": [
+    "arity": {
+      "*": {
+        "booleans": [
+          "-v"
+        ]
+      }
+    },
+    "calls": [
       {
         "options": [
           "t",
@@ -376,9 +452,7 @@
         "bundle": [
           "t"
         ]
-      }
-    ],
-    "ask": [
+      },
       {
         "options": [
           "c",
@@ -421,266 +495,246 @@
         ]
       }
     ],
-    "arity": {
-      "*": {
-        "booleans": [
-          "-v"
-        ]
+    "effects": [
+      {
+        "when": {
+          "options": [
+            "c",
+            "create",
+            "x",
+            "extract",
+            "get",
+            "r",
+            "append",
+            "u",
+            "update",
+            "A",
+            "catenate",
+            "concatenate",
+            "delete",
+            "index-file",
+            "volno-file",
+            "W"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "options": [
+            "I",
+            "use-compress-program",
+            "to-command",
+            "checkpoint-action",
+            "rmt-command",
+            "rsh-command",
+            "F",
+            "info-script",
+            "new-volume-script"
+          ]
+        },
+        "kind": "run"
+      },
+      {
+        "when": {
+          "bundle": [
+            "c",
+            "x",
+            "r",
+            "u",
+            "A",
+            "W"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "bundle": [
+            "I",
+            "F"
+          ]
+        },
+        "kind": "run"
       }
-    }
-  },
-  "cd": {
-    "read_only": [
-      {}
     ]
   },
+  "cd": {},
   "set": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "0",
-          "1",
-          "2",
-          "3",
-          "4",
-          "5",
-          "6",
-          "7",
-          "8",
-          "9",
-          "A",
-          "B",
-          "C",
-          "D",
-          "E",
-          "F",
-          "G",
-          "H",
-          "I",
-          "J",
-          "K",
-          "L",
-          "M",
-          "N",
-          "O",
-          "P",
-          "Q",
-          "R",
-          "S",
-          "T",
-          "U",
-          "V",
-          "W",
-          "X",
-          "Y",
-          "Z",
-          "b",
-          "c",
-          "d",
-          "f",
-          "g",
-          "h",
-          "i",
-          "j",
-          "k",
-          "l",
-          "m",
-          "n",
-          "o",
-          "p",
-          "q",
-          "r",
-          "s",
-          "t",
-          "w",
-          "y",
-          "z"
-        ]
+        "when": {
+          "options": [
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "I",
+            "J",
+            "K",
+            "L",
+            "M",
+            "N",
+            "O",
+            "P",
+            "Q",
+            "R",
+            "S",
+            "T",
+            "U",
+            "V",
+            "W",
+            "X",
+            "Y",
+            "Z",
+            "b",
+            "c",
+            "d",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p",
+            "q",
+            "r",
+            "s",
+            "t",
+            "w",
+            "y",
+            "z"
+          ]
+        },
+        "kind": "sys"
       },
       {
-        "positionals": [
-          "+*o*"
-        ]
+        "when": {
+          "positionals": [
+            "+*o*"
+          ]
+        },
+        "kind": "sys"
       },
       {
-        "positionals": [
-          "+*A*"
-        ]
+        "when": {
+          "positionals": [
+            "+*A*"
+          ]
+        },
+        "kind": "sys"
       },
       {
-        "positionals": [
-          "+*",
-          "+*"
-        ]
+        "when": {
+          "positionals": [
+            "+*",
+            "+*"
+          ]
+        },
+        "kind": "sys"
       }
     ]
   },
-  "pwd": {
-    "read_only": [
-      {}
-    ]
-  },
-  "echo": {
-    "read_only": [
-      {}
-    ]
-  },
-  "printf": {
-    "read_only": [
-      {}
-    ]
-  },
-  "seq": {
-    "read_only": [
-      {}
-    ]
-  },
-  "true": {
-    "read_only": [
-      {}
-    ]
-  },
-  ":": {
-    "read_only": [
-      {}
-    ]
-  },
-  "false": {
-    "read_only": [
-      {}
-    ]
-  },
-  "test": {
-    "read_only": [
-      {}
-    ]
-  },
-  "help": {
-    "read_only": [
-      {}
-    ]
-  },
-  "sleep": {
-    "read_only": [
-      {}
-    ]
-  },
-  "break": {
-    "read_only": [
-      {}
-    ]
-  },
-  "continue": {
-    "read_only": [
-      {}
-    ]
-  },
-  "return": {
-    "read_only": [
-      {}
-    ]
-  },
-  "exit": {
-    "read_only": [
-      {}
-    ]
-  },
-  "shift": {
-    "read_only": [
-      {}
-    ]
-  },
-  "read": {
-    "read_only": [
-      {}
-    ]
-  },
+  "pwd": {},
+  "echo": {},
+  "printf": {},
+  "seq": {},
+  "true": {},
+  ":": {},
+  "false": {},
+  "test": {},
+  "help": {},
+  "sleep": {},
+  "break": {},
+  "continue": {},
+  "return": {},
+  "exit": {},
+  "shift": {},
+  "read": {},
   "print": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "s",
-          "S",
-          "z",
-          "p",
-          "u",
-          "v",
-          "P"
-        ]
+        "when": {
+          "options": [
+            "s",
+            "S",
+            "z",
+            "p",
+            "u",
+            "v",
+            "P"
+          ]
+        },
+        "kind": "sys"
       }
     ]
   },
-  "grep": {
-    "read_only": [
-      {}
-    ]
-  },
-  "zgrep": {
-    "read_only": [
-      {}
-    ]
-  },
+  "grep": {},
+  "zgrep": {},
   "rg": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "pre",
-          "hostname-bin"
-        ]
+        "when": {
+          "options": [
+            "pre",
+            "hostname-bin"
+          ]
+        },
+        "kind": "run"
       }
     ]
   },
-  "ag": {
-    "read_only": [
-      {}
-    ]
-  },
-  "ack": {
-    "read_only": [
-      {}
-    ]
-  },
-  "pdfgrep": {
-    "read_only": [
-      {}
-    ]
-  },
-  "pdfinfo": {
-    "read_only": [
-      {}
-    ]
-  },
+  "ag": {},
+  "ack": {},
+  "pdfgrep": {},
+  "pdfinfo": {},
   "ast-grep": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "U",
-          "update-all",
-          "i",
-          "interactive"
-        ]
+        "when": {
+          "options": [
+            "U",
+            "update-all",
+            "i",
+            "interactive"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       },
       {
-        "positionals": [
-          "new"
-        ]
+        "when": {
+          "positionals": [
+            "new"
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate"
       }
     ]
   },
   "pdftotext": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "*.pdf",
@@ -690,70 +744,97 @@
     ]
   },
   "find": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
-      {
-        "options": [
-          "exec",
-          "execdir",
-          "ok",
-          "okdir",
-          "fprint",
-          "fprint0",
-          "fprintf",
-          "fls"
-        ]
-      }
-    ],
-    "deny": [
-      {
-        "options": [
-          "delete"
-        ]
-      }
-    ],
     "arity": {
       "*": {
         "booleans": [
           "-delete"
         ]
       }
-    }
-  },
-  "fd": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    },
+    "effects": [
       {
-        "options": [
-          "x",
-          "X",
-          "exec",
-          "exec-batch"
-        ]
+        "when": {
+          "options": [
+            "exec",
+            "execdir",
+            "ok",
+            "okdir"
+          ]
+        },
+        "kind": "run"
+      },
+      {
+        "when": {
+          "options": [
+            "fprint",
+            "fprint0",
+            "fprintf",
+            "fls"
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "fprint",
+            "fprint0",
+            "fprintf",
+            "fls"
+          ]
+        }
+      },
+      {
+        "when": {
+          "options": [
+            "delete"
+          ]
+        },
+        "kind": "write",
+        "mode": "delete"
       }
     ]
   },
-  "diff": {
-    "read_only": [
-      {}
+  "fd": {
+    "effects": [
+      {
+        "when": {
+          "options": [
+            "x",
+            "X",
+            "exec",
+            "exec-batch"
+          ]
+        },
+        "kind": "run"
+      }
     ]
   },
-  "cmp": {
-    "read_only": [
-      {}
-    ]
-  },
-  "comm": {
-    "read_only": [
-      {}
-    ]
-  },
+  "diff": {},
+  "cmp": {},
+  "comm": {},
   "git": {
-    "read_only": [
+    "arity": {
+      "": {
+        "takers": [
+          "-C",
+          "-c",
+          "--git-dir",
+          "--work-tree",
+          "--namespace",
+          "--super-prefix",
+          "--attr-source"
+        ],
+        "booleans": [
+          "--no-pager"
+        ]
+      },
+      "config": {
+        "booleans": [
+          "--global"
+        ]
+      }
+    },
+    "calls": [
       {
         "positionals": [
           "diff"
@@ -954,9 +1035,7 @@
         "positionals": [
           "reflog"
         ]
-      }
-    ],
-    "ask": [
+      },
       {
         "positionals": [
           "branch"
@@ -1166,28 +1245,331 @@
         ]
       }
     ],
-    "arity": {
-      "": {
-        "takers": [
-          "-C",
-          "-c",
-          "--git-dir",
-          "--work-tree",
-          "--namespace",
-          "--super-prefix",
-          "--attr-source"
-        ],
-        "booleans": [
-          "--no-pager"
-        ]
-      },
-      "config": {
-        "booleans": [
-          "--global"
-        ]
-      }
-    },
     "effects": [
+      {
+        "when": {
+          "positionals": [
+            "branch"
+          ],
+          "options": [
+            "d",
+            "D",
+            "m",
+            "M",
+            "c",
+            "C",
+            "f",
+            "u",
+            "delete",
+            "move",
+            "copy",
+            "force",
+            "set-upstream-to",
+            "unset-upstream",
+            "edit-description"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "branch",
+            "*"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "tag",
+            "*"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "remote",
+            "add"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "remote",
+            "remove"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "remote",
+            "rm"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "remote",
+            "rename"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "remote",
+            "set-url"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "remote",
+            "set-head"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "remote",
+            "set-branches"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "remote",
+            "prune"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "remote",
+            "update"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "config",
+            "set"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "config",
+            "unset"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "config",
+            "edit"
+          ]
+        },
+        "kind": "run"
+      },
+      {
+        "when": {
+          "positionals": [
+            "config",
+            "remove-section"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "config",
+            "rename-section"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "config"
+          ],
+          "options": [
+            "unset",
+            "unset-all",
+            "add",
+            "replace-all",
+            "remove-section",
+            "rename-section",
+            "edit",
+            "e"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "stash",
+            "drop"
+          ]
+        },
+        "kind": "write",
+        "mode": "delete"
+      },
+      {
+        "when": {
+          "positionals": [
+            "stash",
+            "clear"
+          ]
+        },
+        "kind": "write",
+        "mode": "delete"
+      },
+      {
+        "when": {
+          "positionals": [
+            "checkout"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "reset"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "push"
+          ]
+        },
+        "kind": "net",
+        "mode": "send"
+      },
+      {
+        "when": {
+          "leading_options": [
+            "c",
+            "config-env"
+          ]
+        },
+        "kind": "run"
+      },
+      {
+        "when": {
+          "positionals": [
+            "reflog",
+            "expire"
+          ]
+        },
+        "kind": "write",
+        "mode": "delete"
+      },
+      {
+        "when": {
+          "positionals": [
+            "reflog",
+            "delete"
+          ]
+        },
+        "kind": "write",
+        "mode": "delete"
+      },
+      {
+        "when": {
+          "positionals": [
+            "reflog",
+            "drop"
+          ]
+        },
+        "kind": "write",
+        "mode": "delete"
+      },
+      {
+        "when": {
+          "positionals": [
+            "reflog",
+            "write"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "grep"
+          ],
+          "options": [
+            "O",
+            "open-files-in-pager"
+          ]
+        },
+        "kind": "run"
+      },
+      {
+        "when": {
+          "positionals": [
+            "ls-remote"
+          ],
+          "options": [
+            "exec",
+            "upload-pack"
+          ]
+        },
+        "kind": "run"
+      },
       {
         "when": {
           "unless": [
@@ -1319,7 +1701,7 @@
     ]
   },
   "sort": {
-    "read_only": [
+    "calls": [
       {
         "unless": [
           {
@@ -1344,9 +1726,6 @@
     ]
   },
   "shuf": {
-    "read_only": [
-      {}
-    ],
     "effects": [
       {
         "kind": "write",
@@ -1361,21 +1740,6 @@
     ]
   },
   "uniq": {
-    "read_only": [
-      {}
-    ],
-    "effects": [
-      {
-        "kind": "write",
-        "mode": "truncate",
-        "targets": {
-          "positionals": "2"
-        },
-        "not_files": [
-          "-"
-        ]
-      }
-    ],
     "arity": {
       "*": {
         "takers": [
@@ -1400,53 +1764,63 @@
           "--zero-terminated"
         ]
       }
-    }
-  },
-  "cut": {
-    "read_only": [
-      {}
-    ]
-  },
-  "tr": {
-    "read_only": [
-      {}
-    ]
-  },
-  "jq": {
-    "read_only": [
-      {}
-    ]
-  },
-  "yq": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    },
+    "effects": [
       {
-        "options": [
-          "i",
-          "inplace",
-          "in-place"
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "positionals": "2"
+        },
+        "not_files": [
+          "-"
         ]
+      }
+    ]
+  },
+  "cut": {},
+  "tr": {},
+  "jq": {},
+  "yq": {
+    "effects": [
+      {
+        "when": {
+          "options": [
+            "i",
+            "inplace",
+            "in-place"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       }
     ]
   },
   "xq": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "i",
-          "inplace",
-          "in-place"
-        ]
+        "when": {
+          "options": [
+            "i",
+            "inplace",
+            "in-place"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       }
     ]
   },
   "sqlite3": {
-    "read_only": [
+    "arity": {
+      "*": {
+        "booleans": [
+          "--safe",
+          "--readonly"
+        ]
+      }
+    },
+    "calls": [
       {
         "options": [
           "readonly"
@@ -1455,28 +1829,18 @@
           "safe"
         ]
       }
-    ],
-    "arity": {
-      "*": {
-        "booleans": [
-          "--safe",
-          "--readonly"
-        ]
-      }
-    }
+    ]
   },
   "xmllint": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
-      {
-        "options": [
-          "shell"
-        ]
-      }
-    ],
     "effects": [
+      {
+        "when": {
+          "options": [
+            "shell"
+          ]
+        },
+        "kind": "run"
+      },
       {
         "kind": "write",
         "mode": "truncate",
@@ -1490,37 +1854,23 @@
     ]
   },
   "xxd": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "positionals": [
-          "*",
-          "*"
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "positionals": "2"
+        },
+        "not_files": [
+          "-"
         ]
       }
     ]
   },
-  "hexdump": {
-    "read_only": [
-      {}
-    ]
-  },
-  "od": {
-    "read_only": [
-      {}
-    ]
-  },
-  "strings": {
-    "read_only": [
-      {}
-    ]
-  },
+  "hexdump": {},
+  "od": {},
+  "strings": {},
   "base64": {
-    "read_only": [
-      {}
-    ],
     "effects": [
       {
         "kind": "write",
@@ -1534,65 +1884,30 @@
       }
     ]
   },
-  "base32": {
-    "read_only": [
-      {}
-    ]
-  },
-  "basenc": {
-    "read_only": [
-      {}
-    ]
-  },
-  "md5": {
-    "read_only": [
-      {}
-    ]
-  },
-  "md5sum": {
-    "read_only": [
-      {}
-    ]
-  },
-  "shasum": {
-    "read_only": [
-      {}
-    ]
-  },
-  "sha256sum": {
-    "read_only": [
-      {}
-    ]
-  },
-  "cksum": {
-    "read_only": [
-      {}
-    ]
-  },
-  "uuidgen": {
-    "read_only": [
-      {}
-    ]
-  },
+  "base32": {},
+  "basenc": {},
+  "md5": {},
+  "md5sum": {},
+  "shasum": {},
+  "sha256sum": {},
+  "cksum": {},
+  "uuidgen": {},
   "man": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "P",
-          "pager",
-          "H",
-          "html"
-        ]
+        "when": {
+          "options": [
+            "P",
+            "pager",
+            "H",
+            "html"
+          ]
+        },
+        "kind": "run"
       }
     ]
   },
   "info": {
-    "read_only": [
-      {}
-    ],
     "effects": [
       {
         "kind": "write",
@@ -1610,119 +1925,58 @@
       }
     ]
   },
-  "apropos": {
-    "read_only": [
-      {}
-    ]
-  },
-  "whatis": {
-    "read_only": [
-      {}
-    ]
-  },
-  "tldr": {
-    "read_only": [
-      {}
-    ]
-  },
-  "uname": {
-    "read_only": [
-      {}
-    ]
-  },
+  "apropos": {},
+  "whatis": {},
+  "tldr": {},
+  "uname": {},
   "hostname": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "positionals": [
-          "*"
-        ]
+        "when": {
+          "positionals": [
+            "*"
+          ]
+        },
+        "kind": "sys"
       },
       {
-        "options": [
-          "F",
-          "file"
-        ]
+        "when": {
+          "options": [
+            "F",
+            "file"
+          ]
+        },
+        "kind": "sys"
       }
     ]
   },
   "date": {
-    "read_only": [
-      {}
-    ],
-    "deny": [
+    "effects": [
       {
-        "options": [
-          "s",
-          "set"
-        ]
+        "when": {
+          "options": [
+            "s",
+            "set"
+          ]
+        },
+        "kind": "sys"
       }
     ]
   },
-  "cal": {
-    "read_only": [
-      {}
-    ]
-  },
-  "uptime": {
-    "read_only": [
-      {}
-    ]
-  },
-  "id": {
-    "read_only": [
-      {}
-    ]
-  },
-  "whoami": {
-    "read_only": [
-      {}
-    ]
-  },
-  "groups": {
-    "read_only": [
-      {}
-    ]
-  },
-  "who": {
-    "read_only": [
-      {}
-    ]
-  },
-  "w": {
-    "read_only": [
-      {}
-    ]
-  },
-  "nproc": {
-    "read_only": [
-      {}
-    ]
-  },
-  "sw_vers": {
-    "read_only": [
-      {}
-    ]
-  },
-  "lsblk": {
-    "read_only": [
-      {}
-    ]
-  },
-  "lscpu": {
-    "read_only": [
-      {}
-    ]
-  },
-  "lspci": {
-    "read_only": [
-      {}
-    ]
-  },
+  "cal": {},
+  "uptime": {},
+  "id": {},
+  "whoami": {},
+  "groups": {},
+  "who": {},
+  "w": {},
+  "nproc": {},
+  "sw_vers": {},
+  "lsblk": {},
+  "lscpu": {},
+  "lspci": {},
   "timedatectl": {
-    "read_only": [
+    "calls": [
       {
         "unless": [
           {
@@ -1760,7 +2014,7 @@
     ]
   },
   "localectl": {
-    "read_only": [
+    "calls": [
       {
         "unless": [
           {
@@ -1783,7 +2037,7 @@
     ]
   },
   "loginctl": {
-    "read_only": [
+    "calls": [
       {
         "unless": [
           {
@@ -1810,122 +2064,65 @@
       }
     ]
   },
-  "free": {
-    "read_only": [
-      {}
-    ]
-  },
+  "free": {},
   "dmesg": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "c",
-          "read-clear",
-          "C",
-          "clear",
-          "n",
-          "console-level",
-          "D",
-          "console-off",
-          "E",
-          "console-on"
-        ]
+        "when": {
+          "options": [
+            "c",
+            "read-clear",
+            "C",
+            "clear",
+            "n",
+            "console-level",
+            "D",
+            "console-off",
+            "E",
+            "console-on"
+          ]
+        },
+        "kind": "sys"
       }
     ]
   },
-  "vulkaninfo": {
-    "read_only": [
-      {}
-    ]
-  },
-  "ps": {
-    "read_only": [
-      {}
-    ]
-  },
-  "pgrep": {
-    "read_only": [
-      {}
-    ]
-  },
-  "pidof": {
-    "read_only": [
-      {}
-    ]
-  },
-  "pstree": {
-    "read_only": [
-      {}
-    ]
-  },
-  "lsof": {
-    "read_only": [
-      {}
-    ]
-  },
-  "dig": {
-    "read_only": [
-      {}
-    ]
-  },
-  "host": {
-    "read_only": [
-      {}
-    ]
-  },
-  "nslookup": {
-    "read_only": [
-      {}
-    ]
-  },
-  "ping": {
-    "read_only": [
-      {}
-    ]
-  },
-  "traceroute": {
-    "read_only": [
-      {}
-    ]
-  },
-  "ss": {
-    "read_only": [
-      {}
-    ]
-  },
-  "netstat": {
-    "read_only": [
-      {}
-    ]
-  },
+  "vulkaninfo": {},
+  "ps": {},
+  "pgrep": {},
+  "pidof": {},
+  "pstree": {},
+  "lsof": {},
+  "dig": {},
+  "host": {},
+  "nslookup": {},
+  "ping": {},
+  "traceroute": {},
+  "ss": {},
+  "netstat": {},
   "mount": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "positionals": [
-          "*"
-        ]
+        "when": {
+          "positionals": [
+            "*"
+          ]
+        },
+        "kind": "sys"
       },
       {
-        "options": [
-          "a",
-          "all"
-        ]
+        "when": {
+          "options": [
+            "a",
+            "all"
+          ]
+        },
+        "kind": "sys"
       }
     ]
   },
-  "printenv": {
-    "read_only": [
-      {}
-    ]
-  },
+  "printenv": {},
   "env": {
-    "read_only": [
+    "calls": [
       {
         "unless": [
           {
@@ -1944,7 +2141,7 @@
     ]
   },
   "defaults": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "read"
@@ -1953,21 +2150,22 @@
     ]
   },
   "xattr": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "w",
-          "d",
-          "c"
-        ]
+        "when": {
+          "options": [
+            "w",
+            "d",
+            "c"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       }
     ]
   },
   "log": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "show"
@@ -1976,7 +2174,7 @@
     ]
   },
   "launchctl": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "list"
@@ -1985,7 +2183,44 @@
     ]
   },
   "sed": {
-    "read_only": [
+    "arity": {
+      "*": {
+        "takers": [
+          "-e",
+          "-f",
+          "--expression",
+          "--file",
+          "--line-length",
+          "-I"
+        ],
+        "booleans": [
+          "-n",
+          "-E",
+          "-r",
+          "-s",
+          "-u",
+          "-z",
+          "--in-place",
+          "--quiet",
+          "--silent",
+          "--regexp-extended",
+          "--separate",
+          "--unbuffered",
+          "--null-data",
+          "--posix",
+          "--debug",
+          "--sandbox",
+          "--follow-symlinks"
+        ],
+        "takers_if": {
+          "-i": [
+            "",
+            ".*"
+          ]
+        }
+      }
+    },
+    "calls": [
       {
         "unless": [
           {
@@ -2035,43 +2270,6 @@
         ]
       }
     ],
-    "arity": {
-      "*": {
-        "takers": [
-          "-e",
-          "-f",
-          "--expression",
-          "--file",
-          "--line-length",
-          "-I"
-        ],
-        "booleans": [
-          "-n",
-          "-E",
-          "-r",
-          "-s",
-          "-u",
-          "-z",
-          "--in-place",
-          "--quiet",
-          "--silent",
-          "--regexp-extended",
-          "--separate",
-          "--unbuffered",
-          "--null-data",
-          "--posix",
-          "--debug",
-          "--sandbox",
-          "--follow-symlinks"
-        ],
-        "takers_if": {
-          "-i": [
-            "",
-            ".*"
-          ]
-        }
-      }
-    },
     "effects": [
       {
         "when": {
@@ -2095,7 +2293,8 @@
         "mode": "modify",
         "targets": {
           "positionals": "2.."
-        }
+        },
+        "inPlace": true
       },
       {
         "when": {
@@ -2120,12 +2319,27 @@
         "mode": "modify",
         "targets": {
           "positionals": "1.."
-        }
+        },
+        "inPlace": true
       }
     ]
   },
   "awk": {
-    "read_only": [
+    "arity": {
+      "": {
+        "takers": [
+          "-v",
+          "--assign",
+          "-F",
+          "--field-separator",
+          "-i",
+          "--include",
+          "-l",
+          "--load"
+        ]
+      }
+    },
+    "calls": [
       {
         "unless": [
           {
@@ -2139,9 +2353,7 @@
             ]
           }
         ]
-      }
-    ],
-    "ask": [
+      },
       {
         "options": [
           "e",
@@ -2163,21 +2375,38 @@
         ]
       }
     ],
-    "arity": {
-      "": {
-        "takers": [
-          "-v",
-          "--assign",
-          "-F",
-          "--field-separator",
-          "-i",
-          "--include",
-          "-l",
-          "--load"
-        ]
-      }
-    },
     "effects": [
+      {
+        "when": {
+          "options": [
+            "e",
+            "source",
+            "f",
+            "file",
+            "i",
+            "include",
+            "l",
+            "load",
+            "E",
+            "exec"
+          ]
+        },
+        "kind": "run"
+      },
+      {
+        "when": {
+          "options": [
+            "d",
+            "dump-variables",
+            "p",
+            "profile",
+            "o",
+            "pretty-print"
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate"
+      },
       {
         "when": {
           "option_values": {
@@ -2205,7 +2434,8 @@
         "mode": "modify",
         "targets": {
           "positionals": "2.."
-        }
+        },
+        "inPlace": true
       },
       {
         "when": {
@@ -2230,24 +2460,14 @@
         "mode": "modify",
         "targets": {
           "positionals": "1.."
-        }
+        },
+        "inPlace": true
       }
     ]
   },
-  "bc": {
-    "read_only": [
-      {}
-    ]
-  },
-  "getent": {
-    "read_only": [
-      {}
-    ]
-  },
+  "bc": {},
+  "getent": {},
   "h5dump": {
-    "read_only": [
-      {}
-    ],
     "effects": [
       {
         "kind": "write",
@@ -2263,37 +2483,27 @@
       }
     ]
   },
-  "h5ls": {
-    "read_only": [
-      {}
-    ]
-  },
-  "ncdump": {
-    "read_only": [
-      {}
-    ]
-  },
+  "h5ls": {},
+  "ncdump": {},
   "journalctl": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
-      {
-        "options": [
-          "vacuum-size",
-          "vacuum-time",
-          "vacuum-files",
-          "rotate",
-          "flush",
-          "sync",
-          "relinquish-var",
-          "smart-relinquish-var",
-          "setup-keys",
-          "update-catalog"
-        ]
-      }
-    ],
     "effects": [
+      {
+        "when": {
+          "options": [
+            "vacuum-size",
+            "vacuum-time",
+            "vacuum-files",
+            "rotate",
+            "flush",
+            "sync",
+            "relinquish-var",
+            "smart-relinquish-var",
+            "setup-keys",
+            "update-catalog"
+          ]
+        },
+        "kind": "sys"
+      },
       {
         "kind": "write",
         "mode": "modify",
@@ -2306,7 +2516,7 @@
     ]
   },
   "systemctl": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "is-active"
@@ -2330,29 +2540,32 @@
     ]
   },
   "sysctl": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "w",
-          "write",
-          "p",
-          "load",
-          "system",
-          "f"
-        ]
+        "when": {
+          "options": [
+            "w",
+            "write",
+            "p",
+            "load",
+            "system",
+            "f"
+          ]
+        },
+        "kind": "sys"
       },
       {
-        "any_positionals": [
-          "*=*"
-        ]
+        "when": {
+          "any_positionals": [
+            "*=*"
+          ]
+        },
+        "kind": "sys"
       }
     ]
   },
   "xdg-mime": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "query"
@@ -2361,23 +2574,6 @@
     ]
   },
   "luac": {
-    "read_only": [
-      {
-        "leading_options": [
-          "p"
-        ],
-        "options": [
-          "l"
-        ]
-      }
-    ],
-    "ask": [
-      {
-        "options": [
-          "o"
-        ]
-      }
-    ],
     "arity": {
       "*": {
         "booleans": [
@@ -2385,10 +2581,48 @@
           "-l"
         ]
       }
-    }
+    },
+    "calls": [
+      {
+        "leading_options": [
+          "p"
+        ],
+        "options": [
+          "l"
+        ]
+      },
+      {
+        "options": [
+          "o"
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "when": {
+          "options": [
+            "o"
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "o"
+          ]
+        }
+      }
+    ]
   },
   "luajit": {
-    "read_only": [
+    "arity": {
+      "*": {
+        "booleans": [
+          "-b"
+        ]
+      }
+    },
+    "calls": [
       {
         "leading_options": [
           "h"
@@ -2401,9 +2635,7 @@
         "options": [
           "l"
         ]
-      }
-    ],
-    "ask": [
+      },
       {
         "leading_options": [
           "b"
@@ -2414,35 +2646,177 @@
         ]
       }
     ],
-    "arity": {
-      "*": {
-        "booleans": [
-          "-b"
-        ]
+    "effects": [
+      {
+        "when": {
+          "leading_options": [
+            "b"
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "positionals": "2"
+        }
       }
-    }
+    ]
   },
   "typst": {
-    "read_only": [
+    "effects": [
       {
-        "positionals": [
-          "query"
+        "when": {
+          "positionals": [
+            "compile"
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "positionals": "2"
+        },
+        "not_files": [
+          "-"
         ]
+      },
+      {
+        "when": {
+          "positionals": [
+            "c"
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "positionals": "2"
+        },
+        "not_files": [
+          "-"
+        ]
+      },
+      {
+        "when": {
+          "positionals": [
+            "watch"
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "positionals": "2"
+        },
+        "not_files": [
+          "-"
+        ]
+      },
+      {
+        "when": {
+          "positionals": [
+            "w"
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "positionals": "2"
+        },
+        "not_files": [
+          "-"
+        ]
+      },
+      {
+        "when": {
+          "positionals": [
+            "compile",
+            "*"
+          ],
+          "unless": [
+            {
+              "positionals": [
+                "compile",
+                "*",
+                "*"
+              ]
+            }
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate"
+      },
+      {
+        "when": {
+          "positionals": [
+            "c",
+            "*"
+          ],
+          "unless": [
+            {
+              "positionals": [
+                "c",
+                "*",
+                "*"
+              ]
+            }
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate"
+      },
+      {
+        "when": {
+          "positionals": [
+            "watch",
+            "*"
+          ],
+          "unless": [
+            {
+              "positionals": [
+                "watch",
+                "*",
+                "*"
+              ]
+            }
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate"
+      },
+      {
+        "when": {
+          "positionals": [
+            "w",
+            "*"
+          ],
+          "unless": [
+            {
+              "positionals": [
+                "w",
+                "*",
+                "*"
+              ]
+            }
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate"
+      },
+      {
+        "when": {
+          "positionals": [
+            "init"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       }
-    ],
-    "safe_write": [
-      {}
     ]
   },
   "tlmgr": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "info"
         ]
-      }
-    ],
-    "safe_write": [
+      },
       {
         "positionals": [
           "install"
@@ -2453,22 +2827,31 @@
           "update"
         ]
       }
-    ]
-  },
-  "kpsewhich": {
-    "read_only": [
-      {}
-    ]
-  },
-  "javap": {
-    "read_only": [
-      {}
-    ]
-  },
-  "pkgconf": {
-    "read_only": [
-      {}
     ],
+    "effects": [
+      {
+        "when": {
+          "positionals": [
+            "install"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "update"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      }
+    ]
+  },
+  "kpsewhich": {},
+  "javap": {},
+  "pkgconf": {
     "effects": [
       {
         "kind": "write",
@@ -2482,9 +2865,6 @@
     ]
   },
   "pkg-config": {
-    "read_only": [
-      {}
-    ],
     "effects": [
       {
         "kind": "write",
@@ -2498,7 +2878,7 @@
     ]
   },
   "brew": {
-    "read_only": [
+    "calls": [
       {
         "leading_options": [
           "prefix",
@@ -2681,9 +3061,7 @@
           "n",
           "dry-run"
         ]
-      }
-    ],
-    "safe_write": [
+      },
       {
         "positionals": [
           "outdated"
@@ -2704,10 +3082,48 @@
           "fetch"
         ]
       }
+    ],
+    "effects": [
+      {
+        "when": {
+          "positionals": [
+            "outdated"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "update"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "up"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "fetch"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      }
     ]
   },
   "cargo": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "locate-project"
@@ -2742,9 +3158,7 @@
         "positionals": [
           "verify-project"
         ]
-      }
-    ],
-    "safe_write": [
+      },
       {
         "positionals": [
           "fetch"
@@ -2764,14 +3178,59 @@
         "positionals": [
           "update"
         ]
-      }
-    ],
-    "ask": [
+      },
       {
         "options": [
           "config",
           "Z"
         ]
+      }
+    ],
+    "effects": [
+      {
+        "when": {
+          "options": [
+            "config",
+            "Z"
+          ]
+        },
+        "kind": "run"
+      },
+      {
+        "when": {
+          "positionals": [
+            "fetch"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "fmt"
+          ]
+        },
+        "kind": "write",
+        "mode": "format"
+      },
+      {
+        "when": {
+          "positionals": [
+            "generate-lockfile"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "update"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       }
     ],
     "runs": [
@@ -2820,7 +3279,7 @@
     ]
   },
   "conda": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "info"
@@ -2859,7 +3318,7 @@
     ]
   },
   "flatpak": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "info"
@@ -2873,7 +3332,7 @@
     ]
   },
   "npm": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "root"
@@ -2902,23 +3361,6 @@
     ]
   },
   "opencode": {
-    "read_only": [
-      {
-        "positionals": [
-          "models"
-        ]
-      }
-    ],
-    "ask": [
-      {
-        "positionals": [
-          "models"
-        ],
-        "options": [
-          "refresh"
-        ]
-      }
-    ],
     "arity": {
       "models": {
         "booleans": [
@@ -2930,10 +3372,46 @@
           "--log-level"
         ]
       }
-    }
+    },
+    "calls": [
+      {
+        "positionals": [
+          "models"
+        ]
+      },
+      {
+        "positionals": [
+          "models"
+        ],
+        "options": [
+          "refresh"
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "when": {
+          "positionals": [
+            "models"
+          ],
+          "options": [
+            "refresh"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      }
+    ]
   },
   "pacman": {
-    "read_only": [
+    "arity": {
+      "": {
+        "booleans": [
+          "-S"
+        ]
+      }
+    },
+    "calls": [
       {
         "options": [
           "Q"
@@ -2947,9 +3425,7 @@
           "i",
           "s"
         ]
-      }
-    ],
-    "ask": [
+      },
       {
         "options": [
           "R",
@@ -2962,16 +3438,25 @@
         ]
       }
     ],
-    "arity": {
-      "": {
-        "booleans": [
-          "-S"
-        ]
+    "effects": [
+      {
+        "when": {
+          "options": [
+            "R",
+            "U",
+            "D",
+            "F",
+            "T",
+            "y",
+            "w"
+          ]
+        },
+        "kind": "sys"
       }
-    }
+    ]
   },
   "pip": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "list"
@@ -2985,7 +3470,7 @@
     ]
   },
   "pip3": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "list"
@@ -2999,7 +3484,7 @@
     ]
   },
   "pnpm": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "info"
@@ -3008,7 +3493,7 @@
     ]
   },
   "uv": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "pip",
@@ -3030,7 +3515,7 @@
     ]
   },
   "luarocks": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "search"
@@ -3039,42 +3524,68 @@
     ]
   },
   "basedpyright": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "createstub",
-          "writebaseline",
-          "gitlabcodequality"
-        ]
+        "when": {
+          "options": [
+            "createstub",
+            "writebaseline"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "options": [
+            "gitlabcodequality"
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "gitlabcodequality"
+          ]
+        }
       }
     ]
   },
   "pyright": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "createstub"
-        ]
+        "when": {
+          "options": [
+            "createstub"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       }
     ]
   },
   "mypy": {
-    "safe_write": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "install-types",
-          "python-executable",
-          "config-file"
-        ]
+        "when": {
+          "options": [
+            "install-types"
+          ]
+        },
+        "kind": "sys"
+      },
+      {
+        "when": {
+          "options": [
+            "python-executable",
+            "config-file"
+          ]
+        },
+        "kind": "run"
+      },
+      {
+        "kind": "write",
+        "mode": "modify"
       }
     ],
     "runs": [
@@ -3120,20 +3631,9 @@
       }
     ]
   },
-  "shellcheck": {
-    "read_only": [
-      {}
-    ]
-  },
-  "luacheck": {
-    "read_only": [
-      {}
-    ]
-  },
+  "shellcheck": {},
+  "luacheck": {},
   "lua-language-server": {
-    "read_only": [
-      {}
-    ],
     "runs": [
       {
         "path": ".luarc.json",
@@ -3155,25 +3655,10 @@
       }
     ]
   },
-  "bash-language-server": {
-    "read_only": [
-      {}
-    ]
-  },
-  "harper-ls": {
-    "read_only": [
-      {}
-    ]
-  },
-  "texlab": {
-    "read_only": [
-      {}
-    ]
-  },
+  "bash-language-server": {},
+  "harper-ls": {},
+  "texlab": {},
   "chktex": {
-    "read_only": [
-      {}
-    ],
     "effects": [
       {
         "kind": "write",
@@ -3188,16 +3673,16 @@
     ]
   },
   "pylint": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "init-hook",
-          "load-plugins",
-          "rcfile"
-        ]
+        "when": {
+          "options": [
+            "init-hook",
+            "load-plugins",
+            "rcfile"
+          ]
+        },
+        "kind": "run"
       }
     ],
     "runs": [
@@ -3249,8 +3734,16 @@
     ]
   },
   "flake8": {
-    "read_only": [
-      {}
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "output-file"
+          ]
+        }
+      }
     ],
     "runs": [
       {
@@ -3277,23 +3770,9 @@
           "flake8:local-plugins"
         ]
       }
-    ],
-    "effects": [
-      {
-        "kind": "write",
-        "mode": "truncate",
-        "targets": {
-          "options": [
-            "output-file"
-          ]
-        }
-      }
     ]
   },
   "bandit": {
-    "read_only": [
-      {}
-    ],
     "effects": [
       {
         "kind": "write",
@@ -3307,45 +3786,35 @@
       }
     ]
   },
-  "yamllint": {
-    "read_only": [
-      {}
-    ]
-  },
+  "yamllint": {},
   "vale": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "positionals": [
-          "sync"
-        ]
+        "when": {
+          "positionals": [
+            "sync"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       }
     ]
   },
-  "hadolint": {
-    "read_only": [
-      {}
-    ]
-  },
+  "hadolint": {},
   "actionlint": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "shellcheck",
-          "pyflakes"
-        ]
+        "when": {
+          "options": [
+            "shellcheck",
+            "pyflakes"
+          ]
+        },
+        "kind": "run"
       }
     ]
   },
   "lintr": {
-    "read_only": [
-      {}
-    ],
     "runs": [
       {
         "path": ".lintr",
@@ -3354,173 +3823,229 @@
     ]
   },
   "markdownlint": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "fix"
-        ]
+        "when": {
+          "options": [
+            "fix"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       }
     ]
   },
   "typos": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "w",
-          "write-changes"
-        ]
+        "when": {
+          "options": [
+            "w",
+            "write-changes"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       }
     ]
   },
   "codespell": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "w",
-          "write-changes"
-        ]
+        "when": {
+          "options": [
+            "w",
+            "write-changes"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       }
     ]
   },
   "clang-tidy": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "fix",
-          "fix-errors",
-          "fix-notes"
-        ]
+        "when": {
+          "options": [
+            "fix",
+            "fix-errors",
+            "fix-notes"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       }
     ]
   },
   "golangci-lint": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "fix"
-        ]
+        "when": {
+          "options": [
+            "fix"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       }
     ]
   },
   "sqlfluff": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "positionals": [
-          "fix"
-        ]
+        "when": {
+          "positionals": [
+            "fix"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       },
       {
-        "positionals": [
-          "format"
-        ]
+        "when": {
+          "positionals": [
+            "format"
+          ]
+        },
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
       }
     ]
   },
   "shfmt": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "w"
-        ]
+        "when": {
+          "options": [
+            "w"
+          ]
+        },
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
       }
     ]
   },
   "clang-format": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "i"
-        ]
+        "when": {
+          "options": [
+            "i"
+          ]
+        },
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
       }
     ]
   },
   "gofmt": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "w"
-        ]
+        "when": {
+          "options": [
+            "w"
+          ]
+        },
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
       }
     ]
   },
   "goimports": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "w"
-        ]
+        "when": {
+          "options": [
+            "w"
+          ]
+        },
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
       }
     ]
   },
   "latexindent": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "w",
-          "o",
-          "overwrite",
-          "output",
-          "outputfile"
-        ]
+        "when": {
+          "options": [
+            "w",
+            "overwrite"
+          ]
+        },
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
+      },
+      {
+        "when": {
+          "options": [
+            "o",
+            "output",
+            "outputfile"
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate",
+        "targets": {
+          "options": [
+            "o",
+            "output",
+            "outputfile"
+          ]
+        }
       }
     ]
   },
   "typstyle": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "i",
-          "inplace"
-        ]
+        "when": {
+          "options": [
+            "i",
+            "inplace"
+          ]
+        },
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
       }
     ]
   },
   "prettier": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "w",
-          "write"
-        ]
+        "when": {
+          "options": [
+            "w",
+            "write"
+          ]
+        },
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
       }
     ],
     "runs": [
@@ -3567,15 +4092,19 @@
     ]
   },
   "prettierd": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "w",
-          "write"
-        ]
+        "when": {
+          "options": [
+            "w",
+            "write"
+          ]
+        },
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
       }
     ],
     "runs": [
@@ -3622,14 +4151,15 @@
     ]
   },
   "eslint": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "fix"
-        ]
+        "when": {
+          "options": [
+            "fix"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       }
     ],
     "runs": [
@@ -3656,14 +4186,15 @@
     ]
   },
   "eslint_d": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "fix"
-        ]
+        "when": {
+          "options": [
+            "fix"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       }
     ],
     "runs": [
@@ -3690,23 +4221,30 @@
     ]
   },
   "biome": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "write",
-          "fix",
-          "apply",
-          "apply-unsafe"
-        ]
+        "when": {
+          "options": [
+            "write",
+            "fix",
+            "apply",
+            "apply-unsafe"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
       }
     ]
   },
   "rustfmt": {
-    "safe_write": [
-      {}
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
     ],
     "runs": [
       {
@@ -3728,42 +4266,81 @@
     ]
   },
   "black": {
-    "safe_write": [
-      {}
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
     ]
   },
   "isort": {
-    "safe_write": [
-      {}
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
     ]
   },
   "yamlfmt": {
-    "safe_write": [
-      {}
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
     ]
   },
   "mdformat": {
-    "safe_write": [
-      {}
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
     ]
   },
   "typstfmt": {
-    "safe_write": [
-      {}
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
     ]
   },
   "styler": {
-    "safe_write": [
-      {}
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
     ]
   },
   "tsc": {
-    "safe_write": [
-      {}
+    "effects": [
+      {
+        "kind": "write",
+        "mode": "truncate"
+      }
     ]
   },
   "taplo": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "lint"
@@ -3773,9 +4350,7 @@
         "positionals": [
           "get"
         ]
-      }
-    ],
-    "safe_write": [
+      },
       {
         "positionals": [
           "format"
@@ -3786,10 +4361,36 @@
           "fmt"
         ]
       }
+    ],
+    "effects": [
+      {
+        "when": {
+          "positionals": [
+            "format"
+          ]
+        },
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
+      },
+      {
+        "when": {
+          "positionals": [
+            "fmt"
+          ]
+        },
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
     ]
   },
   "tinymist": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "lsp"
@@ -3798,7 +4399,7 @@
     ]
   },
   "docker": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "images"
@@ -3807,7 +4408,7 @@
     ]
   },
   "go": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "vet"
@@ -3816,23 +4417,73 @@
     ]
   },
   "air": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "check"
         ]
-      }
-    ],
-    "safe_write": [
+      },
       {
         "positionals": [
           "format"
         ]
       }
+    ],
+    "effects": [
+      {
+        "when": {
+          "positionals": [
+            "format"
+          ]
+        },
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
     ]
   },
   "gh": {
-    "read_only": [
+    "arity": {
+      "*": {
+        "takers": [
+          "-R",
+          "--repo",
+          "--hostname"
+        ]
+      },
+      "api": {
+        "takers": [
+          "-X",
+          "--method",
+          "-f",
+          "--raw-field",
+          "-F",
+          "--field",
+          "-H",
+          "--header",
+          "-q",
+          "--jq",
+          "-t",
+          "--template",
+          "--input",
+          "-p",
+          "--preview",
+          "--cache"
+        ],
+        "booleans": [
+          "-i",
+          "--include",
+          "--paginate",
+          "--slurp",
+          "--silent",
+          "--verbose",
+          "--allow-escape-sequences"
+        ]
+      }
+    },
+    "calls": [
       {
         "positionals": [
           "alias",
@@ -4020,9 +4671,7 @@
           "workflow",
           "view"
         ]
-      }
-    ],
-    "ask": [
+      },
       {
         "positionals": [
           "api"
@@ -4075,47 +4724,92 @@
         ]
       }
     ],
+    "effects": [
+      {
+        "when": {
+          "positionals": [
+            "api"
+          ],
+          "options": [
+            "X",
+            "method",
+            "f",
+            "raw-field"
+          ],
+          "unless": [
+            {
+              "option_values": {
+                "options": [
+                  "X",
+                  "method"
+                ],
+                "values": [
+                  "GET"
+                ]
+              }
+            }
+          ]
+        },
+        "kind": "net",
+        "mode": "send"
+      },
+      {
+        "when": {
+          "positionals": [
+            "api"
+          ],
+          "options": [
+            "F",
+            "field",
+            "input",
+            "hostname"
+          ]
+        },
+        "kind": "net",
+        "mode": "send"
+      },
+      {
+        "when": {
+          "positionals": [
+            "api",
+            "graphql"
+          ],
+          "options": [
+            "f",
+            "raw-field"
+          ]
+        },
+        "kind": "net",
+        "mode": "send"
+      },
+      {
+        "when": {
+          "positionals": [
+            "issue",
+            "create"
+          ]
+        },
+        "kind": "net",
+        "mode": "send"
+      }
+    ]
+  },
+  "aws": {
     "arity": {
       "*": {
         "takers": [
-          "-R",
-          "--repo",
-          "--hostname"
-        ]
-      },
-      "api": {
-        "takers": [
-          "-X",
-          "--method",
-          "-f",
-          "--raw-field",
-          "-F",
-          "--field",
-          "-H",
-          "--header",
-          "-q",
-          "--jq",
-          "-t",
-          "--template",
-          "--input",
-          "-p",
-          "--preview",
-          "--cache"
-        ],
-        "booleans": [
-          "-i",
-          "--include",
-          "--paginate",
-          "--slurp",
-          "--silent",
-          "--verbose",
-          "--allow-escape-sequences"
+          "--region",
+          "--profile",
+          "--endpoint-url",
+          "--output",
+          "--cli-binary-format",
+          "--ca-bundle",
+          "--cli-read-timeout",
+          "--cli-connect-timeout"
         ]
       }
-    }
-  },
-  "aws": {
-    "read_only": [
+    },
+    "calls": [
       {
         "positionals": [
           "s3",
@@ -4146,24 +4840,10 @@
           "head-*"
         ]
       }
-    ],
-    "arity": {
-      "*": {
-        "takers": [
-          "--region",
-          "--profile",
-          "--endpoint-url",
-          "--output",
-          "--cli-binary-format",
-          "--ca-bundle",
-          "--cli-read-timeout",
-          "--cli-connect-timeout"
-        ]
-      }
-    }
+    ]
   },
   "kitty": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "@",
@@ -4181,9 +4861,7 @@
           "@",
           "ls"
         ]
-      }
-    ],
-    "ask": [
+      },
       {
         "positionals": [
           "@",
@@ -4202,10 +4880,39 @@
           "launch"
         ]
       }
+    ],
+    "effects": [
+      {
+        "when": {
+          "positionals": [
+            "@",
+            "close-tab"
+          ]
+        },
+        "kind": "sys"
+      },
+      {
+        "when": {
+          "positionals": [
+            "@",
+            "close-window"
+          ]
+        },
+        "kind": "sys"
+      },
+      {
+        "when": {
+          "positionals": [
+            "@",
+            "launch"
+          ]
+        },
+        "kind": "run"
+      }
     ]
   },
   "hyprctl": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "activewindow"
@@ -4314,7 +5021,7 @@
     ]
   },
   "mlr": {
-    "read_only": [
+    "calls": [
       {
         "unless": [
           {
@@ -4343,9 +5050,7 @@
             }
           }
         ]
-      }
-    ],
-    "ask": [
+      },
       {
         "options": [
           "I",
@@ -4367,38 +5072,110 @@
           "s"
         ]
       }
-    ]
-  },
-  "qalc": {
-    "read_only": [
-      {}
     ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "s",
-          "set"
-        ]
+        "when": {
+          "options": [
+            "I",
+            "in-place"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "any_positionals": [
+            "split",
+            "tee"
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate"
+      },
+      {
+        "when": {
+          "leading_options": [
+            "prepipe",
+            "prepipex",
+            "load",
+            "mload",
+            "s"
+          ]
+        },
+        "kind": "run"
       }
     ]
   },
-  "paste": {
-    "read_only": [
-      {}
+  "qalc": {
+    "effects": [
+      {
+        "when": {
+          "options": [
+            "s",
+            "set"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      }
     ]
   },
-  "tac": {
-    "read_only": [
-      {}
-    ]
-  },
-  "col": {
-    "read_only": [
-      {}
-    ]
-  },
+  "paste": {},
+  "tac": {},
+  "col": {},
   "curl": {
-    "read_only": [
+    "arity": {
+      "*": {
+        "takers": [
+          "-o",
+          "--output",
+          "-D",
+          "--dump-header",
+          "-w",
+          "--write-out",
+          "-H",
+          "--header",
+          "-A",
+          "--user-agent",
+          "-e",
+          "--referer",
+          "-u",
+          "--user",
+          "-m",
+          "--max-time",
+          "--connect-timeout",
+          "--retry",
+          "-b",
+          "--cookie",
+          "-X",
+          "--request"
+        ],
+        "booleans": [
+          "-s",
+          "--silent",
+          "-S",
+          "--show-error",
+          "-L",
+          "--location",
+          "-f",
+          "--fail",
+          "-I",
+          "--head",
+          "-i",
+          "--include",
+          "-k",
+          "--insecure",
+          "-v",
+          "--verbose",
+          "-G",
+          "--get",
+          "--compressed"
+        ]
+      }
+    },
+    "calls": [
       {
         "unless": [
           {
@@ -4462,55 +5239,6 @@
         ]
       }
     ],
-    "arity": {
-      "*": {
-        "takers": [
-          "-o",
-          "--output",
-          "-D",
-          "--dump-header",
-          "-w",
-          "--write-out",
-          "-H",
-          "--header",
-          "-A",
-          "--user-agent",
-          "-e",
-          "--referer",
-          "-u",
-          "--user",
-          "-m",
-          "--max-time",
-          "--connect-timeout",
-          "--retry",
-          "-b",
-          "--cookie",
-          "-X",
-          "--request"
-        ],
-        "booleans": [
-          "-s",
-          "--silent",
-          "-S",
-          "--show-error",
-          "-L",
-          "--location",
-          "-f",
-          "--fail",
-          "-I",
-          "--head",
-          "-i",
-          "--include",
-          "-k",
-          "--insecure",
-          "-v",
-          "--verbose",
-          "-G",
-          "--get",
-          "--compressed"
-        ]
-      }
-    },
     "effects": [
       {
         "kind": "write",
@@ -4598,70 +5326,37 @@
           "@*",
           "*%output{*"
         ]
+      },
+      {
+        "kind": "net",
+        "mode": "get",
+        "targets": {
+          "positionals": "1.."
+        }
+      },
+      {
+        "when": {
+          "options": [
+            "d",
+            "data",
+            "data-ascii",
+            "data-binary",
+            "data-raw",
+            "data-urlencode",
+            "F",
+            "form",
+            "form-string",
+            "T",
+            "upload-file",
+            "json"
+          ]
+        },
+        "kind": "net",
+        "mode": "send"
       }
     ]
   },
   "wget": {
-    "read_only": [
-      {
-        "options": [
-          "O",
-          "output-document"
-        ],
-        "unless": [
-          {
-            "options": [
-              "o",
-              "output-file",
-              "a",
-              "append-output",
-              "rejected-log",
-              "b",
-              "background",
-              "P",
-              "directory-prefix",
-              "x",
-              "force-directories",
-              "r",
-              "recursive",
-              "m",
-              "mirror",
-              "p",
-              "page-requisites",
-              "k",
-              "convert-links",
-              "K",
-              "backup-converted",
-              "backups",
-              "delete-after",
-              "no-remove-listing",
-              "save-cookies",
-              "warc-file",
-              "warc-cdx",
-              "warc-tempdir",
-              "e",
-              "execute",
-              "config",
-              "use-askpass",
-              "i",
-              "input-file",
-              "B",
-              "base",
-              "input-metalink",
-              "metalink-over-http",
-              "metalink-index",
-              "preferred-location",
-              "post-data",
-              "post-file",
-              "method",
-              "body-data",
-              "body-file",
-              "hsts-file"
-            ]
-          }
-        ]
-      }
-    ],
     "arity": {
       "*": {
         "takers": [
@@ -4783,6 +5478,66 @@
         ]
       }
     },
+    "calls": [
+      {
+        "options": [
+          "O",
+          "output-document"
+        ],
+        "unless": [
+          {
+            "options": [
+              "o",
+              "output-file",
+              "a",
+              "append-output",
+              "rejected-log",
+              "b",
+              "background",
+              "P",
+              "directory-prefix",
+              "x",
+              "force-directories",
+              "r",
+              "recursive",
+              "m",
+              "mirror",
+              "p",
+              "page-requisites",
+              "k",
+              "convert-links",
+              "K",
+              "backup-converted",
+              "backups",
+              "delete-after",
+              "no-remove-listing",
+              "save-cookies",
+              "warc-file",
+              "warc-cdx",
+              "warc-tempdir",
+              "e",
+              "execute",
+              "config",
+              "use-askpass",
+              "i",
+              "input-file",
+              "B",
+              "base",
+              "input-metalink",
+              "metalink-over-http",
+              "metalink-index",
+              "preferred-location",
+              "post-data",
+              "post-file",
+              "method",
+              "body-data",
+              "body-file",
+              "hsts-file"
+            ]
+          }
+        ]
+      }
+    ],
     "effects": [
       {
         "kind": "write",
@@ -4799,62 +5554,100 @@
           "/dev/stderr",
           "-"
         ]
+      },
+      {
+        "kind": "net",
+        "mode": "get",
+        "targets": {
+          "positionals": "1.."
+        }
       }
     ]
   },
   "http": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
-      {
-        "options": [
-          "d",
-          "download"
-        ]
-      },
-      {
-        "positionals": [
-          "POST"
-        ]
-      },
-      {
-        "positionals": [
-          "post"
-        ]
-      },
-      {
-        "positionals": [
-          "PUT"
-        ]
-      },
-      {
-        "positionals": [
-          "put"
-        ]
-      },
-      {
-        "positionals": [
-          "DELETE"
-        ]
-      },
-      {
-        "positionals": [
-          "delete"
-        ]
-      },
-      {
-        "positionals": [
-          "PATCH"
-        ]
-      },
-      {
-        "positionals": [
-          "patch"
-        ]
-      }
-    ],
     "effects": [
+      {
+        "when": {
+          "options": [
+            "d",
+            "download"
+          ]
+        },
+        "kind": "write",
+        "mode": "truncate"
+      },
+      {
+        "when": {
+          "positionals": [
+            "POST"
+          ]
+        },
+        "kind": "net",
+        "mode": "send"
+      },
+      {
+        "when": {
+          "positionals": [
+            "post"
+          ]
+        },
+        "kind": "net",
+        "mode": "send"
+      },
+      {
+        "when": {
+          "positionals": [
+            "PUT"
+          ]
+        },
+        "kind": "net",
+        "mode": "send"
+      },
+      {
+        "when": {
+          "positionals": [
+            "put"
+          ]
+        },
+        "kind": "net",
+        "mode": "send"
+      },
+      {
+        "when": {
+          "positionals": [
+            "DELETE"
+          ]
+        },
+        "kind": "net",
+        "mode": "send"
+      },
+      {
+        "when": {
+          "positionals": [
+            "delete"
+          ]
+        },
+        "kind": "net",
+        "mode": "send"
+      },
+      {
+        "when": {
+          "positionals": [
+            "PATCH"
+          ]
+        },
+        "kind": "net",
+        "mode": "send"
+      },
+      {
+        "when": {
+          "positionals": [
+            "patch"
+          ]
+        },
+        "kind": "net",
+        "mode": "send"
+      },
       {
         "kind": "write",
         "mode": "truncate",
@@ -4870,46 +5663,70 @@
           "/dev/stderr",
           "-"
         ]
+      },
+      {
+        "kind": "net",
+        "mode": "get"
       }
     ]
   },
   "mktemp": {
-    "safe_write": [
-      {}
-    ]
-  },
-  "ruff": {
-    "safe_write": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "fix",
-          "fix-only"
-        ]
+        "kind": "write",
+        "mode": "truncate"
       }
     ]
   },
-  "selene": {
-    "read_only": [
-      {}
+  "ruff": {
+    "effects": [
+      {
+        "when": {
+          "options": [
+            "fix",
+            "fix-only"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "when": {
+          "positionals": [
+            "format"
+          ]
+        },
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
+      }
     ]
   },
+  "selene": {},
   "stylua": {
-    "safe_write": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "options": [
-          "replace"
-        ]
+        "when": {
+          "options": [
+            "replace"
+          ]
+        },
+        "kind": "write",
+        "mode": "modify"
+      },
+      {
+        "kind": "write",
+        "mode": "format",
+        "targets": {
+          "positionals": "1.."
+        }
       }
     ]
   },
   "claude": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "config",
@@ -4925,7 +5742,7 @@
     ]
   },
   "flyte": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "get"
@@ -4934,13 +5751,6 @@
     ]
   },
   "flytectl": {
-    "read_only": [
-      {
-        "positionals": [
-          "get"
-        ]
-      }
-    ],
     "arity": {
       "*": {
         "takers": [
@@ -4948,17 +5758,22 @@
           "--admin-endpoint"
         ]
       }
-    }
+    },
+    "calls": [
+      {
+        "positionals": [
+          "get"
+        ]
+      }
+    ]
   },
   "zsh": {
-    "read_only": [
+    "calls": [
       {
         "options": [
           "n"
         ]
-      }
-    ],
-    "ask": [
+      },
       {
         "options": [
           "c",
@@ -4974,20 +5789,32 @@
           "+*"
         ]
       }
+    ],
+    "effects": [
+      {
+        "when": {
+          "options": [
+            "c",
+            "i",
+            "s",
+            "f",
+            "o",
+            "exec"
+          ]
+        },
+        "kind": "run"
+      },
+      {
+        "when": {
+          "positionals": [
+            "+*"
+          ]
+        },
+        "kind": "run"
+      }
     ]
   },
   "rm": {
-    "ask": [
-      {}
-    ],
-    "deny": [
-      {
-        "options": [
-          "f",
-          "force"
-        ]
-      }
-    ],
     "arity": {
       "*": {
         "booleans": [
@@ -5000,17 +5827,53 @@
           "-v"
         ]
       }
-    }
+    },
+    "effects": [
+      {
+        "when": {
+          "unless": [
+            {
+              "options": [
+                "r",
+                "R",
+                "recursive",
+                "d",
+                "dir"
+              ]
+            }
+          ]
+        },
+        "kind": "write",
+        "mode": "delete",
+        "targets": {
+          "positionals": "1.."
+        },
+        "opaque": [
+          "*/"
+        ]
+      },
+      {
+        "when": {
+          "options": [
+            "r",
+            "R",
+            "recursive",
+            "d",
+            "dir"
+          ]
+        },
+        "kind": "write",
+        "mode": "delete"
+      }
+    ]
   },
   "magick": {
-    "read_only": [
+    "calls": [
       {
         "positionals": [
           "identify"
         ]
-      }
-    ],
-    "ask": [
+      },
       {
         "any_positionals": [
           "msl:*",
@@ -5023,31 +5886,80 @@
           "MSL:*",
           "@*"
         ]
+      }
+    ],
+    "effects": [
+      {
+        "when": {
+          "any_positionals": [
+            "msl:*",
+            "msL:*",
+            "mSl:*",
+            "mSL:*",
+            "Msl:*",
+            "MsL:*",
+            "MSl:*",
+            "MSL:*",
+            "@*"
+          ]
+        },
+        "kind": "run"
       }
     ]
   },
   "identify": {
-    "read_only": [
-      {}
-    ],
-    "ask": [
+    "effects": [
       {
-        "any_positionals": [
-          "msl:*",
-          "msL:*",
-          "mSl:*",
-          "mSL:*",
-          "Msl:*",
-          "MsL:*",
-          "MSl:*",
-          "MSL:*",
-          "@*"
-        ]
+        "when": {
+          "any_positionals": [
+            "msl:*",
+            "msL:*",
+            "mSl:*",
+            "mSL:*",
+            "Msl:*",
+            "MsL:*",
+            "MSl:*",
+            "MSL:*",
+            "@*"
+          ]
+        },
+        "kind": "run"
       }
     ]
   },
   "gsed": {
-    "read_only": [
+    "arity": {
+      "*": {
+        "takers": [
+          "-e",
+          "-f",
+          "--expression",
+          "--file",
+          "--line-length"
+        ],
+        "booleans": [
+          "-n",
+          "-E",
+          "-r",
+          "-s",
+          "-u",
+          "-z",
+          "-i",
+          "--in-place",
+          "--quiet",
+          "--silent",
+          "--regexp-extended",
+          "--separate",
+          "--unbuffered",
+          "--null-data",
+          "--posix",
+          "--debug",
+          "--sandbox",
+          "--follow-symlinks"
+        ]
+      }
+    },
+    "calls": [
       {
         "unless": [
           {
@@ -5097,37 +6009,6 @@
         ]
       }
     ],
-    "arity": {
-      "*": {
-        "takers": [
-          "-e",
-          "-f",
-          "--expression",
-          "--file",
-          "--line-length"
-        ],
-        "booleans": [
-          "-n",
-          "-E",
-          "-r",
-          "-s",
-          "-u",
-          "-z",
-          "-i",
-          "--in-place",
-          "--quiet",
-          "--silent",
-          "--regexp-extended",
-          "--separate",
-          "--unbuffered",
-          "--null-data",
-          "--posix",
-          "--debug",
-          "--sandbox",
-          "--follow-symlinks"
-        ]
-      }
-    },
     "effects": [
       {
         "when": {
@@ -5151,7 +6032,8 @@
         "mode": "modify",
         "targets": {
           "positionals": "2.."
-        }
+        },
+        "inPlace": true
       },
       {
         "when": {
@@ -5176,7 +6058,8 @@
         "mode": "modify",
         "targets": {
           "positionals": "1.."
-        }
+        },
+        "inPlace": true
       }
     ]
   },
@@ -5215,6 +6098,7 @@
         ]
       }
     },
+    "calls": [],
     "effects": [
       {
         "when": {
@@ -5234,7 +6118,8 @@
         "mode": "modify",
         "targets": {
           "positionals": "2.."
-        }
+        },
+        "inPlace": true
       },
       {
         "when": {
@@ -5255,7 +6140,8 @@
         "mode": "modify",
         "targets": {
           "positionals": "1.."
-        }
+        },
+        "inPlace": true
       }
     ]
   },
@@ -5289,6 +6175,7 @@
         ]
       }
     },
+    "calls": [],
     "effects": [
       {
         "when": {
@@ -5307,7 +6194,8 @@
         "mode": "modify",
         "targets": {
           "positionals": "2.."
-        }
+        },
+        "inPlace": true
       },
       {
         "when": {
@@ -5327,7 +6215,8 @@
         "mode": "modify",
         "targets": {
           "positionals": "1.."
-        }
+        },
+        "inPlace": true
       }
     ]
   },
@@ -5346,6 +6235,7 @@
         ]
       }
     },
+    "calls": [],
     "effects": [
       {
         "when": {
@@ -5374,7 +6264,8 @@
         "mode": "modify",
         "targets": {
           "positionals": "2.."
-        }
+        },
+        "inPlace": true
       },
       {
         "when": {
@@ -5399,7 +6290,8 @@
         "mode": "modify",
         "targets": {
           "positionals": "1.."
-        }
+        },
+        "inPlace": true
       }
     ]
   },

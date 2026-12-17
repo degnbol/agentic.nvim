@@ -33,8 +33,8 @@ subscript in it runs its command substitutions (`n='y[$(cmd)]'; $((n))`).
 - `dynamic` — anything else: unbound variables, globs, substitution output,
   `~name`/`=cmd` at the start of an unquoted word.
 
-A dynamic word may match anything for `deny`/`ask` and nothing for an
-allow, so it can only add prompts.
+A dynamic word may match anything for an effect's `when` and a fixed
+deny, and nothing for `calls`, so it can only add effects and refusals.
 
 ## Known variables
 
@@ -67,8 +67,10 @@ every refusal range is in the command text. A modelling word (xargs's
   resolve, refuse (`code-builtin`). So do builtins whose arguments are
   evaluated as arithmetic and read a value (`builtinArgsReadValue`), and
   builtins that bind a name `isSafeVarName` rejects (`builtinBindTargets`).
-- **Functions** — a definition with a clean body records its name in the
-  sequence's `funcs`; a later call is judged as the body. A definition with
+- **Functions** — a definition with a clean body (no refusal) records its
+  name and the body's effects in the sequence's `funcs`; a later call
+  records those effects at its own range, relative targets resolved
+  against its cwds. A definition with
   an unsafe body adds the name to `shadowed`, and every call of it refuses
   in any scope or order. An anonymous function runs at once and is walked
   as its body; a hook name zsh calls without a call site refuses
@@ -97,54 +99,53 @@ every refusal range is in the command text. A modelling word (xargs's
 herestrings, heredocs), `read`, `write` with a static path, or
 `unmodelled` (refuses with `redirect`): the clobber forms `>!`, a named
 descriptor `{fd}>f`, `<&` to a file, a write to a dynamic target, a
-redirect with words after its target. A write is an effect that must pass
-the grants. `redirectedParts` gives a redirected statement as zsh reads it;
+redirect with words after its target. A write is an effect that the policy
+judges. `redirectedParts` gives a redirected statement as zsh reads it;
 a redirect on an `&&`/`||` chain applies to its last command.
 
-## Rules (`rules/match.ts`, `rules/classify.ts`)
+## Command data (`rules/match.ts`, `rules/classify.ts`)
 
 The format and its readings are documented in `rules/schema.ts`. A dash
 word may or may not take the next word as its value, so one command has
 several absorption parses; `arity` hints cut them.
 
-- Allow gates must hold in every parse (`gateMust`); `ask` holds in some
-  parse (`gateMay`); `deny` rejects when it holds in every parse and is
-  refused like an ask when it holds in some. An `unless` gate takes the opposite quantifier of
-  its parent. A deny gate takes no `unless` or `option_values`: a dynamic
-  word fails a universal `unless`, and a deny must stay a plain match.
-- Option identifiers over-approximate for ask/deny (a cluster `-uo` is
-  `u`, `o` and the name `uo`; GNU abbreviation `--out` matches `output`)
-  and are exact for allow (`sureIdentifiers`). This is why rules beat
-  globs against `sort -uo out` and `sort --out=x`.
+- `calls` patterns must hold in every parse (`patternMust`); an effect's
+  `when` holds in some parse (`patternMay`), and its effect is certain
+  when some item of its kind and mode holds in every parse, `unless`
+  aside, else `possible`. An `unless` pattern takes the opposite
+  quantifier of its parent.
+- Option identifiers over-approximate for `when` (a cluster `-uo` is
+  `u`, `o` and the name `uo`; GNU abbreviation `--out` matches
+  `output`) and are exact for `calls` (`sureIdentifiers`). This is why
+  patterns beat globs against `sort -uo out` and `sort --out=x`.
 - `leading_options` matches only before the first positional: git's
   leading `-c x=y` runs code, a later `-c` does not.
-- `classify` gives a leaf's class from its own entry and the `*` entry; the
-  `*` allow gates do not apply to a command named by a path. A user allow
-  on the command's own entry (`userAllow`), or a session allow, skips the
-  `runs` withhold and the check of its effects, which are marked
-  `userAllowed`.
+- `classify` gives a leaf's class from its own entry and the `*` entry's
+  calls; the `*` calls do not apply to a command named by a path. The
+  fixed denies (`DENIES`: `rm -f`, `find -delete`) hold in every or some
+  parse.
 
-`Walker.verdict` turns a class into a verdict: deny (in code a command
-reads, an `ask` refusal), approval of an `rm` of literal files, an
-`ask` refusal (an ask gate in every parse, a user ask or deny gate in
-some parse, or any of these in code a command reads) or a `may-ask` refusal (a bundled ask or deny gate in some
-parse only, which the classifier verdict decides), the tier (`allowKind`),
-the `runs` withhold, and a refusal when a rule or python target is not
-known. `Walker.leafEffects` records a leaf's declared effects (rule
-effects, `rm` deletes, inline python writes) before the verdict, for every
-leaf.
+`Walker.verdict` refuses only what the policy cannot judge: a fixed deny
+(`deny` in every parse, `may-ask` in some; `ask` in code a command
+reads) and an unknown call that no session allow remembers (`no-allow`,
+or `dynamic` when static words would make it known). `Walker.leafEffects`
+records a leaf's effects from its data, with a possible `run` effect
+when a `runs` config file may load code; `pythonEffects` adds the files
+inline python writes. Both run for every leaf, before the verdict; the
+effects of a remembered leaf are `userAllowed`. A net target that parses
+as a URL gives `url` and `host`, another value a `host` (`netTarget`).
 
 ## Executed code (`shell/readers/`)
 
 A `Reader` (`READERS`: a shell running a script, `source`/`.`, `make`,
 `just`) turns a leaf into the code it runs, from every directory in its
 `Cwds`; that code is walked with `readCode` set, up to `NESTED_MAX_DEPTH`.
-A reader that declines leaves the leaf to the rules. A user allow or a
-remembered leaf skips the reader.
+A reader that declines leaves the leaf to its data. A remembered leaf
+skips the reader.
 
 - **Which bytes.** A heredoc written earlier in the command wins over the
   disk (`recordWrites`). Once anything that may change files has run (the
-  walker's `taint`: a write, or a command not classed `read_only`), no file
-  is read from disk.
-- **`runs`** — `runsCode` withholds an allow while a config file may load
-  code, under the taint, or under an unknown cwd.
+  walker's `taint`: a write, run or sys effect, or an unknown call), no
+  file is read from disk.
+- **`runs`** — `runsCode` gives a possible run effect while a config
+  file may load code, under the taint, or under an unknown cwd.

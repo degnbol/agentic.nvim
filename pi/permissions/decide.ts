@@ -1,25 +1,23 @@
 import type { Parser } from "web-tree-sitter";
 import { type AutoModeResult, autoModeVerdict, type FlagCounts, type Safeguard } from "./automode.ts";
-import { type Cause, type CauseCode, cause, type Range, type Verdict } from "./cause.ts";
-import { type Change, grantRefusal, isProtectedPath } from "./grants/check.ts";
+import { type Cause, cause, type Range, type Verdict } from "./cause.ts";
+import { type EffectTarget, type FactsEnv, type TargetFacts, targetFacts } from "./facts.ts";
+import { changedSnapshot, guardRefusal, isProtectedPath, type Snapshot } from "./grants/check.ts";
 import type { FileRecord } from "../lib/ledger.ts";
 import type { Replacement } from "./grants/edits.ts";
 import type { Scope } from "./grants/scope.ts";
-import { allowKind, classify, type Tier } from "./rules/classify.ts";
-import type { Rules } from "./rules/schema.ts";
+import { compilePolicy, type Policy, type PolicyEffect, type PolicyRule, policyVerdict } from "./policy.ts";
+import { classify } from "./rules/classify.ts";
+import type { Commands, EffectKind, NetMode, WriteMode } from "./rules/schema.ts";
 import { nodeFileAccess, READERS, runsCode } from "./shell/readers/index.ts";
 import { type Analysis, analyse } from "./shell/walk.ts";
 import { type SteerEnv, steerRejection } from "./steer.ts";
-import { type ToolTarget, toolTarget } from "./tools.ts";
+import { type ToolEffects, toolEffects } from "./tools.ts";
 
 /** The user's permission options that the decision reads. */
 export type DecideOptions = {
-  /** The highest allow kind of shell rule that approves a command. */
-  tier: Tier;
-  /** Tool kinds that are approved whatever their paths. */
-  approvedKinds: readonly string[];
-  /** A command may delete scratch files that it wrote earlier. */
-  tmpCleanup: boolean;
+  /** The policy rules, in order. */
+  policy: readonly PolicyRule[];
   /** Apply a classifier's verdict to calls that no rule decides. */
   classifier: boolean;
 };
@@ -35,15 +33,15 @@ export type DecideState = {
   flags: FlagCounts;
 };
 
-/** The parsers and rules of the shell check: `python` finds the files that inline python writes. */
-export type Shell = { parser: Parser; python: Parser; rules: Rules };
+/** The parsers and command data of the shell check: `python` finds the files that inline python writes. */
+export type Shell = { parser: Parser; python: Parser; commands: Commands };
 
 /** The environment of one decision. */
 export type DecideContext = {
   /** The absolute directory that the call runs in. */
   cwd: string;
   options: DecideOptions;
-  /** Loads the parser and the rules. Throws when it cannot. */
+  /** Loads the parsers and the command data. Throws when it cannot. */
   loadShell: () => Promise<Shell>;
   /** Why pi's shell is not the one the shell check models (not zsh). Undefined when it is. */
   shellMismatch?: string;
@@ -51,15 +49,15 @@ export type DecideContext = {
   shellPrefix?: string;
   /** The temp roots, in literal and resolved form. */
   tmpRoots: readonly string[];
-  /** Paths that no grant and no cached answer cover, with what is below them. */
+  /** Paths that no write may change and no cached answer covers, with what is below them. */
   protectedPaths: readonly string[];
   /** The file records of the session's active branch. Undefined means none. */
   records?: readonly FileRecord[];
   /** Claude Code's auto mode verdict on the call. */
   safeguard?: Safeguard;
-  /** The tool is registered by an extension under the plugin's `pi/`: `toolTarget` then gives a plan tool its kind. */
+  /** The tool is registered by an extension under the plugin's `pi/`. */
   bundled?: boolean;
-  /** The targets that extensions declared for the call: `toolTarget` then may give a tool it does not know kind `fetch`. */
+  /** The effects that the tool's own extension declared for the call. */
   declared?: readonly unknown[];
   /** The environment of the steer check. Without it, no shell call is steered. */
   steer?: SteerEnv;
@@ -78,9 +76,6 @@ export type Decision = {
   claims?: string[];
 };
 
-/** The allow causes of a shell approval, in this order. */
-const ALLOW_CODES: CauseCode[] = ["read-only", "safe-write", "session-allow"];
-
 /** JSON with object keys sorted, so equal values give equal text. */
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
@@ -93,46 +88,158 @@ function stableJson(value: unknown): string {
 
 /**
  * The key of a call's cached answers: the command of a shell call, the file of
- * an edit or write, else the exact call.
+ * a call whose one effect writes it, else the exact call.
  *
  * @param toolName The tool's name.
- * @param target The call's target.
+ * @param call What the call does; undefined for an unknown call.
  * @param input The call's input.
  *
  * @returns The key.
  */
-export function callKey(toolName: string, target: ToolTarget, input: Record<string, unknown>): string {
-  if (target.kind === "execute") return `execute\0${target.command}`;
-  if (target.kind === "edit" || target.kind === "write") return `file\0${target.paths[0]}`;
+export function callKey(toolName: string, call: ToolEffects | undefined, input: Record<string, unknown>): string {
+  if (call?.command !== undefined) return `execute\0${call.command}`;
+  const only = call?.effects.length === 1 ? call.effects[0]! : undefined;
+  if (only?.kind === "write" && only.path !== undefined) return `file\0${only.path}`;
   return `call\0${toolName}\0${stableJson(input)}`;
 }
 
-/** The replacements of an edit's input, or undefined when they are not a non-empty list of replacements. */
-function replacements(input: Record<string, unknown>): Replacement[] | undefined {
-  const edits = input.edits;
-  const valid =
-    Array.isArray(edits) &&
-    edits.length > 0 &&
-    edits.every((e) => typeof e === "object" && e !== null && typeof e.oldText === "string" && typeof e.newText === "string");
-  return valid ? (edits as Replacement[]) : undefined;
-}
+/** An effect as the decision judges it: from a tool's effects or a shell command's analysis. */
+type CallEffect = {
+  kind: EffectKind;
+  mode?: WriteMode | NetMode;
+  /** A file: absolute, or relative when the command's directory is not known. */
+  path?: string;
+  dir?: string;
+  host?: string;
+  url?: string;
+  store?: true;
+  replacements?: readonly Replacement[];
+  /** Where in the shell command. */
+  range?: Range;
+  /** The command whose data give the effect. */
+  command?: string;
+  possible?: true;
+  readCode?: true;
+  userAllowed?: true;
+  unknownTarget?: true;
+};
+
+/** The verdicts of effects, strictest first. */
+type EffectVerdict = "deny" | "ask" | "may-ask" | "allow";
+
+/** The judgement of one effect: its verdict, and the cause behind it (none for an effect of a remembered command that the policy does not deny). */
+type Judgement = { verdict: EffectVerdict; cause?: Cause; effect: CallEffect };
 
 const undecided = (causes: Cause[]): Verdict => ({ allow: undefined, causes });
 const failed = (error: unknown) => cause("error", { detail: `the permission check failed: ${(error as Error)?.message ?? error}` });
 
+/** The causes without repeats: the same code, subject, detail and range. */
+const distinct = (causes: readonly Cause[]) => [...new Map(causes.map((c) => [JSON.stringify([c.code, c.subject, c.detail, c.range]), c])).values()];
+
+/** An effect's kind and mode, as a policy rule names them (`write/delete`). */
+const effectName = (e: { kind: string; mode?: string }) => (e.mode ? `${e.kind}/${e.mode}` : e.kind);
+
+/** What an effect acts on, for a cause: its target, else the command. */
+const subjectOf = (e: CallEffect) => e.path ?? e.dir ?? e.url ?? e.host ?? e.command;
+
+/** A policy rule in words: its effect and what it requires of the target. */
+function ruleText(rule: PolicyRule): string {
+  const t = rule.target;
+  if (t === undefined) return rule.effect;
+  if ("hosts" in t) return `${rule.effect} of ${t.hosts.join(", ")}`;
+  const facts = Object.entries(t.facts ?? {}).map(([name, value]) => (value ? name : `not ${name}`));
+  return `${rule.effect}: ${[...(t.scope ?? []), ...facts, ...(t.paths ?? [])].join(", ")}`;
+}
+
+/**
+ * The verdict of one effect by its first matching rule. A deny or ask of a
+ * possible effect may ask, and one in read code asks: the classifier does not
+ * see read code. No match may ask. An effect of a remembered command takes
+ * only a deny.
+ *
+ * @param effect The effect.
+ * @param rule The first policy rule that matches the effect.
+ *
+ * @returns The verdict, with its cause.
+ */
+function judgement(effect: CallEffect, rule: PolicyRule | undefined): Judgement {
+  const at = { ...(subjectOf(effect) ? { subject: subjectOf(effect) } : {}), ...(effect.range ? { range: effect.range } : {}) };
+  const name = effectName(effect);
+  if (rule === undefined) {
+    if (effect.userAllowed) return { verdict: "allow", effect };
+    return { verdict: "may-ask", effect, cause: cause("may-ask", { ...at, detail: `no policy rule decides its ${name}` }) };
+  }
+  if (rule.verdict === "allow" || (effect.userAllowed && rule.verdict !== "deny")) {
+    return effect.userAllowed ? { verdict: "allow", effect } : { verdict: "allow", effect, cause: cause("policy", { ...at, detail: `the policy allows ${ruleText(rule)}` }) };
+  }
+  const verb = rule.verdict === "deny" ? "denies" : "asks about";
+  const detail = `the policy ${verb} ${ruleText(rule)}${effect.possible ? `; the call may do a ${name}` : ""}`;
+  const verdict: EffectVerdict = effect.readCode ? "ask" : effect.possible ? "may-ask" : rule.verdict;
+  return { verdict, effect, cause: cause(verdict, { ...at, detail }) };
+}
+
+/**
+ * Judges each effect by the policy. The facts of a target are read only
+ * when a candidate rule needs them; a target that is relative (the command's
+ * directory is not known) has none. A write's `written_earlier` sees the
+ * writes before it.
+ *
+ * @param effects The effects, in the order the call makes them.
+ * @param policy The policy.
+ * @param env The session values that the facts of a target depend on.
+ *
+ * @returns One judgement per effect, in order.
+ */
+async function judgeEffects(effects: readonly CallEffect[], policy: Policy, env: FactsEnv): Promise<Judgement[]> {
+  const written = new Set<string>();
+  const judged: Judgement[] = [];
+  for (const effect of effects) {
+    const absolute = (p: string | undefined) => (p?.startsWith("/") ? p : undefined);
+    const path = absolute(effect.path);
+    const dir = absolute(effect.dir);
+    const target: EffectTarget | undefined = path
+      ? { path, ...(effect.kind === "write" ? { mode: effect.mode as WriteMode } : {}), ...(effect.replacements ? { replacements: effect.replacements } : {}) }
+      : dir
+        ? { dir, ...(effect.kind === "write" ? { mode: effect.mode as WriteMode } : {}) }
+        : undefined;
+    const before = new Set(written);
+    let memo: Promise<TargetFacts> | undefined;
+    const facts = async () => {
+      if (target === undefined) return undefined;
+      memo ??= targetFacts(target, before, env);
+      return memo;
+    };
+    const policyEffect: PolicyEffect = {
+      kind: effect.kind,
+      ...(effect.mode ? { mode: effect.mode } : {}),
+      ...(effect.host ? { host: effect.host } : {}),
+      ...(path ? { path } : {}),
+      ...(dir ? { dir } : {}),
+      ...(effect.store ? { store: true } : {}),
+    };
+    judged.push(judgement(effect, await policyVerdict(policyEffect, facts, policy)));
+    if (path && effect.kind === "write" && effect.mode !== "delete") written.add(path);
+  }
+  return judged;
+}
+
 /**
  * Decides a tool call. The checks run in this order; the first check that
  * decides wins:
- * 1. A deny rule on a part of a shell command rejects.
+ * 1. A deny rejects: a fixed deny check on a part of a shell command, or a
+ *    policy deny of a certain effect.
  * 2. A shell command that rewrites an existing file while the edit tool is
  *    active is rejected once per claim key (`steerRejection`).
  * 3. A cached answer for the call's key. A cached allow does not apply to a
- *    call that changes a protected path.
- * 4. An approved tool kind allows.
- * 5. A shell command is allowed when the shell rules approve every part and
- *    the grants clear every file it changes. An edit or write is allowed
- *    when the grants clear it.
- * 6. The classifier's verdict (Claude Code's auto mode), when `classifier` is on and no cause is `ask`.
+ *    call that writes a protected path.
+ * 4. A call that nothing describes, and a shell command with a part the
+ *    walk refuses, are undecided.
+ * 5. A write that fails a fixed guard (`guardRefusal`), or whose named
+ *    target is not known before it runs, leaves the call undecided.
+ * 6. The policy's verdict of the effects, the strictest of them: a call
+ *    with no effect, or whose every effect the policy allows, is allowed;
+ *    an ask or may-ask leaves it undecided.
+ * 7. The classifier's verdict (Claude Code's auto mode), when `classifier` is on and no cause is `ask`.
  * Otherwise the call is undecided: the user is asked. Under a shell that the
  * check does not model, a shell call is undecided. A check that fails
  * leaves the call undecided, with an `error` cause and no classifier verdict.
@@ -150,17 +257,17 @@ export async function decide(toolName: string, input: Record<string, unknown>, s
   const done = (verdict: Verdict): Decision => ({ verdict, key, analysis, flags: state.flags });
   let verdict: Verdict;
   try {
-    const target = toolTarget(toolName, input, ctx.cwd, ctx.bundled, ctx.declared);
-    key = callKey(toolName, target, input);
-    if (target.kind === "execute") {
+    const call = toolEffects(toolName, input, ctx.cwd, ctx.bundled, ctx.declared);
+    key = callKey(toolName, call, input);
+    let effects: CallEffect[] = call?.effects ?? [];
+    if (call?.command !== undefined) {
       // With no deny check, no other check may decide.
-      if (ctx.shellMismatch !== undefined) return done(undecided([cause("structure", { subject: target.command, detail: ctx.shellMismatch })]));
+      if (ctx.shellMismatch !== undefined) return done(undecided([cause("structure", { subject: call.command, detail: ctx.shellMismatch })]));
       const shell = await ctx.loadShell();
       const prefix = ctx.shellPrefix ? `${ctx.shellPrefix}\n` : "";
-      analysis = analyse(prefix + target.command!, {
+      analysis = analyse(prefix + call.command, {
         parser: shell.parser,
-        classify: (leaf) => classify(leaf, shell.rules),
-        tier: ctx.options.tier,
+        classify: (leaf) => classify(leaf, shell.commands),
         cwd: ctx.cwd,
         remembered: state.remembered,
         readers: READERS,
@@ -169,12 +276,15 @@ export async function decide(toolName: string, input: Record<string, unknown>, s
         pythonParser: shell.python,
       });
       if (prefix) analysis = withoutPrefix(analysis, Buffer.byteLength(prefix));
-      const denied = analysis.refusals.filter((r) => r.code === "deny");
-      if (denied.length > 0) return done({ allow: false, causes: denied });
-      const steer = ctx.steer && steerRejection(analysis, ctx.steer);
-      if (steer) return { ...done({ allow: false, causes: [steer.cause] }), claims: steer.claims };
+      effects = analysis.effects;
     }
-    verdict = await checkVerdict(target, input, key, analysis, state, ctx);
+    const env: FactsEnv = { cwd: ctx.cwd, scopes: [...state.scopes.values()], tmpRoots: ctx.tmpRoots, records: ctx.records ?? [] };
+    const judged = await judgeEffects(effects, compilePolicy(ctx.options.policy, ctx.cwd), env);
+    const denied = [...(analysis?.refusals.filter((r) => r.code === "deny") ?? []), ...judged.flatMap((j) => (j.verdict === "deny" ? [j.cause!] : []))];
+    if (denied.length > 0) return done({ allow: false, causes: distinct(denied) });
+    const steer = analysis && ctx.steer && steerRejection(analysis, ctx.steer);
+    if (steer) return { ...done({ allow: false, causes: [steer.cause] }), claims: steer.claims };
+    verdict = checkVerdict(call, toolName, judged, key, analysis, state, ctx);
   } catch (error) {
     return done(undecided([failed(error)]));
   }
@@ -204,58 +314,59 @@ function withoutPrefix(analysis: Analysis, offset: number): Analysis {
   };
 }
 
-/** The checks of `decide` after the deny check, up to the classifier verdict. */
-async function checkVerdict(
-  target: ToolTarget,
-  input: Record<string, unknown>,
+/** The checks of `decide` after the deny and steer checks, up to the classifier verdict. */
+function checkVerdict(
+  call: ToolEffects | undefined,
+  toolName: string,
+  judged: readonly Judgement[],
   key: string,
   analysis: Analysis | undefined,
   state: DecideState,
   ctx: DecideContext,
-): Promise<Verdict> {
+): Verdict {
+  const writes = judged.map((j) => j.effect).filter((e) => e.kind === "write");
   const cached = state.cache.get(key);
   if (cached === false) return { allow: false, causes: [cause("session-reject")] };
-  const changed = [...target.paths, ...(analysis?.effects.flatMap((e) => e.path ?? []) ?? [])];
-  if (cached && !changed.some((p) => isProtectedPath(p, ctx.protectedPaths))) return { allow: true, causes: [cause("session-allow")] };
-  if (ctx.options.approvedKinds.includes(target.kind)) return { allow: true, causes: [cause("kind", { subject: target.kind })] };
+  if (cached && !writes.some((e) => e.path?.startsWith("/") && isProtectedPath(e.path, ctx.protectedPaths))) {
+    return { allow: true, causes: [cause("session-allow")] };
+  }
+  if (call === undefined) return undecided([cause("no-allow", { subject: toolName })]);
+  // Strictest first: an ask before a may-ask.
+  const pending = [...judged.filter((j) => j.verdict === "ask"), ...judged.filter((j) => j.verdict === "may-ask")].map((j) => j.cause!);
+  if (analysis && analysis.refusals.length > 0) return undecided(distinct([...analysis.refusals, ...pending]));
 
-  const env = {
-    scopes: state.scopes.values(),
-    tmpRoots: ctx.tmpRoots,
-    protectedPaths: ctx.protectedPaths,
-    records: ctx.records ?? [],
-    tmpCleanup: ctx.options.tmpCleanup,
-  };
-  if (analysis) {
-    if (analysis.refusals.length > 0) return undecided(analysis.refusals);
-    const checked = analysis.effects.filter((e) => !e.userAllowed);
-    const changes: Change[] = [];
-    for (const e of checked) {
-      // The walk refuses a command whose write it cannot name, so this only guards.
-      if (e.path === undefined) return undecided([cause("opaque-write")]);
-      changes.push({ kind: e.mode === "delete" ? "delete" : "write", path: e.path });
-    }
-    const refusal = await grantRefusal(changes, env);
-    if (refusal) return undecided([refusal]);
-    const codes = new Set<CauseCode>();
-    for (const leaf of analysis.leaves) {
-      if (state.remembered.has(leaf.key)) codes.add("session-allow");
-      const kind = allowKind(leaf.class, ctx.options.tier);
-      if (kind) codes.add(kind === "read_only" ? "read-only" : "safe-write");
-    }
-    const causes = ALLOW_CODES.filter((c) => codes.has(c)).map((c) => cause(c));
-    const granted = [...new Set(changes.map((c) => c.path))];
-    return { allow: true, causes: [...causes, ...granted.map((path) => cause("grant", { subject: path }))] };
-  }
-  if (target.kind === "edit" || target.kind === "write") {
-    const path = target.paths[0]!;
-    const edits = target.kind === "edit" ? replacements(input) : undefined;
-    if (target.kind === "edit" && !edits) return undecided([cause("grant", { subject: path, detail: "the edit has no replacements" })]);
-    const change: Change = { kind: target.kind, path, edits };
-    const refusal = await grantRefusal([change], env);
-    return refusal ? undecided([refusal]) : { allow: true, causes: [cause("grant", { subject: path })] };
-  }
-  return undecided([cause("kind", { subject: target.kind })]);
+  // pi applies an edit by its replacements: one without them changes lines that no check located.
+  const edit = toolName === "edit" ? call.effects[0] : undefined;
+  if (edit && !edit.replacements) return undecided([cause("guard", { subject: edit.path, detail: "the edit has no replacements" })]);
+  const unnamed = writes.find((e) => e.unknownTarget);
+  if (unnamed) return undecided([cause("guard", { ...(unnamed.command ? { subject: unnamed.command } : {}), detail: "a write whose path is not known before it runs" })]);
+  const guard = guardRefusal(
+    writes.flatMap((e) => (e.path !== undefined ? [{ path: e.path, delete: e.mode === "delete" }] : [])),
+    { protectedPaths: ctx.protectedPaths },
+  );
+  if ("refusal" in guard) return undecided([guard.refusal]);
+  if (pending.length > 0) return undecided(distinct(pending));
+  return allowed(judged, analysis, state, guard.snapshots);
+}
+
+/**
+ * The allow of a call whose every effect the policy allows, unless a guarded
+ * file changed during the check.
+ *
+ * @param judged The judgements of the call's effects.
+ * @param analysis The analysis of a shell call.
+ * @param state The session's permission state.
+ * @param snapshots The guarded files, as they were when checked.
+ *
+ * @returns The allow, or an undecided verdict when a guarded file changed.
+ */
+function allowed(judged: readonly Judgement[], analysis: Analysis | undefined, state: DecideState, snapshots: readonly Snapshot[]): Verdict {
+  const moved = changedSnapshot(snapshots);
+  if (moved) return undecided([moved]);
+  const codes: Cause[] = [];
+  if (analysis?.leaves.some((l) => state.remembered.has(l.key))) codes.push(cause("session-allow"));
+  if (judged.length === 0) codes.push(cause("pure"));
+  return { allow: true, causes: distinct([...codes, ...judged.flatMap((j) => (j.cause ? [j.cause] : []))]) };
 }
 
 /**

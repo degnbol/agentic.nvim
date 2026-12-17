@@ -733,39 +733,6 @@ export function hostActions(name: string, words: readonly Word[]): HostActions |
   return { inner: lines.join("\n"), words: own, foreignCwd };
 }
 
-// ── Operands ─────────────────────────────────────────────────────────────────
-
-/**
- * The operands of an `rm`, and whether it deletes directories. A word
- * starting with `-` is an option unless it is a lone `-` or follows `--`. A
- * long option may be any prefix of its name, as GNU getopt accepts. A
- * `dynamic` word before `--` may expand to options and operands: it is a
- * dynamic operand and makes the delete recursive.
- *
- * @param words The words after `rm`.
- *
- * @returns The operands, each `dynamic` when its word is not static, and whether
- *          a `-r`, `-R`, `-d` or a prefix of `--recursive` or `--dir` is given.
- */
-export function rmOperands(words: readonly Word[]): { operands: { path: string; dynamic: boolean }[]; recursive: boolean } {
-  const operands: { path: string; dynamic: boolean }[] = [];
-  let recursive = false;
-  let endOfOptions = false;
-  for (const word of words) {
-    const text = word.text;
-    if (text === "--" && !endOfOptions) {
-      endOfOptions = true;
-    } else if (endOfOptions || !text.startsWith("-") || text === "-" || word.knowledge === "dynamic") {
-      operands.push({ path: text, dynamic: !isStatic(word) });
-      recursive ||= !endOfOptions && word.knowledge === "dynamic";
-    } else {
-      const long = /^--([\s\S]+)$/.exec(text)?.[1];
-      recursive ||= long !== undefined ? "recursive".startsWith(long) || "dir".startsWith(long) : /[rRd]/.test(text);
-    }
-  }
-  return { operands, recursive };
-}
-
 /**
  * The directory a successful `cd`, `chdir` or `pushd` with these operands
  * enters. Known for no operand (home), `/…`, `./…` and `../…`; `..` is

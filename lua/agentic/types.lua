@@ -133,9 +133,9 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- One reason behind the permission decision of a tool call, as the
 --- permission extension (`pi/permissions/cause.ts`) gives it.
 --- @class agentic.PermissionCause
---- @field code string `read-only`, `deny`, `prompt-allow`, …
+--- @field code string `policy`, `deny`, `prompt-allow`, …
 --- @field text? string Text for the agent; nil in a chat saved before the extension wrote it
---- @field subject? string The command part, path or tool kind it judged
+--- @field subject? string The command part or target it judged
 --- @field detail? string Why, where `code` alone does not say
 --- @field range? integer[] `{ start, end }` in UTF-8 bytes of the command, end exclusive
 
@@ -145,15 +145,18 @@ DO NOT REMOVE them. Only update them if the underlying types change.
 --- @field argv string[] The words after the name
 --- @field argvDynamic boolean[] Per word of `argv`: its value is not known before the command runs
 
---- A file a shell call writes or deletes.
+--- One effect of a shell call: a read, a write, a network access, code it runs, or a change of the system.
 --- @class agentic.FileEffect
---- @field kind "write"
---- @field mode "truncate"|"append"|"modify"|"delete"
---- @field path? string Absolute when the command's directory is known, else as written; absent when not known before the command runs
+--- @field kind "read"|"write"|"net"|"run"|"sys"
+--- @field mode? "truncate"|"append"|"modify"|"delete"|"format"|"get"|"send" Of a write or net effect
+--- @field path? string A file: absolute when the command's directory is known, else as written
+--- @field dir? string A directory whose files below it are not known
+--- @field url? string The URL of a net effect
+--- @field host? string The host of a net effect
 
 --- What the permission decision of a shell call found in it.
 --- @class agentic.ShellFacts
---- @field read_only boolean Every command passes a read_only rule, nothing is refused, and it writes no file
+--- @field read_only boolean The command data know every command, nothing is refused, and every effect is a read
 --- @field leaves agentic.ShellLeaf[]
 --- @field effects agentic.FileEffect[]
 

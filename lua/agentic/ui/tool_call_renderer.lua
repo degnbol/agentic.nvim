@@ -332,16 +332,15 @@ end
 --- The status footer note of a tool call: the distinct words of its causes,
 --- in order, then its run time when that is at or above the clocks'
 --- threshold, joined by ` · `. Nil when it has neither. A cause's word is its
---- code, or the kind it names for a `kind` cause. The run time is
---- `duration_ms`, else the running clock's time, in whole seconds below a
---- minute.
+--- code. The run time is `duration_ms`, else the running clock's time, in
+--- whole seconds below a minute.
 --- @param block agentic.ui.MessageWriter.ToolCallBase
 --- @param run_clocks agentic.ui.RunClocks|nil nil shows no run time
 --- @return string|nil note
 local function footer_note(block, run_clocks)
     local words = vim.iter(block.causes or {})
         :map(function(cause)
-            return cause.code == "kind" and cause.subject or cause.code
+            return cause.code
         end)
         :totable()
     local parts = {}

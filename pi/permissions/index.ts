@@ -9,7 +9,7 @@
 // before the `tool_call` handlers of other extensions. Those that must act
 // before the decision listen to `GATE_CHANNEL` (`gate.ts`). After the gates,
 // the extension that registers a tool pi does not know can declare the
-// call's target on `TARGET_CHANNEL` (`lib/target.ts`, `declaredTargets`).
+// call's effects on `TARGET_CHANNEL` (`lib/target.ts`, `declaredTargets`).
 // The other `tool_call` handlers run after the decision, and
 // can change the input after it was approved: the `tool_execution_end` check
 // reports that.
@@ -40,12 +40,12 @@ import { blockedReason, gateBlock } from "./gate.ts";
 import { addGrant, addGrantsQuietly, grantToggles } from "./grants/command.ts";
 import { tmpRoots } from "./grants/scope.ts";
 import { DECISION_ENTRY, decisionRecord, REQUEST_ENTRY, type RequestRecord, rejectReason } from "./records.ts";
-import bundledRules from "./rules.json" with { type: "json" };
+import bundledCommands from "./rules/commands.json" with { type: "json" };
 import { nodeFileAccess } from "./shell/readers/index.ts";
 import { loadPython, loadZsh } from "./shell/parse.ts";
 import { SessionState } from "./state.ts";
 import type { SteerEnv } from "./steer.ts";
-import { approvedInput, type ToolKind, toolKind } from "./tools.ts";
+import { approvedInput } from "./tools.ts";
 
 /** The prompt's options, by answer. */
 export const LABELS = {
@@ -108,7 +108,7 @@ function promptTitle(toolName: string, input: Record<string, unknown>): string {
 
 /**
  * Asks the extensions that listen to `TARGET_CHANNEL` for a tool call's
- * target (`TargetQuery`).
+ * effects (`TargetQuery`).
  *
  * @param pi The extension API.
  * @param event The tool call.
@@ -116,8 +116,8 @@ function promptTitle(toolName: string, input: Record<string, unknown>): string {
  * @param toolSource The `sourceInfo.path` of the tool that pi runs under the
  *                   call's name; undefined when pi has none.
  *
- * @returns A copy of each target that the tool's own extension pushed while
- *          the emit ran, taken when it returns; a target that cannot be
+ * @returns A copy of each effect that the tool's own extension pushed while
+ *          the emit ran, taken when it returns; an effect that cannot be
  *          copied gives null. None when the call's input changed meanwhile.
  */
 export function declaredTargets(pi: ExtensionAPI, event: ToolCallEvent, ctx: ExtensionContext, toolSource: string | undefined): unknown[] {
@@ -135,6 +135,9 @@ export function declaredTargets(pi: ExtensionAPI, event: ToolCallEvent, ctx: Ext
   return isDeepStrictEqual(input, event.input) ? targets : [];
 }
 
+/** The edit tool that the steer check sends shell rewrites to: pi's. */
+const EDIT_TOOL = "edit";
+
 /**
  * The steer check's environment of a tool call.
  *
@@ -143,18 +146,13 @@ export function declaredTargets(pi: ExtensionAPI, event: ToolCallEvent, ctx: Ext
  * @param toolCallId The id of the tool call.
  * @param tmpRoots The temp roots, in literal and resolved form.
  *
- * @returns The environment. Its claimed keys leave out the claims of the
- *          call's own assistant message.
+ * @returns The environment, with the edit tool when it is active. Its
+ *          claimed keys leave out the claims of the call's own assistant
+ *          message.
  */
 function steerEnv(pi: ExtensionAPI, ctx: ExtensionContext, toolCallId: string, tmpRoots: readonly string[]): SteerEnv {
-  const all = pi.getAllTools();
-  const kinds = new Map<string, ToolKind>();
-  for (const name of pi.getActiveTools()) {
-    const tool = all.find((t) => t.name === name);
-    const kind = toolKind(name, tool !== undefined && isBundled(tool.sourceInfo.path));
-    if (kind !== undefined) kinds.set(name, kind);
-  }
-  return { kinds, tmpRoots, fs: nodeFileAccess, claimed: claimedOutside(ctx, STEER_CLAIM, toolCallId) };
+  const editTool = pi.getActiveTools().includes(EDIT_TOOL) ? { editTool: EDIT_TOOL } : {};
+  return { ...editTool, tmpRoots, fs: nodeFileAccess, claimed: claimedOutside(ctx, STEER_CLAIM, toolCallId) };
 }
 
 /**
@@ -171,7 +169,7 @@ export default function (pi: ExtensionAPI) {
   /** Per allowed tool call: a copy of the approved part of its input (`approvedInput`), and the input object that pi runs. */
   const approved = new Map<string, { toolName: string; copy: unknown; live: Record<string, unknown> }>();
 
-  const config = (): Config => loadConfig(bundledRules, settingsPath);
+  const config = (): Config => loadConfig(bundledCommands, settingsPath);
 
   pi.on("session_start", (_event, ctx) => {
     state = new SessionState();
@@ -207,13 +205,13 @@ export default function (pi: ExtensionAPI) {
     let decision: Decision | undefined;
     let verdict: Verdict;
     try {
-      const { rules, options } = config();
+      const { commands, policy, options } = config();
       const settings = pi.getSettings();
       const tool = pi.getAllTools().find((t) => t.name === event.toolName);
       decision = await decide(event.toolName, input, state, {
         cwd: ctx.cwd,
-        options,
-        loadShell: async () => ({ parser: await loadZsh(WASM_DIR), python: await loadPython(WASM_DIR), rules }),
+        options: { policy, classifier: options.classifier },
+        loadShell: async () => ({ parser: await loadZsh(WASM_DIR), python: await loadPython(WASM_DIR), commands }),
         shellMismatch: shellMismatch(settings.shellPath),
         shellPrefix: settings.shellCommandPrefix,
         tmpRoots: roots,

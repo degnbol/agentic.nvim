@@ -17,7 +17,7 @@ import { dirname, relative } from "node:path";
 import type { ExtensionAPI, ExtensionContext, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { editableText } from "./lib/edits.ts";
 import { appendSnapshot, chainRef, FILE_ACCESS_ENTRY, type FileChange, type FileRecord, pruneChains, turnSnapshots } from "./lib/ledger.ts";
-import { canonical, git, gitRoots, toolPath } from "./lib/paths.ts";
+import { canonical, gitRoots, isIgnored, toolPath } from "./lib/paths.ts";
 
 /** The age after which a chain ref is deleted: its session is unlikely to be resumed. */
 const CHAIN_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -91,7 +91,7 @@ async function fileRecords(
     const roots = await gitRoots(dirname(path));
     if (roots === undefined) return records;
     const rel = relative(roots.root, path);
-    if ((await git(roots.root, ["check-ignore", "-q", "--", rel])) !== undefined) return records;
+    if (await isIgnored(roots.root, rel)) return records;
     const snapshots = turnSnapshots(calls.at(-1)!.text, calls.map((call) => call.change));
     await pruneOnce(roots.main, roots.root);
     const ref = chainRef(sessionId, roots.root);

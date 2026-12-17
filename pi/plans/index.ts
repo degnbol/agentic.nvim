@@ -1,16 +1,18 @@
 // The plan store tools: `plan_query` reads and `plan_edit` writes the plans.
 // An `edit` or `write` of a file in a plan store is blocked, so every write
-// is validated.
+// is validated. `plan_edit` declares its writes of the stores to the
+// permission check (`editEffects`).
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import Type from "typebox";
+import { type DeclaredEffect, registerTarget } from "../lib/target.ts";
 import { registerGate } from "../permissions/gate.ts";
 import { canonical, gitRoots, toolPath } from "../lib/paths.ts";
 import { checkAll, formatIssue } from "./check.ts";
 import type { Issue } from "./graph.ts";
 import { applyOps, brief, type EditOp, list, type OpIssue, read, REMOVE_COMPLETED_FLAG, type Row, tree } from "./ops.ts";
-import { registerRepo } from "./repos.ts";
+import { registerRepo, stateDir } from "./repos.ts";
 import { Fields, ITEMS, Plan } from "./schema.ts";
-import { inPlanStore } from "./store.ts";
+import { inPlanStore, storeDirsSync } from "./store.ts";
 
 /**
  * Returns a deep copy of a schema without the `pattern`s that have a
@@ -30,6 +32,31 @@ function withoutMessagePatterns<T>(schema: T): T {
   }
   for (const descriptor of Object.values(descriptors)) if ("value" in descriptor) descriptor.value = withoutMessagePatterns(descriptor.value);
   return Object.defineProperties({}, descriptors) as T;
+}
+
+/**
+ * The effects of a plan_edit call: writes below the stores visible from the
+ * cwd and the state directory (the repo registry, the lock), marked as the
+ * plugin's stores; a delete when an op drops a plan. An op on a plan of
+ * another repo (`<repo>:<id>`) also writes a store whose place the call
+ * does not give: a write with no target.
+ *
+ * @param input The call's input.
+ * @param cwd The directory the call runs in.
+ *
+ * @returns The effects.
+ */
+export function editEffects(input: Readonly<Record<string, unknown>>, cwd: string): DeclaredEffect[] {
+  const ops: unknown[] = Array.isArray(input.ops) ? input.ops : [];
+  const field = (op: unknown, name: string) => (typeof op === "object" && op !== null ? (op as Record<string, unknown>)[name] : undefined);
+  const mode = ops.some((op) => field(op, "op") === "drop") ? "delete" : "modify";
+  const { repo, global } = storeDirsSync(cwd);
+  const effects: DeclaredEffect[] = [{ kind: "write", mode, dirs: [global, ...(repo ? [repo] : []), stateDir()], store: true }];
+  const elsewhere = ops.some((op) => {
+    const id = field(op, "id");
+    return typeof id === "string" && id.includes(":");
+  });
+  return elsewhere ? [...effects, { kind: "write", mode }] : effects;
 }
 
 const PLAN_ARG = "A plan: its id, or <repo>:<id> for a plan in the store of another repo.";
@@ -163,6 +190,8 @@ export default function (pi: ExtensionAPI) {
     if (!(await gitRoots(ctx.cwd))) return;
     await registerRepo(ctx.cwd).catch((error: Error) => ctx.ui.notify(`Plans: ${error.message}`, "error"));
   });
+
+  registerTarget(pi, import.meta.url, "plan_edit", editEffects);
 
   registerGate(pi, (event, ctx) => {
     if (event.toolName !== "edit" && event.toolName !== "write") return;

@@ -1,63 +1,65 @@
 /**
- * The user's permission config: `<pi agent dir>/agentic/permissions.json`,
- * with `rules` (see `rules/schema.ts`), which merge over the bundled rules,
- * and `options`. There is no project config: a cloned repository cannot add
- * rules.
+ * The user's permission config, in `<pi agent dir>/agentic/`:
+ * `permissions.json` holds `policy` (see `policy.ts`), whose rules come
+ * before the default rules, and `options`; `commands.json` holds command
+ * data (see `rules/schema.ts`), which merge over the bundled data. There is
+ * no project config: a cloned repository cannot add rules or data.
  */
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import Type, { type Static } from "typebox";
 import Value from "typebox/value";
 import type { DecideOptions } from "./decide.ts";
-import { rulesFrom } from "./rules/load.ts";
-import type { Rules } from "./rules/schema.ts";
+import { DEFAULT_POLICY, type PolicyRule, PolicyRules } from "./policy.ts";
+import { commandsFrom } from "./rules/load.ts";
+import type { Commands } from "./rules/schema.ts";
 import { fileVersion } from "../lib/file-version.ts";
 
 const Options = Type.Object(
   {
-    tier: Type.Optional(
-      Type.Union([Type.Literal("read_only"), Type.Literal("safe_write"), Type.Null()], {
-        description: "The highest allow kind of shell rule that approves a command. `null` approves no shell command; deny and ask rules still apply.",
-      }),
-    ),
-    approvedKinds: Type.Optional(
-      Type.Array(Type.Union([Type.Literal("read"), Type.Literal("search"), Type.Literal("edit"), Type.Literal("write"), Type.Literal("execute"), Type.Literal("plan"), Type.Literal("fetch")]), {
-        description: "Tool kinds that are approved whatever their paths.",
-      }),
-    ),
     defaultGrant: Type.Optional(
       Type.Array(Type.String(), {
         description:
           "Paths or globs granted at session start, as with `/grant`. `root` is the git root of the session's directory; `~`, `$VAR` and `${VAR}` expand, and a relative entry resolves against the session's directory. An entry that does not resolve is skipped.",
       }),
     ),
-    tmpCleanup: Type.Optional(Type.Boolean({ description: "A shell command may delete an untracked scratch file that it wrote earlier." })),
     classifier: Type.Optional(
-      Type.Boolean({ description: "Apply a classifier's verdict to a call that no rule decides and no ask rule matches. The classifier is Claude Code's auto mode, through pi-claude-bridge." }),
+      Type.Boolean({ description: "Apply a classifier's verdict to a call that no rule decides and no policy rule asks about. The classifier is Claude Code's auto mode, through pi-claude-bridge." }),
     ),
   },
   { additionalProperties: false },
 );
 
-const ConfigFile = Type.Object({ rules: Type.Optional(Type.Unknown()), options: Type.Optional(Options) }, { additionalProperties: false });
+const ConfigFile = Type.Object({ policy: Type.Optional(PolicyRules), options: Type.Optional(Options) }, { additionalProperties: false });
 
-/** The permission options. */
-export type PermissionOptions = DecideOptions & {
+/** Keys that the config no longer takes, with where their meaning went. */
+const MOVED: Record<string, string> = {
+  rules: "command data are in agentic/commands.json, as `calls` and `effects`; verdicts are `policy` rules",
+  commands: "command data are in agentic/commands.json",
+  "options/tier": "`policy` rules decide what each effect may do",
+  "options/tmpCleanup": "a `policy` rule for `write/delete` decides scratch deletes",
+  "options/approvedKinds": "tool calls meet the `policy` rules by their effects",
+};
+
+/** The permission options besides the policy. */
+export type PermissionOptions = Omit<DecideOptions, "policy"> & {
   /** Scope inputs granted at session start. */
   defaultGrant: readonly string[];
 };
 
 /** The options of a config file with no `options`. */
 export const DEFAULT_OPTIONS: PermissionOptions = {
-  tier: "safe_write",
-  approvedKinds: ["read", "search", "plan", "fetch"],
   defaultGrant: ["/tmp", "$TMPDIR", ".", "root"],
-  tmpCleanup: true,
   classifier: true,
 };
 
 /** The loaded config. */
-export type Config = { rules: Rules; options: PermissionOptions };
+export type Config = {
+  commands: Commands;
+  /** The user's policy rules, then the default rules. */
+  policy: readonly PolicyRule[];
+  options: PermissionOptions;
+};
 
 /**
  * The path of the config file.
@@ -86,39 +88,57 @@ function readJson(path: string): unknown {
   }
 }
 
-/** Options with every field of `options` set, the rest from the defaults. `tier: null` gives no tier. */
-function withDefaults(options: Static<typeof Options>): PermissionOptions {
-  const { tier, ...rest } = options;
-  return { ...DEFAULT_OPTIONS, ...rest, ...(tier !== undefined ? { tier: tier ?? undefined } : {}) };
+/**
+ * The moved keys that a config file holds, each with where its meaning went.
+ *
+ * @param file The config file, as parsed JSON.
+ * @param path The config file's path, the prefix of each line.
+ *
+ * @returns One line per moved key: `<path>/<key>: <note>`.
+ */
+function movedKeys(file: unknown, path: string): string[] {
+  const record = (v: unknown) => (v !== null && typeof v === "object" ? (v as Record<string, unknown>) : {});
+  const options = record(record(file).options);
+  return Object.entries(MOVED).flatMap(([key, note]) => {
+    const [head, name] = key.split("/");
+    const present = name === undefined ? head! in record(file) : name in options;
+    return present ? [`${path}/${key}: ${note}`] : [];
+  });
 }
 
 let cache: { bundled: unknown; key: string; config: Config } | undefined;
 
 /**
- * Loads the config: the bundled rules with the file's `rules` merged over
- * them, and the file's options over the defaults. A missing file gives the
- * bundled rules and the default options. The config is kept until the file
- * changes.
+ * Loads the config: the bundled command data with the user's
+ * `commands.json` (beside the config file) merged over them, the file's
+ * policy rules before the default rules, and the file's options over the
+ * defaults. A missing file gives none of its part. The config is kept until
+ * a file changes.
  *
- * @param bundled The bundled rules, as parsed JSON.
+ * @param bundled The bundled command data, as parsed JSON.
  * @param path The config file.
  *
  * @returns The config.
  *
- * @throws When the file cannot be read or parsed, or holds invalid rules or options.
+ * @throws When a file cannot be read or parsed, or holds invalid or moved
+ *         keys, policy rules, options or command data.
  */
 export function loadConfig(bundled: unknown, path: string): Config {
-  const key = `${path}:${fileVersion(path)}`;
+  const commandsPath = join(dirname(path), "commands.json");
+  const key = `${path}:${fileVersion(path)}:${fileVersion(commandsPath)}`;
   if (cache?.bundled === bundled && cache?.key === key) return cache.config;
   const file = readJson(path) ?? {};
+  const moved = movedKeys(file, path);
+  if (moved.length > 0) throw new Error(`Invalid permission config:\n${moved.join("\n")}`);
   if (!Value.Check(ConfigFile, file)) {
     const errors = Value.Errors(ConfigFile, file)
       .slice(0, 10)
       .map((e) => `${path}${e.instancePath}: ${e.message}`);
     throw new Error(`Invalid permission config:\n${errors.join("\n")}`);
   }
-  const rules = rulesFrom(bundled, file.rules ?? {}, { bundled: "bundled rules", user: `${path} rules` });
-  const config = { rules, options: withDefaults(file.options ?? {}) };
+  const commands = commandsFrom(bundled, readJson(commandsPath) ?? {}, { bundled: "bundled command data", user: commandsPath });
+  const options: Static<typeof Options> = file.options ?? {};
+  const config = { commands, policy: [...(file.policy ?? []), ...DEFAULT_POLICY], options: { ...DEFAULT_OPTIONS, ...options } };
   cache = { bundled, key, config };
   return config;
 }

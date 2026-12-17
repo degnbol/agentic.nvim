@@ -1,12 +1,11 @@
 /** Why a check decided a call, or why it could not. */
 export type CauseCode =
-  | "read-only"
-  | "safe-write"
+  | "pure"
+  | "policy"
   | "session-allow"
   | "session-reject"
   | "deny"
-  | "kind"
-  | "grant"
+  | "guard"
   | "prompt-allow"
   | "prompt-reject"
   | "prompt-cancel"
@@ -22,29 +21,26 @@ export type CauseCode =
   | "redirect"
   | "structure"
   | "unparsed"
-  | "tier"
-  | "opaque-write"
   | "gate"
   | "steer"
   | "error";
 
 /** Text for the agent, per code, for a cause with no `detail`. */
 const CAUSE_TEXT: Record<CauseCode, string> = {
-  "read-only": "a read-only rule allows it",
-  "safe-write": "a safe-write rule allows it",
+  pure: "no command in it has an effect",
+  policy: "a policy rule allows its effect",
   "session-allow": "allowed for this session",
   "session-reject": "rejected for this session",
-  deny: "a deny rule matches it",
-  kind: "calls of this kind need approval",
-  grant: "the grant check of the path decides it",
+  deny: "a policy rule or a deny check rejects it",
+  guard: "a fixed guard of writes refuses it",
   "prompt-allow": "the user allowed it",
   "prompt-reject": "the user rejected it",
   "prompt-cancel": "the prompt closed with no answer",
   "classifier-allow": "the classifier did not flag it",
   "classifier-reject": "the classifier flagged it",
-  "no-allow": "no allow rule matches it",
-  ask: "an ask rule matches it",
-  "may-ask": "an ask or deny rule matches it in some parse only",
+  "no-allow": "no command data or tool declaration says what it does",
+  ask: "a policy rule asks about its effect",
+  "may-ask": "no policy rule decides its effect, or the effect is possible only",
   dynamic: "a word in it has no value until it runs",
   "code-builtin": "it runs code the check cannot see (eval, source, a redefined function)",
   "inner-code":
@@ -53,8 +49,6 @@ const CAUSE_TEXT: Record<CauseCode, string> = {
   redirect: "a redirect, herestring or heredoc here may write a file",
   structure: "the check does not model this shell construct",
   unparsed: "the command, or code it runs, does not parse",
-  tier: "the auto-approval tier does not cover commands of its kind",
-  "opaque-write": "it writes a file whose path the check cannot name",
   gate: "a gate of another extension blocked it",
   steer: "prefer the edit tool for editing existing files; retry the command if it is one mechanical substitution across many files",
   error: "the permission check failed",
@@ -68,7 +62,7 @@ export type Cause = {
   code: CauseCode;
   /** Text for the agent: `detail` when set, else the code's text. */
   text: string;
-  /** The command part, path or tool kind that the check judged. */
+  /** The command part or target that the check judged. */
   subject?: string;
   /** Why, where the code alone does not say. */
   detail?: string;

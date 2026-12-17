@@ -1,7 +1,7 @@
 import { createRequire } from "node:module"; const require = createRequire(import.meta.url);
 
 // ../pi/ledger.ts
-import { existsSync as existsSync3, readFileSync } from "node:fs";
+import { existsSync as existsSync3, readFileSync as readFileSync2 } from "node:fs";
 import { dirname as dirname2, relative } from "node:path";
 
 // ../pi/lib/edits.ts
@@ -752,7 +752,7 @@ async function pruneChains(root, maxAgeMs) {
 
 // ../pi/lib/paths.ts
 import { execFile as execFile2 } from "node:child_process";
-import { existsSync as existsSync2, realpathSync } from "node:fs";
+import { existsSync as existsSync2, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join as join2, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -786,6 +786,15 @@ async function gitRoots(dir) {
   const [gitDir, commonDir, root] = lines;
   return { root: canonical(root), main: canonical(gitDir === commonDir ? root : await mainWorktree(commonDir, root)) };
 }
+async function isIgnored(root, path) {
+  try {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
+    await execFileAsync("git", ["-C", root, "check-ignore", "-q", "--", path], { env });
+    return true;
+  } catch (error) {
+    return error.code === 1 ? false : void 0;
+  }
+}
 async function mainWorktree(commonDir, root) {
   const configured = (await git(commonDir, ["rev-parse", "--show-toplevel"]))?.trim();
   if (configured) return configured;
@@ -808,7 +817,7 @@ function applied(event, cwd, started) {
   const call = { record: { toolCallId: event.toolCallId, tool: change.tool, path, op, source: "tool" }, order: started?.order ?? Number.MAX_SAFE_INTEGER, change };
   if (change.tool === "edit") {
     try {
-      call.text = editableText(readFileSync(path, "utf8"));
+      call.text = editableText(readFileSync2(path, "utf8"));
     } catch {
     }
   }
@@ -821,7 +830,7 @@ async function fileRecords(calls, sessionId, pruneOnce, fail) {
     const roots = await gitRoots(dirname2(path));
     if (roots === void 0) return records;
     const rel = relative(roots.root, path);
-    if (await git(roots.root, ["check-ignore", "-q", "--", rel]) !== void 0) return records;
+    if (await isIgnored(roots.root, rel)) return records;
     const snapshots = turnSnapshots(calls.at(-1).text, calls.map((call) => call.change));
     await pruneOnce(roots.main, roots.root);
     const ref = chainRef(sessionId, roots.root);

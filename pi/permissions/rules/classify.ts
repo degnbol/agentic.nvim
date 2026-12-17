@@ -1,110 +1,109 @@
 import type { Leaf } from "../shell/words.ts";
-import { effectTargets, gateMay, gateMust, type LeafContext, leafContext } from "./match.ts";
-import type { DenyGate, EffectItem, Gate, GateKind, Rules, RunsItem, WriteMode } from "./schema.ts";
+import { effectTargets, type LeafContext, leafContext, patternMay, patternMust, type WordValue } from "./match.ts";
+import type { Commands, EffectItem, EffectKind, NetMode, Pattern, RunsItem, WriteMode } from "./schema.ts";
 
-/** The highest allow kind that approves; every safer kind approves too. Undefined: no allow gate approves. */
-export type Tier = "read_only" | "safe_write" | undefined;
-
-/** A file that a simple command's entry says it writes. */
+/** What a simple command does by one effect of its entry. */
 export type LeafEffect = {
-  mode: WriteMode;
-  /** The target as written, and the index of the word that holds it. Absent when the target is not known before the command runs. */
-  target?: { value: string; word: number };
-  /** No effect of the entry holds in every parse, `unless` gates aside: the command may not write. */
+  kind: EffectKind;
+  /** The mode of a write or net effect. */
+  mode?: WriteMode | NetMode;
+  /** The target as written, and the index of the word that holds it. Absent when the effect names no target, or one not known before the command runs. */
+  target?: WordValue;
+  /** No item of this kind and mode has a `when` pattern that, `unless` patterns aside, holds in every parse: the command may not do it. */
   possible?: true;
+  /** A write of an in-place editor. */
+  inPlace?: true;
+  /** The item names targets, but they are not known before the command runs. */
+  unknownTarget?: true;
 };
 
-/** Which gates of a simple command's rule entries hold, and what the leaf writes by its entry's effects. */
+/** What a simple command is by its command data. */
 export type LeafClass = {
-  /** A deny gate holds: `every` in every parse, `some` in some parse only. */
-  deny?: "every" | "some";
-  /** An ask gate holds: `every` in every parse, `some` in some parse only. */
-  ask?: "every" | "some";
-  /** An ask or deny gate of the user rules holds in some parse. */
-  userGated: boolean;
-  /** A read_only gate holds in every parse. */
-  readOnly: boolean;
-  /** A safe_write gate holds in every parse. */
-  safeWrite: boolean;
-  /** An allow gate that holds is a user rule of the command's own entry. */
-  userAllow: boolean;
-  /** The files written by each effect of the entry that applies: one without a target per effect whose targets are not known. */
+  /** A `calls` pattern of the command's entry, or of the `*` entry, holds in every parse. */
+  known: boolean;
+  /** One effect per target of each effect item whose `when` pattern holds in some parse; one without a target when the item names none or its targets are not known. */
   effects: LeafEffect[];
   /** The config files that may make the command load code. */
   runs: RunsItem[];
+  /** A fixed deny pattern holds: `every` in every parse, `some` in some parse only. */
+  deny?: "every" | "some";
 };
 
 /**
- * Classifies a leaf by the gates of its command's entry and the `*` entry.
- * The `*` allow gates do not apply to a command named by a path (`./x.sh`).
+ * Forms that are rejected whatever the policy says: the command hides what
+ * it does from a reader of the call. `rm -f` deletes what it may not be
+ * asked about, `find -delete` deletes files that no word of the call names.
+ */
+const DENIES: Readonly<Record<string, Pattern>> = {
+  rm: { options: ["f", "force"] },
+  find: { options: ["delete"] },
+};
+
+/**
+ * Classifies a leaf by its command's entry and the `*` entry's calls. The
+ * `*` calls do not apply to a command named by a path (`./x.sh`), which may
+ * not parse options; the `*` entry with no `calls` knows no call.
  *
  * @param leaf The command name and its words.
- * @param rules The loaded rules.
+ * @param commands The loaded command data.
  *
- * @returns The classification, independent of the tier.
+ * @returns The classification.
  */
-export function classify(leaf: Leaf, rules: Rules): LeafClass {
-  const own = rules.get(leaf.name);
-  const wildcard = rules.get("*");
-  const entries = [own, wildcard].filter((e) => e !== undefined);
-  const allowEntries = leaf.name.includes("/") ? entries.filter((e) => e === own) : entries;
-  const ctx = leafContext(leaf.words, own?.entry.arity);
-  const gates = (kind: GateKind) => entries.flatMap((e) => (e.entry[kind] ?? []) as (Gate | DenyGate)[]);
-  // Only a user gate of the command's own entry is the user's choice over
-  // this command's writes and config files, not one of the `*` entry.
-  const holds = (kind: "read_only" | "safe_write") =>
-    allowEntries.filter((e) => (e.entry[kind] ?? []).some((g) => gateMust(g, ctx))).map((e) => e === own && e.userKinds.has(kind));
-  const readOnly = holds("read_only");
-  const safeWrite = holds("safe_write");
-  const holding = (kind: "ask" | "deny") =>
-    gates(kind).some((g) => gateMust(g, ctx)) ? "every" : gates(kind).some((g) => gateMay(g, ctx)) ? "some" : undefined;
-  const deny = holding("deny");
-  const ask = holding("ask");
-  const userGates = entries.flatMap((e) => (["ask", "deny"] as const).flatMap((k) => (e.userKinds.has(k) ? (e.entry[k] ?? []) : [])));
+export function classify(leaf: Leaf, commands: Commands): LeafClass {
+  const own = commands.get(leaf.name);
+  const wildcard = leaf.name.includes("/") ? undefined : commands.get("*");
+  const ctx = leafContext(leaf.words, own?.arity);
+  const ownKnown = own !== undefined && (own.calls === undefined || own.calls.some((p) => patternMust(p, ctx)));
+  const known = ownKnown || (wildcard?.calls ?? []).some((p) => patternMust(p, ctx));
+  const denyPattern = Object.hasOwn(DENIES, leaf.name) ? DENIES[leaf.name] : undefined;
+  const deny = denyPattern === undefined ? undefined : patternMust(denyPattern, ctx) ? "every" : patternMay(denyPattern, ctx) ? "some" : undefined;
   return {
+    known,
+    effects: leafEffects(own?.effects ?? [], ctx),
+    runs: own?.runs ?? [],
     ...(deny ? { deny } : {}),
-    ...(ask ? { ask } : {}),
-    userGated: userGates.some((g) => gateMay(g, ctx)),
-    readOnly: readOnly.length > 0,
-    safeWrite: safeWrite.length > 0,
-    userAllow: [...readOnly, ...safeWrite].includes(true),
-    effects: leafEffects(own?.entry.effects ?? [], ctx),
-    runs: own?.entry.runs ?? [],
   };
 }
 
 /**
- * The files that a command writes by its entry's effects. The `unless` gates
- * of the effects choose between forms of one write (`sed -i` with or without
- * `-e`), not whether it happens: when no effect's `when` gate, its `unless`
- * gates aside, holds in every parse, every effect is only `possible`.
+ * What a command does by its effect items. Items of one kind and mode are
+ * forms of one effect, and the `unless` patterns of their `when` choose
+ * between the forms (`sed -i` with or without `-e`), not whether it
+ * happens: an effect is certain when the `when` of some item of its kind
+ * and mode, `unless` patterns aside, holds in every parse.
  *
- * @param items The entry's effects.
+ * @param items The effect items.
  * @param ctx The context of the command's words.
  *
- * @returns One effect per target of each item that holds in some parse, or one
- *          without a target when its targets are not known.
+ * @returns For each item whose `when` holds in some parse, one effect per
+ *          target, or one without a target when the item names no target or
+ *          its targets are not known.
  */
 function leafEffects(items: readonly EffectItem[], ctx: LeafContext): LeafEffect[] {
-  const certain = items.some((item) => !item.when || gateMust({ ...item.when, unless: undefined }, ctx));
-  const possible = certain ? {} : { possible: true as const };
-  return items.flatMap((item) => {
-    const targets = effectTargets(item, ctx);
-    return targets ? targets.map((target) => ({ mode: item.mode, target, ...possible })) : [{ mode: item.mode, ...possible }];
-  });
+  const certain = new Set(items.filter((i) => !i.when || patternMust({ ...i.when, unless: undefined }, ctx)).map((i) => `${i.kind}/${i.mode}`));
+  return items.flatMap((item) => itemEffects(item, certain.has(`${item.kind}/${item.mode}`), ctx));
 }
 
 /**
- * The allow kind that `tier` admits for a classification, read_only first.
+ * The effects of one effect item.
  *
- * @param c A leaf's classification.
- * @param tier The highest allow kind that approves.
+ * @param item The effect item.
+ * @param certain The effect happens when the item's `when` holds.
+ * @param ctx The context of the command's words.
  *
- * @returns The kind, or undefined when a deny or ask gate holds, or the tier
- *          admits no kind that holds.
+ * @returns None when the item's `when` holds in no parse; else one effect per
+ *          target, or one without a target when the item names no target or
+ *          its targets are not known.
  */
-export function allowKind(c: LeafClass, tier: Tier): "read_only" | "safe_write" | undefined {
-  if (c.deny || c.ask || tier === undefined) return undefined;
-  if (c.readOnly) return "read_only";
-  return tier === "safe_write" && c.safeWrite ? "safe_write" : undefined;
+function itemEffects(item: EffectItem, certain: boolean, ctx: LeafContext): LeafEffect[] {
+  if (item.when && !patternMay(item.when, ctx)) return [];
+  const base: LeafEffect = {
+    kind: item.kind,
+    ...(item.mode ? { mode: item.mode } : {}),
+    ...(certain ? {} : { possible: true as const }),
+    ...(item.inPlace ? { inPlace: true as const } : {}),
+  };
+  if (!item.targets) return [base];
+  const targets = effectTargets({ ...item, targets: item.targets }, ctx);
+  return targets ? targets.map((target) => ({ ...base, target })) : [{ ...base, unknownTarget: true }];
 }

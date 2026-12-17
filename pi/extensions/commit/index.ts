@@ -12,7 +12,7 @@ import { textLines } from "../../lib/git-blame.ts";
 import { type Blob, commitBlobs, fileMode, treeBlob, writeBlob } from "../../lib/git-commit.ts";
 import { type FileRecord, fileRecords, ownedLines, removedLines, soleWriter } from "../../lib/ledger.ts";
 import { type Hunk, lineHunks } from "../../lib/line-hunks.ts";
-import { canonical, git, gitRoots, isUnder, toolPath } from "../../lib/paths.ts";
+import { canonical, git, gitRoots, isIgnored, isUnder, toolPath } from "../../lib/paths.ts";
 import { descendantSessions } from "../../lib/sessions.ts";
 import { PLAN_CHANGE_TRAILER } from "../../plans/done.ts";
 import { complete, planProgress, REMOVE_COMPLETED_FLAG, resolveChangeKeys } from "../../plans/ops.ts";
@@ -265,7 +265,7 @@ async function ownedFile(root: string, base: string | undefined, rel: string, le
   }
   let result: string;
   if (headRaw === undefined) {
-    if ((await git(root, ["check-ignore", "-q", "--", rel])) !== undefined) return "ignored by git; name it in include to commit it";
+    if (await isIgnored(root, rel)) return "ignored by git; name it in include to commit it";
     const lines = textLines(text);
     if (!lines.length || !lines.every((_, i) => owned.has(i + 1))) return "untracked, and not all its lines are yours; name it in include to commit it as it is";
     result = clean;

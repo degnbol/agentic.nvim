@@ -36,12 +36,13 @@ An AI chat interface in neovim for the [pi](https://pi.dev) coding agent.
 ### Permissions
 
 - Every tool call is decided by a pi extension (`pi/permissions/`), so the same decision applies with no UI, and in pi's own TUI when it loads `pi/dist/permissions.js`. Neovim shows its prompts and records.
-- Parse-tree shell command auto-approval — parses each command with the `zsh` tree-sitter grammar (bundled) and classifies every simple command in it, so pipelines, loops, conditionals, substitutions, redirects and the code a script, makefile or justfile runs are each checked. Rules match tokenised option identifiers, so option clustering (`sort -uo out`) and GNU abbreviation (`--out=x`) are matched where globs would not.
-- While a prompt is shown, its tool call's footer and the parts of its command that no rule approves are highlighted (`permissions.highlight_unapproved`)
-- `/grant` — per-session paths under which edits, shell redirects and `rm` auto-approve when recoverable (git-tracked and clean, or under a tmp root)
-- Claude Code's auto mode classifier decides what the rules leave undecided, as Claude Code does
+- Effects and a policy — every call is judged by what it does (reads, writes, net, code it runs, system changes) and on which target. Your policy maps effects on targets (facts such as tracked, dirty or granted, path globs, hosts) to allow, ask or deny.
+- Parse-tree shell command analysis — parses each command with the `zsh` tree-sitter grammar (bundled) and finds the effects of every simple command in it from command data, so pipelines, loops, conditionals, substitutions, redirects and the code a script, makefile or justfile runs are each checked. Patterns match tokenised option identifiers, so option clustering (`sort -uo out`) and GNU abbreviation (`--out=x`) are matched where globs would not.
+- While a prompt is shown, its tool call's footer and the parts of its command that nothing approves are highlighted (`permissions.highlight_unapproved`)
+- `/grant` — per-session paths under which the default policy allows recoverable writes (git-tracked and clean, or under a tmp root)
+- Claude Code's auto mode classifier decides what the policy leaves undecided, as Claude Code does
 - "Allow always" / "Reject always" for the session: per file for edits, per simple command for shell commands
-- Configured in `<pi agent dir>/agentic/permissions.json` (`:help agentic-permissions-config`)
+- Configured in `<pi agent dir>/agentic/permissions.json` and `commands.json` (`:help agentic-permissions-config`)
 
 ### Web
 

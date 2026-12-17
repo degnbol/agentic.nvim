@@ -10,8 +10,9 @@
 // from, in order: `zen`, `chrome` (default ["zen"]; Chrome's cookies need
 // the macOS keychain, which can show a prompt). web_fetch sends the token of
 // `gh auth token` to GitHub's API, when gh gives one. Both tools declare
-// their permission target: web_search, and web_fetch of a paper identifier,
-// a Wikipedia article or a plain public URL, are kind `fetch`. Other
+// their effects to the permission check: web_search, and web_fetch of a paper
+// identifier, a Wikipedia article or a plain public URL, are a net get (of the
+// URL's host when the call names it); web_fetch of a local file a read. Other
 // extensions add paper libraries to each web_fetch call, after Zotero, with
 // `registerLibrary` (see `libraries.ts`).
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -24,7 +25,7 @@ import { expandHome } from "../../lib/paths.ts";
 import { installedPackageDir } from "../../lib/packages.ts";
 import { removeOldEntries } from "../../lib/prune.ts";
 import { hostName, isPublicName } from "../../lib/uri.ts";
-import { FETCH_TARGET, type FetchTarget, registerTarget } from "../../lib/target.ts";
+import { type DeclaredEffect, registerTarget } from "../../lib/target.ts";
 import { resultText, webFetch } from "./fetch.ts";
 import { type ConfiguredLibrary, LIBRARY_CHANNEL, type LibraryQuery } from "./libraries.ts";
 import { classify } from "./papers.ts";
@@ -39,26 +40,28 @@ const outputDir = (): string => expandHome("~/.cache/pi-web");
 const MAX_OUTPUT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * Returns the permission target of a web_fetch call: `fetch` for a DOI,
- * PMID, PMCID or Wikipedia article, and for a plain public URL: http or
- * https, with no user name, password or query string, and a public host
- * name (`isPublicName`).
+ * Returns the effects of a web_fetch call: a GET of the host of a plain
+ * public URL (http or https, with no user name, password or query string,
+ * and a public host name, `isPublicName`); a GET with no host for a DOI,
+ * PMID, PMCID or Wikipedia article, whose hosts the fetch chooses; a read of
+ * a local file.
  *
  * @param input The call's input.
  *
- * @returns Undefined for another URL, a local file, or a `url` that is no
- *          string.
+ * @returns Undefined for another URL, or a `url` that is no string.
  *
  * @throws {Error} `url` is no URL, identifier or file.
  */
-function fetchTarget(input: Readonly<Record<string, unknown>>): Readonly<FetchTarget> | undefined {
+function fetchEffects(input: Readonly<Record<string, unknown>>): DeclaredEffect[] | undefined {
   if (typeof input.url !== "string") return undefined;
   const target = classify(input.url);
-  if (["doi", "pmid", "pmcid", "wikipedia"].includes(target.kind)) return FETCH_TARGET;
+  if (["doi", "pmid", "pmcid", "wikipedia"].includes(target.kind)) return [{ kind: "net", mode: "get" }];
+  if (target.kind === "file") return [{ kind: "read", path: target.path }];
   if (target.kind !== "url") return undefined;
   const url = new URL(target.url);
   const plain = ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && !url.search;
-  return plain && isPublicName(hostName(url)) ? FETCH_TARGET : undefined;
+  const host = hostName(url);
+  return plain && isPublicName(host) ? [{ kind: "net", mode: "get", host }] : undefined;
 }
 
 const SearchParams = Type.Object({
@@ -127,8 +130,8 @@ async function githubToken(): Promise<string | undefined> {
 }
 
 export default async function (pi: ExtensionAPI) {
-  registerTarget(pi, import.meta.url, "web_fetch", fetchTarget);
-  registerTarget(pi, import.meta.url, "web_search", () => FETCH_TARGET);
+  registerTarget(pi, import.meta.url, "web_fetch", fetchEffects);
+  registerTarget(pi, import.meta.url, "web_search", () => [{ kind: "net", mode: "get" }]);
   const token = githubToken();
   pi.on("session_start", (event) => {
     if (event.reason === "startup") void removeOldEntries(outputDir(), MAX_OUTPUT_AGE_MS).catch(() => {});

@@ -204,8 +204,9 @@ All options with defaults are in `lua/agentic/config_default.lua`.
 
     An execute or search block with output has two folds: one over its
     output, and one over its command and output. The outer fold is closed
-    when the call did not fail and is a search or a command that
-    `read_only` rules alone approve (|agentic-permissions-shell|).
+    when the call did not fail and is a search or a command whose
+    command data know every part and give it no effect but reads of files
+    (|agentic-permissions-shell|).
 
     The thresholds do not apply to a rejected call: its command or diff and
     the reason it was rejected are one closed fold. The text the agent was
@@ -855,11 +856,12 @@ Keys: |agentic-keymaps-permission|.
 An always-decision lasts until the pi session ends. It applies to an edit or
 write of the same file, and to another tool's call with the same input. On a
 shell command, "Allow always" remembers each simple command in it that only
-lacked an allow rule, so a later command made of remembered and allowed
-parts runs. When a part has any other refusal (an `ask` rule, a construct
-the check does not model, a write outside the grants), or nothing is
-refused, "Allow always" remembers the exact command. "Reject always"
-remembers the exact command.
+lacked command data that know it, so a later command made of remembered and
+allowed parts runs; only a policy `deny` and the fixed guards
+(|agentic-permissions-auto|) apply to what a remembered command does. When a part has any other refusal (a construct the check does
+not model), the policy leaves an effect undecided, or nothing is refused,
+"Allow always" remembers the exact command. "Reject always" remembers the
+exact command.
 
 Prompts highlight the tool call's footer and unapproved command parts:
 |AgenticUnapprovedCommand|.
@@ -872,14 +874,22 @@ the plugin starts pi with (`pi/dist/permissions.js`). It decides each call
 and asks only about a call it leaves undecided. pi's own TUI applies the
 same decision when it loads `pi/dist/permissions.js`. The extension
 writes the outcome of each call to the session, and the chat shows it in
-the call's status footer (`✔ completed · grant`). The first check that
-decides wins:
+the call's status footer (`✔ completed · policy`).
 
-- A `deny` rule matches a part of a shell command in every reading. `deny`
+Each call has effects: what it does, by kind (`read`, `write`, `net`,
+`run`, `sys`) and target. A tool call's effects come from the tool
+(`read` reads its file, `edit` modifies it, `grep` reads below its
+directory), or from the extension that registers the tool; a shell
+command's from its command data (|agentic-permissions-shell|). The policy
+(|agentic-permissions-config|) gives each effect a verdict. The first check
+that decides wins:
+
+- A policy `deny` matches an effect the call surely has, or a shell
+  command holds `rm -f` or `find -delete` in every reading. `deny`
 - A shell command replaces or changes the content of an existing file
-  while the edit tool is active: a redirect (`>`), a rule effect of mode
-  truncate or modify (`tee`, `sed -i`, `perl -i`, `curl -o`), or inline
-  python (`python3 -c`, `python3 - <<EOF`) that writes a file. The call is
+  while the edit tool is active: a redirect (`>`), `tee`, an in-place
+  editor (`sed -i`, `perl -i`), or inline python (`python3 -c`,
+  `python3 - <<EOF`) that writes a file. The call is
   rejected with a request to use the edit tool, once per file, and once
   for all in-place editors, which can have many operands. A retry runs
   through the checks below. Appends, deletes, new files and files below
@@ -888,31 +898,33 @@ decides wins:
   or a branch change, the next such command is rejected again. `steer`
 - A remembered "Reject always" or "Allow always" answer
   (|agentic-permissions-prompt|). `session-reject`, `session-allow`
-- Its kind is in `approvedKinds` (|agentic-permissions-config|). `kind`
-- It is a shell command every part of which a rule allows
-  (|agentic-permissions-shell|): a `read_only` rule (`read-only`), a
-  `safe_write` rule (`safe-write`) or a command remembered by "Allow
-  always" (`session-allow`). Each file it writes or deletes must pass the
-  grants (`grant`).
-- It is a recoverable change under a granted path
-  (|agentic-permissions-grant|). `grant`
-- No rule above decides it, no `ask` rule matches it, and the classifier
-  returns not flagged (`classifier`). The classifier is Claude Code's auto
-  mode classifier; it requires a pi-claude-bridge that sends auto mode
-  verdicts. `classifier-allow`
+- A write that does not name an absolute path that resolves, a write under
+  pi's agent directory, and a write of a file that changes during the
+  check are undecided, and so is a write whose path is not known before it
+  runs. `guard`
+- The policy allows every effect (`policy`), or the call has none
+  (`pure`); the effects of a command remembered by "Allow always" need
+  no rule (`session-allow`).
+- A policy `ask` matches an effect the call surely has: the call prompts.
+  `ask`
+- Otherwise the classifier decides, when it returns not flagged: an effect
+  that no policy rule decides or whose target is not known, an effect the
+  call has only in some readings of its words (a word with no value until
+  it runs, an option of unknown arity), a tool that nothing describes, or a
+  shell command part that its command data do not know (`may-ask`,
+  `no-allow`). An `ask` or `deny` in a script or other code
+  the command runs prompts. The classifier is Claude Code's auto mode
+  classifier; it requires a pi-claude-bridge that sends auto mode verdicts.
+  `classifier-allow`
   A flagged call is rejected with Claude Code's denial text
   (`classifier-reject`). After 3 flags in a row or 20 in total, a flagged
   call prompts, and the count that reached its limit starts again, as in
   Claude Code. With no verdict, the call prompts.
-  A bundled `ask` or `deny` rule that matches only in some readings of the
-  command (a word with no value until it runs, an option of unknown arity)
-  does not count (`may-ask`). It counts in a script or other code the
-  command runs, and a user `ask` or `deny` rule always counts.
 
 A check that fails, or a shell other than zsh (pi's `shellPath`), leaves a
 call undecided, and the classifier does not decide it. A shell
 construct the check does not model leaves a call undecided, and the
-classifier verdict then applies, unless an `ask` rule stops it, as above. pi's
+classifier verdict then applies, unless a policy `ask` stops it. pi's
 `shellCommandPrefix` is analysed with each command, as pi runs it, but the
 check does not judge the prefix: it is the user's own code. A
 prompted call shows `prompt-allow` or `prompt-reject`, or `prompt-cancel` when its prompt closed unanswered. A
@@ -925,12 +937,12 @@ no decision, is reported.
 ------------------------------------------------------------------------------
 8.3 GRANTS                                         *agentic-permissions-grant*
 
-`/grant` adds a path to the session's grants. Under a granted path, edits,
-writes, shell redirects (`>`, `>>`), the files a rule's `effects` name
-(`curl -o`, |agentic-permissions-shell|), the files that inline python
-writes, and `rm` auto-approve when the
-change is recoverable. Grants last until the pi session ends: a new, loaded
-or restarted session starts again from `defaultGrant`.
+`/grant` adds a path to the session's grants: the `granted` scope of
+the policy (|agentic-permissions-config|). The default policy allows a
+write under a granted path (an edit, a redirect, `curl -o`, `rm`, a file
+that inline python writes) when the write is recoverable. Grants last
+until the pi session ends: a new, loaded or restarted session starts
+again from `defaultGrant`.
 
     `/grant .`        The session's working directory.
     `/grant root`     The git root of the working directory.
@@ -946,21 +958,17 @@ A path covers everything below it. A glob covers the paths it matches. Below
 the granted directory, a file or directory whose name starts with `.`
 (`.git`, `.env`) is excluded unless the path names it: `/grant .github`, or
 `/grant **/.github/**`. A symlink needs both the link and its target granted.
-pi's agent directory is never granted.
 
 A change is recoverable when:
 - the file does not exist,
-- the file is tracked by git and has no uncommitted change, or
+- the file is tracked by git and has no unstaged change,
 - an edit to a tracked file only adds lines, or changes no line with an
-  uncommitted change other than lines the agent wrote earlier in the
-  session that are unchanged since.
-A delete needs a tracked file with no uncommitted change.
-
-An untracked file under `/tmp` or `$TMPDIR` can always be written, created
-or edited. An `rm` of one needs the file written earlier in the same
-command, and `tmpCleanup` on.
-
-A redirect, effect or `rm` target must resolve to an absolute path.
+  unstaged change other than lines the agent wrote earlier in the
+  session that are unchanged since, or
+- the file is untracked and below `/tmp` or `$TMPDIR`.
+A delete needs a tracked file with no unstaged change. The default policy
+also allows, under a grant, an `rm` of an untracked file below `/tmp` or
+`$TMPDIR` that the same command wrote earlier.
 
 ------------------------------------------------------------------------------
 8.4 SHELL COMMANDS                                 *agentic-permissions-shell*
@@ -970,8 +978,7 @@ command in it is matched on its own, so `cd /path && git status` matches a
 `git` rule on its `git` part. Commands inside substitutions, loops,
 conditionals, subshells, functions, `find -exec` and wrappers (`timeout`,
 `time`, `stdbuf`, `command`, `xargs`) are matched too. A parse error, a
-dynamic command name, `eval`, or a redirect that writes a file outside a
-grant leaves the command undecided.
+dynamic command name or `eval` leaves the command undecided.
 
 The commands that a script (`zsh run.sh`, `source ./x.sh`), a makefile
 (`make lint`) or a justfile (`just lint`) runs are read and matched, from
@@ -979,53 +986,88 @@ every directory the command may be in at that point. Inline python (a
 `-c` argument, or code on stdin from a heredoc or herestring) is read
 for the files it opens to write.
 
-A rule entry is keyed by command name, without a system bin directory
-(`/usr/bin/git` is `git`). It holds gate lists: `read_only` and
-`safe_write` allow, `ask` withholds approval, `deny` rejects with no
-prompt. Gates match option identifiers and positionals, so option
+Command data describe what a command does; the policy decides. An entry
+is keyed by command name, without a system bin directory (`/usr/bin/git`
+is `git`). Its `calls` patterns say which calls it knows (`git status`,
+`git push`, not `git commit`); its `effects` say what a known call does
+(`git push` sends to a host, `sed -i` modifies its operands, `black`
+formats its operands, `cat` reads them). A known call with no effect only
+prints. Patterns match option identifiers and positionals, so option
 clustering (`sort -uo out`) and GNU abbreviation (`sort --out=x`) are
-matched. The format, with `arity`, `effects` and `runs`, is documented in
-`pi/permissions/rules/schema.ts`; the bundled rules are
-`pi/permissions/rules.json`.
+matched. A config file that may make a command run code (`runs`) gives
+it a possible `run` effect. The format, with `arity`, is documented in
+`pi/permissions/rules/schema.ts`; the bundled data are
+`pi/permissions/rules/commands.json`. Your own data:
+|agentic-permissions-config|.
 
 ------------------------------------------------------------------------------
 8.5 CONFIG FILE                                   *agentic-permissions-config*
 
-`<pi agent dir>/agentic/permissions.json` (`~/.pi/agent/agentic/` unless
-`PI_CODING_AGENT_DIR` moves it). There is no project file: a cloned
-repository cannot add rules. A file that does not load leaves every call
-undecided. >json
+`<pi agent dir>/agentic/` (`~/.pi/agent/agentic/` unless
+`PI_CODING_AGENT_DIR` moves it) holds two files. There is no project
+file: a cloned repository cannot add rules. A file that does not load
+leaves every call undecided.
+
+`permissions.json` holds the policy and the options: >json
     {
-      "rules": {
-        "tee": { "safe_write": [{}] },
-        "rm": null
-      },
-      "options": { "tier": "read_only", "defaultGrant": ["/tmp", "."] }
+      "policy": [
+        { "effect": "read", "target": { "paths": ["~/.ssh"] },
+          "verdict": "deny" },
+        { "effect": "write", "verdict": "ask" }
+      ],
+      "options": { "defaultGrant": ["/tmp", "."] }
     }
 <
-`rules` merge over the bundled rules: a gate list, `effects` or an `arity`
-scope replaces the bundled one, `runs` items add to the bundled ones, and
-`null` removes the entry. `options`:
+`policy` rules come before the default rules, and the first rule that
+matches an effect decides it: `allow`, `ask` (prompt) or `deny`
+(reject). An effect that no rule matches goes to the classifier. A rule's
+`effect` is a kind (`read`, `write`, `net`, `run`, `sys`), which covers
+all its modes, or a kind and mode: `write/truncate`, `write/append`,
+`write/modify`, `write/delete`, `write/format` (a formatter), `net/get`,
+`net/send`. A rule's `target`, when given, must hold:
 
-    `tier`           "safe_write" | "read_only" | null (default: "safe_write")
-        The highest allow kind of shell rule that approves a command.
-        `null` approves no shell command; `deny` and `ask` still apply.
-    `approvedKinds`  string list (default: ["read", "search", "plan", "fetch"])
-        Tool kinds approved whatever their path: `read`, `search`, `edit`,
-        `write`, `execute`, `plan`, `fetch`. A user list replaces the
-        default: add `fetch` to keep it.
-        `plan` is the kind of `plan_edit` (plans extension):
-        schema-checked writes to plan stores and the repo registry, and
-        reads of the source files its changes name. `plan_query` is
-        `read`. The plan tools get these kinds only when they come from
-        the plugin's `pi/` directory; else their kind is `other`.
+    `hosts`   Host names of a net effect; a name also matches its
+              subdomains.
+    `paths`   Paths or globs, read as `/grant` reads them: relative ones
+              resolve against the session's directory. `/**/*token*`
+              matches anywhere. `*` and `**` match no name that starts
+              with `.`. In an allow, as in a grant, a `.` segment below
+              the path must be named.
+    `scope`   Every listed scope holds the target: `granted`
+              (|agentic-permissions-grant|), `tmp`, `project` (the git
+              root of the session's directory), `home`, `store` (the plan
+              stores of the plugin's plan tools).
+    `facts`   Each listed fact has the value: `exists`, `directory`,
+              `tracked`, `dirty` (tracked, with unstaged changes),
+              `recoverable` (|agentic-permissions-grant|), `ignored`,
+              `written_earlier` (by the same command). A fact git cannot
+              tell matches neither value.
+
+An effect whose target is not known matches only a rule with no target.
+The default rules allow `read`, `net/get` and `write/format`, ask about
+`net/send`, `run` and `sys`, and allow a write to the plan stores, a
+recoverable write under a grant, and a delete under a grant of an untracked
+file below `/tmp` or `$TMPDIR` that the same command wrote.
+
+`options`:
+
     `defaultGrant`   string list (default: ["/tmp", "$TMPDIR", ".", "root"])
         Granted at session start. An entry that does not resolve is
         skipped.
-    `tmpCleanup`     boolean (default: true)
-        See |agentic-permissions-grant|.
     `classifier`     boolean (default: true)
         Apply the classifier verdict (|agentic-permissions-auto|).
+
+`commands.json` holds command data (|agentic-permissions-shell|), merged
+over the bundled data: >json
+    {
+      "deploy": { "calls": [{ "positionals": ["status"] }] },
+      "rm": null
+    }
+<
+A user entry's `calls` and `effects` replace the bundled ones, an `arity`
+scope replaces the bundled scope, `runs` items add to the bundled ones,
+and `null` removes the entry. Data do not approve: the policy judges the
+effects of every call.
 
 ==============================================================================
 9. CHAT BEHAVIOUR                                               *agentic-chat*

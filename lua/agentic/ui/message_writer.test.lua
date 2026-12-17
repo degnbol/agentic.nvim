@@ -3288,9 +3288,9 @@ describe("agentic.ui.MessageWriter", function()
             writer:update_tool_call_block({
                 tool_call_id = "t",
                 status = "in_progress",
-                causes = { { code = "grant", subject = "/a" } },
+                causes = { { code = "policy", subject = "/a" } },
             })
-            assert.truthy(footer("t"):find("in_progress · grant · 6 s $"))
+            assert.truthy(footer("t"):find("in_progress · policy · 6 s $"))
         end)
 
         it("shows tenths once the call ends", function()
@@ -3444,12 +3444,12 @@ describe("agentic.ui.MessageWriter", function()
         end
 
         for note, causes in pairs({
-            ["read-only, grant"] = {
-                { code = "read-only" },
-                { code = "grant", subject = "/a" },
-                { code = "grant", subject = "/b" },
+            ["pure, policy"] = {
+                { code = "pure" },
+                { code = "policy", subject = "/a" },
+                { code = "policy", subject = "/b" },
             },
-            ["fetch"] = { { code = "kind", subject = "fetch" } },
+            ["policy"] = { { code = "policy" } },
         }) do
             it("notes " .. note .. " in the footer", function()
                 writer:write_tool_call_block(

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { git, makeRepo } from "../test/git-fixture.ts";
-import { fileIndex, gitBranch, gitRoot, gitRoots, repoName, resolvePath } from "./paths.ts";
+import { fileIndex, gitBranch, gitRoot, gitRoots, isIgnored, mainWorktreeSync, repoName, resolvePath } from "./paths.ts";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "paths-")));
 after(() => rmSync(tmp, { recursive: true }));
@@ -18,6 +18,13 @@ writeFileSync(join(repo, "ignored.lua"), "");
 test("gitRoot gives the nearest directory with .git", () => {
   assert.equal(gitRoot(join(repo, "lua/agentic")), repo);
   assert.equal(gitRoot("/"), undefined);
+});
+
+test("isIgnored follows .gitignore, undefined when git fails", async () => {
+  assert.equal(await isIgnored(repo, join(repo, "ignored.lua")), true);
+  assert.equal(await isIgnored(repo, join(repo, "untracked.lua")), false);
+  assert.equal(await isIgnored(repo, join(repo, "top.lua")), false);
+  assert.equal(await isIgnored(tmp, join(tmp, "x")), undefined);
 });
 
 describe("fileIndex", () => {
@@ -60,6 +67,8 @@ describe("gitRoots", () => {
     mkdirSync(join(linked, "lua/sub"), { recursive: true });
     assert.deepEqual(await gitRoots(join(linked, "lua")), { root: linked, main: repo });
     assert.deepEqual(await gitRoots(join(repo, "lua")), { root: repo, main: repo });
+    assert.equal(mainWorktreeSync(join(linked, "lua/sub")), repo);
+    assert.equal(mainWorktreeSync(repo), repo);
   });
   test("submodules and their linked worktrees have their work tree as main root", async () => {
     const leafsrc = join(tmp, "leafsrc");
@@ -80,9 +89,13 @@ describe("gitRoots", () => {
     const linked = join(tmp, "mid-wt");
     git(mid, "worktree", "add", "-q", linked);
     assert.deepEqual(await gitRoots(linked), { root: linked, main: mid });
+    assert.equal(mainWorktreeSync(mid), mid);
+    assert.equal(mainWorktreeSync(leaf), leaf);
+    assert.equal(mainWorktreeSync(linked), mid);
   });
   test("outside a work tree", async () => {
     assert.equal(await gitRoots(tmp), undefined);
+    assert.equal(mainWorktreeSync(tmp), undefined);
   });
 });
 

@@ -8,7 +8,7 @@ import {
   gitRoot,
   isUnder,
   splitFrontmatter
-} from "./chunk-GZDO7HQP.js";
+} from "./chunk-3DG67W6Q.js";
 
 // ../pi/node_modules/async-lock/lib/index.js
 var require_lib = __commonJS({

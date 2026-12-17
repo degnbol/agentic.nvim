@@ -4,7 +4,6 @@
  * record per tool call.
  */
 import type { Cause } from "./cause.ts";
-import { allowKind } from "./rules/classify.ts";
 import type { Analysis, Effect } from "./shell/walk.ts";
 
 /** The custom type of a request record. */
@@ -41,11 +40,11 @@ export type DecisionRecord = {
   causes: Cause[];
   /** The input that was approved or rejected. */
   input: Record<string, unknown>;
-  /** A shell call only reads: every command passes a read_only rule, nothing is refused, and it writes no file. */
+  /** A shell call only reads: its command data know every command, nothing is refused, and every effect is a read. */
   readOnly: boolean;
   /** The simple commands of a shell call, with the command that `uv run` runs in place of `uv run`. */
   leaves: RecordLeaf[];
-  /** The files a shell call writes or deletes. */
+  /** What a shell call does: reads, writes, net, code it runs, changes of the system. */
   effects: Effect[];
 };
 
@@ -71,8 +70,8 @@ export function decisionRecord(
   const readOnly =
     analysis !== undefined &&
     analysis.refusals.length === 0 &&
-    analysis.effects.length === 0 &&
-    analysis.leaves.every((l) => allowKind(l.class, "read_only") === "read_only");
+    analysis.effects.every((e) => e.kind === "read") &&
+    analysis.leaves.every((l) => l.class.known);
   return {
     toolCallId,
     allow,

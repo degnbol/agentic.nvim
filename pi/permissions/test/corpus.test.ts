@@ -16,13 +16,14 @@ import { after, test } from "node:test";
 import type { Verdict } from "../cause.ts";
 import { callKey, type DecideContext, decide, type Shell } from "../decide.ts";
 import { compileScope } from "../grants/scope.ts";
+import { DEFAULT_POLICY, type PolicyRule } from "../policy.ts";
 import { classify } from "../rules/classify.ts";
-import { rulesFrom } from "../rules/load.ts";
-import type { Rules } from "../rules/schema.ts";
+import { commandsFrom } from "../rules/load.ts";
+import type { Commands } from "../rules/schema.ts";
 import { loadPython, loadZsh } from "../shell/parse.ts";
 import { analyse } from "../shell/walk.ts";
 import { SessionState } from "../state.ts";
-import { toolTarget } from "../tools.ts";
+import { toolEffects } from "../tools.ts";
 
 type Outcome = "allow" | "reject" | "undecided";
 
@@ -66,8 +67,15 @@ const RESOLVED_PLACEHOLDER = "/private/tmp/agentic-corpus";
 /** The Lua tests' tool names that are not pi's. */
 const PI_TOOL: Record<string, string> = { execute: "bash", search: "grep" };
 
-/** The gate kind of each list of settings.json globs. */
+/** The Lua gate kind of each list of settings.json globs. */
 const GLOB_KINDS = { allow: "read_only", deny: "deny", ask: "ask" } as const;
+
+/**
+ * The policy of the corpus: a Lua deny gate becomes a `sys` effect, which
+ * this rule rejects, so that a deny in every parse rejects and one in some
+ * parse only may ask, as in Lua.
+ */
+const LUA_DENY: PolicyRule = { effect: "sys", verdict: "deny" };
 
 /** The fields of the Lua cache key per kind (`PermissionManager:_build_cache_key`). */
 const LUA_KEY_FIELDS: Record<string, string[]> = {
@@ -84,7 +92,7 @@ const corpusText = readFileSync(join(here, "corpus.json"), "utf8");
 const resolutions: Resolution[] = JSON.parse(readFileSync(join(here, "corpus-resolved.json"), "utf8"));
 const parser = await loadZsh(join(here, "../../dist"));
 const python = await loadPython(join(here, "../../dist"));
-const bundled = JSON.parse(readFileSync(join(here, "../rules.json"), "utf8"));
+const bundled = JSON.parse(readFileSync(join(here, "../rules/commands.json"), "utf8"));
 const tmpRoots = ["/tmp", tmpdir()].flatMap((p) => [p, realpathSync(p)]);
 
 const base = mkdtempSync(join(tmpdir(), "corpus-"));
@@ -146,25 +154,43 @@ function writeEffect({ options, ...globs }: { options: string[]; not_files?: str
 }
 
 /**
- * Rules with each list field the Lua JSON wrote as `{}` (an empty Lua table)
- * as `[]`, and the Lua `writes` field as `effects`.
+ * Lua rules as command data. Each list field the Lua JSON wrote as `{}` (an
+ * empty Lua table) is `[]`. The allow gates (`read_only`, `safe_write`) are
+ * `calls`, and a command with none knows no call; a `safe_write` gate is
+ * also a format effect, which the default policy allows and a read_only
+ * tier asks about (`TIER_READ_ONLY`); an `ask` gate is a run effect,
+ * which the policy asks about; a `deny` gate is a sys effect (`LUA_DENY`);
+ * `writes` are effects. The `*` entry keeps only its calls.
  */
-function listsFixed(rules: Record<string, unknown> = {}): Record<string, unknown> {
-  const isEmptyObject = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).length === 0;
-  const field = ([k, v]: [string, unknown]): [string, unknown] => {
-    if (k === "writes") return ["effects", isEmptyObject(v) ? [] : (v as Parameters<typeof writeEffect>[0][]).map(writeEffect)];
-    return [k, k !== "arity" && isEmptyObject(v) ? [] : v];
-  };
+function luaCommands(rules: Record<string, unknown> = {}): Record<string, unknown> {
+  const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v : []);
+  const effect = (kind: object) => (when: Record<string, unknown>) => (Object.keys(when).length > 0 ? { when, ...kind } : kind);
   return Object.fromEntries(
-    Object.entries(rules).map(([name, entry]) => [name, entry && typeof entry === "object" ? Object.fromEntries(Object.entries(entry).map(field)) : entry]),
+    Object.entries(rules).map(([name, entry]) => {
+      if (!entry || typeof entry !== "object") return [name, entry];
+      const e = entry as Record<string, unknown>;
+      const calls = [...list(e.read_only), ...list(e.safe_write)];
+      if (name === "*") return [name, { calls }];
+      const effects = [
+        ...list(e.safe_write).map(effect({ kind: "write", mode: "format" })),
+        ...list(e.ask).map(effect({ kind: "run" })),
+        ...list(e.deny).map(effect({ kind: "sys" })),
+        ...list(e.writes).map((w) => writeEffect(w as Parameters<typeof writeEffect>[0])),
+      ];
+      const arity = e.arity && typeof e.arity === "object" && Object.keys(e.arity).length > 0 ? { arity: e.arity } : {};
+      return [name, { calls, ...(effects.length > 0 ? { effects } : {}), ...arity, ...(Array.isArray(e.runs) ? { runs: e.runs } : {}) }];
+    }),
   );
 }
 
+/** The policy rule that stands for Lua's read_only tier: a call that writes asks. */
+const TIER_READ_ONLY: PolicyRule = { effect: "write", verdict: "ask" };
+
 /**
- * User rules for settings.json `Bash(...)` globs of the forms `name`,
+ * Lua user rules for settings.json `Bash(...)` globs of the forms `name`,
  * `name *`, `name word… *` and `name word… word*`: a gate on the positionals.
- * A settings allow applies at either tier, so it becomes a `read_only` gate. Other forms are
- * left out.
+ * A settings allow applies at either tier, so it becomes a `read_only` gate
+ * (`calls` by `luaCommands`). Other forms are left out.
  */
 function globRules(globs: Setup["settings_globs"] = {}): Record<string, Record<string, unknown[]>> {
   const rules: Record<string, Record<string, unknown[]>> = {};
@@ -181,16 +207,22 @@ function globRules(globs: Setup["settings_globs"] = {}): Record<string, Record<s
   return rules;
 }
 
-/** The outcome and verdict that `decide` gives a case. */
-async function run(c: Case): Promise<{ outcome: Outcome; verdict: Verdict }> {
+/**
+ * The outcome and verdict that `decide` gives a case. None for a shell call
+ * under no tier (Lua approved no shell command), which the policy has no
+ * equal of.
+ */
+async function run(c: Case): Promise<{ outcome: Outcome; verdict: Verdict } | undefined> {
   const setup = c.setup;
+  if (c.command !== undefined && setup.tier == null) return undefined;
   // The rules a test gave are the whole rule set when the bundled rules are off.
-  const own = listsFixed(setup.rules);
-  const layers = setup.bundled_rules ? [bundled, { ...own, ...globRules(setup.settings_globs) }] : [own, globRules(setup.settings_globs)];
+  const own = luaCommands(setup.rules);
+  const globs = luaCommands(globRules(setup.settings_globs));
+  const layers = setup.bundled_rules ? [bundled, { ...own, ...globs }] : [own, globs];
   // Rules that the Lua schema accepted and this schema rejects fail to load, as in pi.
-  let rules: Rules | Error;
+  let rules: Commands | Error;
   try {
-    rules = rulesFrom(layers[0], layers[1]);
+    rules = commandsFrom(layers[0], layers[1]);
   } catch (error) {
     rules = error as Error;
   }
@@ -205,18 +237,18 @@ async function run(c: Case): Promise<{ outcome: Outcome; verdict: Verdict }> {
   if (tool === "write") input.content = "";
 
   const state = new SessionState();
-  const tier = setup.tier ?? undefined;
   for (const scope of setup.grants ?? []) state.scopes.set(scope, compileScope(scope, scope));
   for (const text of rules instanceof Error ? [] : (setup.remembered ?? [])) {
-    const a = analyse(text, { parser, classify: (leaf) => classify(leaf, rules as Rules), tier, cwd: undefined, fs: { realpath: () => undefined, exists: () => false, readFile: () => undefined, isDirectory: () => false, isFile: () => false } });
+    const a = analyse(text, { parser, classify: (leaf) => classify(leaf, rules as Commands), cwd: undefined, fs: { realpath: () => undefined, exists: () => false, readFile: () => undefined, isDirectory: () => false, isFile: () => false } });
     for (const leaf of a.leaves) state.remembered.add(leaf.key);
   }
+  const policy = [LUA_DENY, ...(setup.tier === "read_only" ? [TIER_READ_ONLY] : []), ...DEFAULT_POLICY];
   const ctx: DecideContext = {
     cwd,
-    options: { tier, approvedKinds: (setup.approved_kinds ?? []).map((k) => k.toLowerCase()), tmpCleanup: true, classifier: setup.classifier ?? false },
+    options: { policy, classifier: setup.classifier ?? false },
     loadShell: async (): Promise<Shell> => {
       if (rules instanceof Error) throw rules;
-      return { parser, python, rules };
+      return { parser, python, commands: rules };
     },
     tmpRoots,
     protectedPaths: [],
@@ -224,7 +256,7 @@ async function run(c: Case): Promise<{ outcome: Outcome; verdict: Verdict }> {
   };
   const cached = setup.cache?.[luaKey(c, c.command !== undefined ? { command: c.command } : raw) ?? ""];
   // Only the Lua key of the case's own call is kept: any other names a different call.
-  if (cached) state.cache.set(callKey(tool, toolTarget(tool, input, cwd), input), cached === "allow");
+  if (cached) state.cache.set(callKey(tool, toolEffects(tool, input, cwd), input), cached === "allow");
   const { verdict } = await decide(tool, input, state, ctx);
   return { outcome: verdict.allow === true ? "allow" : verdict.allow === false ? "reject" : "undecided", verdict };
 }
@@ -240,9 +272,11 @@ test("decide gives each corpus case its Lua outcome or its resolved outcome", as
   for (const line of lines) {
     const id = caseId(line.replace(/,$/, ""));
     const c: Case = JSON.parse(relocate(line.replace(/,$/, "")));
-    const { outcome: actual, verdict } = await run(c);
+    const result = await run(c);
     const resolution = byId.get(id);
     if (resolution) used.add(id);
+    if (!result) continue;
+    const { outcome: actual, verdict } = result;
     if (actual !== c.expected) {
       differences.push({ id, source: c.source, name: c.name, call: c.command ?? c.path ?? c.tool, lua: c.expected, ts: actual, causes: verdict.causes.map((k) => [k.code, k.subject, k.detail]), reason: resolution?.reason });
     }

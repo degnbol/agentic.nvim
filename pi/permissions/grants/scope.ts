@@ -103,6 +103,19 @@ export function compileScope(pattern: string, display: string): Scope {
 }
 
 /**
+ * Whether the pattern of one of a scope's forms matches a path. The dot
+ * segments of the path are not checked.
+ *
+ * @param scope The scope.
+ * @param path An absolute normalised path.
+ *
+ * @returns True when a form's pattern matches the path.
+ */
+export function scopeMatches(scope: Scope, path: string): boolean {
+  return scope.forms.some((form) => patternMatches(form.pattern, path));
+}
+
+/**
  * Whether a scope contains a path: one of its forms matches the path, and
  * each segment of the path below that form's root that starts with `.`
  * matches a pattern segment that starts with `.`. For example, `/r/.github`
@@ -184,4 +197,21 @@ export function resolveScopeInput(input: string, cwd: string): { pattern: string
     return value ?? text;
   });
   return unset.length > 0 ? { error: `${unset.join(", ")} not set` } : { pattern: posix.resolve(cwd, expanded) };
+}
+
+/**
+ * The file that a change acts on: a delete acts on a symlink itself, any
+ * other change on the file it points to.
+ *
+ * @param isDelete The change deletes the path.
+ * @param path The absolute path as the change names it.
+ * @param real The path resolved (`resolvePath`).
+ *
+ * @returns The resolved path the change acts on, or undefined when the
+ *          parent of a deleted path does not resolve.
+ */
+export function changeTarget(isDelete: boolean, path: string, real: string): string | undefined {
+  if (!isDelete) return real;
+  const dir = resolvePath(posix.dirname(path));
+  return dir === undefined ? undefined : posix.join(dir, posix.basename(path));
 }

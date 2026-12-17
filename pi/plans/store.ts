@@ -7,7 +7,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Document, parseDocument } from "yaml";
-import { canonical, gitRoots, isUnder, repoName } from "../lib/paths.ts";
+import { canonical, gitRoots, isUnder, mainWorktreeSync, repoName } from "../lib/paths.ts";
 import { writeAtomic } from "../lib/write-atomic.ts";
 import { applyValue } from "../lib/yaml-merge.ts";
 import { type Issue, planKey } from "./graph.ts";
@@ -64,6 +64,18 @@ export function inPlanStore(path: string): boolean {
  */
 export async function storeDirs(cwd: string): Promise<{ repo?: string; global: string }> {
   return dirsOf(await gitRoots(cwd));
+}
+
+/**
+ * `storeDirs` from the files under `.git` alone, with no git process.
+ *
+ * @param cwd The current directory.
+ *
+ * @returns As `storeDirs`.
+ */
+export function storeDirsSync(cwd: string): Awaited<ReturnType<typeof storeDirs>> {
+  const main = mainWorktreeSync(cwd);
+  return main === undefined ? { global: globalStore() } : { repo: join(main, REPO_STORE), global: globalStore() };
 }
 
 /** `storeDirs` from the roots of `gitRoots`. */

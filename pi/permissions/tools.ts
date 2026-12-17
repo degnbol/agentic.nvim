@@ -1,89 +1,91 @@
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isDeepStrictEqual } from "node:util";
-import { FETCH_TARGET } from "../lib/target.ts";
+import Value from "typebox/value";
+import { DeclaredEffect } from "../lib/target.ts";
+import type { Replacement } from "./grants/edits.ts";
+import type { EffectKind, NetMode, WriteMode } from "./rules/schema.ts";
 
-/**
- * The class of operation of a tool call. `plan`: plan_edit's schema-checked
- * writes of plan stores and the repo registry, and reads of the source files
- * its changes name. `fetch`: reads public data over GET; the input may
- * choose a public host, as web_fetch of a plain public URL does. It can also
- * read the user's local data, and writes only the tool's caches and the files
- * it names, each mode 0600. Only an extension's declaration gives this kind.
- * `other`: an unknown
- * tool, or input that does not have the fields of the tool.
- */
-export type ToolKind = "read" | "search" | "edit" | "write" | "execute" | "plan" | "fetch" | "other";
-
-/** The kind of a tool call and the paths it names. */
-export type ToolTarget = {
-  kind: ToolKind;
-  /** The shell command of an `execute` call. */
-  command?: string;
-  /** The absolute paths the call names. */
-  paths: string[];
+/** What a tool call does to one target. At most one of `path`, `dir` and `host` names it; with none, the target is not known. */
+export type ToolEffect = {
+  kind: EffectKind;
+  mode?: WriteMode | NetMode;
+  /** An absolute file path. */
+  path?: string;
+  /** An absolute directory whose files below it are not known. */
+  dir?: string;
+  /** The host of a net effect. */
+  host?: string;
+  /** The target is a store of the plugin's own tools. */
+  store?: true;
+  /** The replacements of an edit. */
+  replacements?: readonly Replacement[];
 };
 
-const OTHER: ToolTarget = { kind: "other", paths: [] };
+/** What a tool call does: the shell command of a bash call, whose effects its analysis gives, or the call's effects. */
+export type ToolEffects = { command?: string; effects: ToolEffect[] };
 
-/** pi's tools that take a path, with their kind and whether the path is optional (the cwd when absent). */
-const PATH_TOOLS: Record<string, { kind: ToolKind; optional: boolean }> = {
-  read: { kind: "read", optional: false },
-  edit: { kind: "edit", optional: false },
-  write: { kind: "write", optional: false },
-  grep: { kind: "search", optional: true },
-  find: { kind: "search", optional: true },
-  ls: { kind: "search", optional: true },
+/** pi's tools that take a path, with the effect of a call on it and whether the path is optional (the cwd when absent). */
+const PATH_TOOLS: Record<string, { effect: (path: string, input: Record<string, unknown>) => ToolEffect; optional: boolean }> = {
+  read: { effect: (path) => ({ kind: "read", path }), optional: false },
+  edit: { effect: (path, input) => ({ kind: "write", mode: "modify", path, ...replacementsOf(input) }), optional: false },
+  write: { effect: (path) => ({ kind: "write", mode: "truncate", path }), optional: false },
+  grep: { effect: (dir) => ({ kind: "read", dir }), optional: true },
+  find: { effect: (dir) => ({ kind: "read", dir }), optional: true },
+  ls: { effect: (dir) => ({ kind: "read", dir }), optional: true },
 };
 
-/** The tools of the plugin's own extensions (files under `pi/`), with their kind. */
-const BUNDLED_TOOLS: Record<string, ToolKind> = {
-  plan_query: "read",
-  plan_edit: "plan",
-  usage_info: "read",
-};
+/** The tools of the plugin's own extensions (files under `pi/`) that only read: their reads have no target. */
+const BUNDLED_READERS = new Set(["plan_query", "usage_info"]);
 
-/**
- * The kind of a tool by its name: one of pi's tools that take a path, or a
- * tool of the plugin's own extensions.
- *
- * @param toolName The tool's name.
- * @param bundled The tool is registered by an extension under the plugin's `pi/`.
- *
- * @returns The kind, or undefined for a tool whose kind its name does not give.
- */
-export function toolKind(toolName: string, bundled = false): ToolKind | undefined {
-  if (bundled && Object.hasOwn(BUNDLED_TOOLS, toolName)) return BUNDLED_TOOLS[toolName]!;
-  return Object.hasOwn(PATH_TOOLS, toolName) ? PATH_TOOLS[toolName]!.kind : undefined;
+/** The replacements of an edit's input, when they are a non-empty list of replacements. */
+function replacementsOf(input: Record<string, unknown>): { replacements?: Replacement[] } {
+  const edits = input.edits;
+  const valid =
+    Array.isArray(edits) &&
+    edits.length > 0 &&
+    edits.every((e) => typeof e === "object" && e !== null && typeof e.oldText === "string" && typeof e.newText === "string");
+  return valid ? { replacements: edits as Replacement[] } : {};
+}
+
+/** The effects of one declaration, or undefined when it is not a `DeclaredEffect`. `store` stays only for a bundled tool. */
+function declaredEffects(declared: unknown, bundled: boolean): ToolEffect[] | undefined {
+  if (!Value.Check(DeclaredEffect, declared)) return undefined;
+  if (declared.kind === "net") return [{ kind: "net", mode: declared.mode, ...(declared.host ? { host: declared.host } : {}) }];
+  if (declared.kind === "read") return [{ kind: "read", path: declared.path }];
+  const base: ToolEffect = { kind: "write", mode: declared.mode, ...(declared.store && bundled ? { store: true as const } : {}) };
+  const targets = [...(declared.paths ?? []).map((path) => ({ path })), ...(declared.dirs ?? []).map((dir) => ({ dir }))];
+  return targets.length > 0 ? targets.map((t) => ({ ...base, ...t })) : [base];
 }
 
 /**
- * The kind of a pi tool call and the paths it names.
+ * What a tool call does.
  *
  * @param toolName The tool's name.
  * @param input The call's input.
  * @param cwd The absolute directory relative paths resolve against.
  * @param bundled The tool is registered by an extension under the plugin's `pi/`.
- * @param declared The targets that the tool's own extension declared for the call.
+ * @param declared The effects that the tool's own extension declared for the call.
  *
- * @returns The target. A known tool of the plugin's own extensions has no
- *          paths when `bundled` is true. Another tool that is not pi's gets
- *          `{ kind: "fetch", paths: [] }` when `declared` is not empty and
- *          holds only that value. Else kind `other` for an unknown tool, or input
- *          that does not have the tool's fields.
+ * @returns The shell command of a bash call. The effects of one of pi's
+ *          tools that take a path, of a bundled reader (a read with no
+ *          target), or of another tool that is not pi's from its non-empty
+ *          declarations. Undefined for an unknown tool, input that does not
+ *          have the tool's fields, or a declaration that is not a
+ *          `DeclaredEffect`.
  */
-export function toolTarget(toolName: string, input: Record<string, unknown>, cwd: string, bundled = false, declared: readonly unknown[] = []): ToolTarget {
-  const kind = toolKind(toolName, bundled);
-  const tool = Object.hasOwn(PATH_TOOLS, toolName) ? PATH_TOOLS[toolName] : undefined;
-  if (kind !== undefined && !tool) return { kind, paths: [] };
-  if (toolName === "bash") {
-    return typeof input.command === "string" ? { kind: "execute", command: input.command, paths: [] } : OTHER;
+export function toolEffects(toolName: string, input: Record<string, unknown>, cwd: string, bundled = false, declared: readonly unknown[] = []): ToolEffects | undefined {
+  if (toolName === "bash") return typeof input.command === "string" ? { command: input.command, effects: [] } : undefined;
+  const tool = Object.hasOwn(PATH_TOOLS, toolName) ? PATH_TOOLS[toolName]! : undefined;
+  if (tool) {
+    const path = input.path;
+    if (typeof path === "string") return { effects: [tool.effect(resolveToolPath(path, cwd), input)] };
+    return path === undefined && tool.optional ? { effects: [tool.effect(cwd, input)] } : undefined;
   }
-  if (kind === undefined || !tool) return declared.length > 0 && declared.every((d) => isDeepStrictEqual(d, FETCH_TARGET)) ? { kind: "fetch", paths: [] } : OTHER;
-  const path = input.path;
-  if (typeof path === "string") return { kind, paths: [resolveToolPath(path, cwd)] };
-  return path === undefined && tool.optional ? { kind, paths: [cwd] } : OTHER;
+  if (bundled && BUNDLED_READERS.has(toolName)) return { effects: [{ kind: "read" }] };
+  if (declared.length === 0) return undefined;
+  const effects = declared.map((d) => declaredEffects(d, bundled));
+  return effects.every((e) => e !== undefined) ? { effects: effects.flat() } : undefined;
 }
 
 /**

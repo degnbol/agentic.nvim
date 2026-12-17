@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -160,6 +160,54 @@ export async function gitRoots(dir: string): Promise<{ root: string; main: strin
   if (lines?.length !== 3) return undefined;
   const [gitDir, commonDir, root] = lines;
   return { root: canonical(root), main: canonical(gitDir === commonDir ? root : await mainWorktree(commonDir, root)) };
+}
+
+/**
+ * Returns the main work tree of the repository that holds `dir`, from the
+ * files under `.git` alone: no git process runs. A linked worktree gives its
+ * repository's main work tree, a submodule its own work tree.
+ *
+ * @param dir An absolute directory.
+ *
+ * @returns The canonical root, or undefined outside a work tree.
+ */
+export function mainWorktreeSync(dir: string): string | undefined {
+  const root = gitRoot(dir);
+  if (root === undefined) return undefined;
+  const dotGit = join(root, ".git");
+  if (statSync(dotGit).isDirectory()) return canonical(root);
+  const gitDir = /^gitdir: (.*)$/m.exec(readFileSync(dotGit, "utf8"))?.[1]?.trim();
+  if (gitDir === undefined) return canonical(root);
+  const absoluteGitDir = resolve(root, gitDir);
+  const commonFile = join(absoluteGitDir, "commondir");
+  // A submodule's git directory has no commondir: its work tree is its main.
+  if (!existsSync(commonFile)) return canonical(root);
+  const commonDir = resolve(absoluteGitDir, readFileSync(commonFile, "utf8").trim());
+  // A git directory outside its work tree (a submodule's) names the work tree in core.worktree.
+  const config = existsSync(join(commonDir, "config")) ? readFileSync(join(commonDir, "config"), "utf8") : "";
+  const core = /^\[core\]([^[]*)/m.exec(config)?.[1] ?? "";
+  const configured = /^\s*worktree\s*=\s*(.*)$/m.exec(core)?.[1]?.trim();
+  if (configured !== undefined) return canonical(resolve(commonDir, configured));
+  return canonical(basename(commonDir) === ".git" ? dirname(commonDir) : root);
+}
+
+/**
+ * Whether git ignores a path (`git check-ignore`).
+ *
+ * @param root The root of the work tree.
+ * @param path A path, absolute or relative to `root`.
+ *
+ * @returns Undefined when git cannot tell: it fails, or `root` is no work tree.
+ */
+export async function isIgnored(root: string, path: string): Promise<boolean | undefined> {
+  try {
+    // A `GIT_*` variable (set in a git hook) would override the repository that `-C` names.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
+    await execFileAsync("git", ["-C", root, "check-ignore", "-q", "--", path], { env });
+    return true;
+  } catch (error) {
+    return (error as { code?: unknown }).code === 1 ? false : undefined;
+  }
 }
 
 /**

@@ -1427,8 +1427,8 @@ end
 ---
 --- Recorded once the command ran (`CanonicalToolCall.ran`). A path whose
 --- directory the decision did not know is relative; it resolves against the
---- session's working directory. A write whose path the decision did not know
---- is left out.
+--- session's working directory. Only writes with a known path count: a
+--- delete as `delete`, any other mode (a format too) as `edit`.
 --- @param tool_call_id string
 --- @param tracker agentic.ui.MessageWriter.ToolCallBlock
 function SessionManager:_record_shell_ops(tool_call_id, tracker)
@@ -1442,7 +1442,7 @@ function SessionManager:_record_shell_ops(tool_call_id, tracker)
 
     local effects = tracker.shell_facts and tracker.shell_facts.effects or {}
     for _, effect in ipairs(effects) do
-        if effect.path then
+        if effect.kind == "write" and effect.path then
             self.file_activity:record({
                 tool_call_id = tool_call_id,
                 path = vim.startswith(effect.path, "/") and effect.path

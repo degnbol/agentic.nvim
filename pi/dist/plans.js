@@ -13665,6 +13665,42 @@ __export(typebox_exports, {
 // ../pi/node_modules/typebox/build/index.mjs
 var build_default = typebox_exports;
 
+// ../pi/lib/target.ts
+import { fileURLToPath } from "node:url";
+var TARGET_CHANNEL = "permission:target";
+var AbsolutePath = build_default.String({ pattern: "^/" });
+var DeclaredEffect = build_default.Union([
+  build_default.Object(
+    { kind: build_default.Literal("net"), mode: build_default.Enum(["get", "send"]), host: build_default.Optional(build_default.String({ minLength: 1 })) },
+    { additionalProperties: false }
+  ),
+  build_default.Object({ kind: build_default.Literal("read"), path: AbsolutePath }, { additionalProperties: false }),
+  build_default.Object(
+    {
+      kind: build_default.Literal("write"),
+      mode: build_default.Enum(["truncate", "append", "modify", "delete", "format"]),
+      paths: build_default.Optional(build_default.Array(AbsolutePath, { minItems: 1 })),
+      dirs: build_default.Optional(build_default.Array(AbsolutePath, { minItems: 1 })),
+      store: build_default.Optional(build_default.Literal(true))
+    },
+    { additionalProperties: false }
+  )
+]);
+function registerTarget(pi, source, toolName, effects2) {
+  const sourcePath = fileURLToPath(source);
+  pi.events.on(TARGET_CHANNEL, (data) => {
+    const query = data;
+    if (query.toolName !== toolName) return;
+    let declared;
+    try {
+      declared = effects2(query.input, query.cwd);
+    } catch {
+      return;
+    }
+    for (const target of declared ?? []) query.targets.push({ source: sourcePath, target });
+  });
+}
+
 // ../pi/permissions/gate.ts
 var GATE_CHANNEL = "gate:check";
 function blockedReason(reason) {
@@ -13706,7 +13742,7 @@ function registerGate(pi, gate) {
 
 // ../pi/lib/paths.ts
 import { execFile } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -13725,6 +13761,12 @@ function canonical(path) {
     head = dirname(head);
   }
   return join(realpathSync(head), ...tail);
+}
+function gitRoot(dir) {
+  for (let at = dir; ; at = dirname(at)) {
+    if (existsSync(join(at, ".git"))) return at;
+    if (dirname(at) === at) return void 0;
+  }
 }
 function isUnder(path, dir) {
   return path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
@@ -13759,6 +13801,23 @@ async function gitRoots(dir) {
   if (lines?.length !== 3) return void 0;
   const [gitDir, commonDir, root] = lines;
   return { root: canonical(root), main: canonical(gitDir === commonDir ? root : await mainWorktree(commonDir, root)) };
+}
+function mainWorktreeSync(dir) {
+  const root = gitRoot(dir);
+  if (root === void 0) return void 0;
+  const dotGit = join(root, ".git");
+  if (statSync(dotGit).isDirectory()) return canonical(root);
+  const gitDir = /^gitdir: (.*)$/m.exec(readFileSync(dotGit, "utf8"))?.[1]?.trim();
+  if (gitDir === void 0) return canonical(root);
+  const absoluteGitDir = resolve(root, gitDir);
+  const commonFile = join(absoluteGitDir, "commondir");
+  if (!existsSync(commonFile)) return canonical(root);
+  const commonDir = resolve(absoluteGitDir, readFileSync(commonFile, "utf8").trim());
+  const config = existsSync(join(commonDir, "config")) ? readFileSync(join(commonDir, "config"), "utf8") : "";
+  const core = /^\[core\]([^[]*)/m.exec(config)?.[1] ?? "";
+  const configured = /^\s*worktree\s*=\s*(.*)$/m.exec(core)?.[1]?.trim();
+  if (configured !== void 0) return canonical(resolve(commonDir, configured));
+  return canonical(basename(commonDir) === ".git" ? dirname(commonDir) : root);
 }
 async function mainWorktree(commonDir, root) {
   const configured = (await git(commonDir, ["rev-parse", "--show-toplevel"]))?.trim();
@@ -18007,7 +18066,7 @@ function effects(graph, key, outcome) {
 
 // ../pi/plans/repos.ts
 var import_yaml = __toESM(require_dist(), 1);
-import { existsSync as existsSync2, statSync } from "node:fs";
+import { existsSync as existsSync2, statSync as statSync2 } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
 import { dirname as dirname3, join as join2, relative } from "node:path";
@@ -18072,7 +18131,7 @@ async function toStored(input, ctx, allowNew) {
   if (!resolved.ok) return resolved;
   const path = resolved.path;
   let dir = path;
-  while (!existsSync2(dir) || !statSync(dir).isDirectory()) dir = dirname3(dir);
+  while (!existsSync2(dir) || !statSync2(dir).isDirectory()) dir = dirname3(dir);
   const roots = await gitRoots(dir);
   if (roots) {
     const repo = roots.root === ctx.root && ctx.repo !== void 0 ? ctx.repo : await registerRepo(roots.root);
@@ -18154,7 +18213,7 @@ function merge(doc, node2, value2) {
 }
 
 // ../pi/plans/validate.ts
-import { existsSync as existsSync3, statSync as statSync2 } from "node:fs";
+import { existsSync as existsSync3, statSync as statSync3 } from "node:fs";
 
 // ../pi/plans/derive.ts
 import { createHash } from "node:crypto";
@@ -25800,7 +25859,7 @@ function definitionsOf(change, ctx) {
 }
 function symbolFiles(plan, owner, registry) {
   const paths = changes(plan).filter(({ change }) => needsSymbol(change) && storedFormProblem(change.path, owner) === void 0).flatMap(({ change }) => fromStored(change.path, owner, registry) ?? []);
-  return [...new Set(paths)].filter((path) => statSync2(path, { throwIfNoEntry: false })?.isFile());
+  return [...new Set(paths)].filter((path) => statSync3(path, { throwIfNoEntry: false })?.isFile());
 }
 function symbolIssue(pointer, change, ctx, severity) {
   const names = definitionsOf(change, ctx)?.found?.map((d) => d.qualified);
@@ -25916,6 +25975,10 @@ function inPlanStore(path) {
 async function storeDirs(cwd) {
   return dirsOf(await gitRoots(cwd));
 }
+function storeDirsSync(cwd) {
+  const main = mainWorktreeSync(cwd);
+  return main === void 0 ? { global: globalStore() } : { repo: join3(main, REPO_STORE), global: globalStore() };
+}
 function dirsOf(roots) {
   const global2 = globalStore();
   if (roots === void 0) return { global: global2 };
@@ -25979,7 +26042,7 @@ async function writePlan(file, plan, doc) {
 // ../pi/plans/symbols.ts
 import { readFile as readFile3 } from "node:fs/promises";
 import { extname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // ../pi/node_modules/web-tree-sitter/web-tree-sitter.js
 var __defProp2 = Object.defineProperty;
@@ -30016,7 +30079,7 @@ var GRAMMARS = {
 var MEMBER = /* @__PURE__ */ new Set(["dot_index_expression", "method_index_expression", "member_expression"]);
 var initialised;
 var loaded = /* @__PURE__ */ new Map();
-var resolveFile = (path) => fileURLToPath(new URL(path, import.meta.url));
+var resolveFile = (path) => fileURLToPath2(new URL(path, import.meta.url));
 function load(grammar) {
   if (!loaded.has(grammar))
     loaded.set(
@@ -30684,6 +30747,18 @@ function withoutMessagePatterns(schema) {
   for (const descriptor of Object.values(descriptors)) if ("value" in descriptor) descriptor.value = withoutMessagePatterns(descriptor.value);
   return Object.defineProperties({}, descriptors);
 }
+function editEffects(input, cwd) {
+  const ops = Array.isArray(input.ops) ? input.ops : [];
+  const field = (op, name2) => typeof op === "object" && op !== null ? op[name2] : void 0;
+  const mode = ops.some((op) => field(op, "op") === "drop") ? "delete" : "modify";
+  const { repo, global: global2 } = storeDirsSync(cwd);
+  const effects2 = [{ kind: "write", mode, dirs: [global2, ...repo ? [repo] : [], stateDir()], store: true }];
+  const elsewhere = ops.some((op) => {
+    const id = field(op, "id");
+    return typeof id === "string" && id.includes(":");
+  });
+  return elsewhere ? [...effects2, { kind: "write", mode }] : effects2;
+}
 var PLAN_ARG = "A plan: its id, or <repo>:<id> for a plan in the store of another repo.";
 var QueryParams = build_default.Object({
   op: build_default.Enum(["list", "brief", "read", "tree", "check"], {
@@ -30788,6 +30863,7 @@ function index_default(pi) {
     if (!await gitRoots(ctx.cwd)) return;
     await registerRepo(ctx.cwd).catch((error) => ctx.ui.notify(`Plans: ${error.message}`, "error"));
   });
+  registerTarget(pi, import.meta.url, "plan_edit", editEffects);
   registerGate(pi, (event, ctx) => {
     if (event.toolName !== "edit" && event.toolName !== "write") return;
     const { path } = event.input;
@@ -30850,5 +30926,6 @@ ${result.issues.map(opIssueLine).join("\n")}`);
   });
 }
 export {
-  index_default as default
+  index_default as default,
+  editEffects
 };

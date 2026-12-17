@@ -3,29 +3,23 @@ import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import bundledRules from "./rules.json" with { type: "json" };
+import bundledCommands from "./rules/commands.json" with { type: "json" };
 import { classify } from "./rules/classify.ts";
-import { rulesFrom } from "./rules/load.ts";
+import { commandsFrom } from "./rules/load.ts";
 import { loadPython, loadZsh } from "./shell/parse.ts";
 import { nodeFileAccess } from "./shell/readers/index.ts";
 import { analyse } from "./shell/walk.ts";
 import { type SteerEnv, steerRejection } from "./steer.ts";
-import type { ToolKind } from "./tools.ts";
 
 const dist = join(import.meta.dirname, "../dist");
 const parser = await loadZsh(dist);
 const pythonParser = await loadPython(dist);
-const rules = rulesFrom(bundledRules);
+const commands = commandsFrom(bundledCommands);
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "steer-")));
 after(() => rmSync(dir, { recursive: true }));
 writeFileSync(join(dir, "f"), "x\n");
 writeFileSync(join(dir, "g"), "x\n");
 symlinkSync(join(dir, "f"), join(dir, "link"));
-
-const editing = new Map<string, ToolKind>([
-  ["read", "read"],
-  ["edit", "edit"],
-]);
 
 /**
  * The steer verdict of `src` run in `dir`: `pass`, or the claimed keys with
@@ -34,13 +28,12 @@ const editing = new Map<string, ToolKind>([
 function steer(src: string, over: Partial<SteerEnv> & { cwd?: string } = {}): string {
   const analysis = analyse(src, {
     parser,
-    classify: (leaf) => classify(leaf, rules),
-    tier: "safe_write",
+    classify: (leaf) => classify(leaf, commands),
     cwd: "cwd" in over ? over.cwd : dir,
     fs: nodeFileAccess,
     pythonParser,
   });
-  const env: SteerEnv = { kinds: editing, tmpRoots: [], fs: nodeFileAccess, claimed: new Set(), ...over };
+  const env: SteerEnv = { editTool: "edit", tmpRoots: [], fs: nodeFileAccess, claimed: new Set(), ...over };
   const result = steerRejection(analysis, env);
   return result ? result.claims.map((k) => k.replaceAll(dir, "D").replace("\0", " ")).join(", ") : "pass";
 }
@@ -89,13 +82,17 @@ test("inline python with a target that is not a literal steers only when it read
 });
 
 test("with no active edit tool nothing is steered", () => {
-  assert.equal(steer("echo x > f", { kinds: new Map([["read", "read"]]) }), "pass");
-  assert.equal(steer("sed -i 's/a/b/' f", { kinds: new Map() }), "pass");
+  assert.equal(steer("echo x > f", { editTool: undefined }), "pass");
+  assert.equal(steer("sed -i 's/a/b/' f", { editTool: undefined }), "pass");
+});
+
+test("other writes of a command's data are not steered: a formatter, yq -i, a typst compile output", () => {
+  for (const src of ["black f", "prettier --write f", "yq -i .a=1 f", "typst compile a.typ f", "sort -o f g", "git log --output=f"]) assert.equal(steer(src), "pass", src);
 });
 
 test("the cause names the active edit tool and the paths", () => {
-  const analysis = analyse("echo x > f", { parser, classify: (leaf) => classify(leaf, rules), tier: "safe_write", cwd: dir, fs: nodeFileAccess });
-  const result = steerRejection(analysis, { kinds: new Map([["patch", "edit"]]), tmpRoots: [], fs: nodeFileAccess, claimed: new Set() });
+  const analysis = analyse("echo x > f", { parser, classify: (leaf) => classify(leaf, commands), cwd: dir, fs: nodeFileAccess });
+  const result = steerRejection(analysis, { editTool: "patch", tmpRoots: [], fs: nodeFileAccess, claimed: new Set() });
   assert.equal(result?.cause.code, "steer");
   assert.equal(result?.cause.subject, `${dir}/f`);
   assert.match(result?.cause.text ?? "", /^prefer the patch tool for editing existing files; retry/);

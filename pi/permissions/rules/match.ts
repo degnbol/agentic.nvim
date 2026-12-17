@@ -1,5 +1,5 @@
 /**
- * Gate matching over the parses of a command's words (see `schema.ts` for
+ * Pattern matching over the parses of a command's words (see `schema.ts` for
  * the readings). Each search walks the words forward and keeps the parse
  * states it reached, not the parses, so it needs no limit on the word count
  * and no recursion.
@@ -7,7 +7,7 @@
 import type { Word } from "../shell/words.ts";
 import { globMatches, someGlob } from "./glob.ts";
 import { type Kind, type Kinds, matchOptions, type OptionValue, optionCandidates, optionValue, sureIdentifiers, takesNext } from "./options.ts";
-import type { Arity, DenyGate, EffectItem, Gate, OptionValues } from "./schema.ts";
+import type { Arity, EffectItem, OptionValues, Pattern } from "./schema.ts";
 
 const isStatic = (w: Word) => w.knowledge === "static";
 const isDashDash = (w: Word) => isStatic(w) && w.text === "--";
@@ -217,20 +217,20 @@ function bundleMay(letters: readonly string[], words: readonly Word[]): boolean 
 
 const bundleHas = (letters: readonly string[], text: string) => !text.startsWith("-") && letters.some((l) => text.includes(l));
 
-/** Whether the plain fields of a gate match in some parse. A dynamic word matches anything it could expand to. */
-function existentialMatch(gate: DenyGate, exist: Exist): boolean {
+/** Whether the plain fields of a pattern match in some parse. A dynamic word matches anything it could expand to. */
+function existentialMatch(pattern: Pattern, exist: Exist): boolean {
   const flags = [...exist.flagCandidates];
-  if (gate.options && !(exist.hasDynamic || flags.some(([, c]) => matchOptions(c, gate.options!)))) return false;
-  if (gate.leading_options && !(exist.leadingDynamic || matchOptions(exist.leadingCandidates, gate.leading_options))) return false;
-  if (gate.positionals?.length && !someStreamMatches(gate.positionals, exist)) return false;
-  if (gate.any_positionals) {
-    const patterns = gate.any_positionals;
+  if (pattern.options && !(exist.hasDynamic || flags.some(([, c]) => matchOptions(c, pattern.options!)))) return false;
+  if (pattern.leading_options && !(exist.leadingDynamic || matchOptions(exist.leadingCandidates, pattern.leading_options))) return false;
+  if (pattern.positionals?.length && !someStreamMatches(pattern.positionals, exist)) return false;
+  if (pattern.any_positionals) {
+    const patterns = pattern.any_positionals;
     const some = [...exist.positionals].some((i) => !isStatic(exist.words[i]!) || someGlob(patterns, exist.words[i]!.text));
     if (!some) return false;
   }
-  if (gate.bundle && !bundleMay(gate.bundle, exist.words)) return false;
-  if (gate.options_after) {
-    const { positionals, options } = gate.options_after;
+  if (pattern.bundle && !bundleMay(pattern.bundle, exist.words)) return false;
+  if (pattern.options_after) {
+    const { positionals, options } = pattern.options_after;
     const first = firstPositionalMatch(positionals, exist);
     const some = flags.some(([i, c]) => i > first && matchOptions(c, options));
     if (!(exist.hasDynamic || some)) return false;
@@ -387,19 +387,19 @@ function seenAfter(after: readonly string[], forall: Forall): ReadonlySet<number
   return indices;
 }
 
-/** Whether the plain fields of a gate match in every parse. Identifiers match exactly. */
-function universalMatch(gate: DenyGate, forall: Forall): boolean {
+/** Whether the plain fields of a pattern match in every parse. Identifiers match exactly. */
+function universalMatch(pattern: Pattern, forall: Forall): boolean {
   const sure = [...forall.sure];
-  if (gate.options && !sure.some(([, o]) => intersects(o.ids, gate.options!))) return false;
-  if (gate.leading_options && !sure.some(([, o]) => o.leading && intersects(o.ids, gate.leading_options!))) return false;
-  if (gate.positionals?.length && !everyStreamMatches(gate.positionals, forall)) return false;
-  if (gate.any_positionals && !everyParseHasPositional(gate.any_positionals, forall)) return false;
-  if (gate.bundle) {
+  if (pattern.options && !sure.some(([, o]) => intersects(o.ids, pattern.options!))) return false;
+  if (pattern.leading_options && !sure.some(([, o]) => o.leading && intersects(o.ids, pattern.leading_options!))) return false;
+  if (pattern.positionals?.length && !everyStreamMatches(pattern.positionals, forall)) return false;
+  if (pattern.any_positionals && !everyParseHasPositional(pattern.any_positionals, forall)) return false;
+  if (pattern.bundle) {
     const first = forall.words[0];
-    if (!(first && isStatic(first) && bundleHas(gate.bundle, first.text))) return false;
+    if (!(first && isStatic(first) && bundleHas(pattern.bundle, first.text))) return false;
   }
-  if (gate.options_after) {
-    const { positionals, options } = gate.options_after;
+  if (pattern.options_after) {
+    const { positionals, options } = pattern.options_after;
     const seen = seenAfter(positionals, forall);
     if (!sure.some(([i, o]) => seen.has(i) && intersects(o.ids, options))) return false;
   }
@@ -431,39 +431,37 @@ function optionValuesMay(cond: OptionValues, exist: Exist): boolean {
 }
 
 /**
- * Whether a gate holds in some parse: its plain fields match in some parse,
- * its `option_values` may hold, and no `unless` gate holds in every parse.
+ * Whether a pattern holds in some parse: its plain fields match in some parse,
+ * its `option_values` may hold, and no `unless` pattern holds in every parse.
  *
- * @param gate The gate.
+ * @param pattern The pattern.
  * @param ctx The context of the command's words.
  *
- * @returns True when the gate may hold.
+ * @returns True when the pattern may hold.
  */
-export function gateMay(gate: Gate | DenyGate, ctx: LeafContext): boolean {
-  const g = gate as Gate;
+export function patternMay(pattern: Pattern, ctx: LeafContext): boolean {
   return (
-    existentialMatch(g, ctx.exist) &&
-    (g.option_values === undefined || optionValuesMay(g.option_values, ctx.exist)) &&
-    !(g.unless ?? []).some((u) => gateMust(u, ctx))
+    existentialMatch(pattern, ctx.exist) &&
+    (pattern.option_values === undefined || optionValuesMay(pattern.option_values, ctx.exist)) &&
+    !(pattern.unless ?? []).some((u) => patternMust(u, ctx))
   );
 }
 
 /**
- * Whether a gate holds in every parse: its plain fields match in every parse,
- * its `option_values` holds in every parse, and every `unless` gate fails in
+ * Whether a pattern holds in every parse: its plain fields match in every parse,
+ * its `option_values` holds in every parse, and every `unless` pattern fails in
  * every parse.
  *
- * @param gate The gate.
+ * @param pattern The pattern.
  * @param ctx The context of the command's words.
  *
- * @returns True when the gate must hold.
+ * @returns True when the pattern must hold.
  */
-export function gateMust(gate: Gate | DenyGate, ctx: LeafContext): boolean {
-  const g = gate as Gate;
+export function patternMust(pattern: Pattern, ctx: LeafContext): boolean {
   return (
-    universalMatch(g, ctx.forall()) &&
-    (g.option_values === undefined || optionValuesMust(g.option_values, ctx)) &&
-    !(g.unless ?? []).some((u) => gateMay(u, ctx))
+    universalMatch(pattern, ctx.forall()) &&
+    (pattern.option_values === undefined || optionValuesMust(pattern.option_values, ctx)) &&
+    !(pattern.unless ?? []).some((u) => patternMay(u, ctx))
   );
 }
 
@@ -570,7 +568,7 @@ function selectPositionals(selector: string, skip: number, forall: Forall): numb
 }
 
 /**
- * The files that one effect of a command names: every value a listed option
+ * The targets that one effect of a command names: every value a listed option
  * may get in some parse, and the positionals that the selector picks, except
  * those that match a `not_files` glob. Over-approximated: a word that names a
  * listed option in some parse gives a target whether or not the command
@@ -580,12 +578,12 @@ function selectPositionals(selector: string, skip: number, forall: Forall): numb
  * @param ctx The context of the command's words.
  *
  * @returns The targets, option values first, each in word order. None when the
- *          `when` gate holds in no parse. Undefined when a target matches an
+ *          `when` pattern holds in no parse. Undefined when a target matches an
  *          `opaque` glob, a target word is not static, a word may expand to
  *          an option, or the parses disagree on the positionals.
  */
-export function effectTargets(item: EffectItem, ctx: LeafContext): WordValue[] | undefined {
-  if (item.when && !gateMay(item.when, ctx)) return [];
+export function effectTargets(item: EffectItem & { targets: NonNullable<EffectItem["targets"]> }, ctx: LeafContext): WordValue[] | undefined {
+  if (item.when && !patternMay(item.when, ctx)) return [];
   if (ctx.exist.hasDynamic) return undefined;
   const { options, positionals } = item.targets;
   const values = options ? possibleValues(options, ctx.exist) : [];

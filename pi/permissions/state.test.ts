@@ -2,23 +2,24 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { type DecideContext, decide } from "./decide.ts";
-import { rulesFrom } from "./rules/load.ts";
+import { DEFAULT_POLICY } from "./policy.ts";
+import { commandsFrom } from "./rules/load.ts";
 import { loadPython, loadZsh } from "./shell/parse.ts";
 import { SessionState } from "./state.ts";
 
 const parser = await loadZsh(join(import.meta.dirname, "../dist"));
 const python = await loadPython(join(import.meta.dirname, "../dist"));
-const rules = rulesFrom({ cat: { read_only: [{}] }, git: { ask: [{ positionals: ["push"] }] } });
+const commands = commandsFrom({ cat: {}, git: { calls: [{ positionals: ["push"] }], effects: [{ when: { positionals: ["push"] }, kind: "net", mode: "send" }] } });
 const ctx: DecideContext = {
   cwd: "/",
-  options: { tier: "safe_write", approvedKinds: [], tmpCleanup: true, classifier: false },
-  loadShell: async () => ({ parser, python, rules }),
+  options: { policy: DEFAULT_POLICY, classifier: false },
+  loadShell: async () => ({ parser, python, commands }),
   tmpRoots: [],
   protectedPaths: [],
 };
 const allowed = async (state: SessionState, command: string) => (await decide("bash", { command }, state, ctx)).verdict.allow === true;
 
-test("allow_always on a shell command remembers the commands that only lacked an allow rule", async () => {
+test("allow_always on a shell command remembers the commands whose data do not know the call", async () => {
   const state = new SessionState();
   state.remember(await decide("bash", { command: "frob a | cat" }, state, ctx), true);
   assert.equal(state.cache.size, 0);
@@ -26,7 +27,7 @@ test("allow_always on a shell command remembers the commands that only lacked an
   assert.ok(!(await allowed(state, "frob b")));
 });
 
-test("allow_always also keeps the whole command when a part is not rememberable", async () => {
+test("allow_always also keeps the whole command when a part is not rememberable or the policy asks", async () => {
   const state = new SessionState();
   state.remember(await decide("bash", { command: "frob a; git push" }, state, ctx), true);
   assert.ok(await allowed(state, "frob a; git push"));

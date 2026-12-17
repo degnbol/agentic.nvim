@@ -10,7 +10,6 @@ import {
   hostActions,
   isSafeVarName,
   pythonSource,
-  rmOperands,
   runsWithoutCall,
   scriptFileSource,
   shellCodeIndex,
@@ -394,39 +393,6 @@ test("cdTarget is false for operands it cannot pin", () => {
     const { name, words } = commandOf(src);
     assert.equal(cdTarget(name as "cd", words), false, src);
   }
-});
-
-test("rmOperands splits operands from options", () => {
-  assert.deepEqual(rmOperands(fixed("-v", "a", "-", "b")), {
-    operands: [
-      { path: "a", dynamic: false },
-      { path: "-", dynamic: false },
-      { path: "b", dynamic: false },
-    ],
-    recursive: false,
-  });
-  assert.deepEqual(rmOperands(fixed("--", "-f", "--")).operands, [
-    { path: "-f", dynamic: false },
-    { path: "--", dynamic: false },
-  ]);
-});
-
-test("rmOperands marks a dynamic operand, which may also be a recursive option", () => {
-  assert.deepEqual(rmOperands([...fixed("a"), dynamic("$x")]), {
-    operands: [
-      { path: "a", dynamic: false },
-      { path: "$x", dynamic: true },
-    ],
-    recursive: true,
-  });
-  assert.deepEqual(rmOperands([dynamic("-$x"), ...fixed("a")]).recursive, true);
-  assert.deepEqual(rmOperands([...fixed("--"), dynamic("$x")]).recursive, false);
-  assert.deepEqual(rmOperands([{ text: '"a$x"', knowledge: "single" }]), { operands: [{ path: '"a$x"', dynamic: true }], recursive: false });
-});
-
-test("rmOperands reports a recursive or directory delete", () => {
-  for (const opt of ["-r", "-R", "-d", "-fr", "--rec", "--dir"]) assert.equal(rmOperands(fixed(opt, "a")).recursive, true, opt);
-  assert.equal(rmOperands(fixed("--force", "a")).recursive, false);
 });
 
 test("scriptFileSource gives the script operand of a shell or source", () => {

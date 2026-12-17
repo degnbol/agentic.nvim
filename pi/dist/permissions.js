@@ -9,14 +9,14 @@ var __export = (target, all) => {
 import { realpathSync as realpathSync4 } from "node:fs";
 import { basename as basename2, isAbsolute as isAbsolute3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
-import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
+import { isDeepStrictEqual } from "node:util";
 import {
   getAgentDir
 } from "@earendil-works/pi-coding-agent";
 
 // ../pi/lib/paths.ts
 import { execFile } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile);
@@ -34,6 +34,15 @@ function sameFile(a, b) {
     return realpathSync(a) === realpathSync(b);
   } catch {
     return false;
+  }
+}
+async function isIgnored(root, path) {
+  try {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name2]) => !name2.startsWith("GIT_")));
+    await execFileAsync("git", ["-C", root, "check-ignore", "-q", "--", path], { env });
+    return true;
+  } catch (error) {
+    return error.code === 1 ? false : void 0;
   }
 }
 
@@ -141,52 +150,6 @@ function deepFreeze(value) {
   }
   return value;
 }
-
-// ../pi/lib/target.ts
-var TARGET_CHANNEL = "permission:target";
-var FETCH_TARGET = Object.freeze({ kind: "fetch", paths: Object.freeze([]) });
-
-// ../pi/permissions/cause.ts
-var CAUSE_TEXT = {
-  "read-only": "a read-only rule allows it",
-  "safe-write": "a safe-write rule allows it",
-  "session-allow": "allowed for this session",
-  "session-reject": "rejected for this session",
-  deny: "a deny rule matches it",
-  kind: "calls of this kind need approval",
-  grant: "the grant check of the path decides it",
-  "prompt-allow": "the user allowed it",
-  "prompt-reject": "the user rejected it",
-  "prompt-cancel": "the prompt closed with no answer",
-  "classifier-allow": "the classifier did not flag it",
-  "classifier-reject": "the classifier flagged it",
-  "no-allow": "no allow rule matches it",
-  ask: "an ask rule matches it",
-  "may-ask": "an ask or deny rule matches it in some parse only",
-  dynamic: "a word in it has no value until it runs",
-  "code-builtin": "it runs code the check cannot see (eval, source, a redefined function)",
-  "inner-code": "code it runs (-c code, a wrapped command, a script, makefile or config file, find -exec) is not approved",
-  "dirty-subst": "a command or process substitution here is not checked",
-  redirect: "a redirect, herestring or heredoc here may write a file",
-  structure: "the check does not model this shell construct",
-  unparsed: "the command, or code it runs, does not parse",
-  tier: "the auto-approval tier does not cover commands of its kind",
-  "opaque-write": "it writes a file whose path the check cannot name",
-  gate: "a gate of another extension blocked it",
-  steer: "prefer the edit tool for editing existing files; retry the command if it is one mechanical substitution across many files",
-  error: "the permission check failed"
-};
-function cause(code, fields = {}) {
-  return { code, text: fields.detail ?? CAUSE_TEXT[code], ...fields };
-}
-function utf8Range(text, start3, end) {
-  const first = Buffer.byteLength(text.slice(0, start3));
-  return [first, first + Buffer.byteLength(text.slice(start3, end))];
-}
-
-// ../pi/permissions/config.ts
-import { readFileSync } from "node:fs";
-import { join as join2 } from "node:path";
 
 // ../pi/node_modules/typebox/build/system/memory/memory.mjs
 var memory_exports = {};
@@ -2393,8 +2356,8 @@ function Optional2(value, input) {
 function IsDiscard(discard, input) {
   return discard.includes(input);
 }
-function Many(allowed, discard, input, result = "") {
-  return Match2(Take(allowed, input), (Char, Rest2) => IsDiscard(discard, Char) ? Many(allowed, discard, Rest2, result) : Many(allowed, discard, Rest2, `${result}${Char}`), () => [result, input]);
+function Many(allowed2, discard, input, result = "") {
+  return Match2(Take(allowed2, input), (Char, Rest2) => IsDiscard(discard, Char) ? Many(allowed2, discard, Rest2, result) : Many(allowed2, discard, Rest2, `${result}${Char}`), () => [result, input]);
 }
 
 // ../pi/node_modules/typebox/build/type/script/token/unsigned_integer.mjs
@@ -4809,6 +4772,66 @@ __export(typebox_exports, {
 // ../pi/node_modules/typebox/build/index.mjs
 var build_default = typebox_exports;
 
+// ../pi/lib/target.ts
+var TARGET_CHANNEL = "permission:target";
+var AbsolutePath = build_default.String({ pattern: "^/" });
+var DeclaredEffect = build_default.Union([
+  build_default.Object(
+    { kind: build_default.Literal("net"), mode: build_default.Enum(["get", "send"]), host: build_default.Optional(build_default.String({ minLength: 1 })) },
+    { additionalProperties: false }
+  ),
+  build_default.Object({ kind: build_default.Literal("read"), path: AbsolutePath }, { additionalProperties: false }),
+  build_default.Object(
+    {
+      kind: build_default.Literal("write"),
+      mode: build_default.Enum(["truncate", "append", "modify", "delete", "format"]),
+      paths: build_default.Optional(build_default.Array(AbsolutePath, { minItems: 1 })),
+      dirs: build_default.Optional(build_default.Array(AbsolutePath, { minItems: 1 })),
+      store: build_default.Optional(build_default.Literal(true))
+    },
+    { additionalProperties: false }
+  )
+]);
+
+// ../pi/permissions/cause.ts
+var CAUSE_TEXT = {
+  pure: "no command in it has an effect",
+  policy: "a policy rule allows its effect",
+  "session-allow": "allowed for this session",
+  "session-reject": "rejected for this session",
+  deny: "a policy rule or a deny check rejects it",
+  guard: "a fixed guard of writes refuses it",
+  "prompt-allow": "the user allowed it",
+  "prompt-reject": "the user rejected it",
+  "prompt-cancel": "the prompt closed with no answer",
+  "classifier-allow": "the classifier did not flag it",
+  "classifier-reject": "the classifier flagged it",
+  "no-allow": "no command data or tool declaration says what it does",
+  ask: "a policy rule asks about its effect",
+  "may-ask": "no policy rule decides its effect, or the effect is possible only",
+  dynamic: "a word in it has no value until it runs",
+  "code-builtin": "it runs code the check cannot see (eval, source, a redefined function)",
+  "inner-code": "code it runs (-c code, a wrapped command, a script, makefile or config file, find -exec) is not approved",
+  "dirty-subst": "a command or process substitution here is not checked",
+  redirect: "a redirect, herestring or heredoc here may write a file",
+  structure: "the check does not model this shell construct",
+  unparsed: "the command, or code it runs, does not parse",
+  gate: "a gate of another extension blocked it",
+  steer: "prefer the edit tool for editing existing files; retry the command if it is one mechanical substitution across many files",
+  error: "the permission check failed"
+};
+function cause(code, fields = {}) {
+  return { code, text: fields.detail ?? CAUSE_TEXT[code], ...fields };
+}
+function utf8Range(text, start3, end) {
+  const first = Buffer.byteLength(text.slice(0, start3));
+  return [first, first + Buffer.byteLength(text.slice(start3, end))];
+}
+
+// ../pi/permissions/config.ts
+import { readFileSync as readFileSync3 } from "node:fs";
+import { dirname as dirname2, join as join3 } from "node:path";
+
 // ../pi/node_modules/typebox/build/schema/types/_refine.mjs
 function IsRefine2(value) {
   return guard_exports.HasPropertyKey(value, "~refine") && guard_exports.IsArray(value["~refine"]) && guard_exports.Every(value["~refine"], 0, (value2) => guard_exports.IsObject(value2) && guard_exports.HasPropertyKey(value2, "check") && guard_exports.HasPropertyKey(value2, "error") && guard_exports.IsFunction(value2.check) && guard_exports.IsFunction(value2.error));
@@ -5714,7 +5737,7 @@ function HasRightToLeftCharacters(value) {
 }
 function SatisfiesBidiRule(value) {
   let isRtl = false;
-  let allowed = RE_LTR_ALLOWED;
+  let allowed2 = RE_LTR_ALLOWED;
   let sawEN = false;
   let sawAN = false;
   let isFirst = true;
@@ -5724,10 +5747,10 @@ function SatisfiesBidiRule(value) {
       if (bidiClass !== "L" && bidiClass !== "R" && bidiClass !== "AL")
         return false;
       isRtl = bidiClass === "R" || bidiClass === "AL";
-      allowed = isRtl ? RE_RTL_ALLOWED : RE_LTR_ALLOWED;
+      allowed2 = isRtl ? RE_RTL_ALLOWED : RE_LTR_ALLOWED;
       isFirst = false;
     }
-    if (!allowed.test(bidiClass))
+    if (!allowed2.test(bidiClass))
       return false;
     if (bidiClass === "EN")
       sawEN = true;
@@ -8659,371 +8682,13 @@ __export(value_exports, {
 // ../pi/node_modules/typebox/build/value/index.mjs
 var value_default = value_exports;
 
-// ../pi/permissions/rules/schema.ts
-var Strings = (description) => build_default.Array(build_default.String(), { description });
-var GateList = (description) => build_default.Array(build_default.String(), { minItems: 1, description });
-var Identifier2 = build_default.String({ pattern: "^-{0,2}[^\\s=-][^\\s=]*$" });
-var Identifiers = (description) => build_default.Array(Identifier2, { minItems: 1, description });
-var OptionValues = build_default.Object(
-  {
-    options: Identifiers("Identifiers, one group."),
-    values: build_default.Array(build_default.String(), { minItems: 1, description: "Globs that each value must match." })
-  },
-  {
-    additionalProperties: false,
-    description: "Some listed option occurs, and every occurrence of a listed option has a value that matches a glob. The options are one group: `-X GET --method POST` fails `{ options: [X, method], values: [GET] }`."
-  }
-);
-var OptionsAfter = build_default.Object(
-  {
-    positionals: build_default.Array(build_default.String(), { minItems: 1, description: "Globs." }),
-    options: Identifiers("Identifiers.")
-  },
-  {
-    additionalProperties: false,
-    description: "A listed option occurs after a positional that matches a glob, as mlr's `-f` loads code after `put` and names fields after `sort`."
-  }
-);
-var plainFields = {
-  options: build_default.Optional(Identifiers("Identifiers. A listed option occurs anywhere in the command.")),
-  leading_options: build_default.Optional(
-    Identifiers(
-      "Identifiers. A listed option occurs before the first positional, where its danger is position-specific: git's leading `-c x=y` runs code, a later `-c` does not."
-    )
-  ),
-  positionals: build_default.Optional(GateList("Globs, one per positional, matched in order from the first positional. Later positionals are free.")),
-  any_positionals: build_default.Optional(GateList("Globs. A positional at any place matches one of them.")),
-  bundle: build_default.Optional(
-    build_default.Array(build_default.String({ minLength: 1, maxLength: 1 }), {
-      minItems: 1,
-      description: "Letters. The first word has no dash and holds a listed letter: an old-style option bundle (`tar tf`, `ps aux`, `ar rcs`)."
-    })
-  ),
-  options_after: build_default.Optional(OptionsAfter)
-};
-var Gates = build_default.Cyclic(
-  {
-    Gate: build_default.Object(
-      {
-        ...plainFields,
-        unless: build_default.Optional(build_default.Array(build_default.Ref("Gate"), { description: "The gate holds only when none of these holds." })),
-        option_values: build_default.Optional(OptionValues)
-      },
-      { additionalProperties: false }
-    )
-  },
-  "Gate"
-);
-var DenyGate = build_default.Object(plainFields, { additionalProperties: false });
-var ArityToken = build_default.String({ pattern: "^(-[^-\\s]|--[^=\\s]+|-[^-=\\s][^=\\s]+)$" });
-var ArityScope = build_default.Object(
-  {
-    takers: build_default.Optional(build_default.Array(ArityToken, { description: "Options that take the next word as their value." })),
-    booleans: build_default.Optional(build_default.Array(ArityToken, { description: "Options that take no value." })),
-    takers_if: build_default.Optional(
-      build_default.Record(ArityToken, build_default.Array(build_default.String(), { minItems: 1 }), {
-        additionalProperties: false,
-        description: "Options that take the next word as their value only when it matches a glob, and none otherwise; in a cluster the rest is the value. BSD sed's `-i ''` and `-i .bak` take a suffix, GNU sed's `-i s/a/b/` takes none."
-      })
-    )
-  },
-  { additionalProperties: false }
-);
-var Arity = build_default.Record(build_default.String(), ArityScope, {
-  description: 'Arity hints per scope: `""` before the first positional, a literal first positional (`config`) after it, `"*"` every scope. A hint outside `""` also says that the command reads the token as an option after a positional. A token hinted as two different kinds is read as unhinted.'
-});
-var PositionalSelector = build_default.String({
-  pattern: "^(--|-?[1-9][0-9]*|[1-9][0-9]*\\.\\.|\\.\\.-[1-9][0-9]*)$",
-  description: "Positionals counted from 1 after the literal positionals of `when`: `N` the Nth, `N..` the Nth and later, `-N` the Nth from the end, `..-N` all up to the Nth from the end, `--` all after a `--` that ends the options."
-});
-var EffectItem = build_default.Object(
-  {
-    when: build_default.Optional(build_default.Ref("Gate")),
-    kind: build_default.Literal("write"),
-    mode: build_default.Enum(["truncate", "append", "modify", "delete"]),
-    targets: build_default.Object(
-      {
-        options: build_default.Optional(Identifiers("Identifiers whose values are targets.")),
-        positionals: build_default.Optional(PositionalSelector)
-      },
-      { additionalProperties: false, minProperties: 1, description: "At least one of the fields." }
-    ),
-    not_files: build_default.Optional(Strings("Target globs that name no file (`-`, `/dev/null`).")),
-    opaque: build_default.Optional(Strings("Target globs that hide the path written (`#1`, `%output{f}`). Checked before `not_files`."))
-  },
-  { additionalProperties: false, description: "Files that a call writes." }
-);
-var RunsItem = build_default.Object(
-  {
-    path: build_default.String({ minLength: 1, description: "Glob relative to the anchor. Only its last segment may hold `*`." }),
-    format: build_default.Optional(build_default.Enum(["toml", "ini", "json"], { description: "Needed by `keys` and `except_keys`." })),
-    anchor: build_default.Optional(
-      build_default.Enum(["cwd", "operand"], {
-        description: "`operand`: the one argument that is a directory; with none, several, or a dynamic word, the item matches. Default `cwd`."
-      })
-    ),
-    up: build_default.Optional(build_default.Boolean({ description: "Also every parent of the anchor." })),
-    keys: build_default.Optional(Strings("Dotted key paths, `*` matching one segment.")),
-    except_keys: build_default.Optional(Strings("Dotted key paths, `*` matching one segment."))
-  },
-  {
-    additionalProperties: false,
-    description: "A config file that may make the command load code. It matches when it exists and holds a key under one of `keys`, or one under none of `except_keys`. With neither, existing is enough. A file the format cannot read matches."
-  }
-);
-var Entry = build_default.Object(
-  {
-    read_only: build_default.Optional(build_default.Array(build_default.Ref("Gate"), { description: "Approve at the read_only and safe_write tiers." })),
-    safe_write: build_default.Optional(build_default.Array(build_default.Ref("Gate"), { description: "Approve at the safe_write tier." })),
-    ask: build_default.Optional(build_default.Array(build_default.Ref("Gate"), { description: "Prompt the user." })),
-    deny: build_default.Optional(build_default.Array(DenyGate, { description: "Reject with no prompt when every parse matches, else prompt." })),
-    arity: build_default.Optional(Arity),
-    effects: build_default.Optional(build_default.Array(EffectItem)),
-    runs: build_default.Optional(build_default.Array(RunsItem, { description: "A match withholds the allow gates." }))
-  },
-  { additionalProperties: false }
-);
-var RulesFile = build_default.Cyclic(
-  {
-    Gate: Gates.$defs.Gate,
-    Entry,
-    Rules: build_default.Record(build_default.String(), build_default.Union([build_default.Ref("Entry"), build_default.Null()]))
-  },
-  "Rules"
-);
+// ../pi/permissions/policy.ts
+import { posix as posix3 } from "node:path";
 
-// ../pi/permissions/rules/load.ts
-var GATE_KINDS = ["read_only", "safe_write", "ask", "deny"];
-function parseLayer(value, source) {
-  if (!value_default.Check(RulesFile, value)) {
-    const errors2 = value_default.Errors(RulesFile, value).filter((e) => !/must be null|anyOf/.test(e.message)).slice(0, 10).map((e) => `${source}${e.instancePath}: ${e.message}`);
-    throw new Error(`Invalid permission rules:
-${errors2.join("\n")}`);
-  }
-  const errors = Object.entries(value).flatMap(([name2, entry]) => entry ? entryDefects(name2, entry).map((d) => `${source}/${name2}${d}`) : []);
-  if (errors.length) throw new Error(`Invalid permission rules:
-${errors.join("\n")}`);
-  return Object.fromEntries(Object.entries(value).map(([name2, entry]) => [name2, entry && normaliseEntry(entry)]));
-}
-function entryDefects(name2, entry) {
-  const defects = [];
-  if (name2 === "*" && entry.arity) defects.push(": the * entry takes no arity");
-  if (name2 === "*" && entry.effects) defects.push(": the * entry takes no effects");
-  const emptyUnless = (gate, at) => (gate.unless ?? []).forEach((u, j) => {
-    if (Object.keys(u).length === 0) defects.push(`${at}/unless/${j}: an empty unless gate cancels its gate`);
-    emptyUnless(u, `${at}/unless/${j}`);
-  });
-  for (const kind of ["read_only", "safe_write", "ask"]) {
-    for (const [i2, g] of (entry[kind] ?? []).entries()) emptyUnless(g, `/${kind}/${i2}`);
-  }
-  for (const [i2, item] of (entry.effects ?? []).entries()) if (item.when) emptyUnless(item.when, `/effects/${i2}/when`);
-  (entry.runs ?? []).forEach((item, i2) => {
-    if (item.path.startsWith("/")) defects.push(`/runs/${i2}: the path must be relative`);
-    if (item.path.slice(0, Math.max(0, item.path.lastIndexOf("/"))).includes("*")) {
-      defects.push(`/runs/${i2}: only the last segment of the path may hold *`);
-    }
-    if ((item.keys || item.except_keys) && !item.format) defects.push(`/runs/${i2}: keys and except_keys need a format`);
-  });
-  return defects;
-}
-var dashless = (ids) => ids.map((id) => id.replace(/^-+/, ""));
-function normaliseGate(gate) {
-  const g = { ...gate };
-  if (g.options) g.options = dashless(g.options);
-  if (g.leading_options) g.leading_options = dashless(g.leading_options);
-  if (g.options_after) g.options_after = { ...g.options_after, options: dashless(g.options_after.options) };
-  if (g.option_values) g.option_values = { ...g.option_values, options: dashless(g.option_values.options) };
-  if (g.unless) g.unless = g.unless.map(normaliseGate);
-  return g;
-}
-function normaliseEntry(entry) {
-  const out2 = { ...entry };
-  for (const kind of GATE_KINDS) {
-    if (entry[kind]) out2[kind] = entry[kind].map(normaliseGate);
-  }
-  if (entry.effects) {
-    out2.effects = entry.effects.map((item) => ({
-      ...item,
-      ...item.when ? { when: normaliseGate(item.when) } : {},
-      targets: { ...item.targets, ...item.targets.options ? { options: dashless(item.targets.options) } : {} }
-    }));
-  }
-  return out2;
-}
-function rulesFrom(bundled, user = {}, sources = { bundled: "bundled rules", user: "user rules" }) {
-  const rules = /* @__PURE__ */ new Map();
-  for (const [name2, entry] of Object.entries(parseLayer(bundled, sources.bundled))) {
-    if (entry) rules.set(name2, { entry, userKinds: /* @__PURE__ */ new Set() });
-  }
-  for (const [name2, entry] of Object.entries(parseLayer(user, sources.user))) {
-    if (!entry) {
-      rules.delete(name2);
-      continue;
-    }
-    const base = rules.get(name2)?.entry ?? {};
-    const merged = { ...base };
-    const userKinds = /* @__PURE__ */ new Set();
-    for (const kind of GATE_KINDS) {
-      if (entry[kind]) {
-        merged[kind] = entry[kind];
-        userKinds.add(kind);
-      }
-    }
-    if (entry.arity) merged.arity = { ...base.arity, ...entry.arity };
-    if (entry.effects) merged.effects = entry.effects;
-    if (entry.runs) merged.runs = [...base.runs ?? [], ...entry.runs];
-    rules.set(name2, { entry: merged, userKinds });
-  }
-  return rules;
-}
-
-// ../pi/lib/file-version.ts
-import { lstatSync, statSync } from "node:fs";
-function fileVersion(path, { follow = true } = {}) {
-  const stat = (follow ? statSync : lstatSync)(path, { bigint: true, throwIfNoEntry: false });
-  return stat ? `${stat.mtimeNs}:${stat.size}:${stat.ino}` : "missing";
-}
-
-// ../pi/permissions/config.ts
-var Options = build_default.Object(
-  {
-    tier: build_default.Optional(
-      build_default.Union([build_default.Literal("read_only"), build_default.Literal("safe_write"), build_default.Null()], {
-        description: "The highest allow kind of shell rule that approves a command. `null` approves no shell command; deny and ask rules still apply."
-      })
-    ),
-    approvedKinds: build_default.Optional(
-      build_default.Array(build_default.Union([build_default.Literal("read"), build_default.Literal("search"), build_default.Literal("edit"), build_default.Literal("write"), build_default.Literal("execute"), build_default.Literal("plan"), build_default.Literal("fetch")]), {
-        description: "Tool kinds that are approved whatever their paths."
-      })
-    ),
-    defaultGrant: build_default.Optional(
-      build_default.Array(build_default.String(), {
-        description: "Paths or globs granted at session start, as with `/grant`. `root` is the git root of the session's directory; `~`, `$VAR` and `${VAR}` expand, and a relative entry resolves against the session's directory. An entry that does not resolve is skipped."
-      })
-    ),
-    tmpCleanup: build_default.Optional(build_default.Boolean({ description: "A shell command may delete an untracked scratch file that it wrote earlier." })),
-    classifier: build_default.Optional(
-      build_default.Boolean({ description: "Apply a classifier's verdict to a call that no rule decides and no ask rule matches. The classifier is Claude Code's auto mode, through pi-claude-bridge." })
-    )
-  },
-  { additionalProperties: false }
-);
-var ConfigFile = build_default.Object({ rules: build_default.Optional(build_default.Unknown()), options: build_default.Optional(Options) }, { additionalProperties: false });
-var DEFAULT_OPTIONS = {
-  tier: "safe_write",
-  approvedKinds: ["read", "search", "plan", "fetch"],
-  defaultGrant: ["/tmp", "$TMPDIR", ".", "root"],
-  tmpCleanup: true,
-  classifier: true
-};
-function configPath(agentDir) {
-  return join2(agentDir, "agentic", "permissions.json");
-}
-function readJson(path) {
-  let text;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT") return void 0;
-    throw error;
-  }
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    throw new Error(`${path}: ${error.message}`);
-  }
-}
-function withDefaults(options) {
-  const { tier, ...rest } = options;
-  return { ...DEFAULT_OPTIONS, ...rest, ...tier !== void 0 ? { tier: tier ?? void 0 } : {} };
-}
-var cache;
-function loadConfig(bundled, path) {
-  const key = `${path}:${fileVersion(path)}`;
-  if (cache?.bundled === bundled && cache?.key === key) return cache.config;
-  const file = readJson(path) ?? {};
-  if (!value_default.Check(ConfigFile, file)) {
-    const errors = value_default.Errors(ConfigFile, file).slice(0, 10).map((e) => `${path}${e.instancePath}: ${e.message}`);
-    throw new Error(`Invalid permission config:
-${errors.join("\n")}`);
-  }
-  const rules = rulesFrom(bundled, file.rules ?? {}, { bundled: "bundled rules", user: `${path} rules` });
-  const config = { rules, options: withDefaults(file.options ?? {}) };
-  cache = { bundled, key, config };
-  return config;
-}
-
-// ../pi/permissions/automode.ts
-var MAX_CONSECUTIVE = 3;
-var MAX_TOTAL = 20;
-function denial_steer(citedRule) {
-  const why = citedRule ? `dangerous (${citedRule})` : "dangerous";
-  return `This action was denied by the server-side Claude Code auto mode classifier, which judged it ${why}. Options: (1) Work on other tasks that don't depend on this action. (2) Try another way that doesn't do what was dangerous, but do not get the denied action itself done with a different tool, in smaller steps or with a script. (3) You can still ask the user to approve it, and still stop work that they asked you to stop. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission.`;
-}
-function autoModeVerdict(safeguard, counts) {
-  if (safeguard?.outcome === "not_flagged") {
-    return { allow: true, cause: cause("classifier-allow"), counts: { ...counts, consecutive: 0 } };
-  }
-  if (safeguard?.outcome !== "flagged") return { allow: void 0, counts };
-  const atConsecutive = counts.consecutive >= MAX_CONSECUTIVE;
-  const atTotal = counts.total >= MAX_TOTAL;
-  if (atConsecutive || atTotal) {
-    const reset = { consecutive: atConsecutive ? 0 : counts.consecutive + 1, total: atTotal ? 0 : counts.total + 1 };
-    return { allow: void 0, cause: cause("classifier-reject", { detail: "the auto mode classifier flagged it, and the flag limit is reached" }), counts: reset };
-  }
-  const after = { consecutive: counts.consecutive + 1, total: counts.total + 1 };
-  return { allow: false, cause: cause("classifier-reject", { detail: denial_steer(safeguard.citedRule) }), counts: after };
-}
-
-// ../pi/permissions/grants/check.ts
+// ../pi/permissions/facts.ts
 import { lstatSync as lstatSync3, readFileSync as readFileSync2 } from "node:fs";
+import { homedir as homedir2 } from "node:os";
 import { posix as posix2 } from "node:path";
-
-// ../pi/permissions/util/git.ts
-import { execFile as execFile3 } from "node:child_process";
-import { isAbsolute, join as join3 } from "node:path";
-import { promisify as promisify2 } from "node:util";
-var execFileAsync2 = promisify2(execFile3);
-function git(args2, options = {}) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name2]) => !name2.startsWith("GIT_")));
-  return execFileAsync2("git", args2, { ...options, env });
-}
-var caches = /* @__PURE__ */ new Map();
-async function trackedPaths(gitRoot2) {
-  try {
-    let cache2 = caches.get(gitRoot2);
-    const indexPath = cache2?.indexPath ?? (await git(["-C", gitRoot2, "rev-parse", "--git-path", "index"])).stdout.trim();
-    const absoluteIndex = isAbsolute(indexPath) ? indexPath : join3(gitRoot2, indexPath);
-    const indexKey = fileVersion(absoluteIndex);
-    if (cache2?.indexKey === indexKey) return cache2.tracked;
-    const { stdout } = await git(["-C", gitRoot2, "ls-files", "-z", "--full-name"], { maxBuffer: 1 << 28 });
-    const tracked = new Set(stdout.split("\0").filter(Boolean).map((entry) => join3(gitRoot2, entry)));
-    cache2 = { indexPath: absoluteIndex, indexKey, tracked };
-    caches.set(gitRoot2, cache2);
-    return tracked;
-  } catch {
-    return void 0;
-  }
-}
-async function isTracked(gitRoot2, path) {
-  return (await trackedPaths(gitRoot2))?.has(path);
-}
-async function diffHunks(gitRoot2, path) {
-  let stdout;
-  try {
-    ({ stdout } = await git(["-C", gitRoot2, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U0", "--", path], { maxBuffer: 1 << 28 }));
-  } catch {
-    return void 0;
-  }
-  const hunks = [];
-  for (const [, start3, count] of stdout.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)) {
-    const startLine = Number(start3);
-    const n = count === void 0 ? 1 : Number(count);
-    hunks.push({ startLine, endLine: n === 0 ? startLine : startLine + n - 1, count: n });
-  }
-  return stdout !== "" && hunks.length === 0 ? void 0 : hunks;
-}
 
 // ../pi/permissions/grants/edits.ts
 var lineAt = (text, index) => text.slice(0, index).split("\n").length;
@@ -9072,7 +8737,7 @@ function unrecoverableReason(kind, s, parts2 = []) {
 }
 
 // ../pi/permissions/grants/scope.ts
-import { lstatSync as lstatSync2, realpathSync as realpathSync2 } from "node:fs";
+import { lstatSync, realpathSync as realpathSync2 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { posix } from "node:path";
 var WIDE_TOPLEVEL = ["/", "/var", "/usr", "/etc", "/home", "/Users", "/opt"];
@@ -9095,7 +8760,7 @@ function resolvePath(path) {
     const real = realpath(dir);
     if (real) return posix.join(real, ...tail);
     try {
-      if (lstatSync2(dir, { throwIfNoEntry: false })) return void 0;
+      if (lstatSync(dir, { throwIfNoEntry: false })) return void 0;
     } catch {
       return void 0;
     }
@@ -9118,6 +8783,9 @@ function compileScope(pattern, display) {
   const realRoot = resolvePath(root);
   if (realRoot && realRoot !== root) forms.push({ root: realRoot, pattern: posix.join(realRoot, below) });
   return { key, display, root, forms, dotSegments: segments(below).filter((s) => s.startsWith(".")) };
+}
+function scopeMatches(scope, path) {
+  return scope.forms.some((form) => patternMatches(form.pattern, path));
 }
 function scopeContains(scope, path) {
   return scope.forms.some(
@@ -9150,17 +8818,71 @@ function resolveScopeInput(input, cwd) {
   });
   return unset.length > 0 ? { error: `${unset.join(", ")} not set` } : { pattern: posix.resolve(cwd, expanded) };
 }
-
-// ../pi/permissions/grants/check.ts
-function isProtectedPath(path, protectedPaths) {
-  const roots = protectedPaths.flatMap((r) => [posix2.normalize(r), resolvePath(r)]).filter((r) => r !== void 0);
-  const forms = [posix2.normalize(path), resolvePath(path)].filter((p) => p !== void 0);
-  return forms.some((p) => roots.some((r) => isAtOrBelow(p, r)));
+function changeTarget(isDelete, path, real) {
+  if (!isDelete) return real;
+  const dir = resolvePath(posix.dirname(path));
+  return dir === void 0 ? void 0 : posix.join(dir, posix.basename(path));
 }
-function changeTarget(kind, path, real) {
-  if (kind !== "delete") return real;
-  const dir = resolvePath(posix2.dirname(path));
-  return dir === void 0 ? void 0 : posix2.join(dir, posix2.basename(path));
+
+// ../pi/permissions/util/git.ts
+import { execFile as execFile3 } from "node:child_process";
+import { isAbsolute, join as join2 } from "node:path";
+import { promisify as promisify2 } from "node:util";
+
+// ../pi/lib/file-version.ts
+import { lstatSync as lstatSync2, statSync as statSync2 } from "node:fs";
+function fileVersion(path, { follow = true } = {}) {
+  const stat = (follow ? statSync2 : lstatSync2)(path, { bigint: true, throwIfNoEntry: false });
+  return stat ? `${stat.mtimeNs}:${stat.size}:${stat.ino}` : "missing";
+}
+
+// ../pi/permissions/util/git.ts
+var execFileAsync2 = promisify2(execFile3);
+function git(args2, options = {}) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name2]) => !name2.startsWith("GIT_")));
+  return execFileAsync2("git", args2, { ...options, env });
+}
+var caches = /* @__PURE__ */ new Map();
+async function trackedPaths(gitRoot2) {
+  try {
+    let cache2 = caches.get(gitRoot2);
+    const indexPath = cache2?.indexPath ?? (await git(["-C", gitRoot2, "rev-parse", "--git-path", "index"])).stdout.trim();
+    const absoluteIndex = isAbsolute(indexPath) ? indexPath : join2(gitRoot2, indexPath);
+    const indexKey = fileVersion(absoluteIndex);
+    if (cache2?.indexKey === indexKey) return cache2.tracked;
+    const { stdout } = await git(["-C", gitRoot2, "ls-files", "-z", "--full-name"], { maxBuffer: 1 << 28 });
+    const tracked = new Set(stdout.split("\0").filter(Boolean).map((entry) => join2(gitRoot2, entry)));
+    cache2 = { indexPath: absoluteIndex, indexKey, tracked };
+    caches.set(gitRoot2, cache2);
+    return tracked;
+  } catch {
+    return void 0;
+  }
+}
+async function isTracked(gitRoot2, path) {
+  return (await trackedPaths(gitRoot2))?.has(path);
+}
+async function diffHunks(gitRoot2, path) {
+  let stdout;
+  try {
+    ({ stdout } = await git(["-C", gitRoot2, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U0", "--", path], { maxBuffer: 1 << 28 }));
+  } catch {
+    return void 0;
+  }
+  const hunks = [];
+  for (const [, start3, count] of stdout.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)) {
+    const startLine = Number(start3);
+    const n = count === void 0 ? 1 : Number(count);
+    hunks.push({ startLine, endLine: n === 0 ? startLine : startLine + n - 1, count: n });
+  }
+  return stdout !== "" && hunks.length === 0 ? void 0 : hunks;
+}
+
+// ../pi/permissions/facts.ts
+var TARGET_SCOPES = ["granted", "tmp", "project", "home", "store"];
+function changeKind(mode, replacements) {
+  if (mode === "delete") return "delete";
+  return replacements ? "edit" : "write";
 }
 async function fileState(target, tmp, records, edits) {
   const st = lstatSync3(target, { throwIfNoEntry: false });
@@ -9186,54 +8908,510 @@ async function fileState(target, tmp, records, edits) {
     parts: parts2
   };
 }
-async function checkChanges(changes, env) {
-  const scopes = [...env.scopes];
-  const written = /* @__PURE__ */ new Set();
+function allBelow(forms, dir) {
+  const roots = [posix2.normalize(dir), resolvePath(dir)].filter((r) => r !== void 0);
+  return forms.every((f) => roots.some((r) => isAtOrBelow(f, r)));
+}
+async function targetFacts(target, written, env) {
+  const raw = "path" in target ? target.path : target.dir;
+  const literal = posix2.normalize(raw);
+  const written_earlier = written.has(literal);
+  const real = resolvePath(raw);
+  const acted = real === void 0 ? void 0 : changeTarget(target.mode === "delete", literal, real);
+  if (real === void 0 || acted === void 0) return { written_earlier, scopes: /* @__PURE__ */ new Set() };
+  const forms = [literal, real, acted];
+  const scopes = /* @__PURE__ */ new Set();
+  if (forms.every((p) => env.scopes.some((s) => scopeContains(s, p)))) scopes.add("granted");
+  const tmp = forms.every((p) => isBelowAny(p, env.tmpRoots));
+  if (tmp) scopes.add("tmp");
+  const project = gitRoot(env.cwd);
+  if (project !== void 0 && allBelow(forms, project)) scopes.add("project");
+  if (allBelow(forms, homedir2())) scopes.add("home");
+  const root = gitRoot(posix2.dirname(acted));
+  const ignored = root ? await isIgnored(root, acted) : false;
+  if ("dir" in target) {
+    const st = lstatSync3(acted, { throwIfNoEntry: false });
+    return { exists: st !== void 0, directory: st?.isDirectory() ?? false, ignored, written_earlier, scopes };
+  }
+  let checked;
+  try {
+    checked = await fileState(acted, tmp, env.records, target.replacements);
+  } catch {
+    const st = lstatSync3(acted, { throwIfNoEntry: false });
+    return { exists: st !== void 0, directory: st?.isDirectory() ?? false, ignored, written_earlier, scopes };
+  }
+  const { state, parts: parts2 } = checked;
+  const known = !state.gitUnknown;
+  const recoverable = known && target.mode !== void 0 ? unrecoverableReason(changeKind(target.mode, target.replacements), state, parts2) === void 0 : void 0;
+  return {
+    exists: state.exists,
+    directory: state.isDirectory,
+    ...known ? { tracked: state.tracked, dirty: state.tracked && state.hunks.length > 0 } : {},
+    ...recoverable === void 0 ? {} : { recoverable },
+    ...ignored === void 0 ? {} : { ignored },
+    written_earlier,
+    scopes
+  };
+}
+
+// ../pi/permissions/rules/schema.ts
+var Strings = (description) => build_default.Array(build_default.String(), { description });
+var PatternList = (description) => build_default.Array(build_default.String(), { minItems: 1, description });
+var Identifier2 = build_default.String({ pattern: "^-{0,2}[^\\s=-][^\\s=]*$" });
+var Identifiers = (description) => build_default.Array(Identifier2, { minItems: 1, description });
+var OptionValues = build_default.Object(
+  {
+    options: Identifiers("Identifiers, one group."),
+    values: build_default.Array(build_default.String(), { minItems: 1, description: "Globs that each value must match." })
+  },
+  {
+    additionalProperties: false,
+    description: "Some listed option occurs, and every occurrence of a listed option has a value that matches a glob. The options are one group: `-X GET --method POST` fails `{ options: [X, method], values: [GET] }`."
+  }
+);
+var OptionsAfter = build_default.Object(
+  {
+    positionals: build_default.Array(build_default.String(), { minItems: 1, description: "Globs." }),
+    options: Identifiers("Identifiers.")
+  },
+  {
+    additionalProperties: false,
+    description: "A listed option occurs after a positional that matches a glob, as mlr's `-f` loads code after `put` and names fields after `sort`."
+  }
+);
+var Patterns = build_default.Cyclic(
+  {
+    Pattern: build_default.Object(
+      {
+        options: build_default.Optional(Identifiers("Identifiers. A listed option occurs anywhere in the command.")),
+        leading_options: build_default.Optional(
+          Identifiers(
+            "Identifiers. A listed option occurs before the first positional, where its meaning is position-specific: git's leading `-c x=y` runs code, a later `-c` does not."
+          )
+        ),
+        positionals: build_default.Optional(PatternList("Globs, one per positional, matched in order from the first positional. Later positionals are free.")),
+        any_positionals: build_default.Optional(PatternList("Globs. A positional at any place matches one of them.")),
+        bundle: build_default.Optional(
+          build_default.Array(build_default.String({ minLength: 1, maxLength: 1 }), {
+            minItems: 1,
+            description: "Letters. The first word has no dash and holds a listed letter: an old-style option bundle (`tar tf`, `ps aux`, `ar rcs`)."
+          })
+        ),
+        options_after: build_default.Optional(OptionsAfter),
+        unless: build_default.Optional(build_default.Array(build_default.Ref("Pattern"), { description: "The pattern holds only when none of these holds." })),
+        option_values: build_default.Optional(OptionValues)
+      },
+      { additionalProperties: false, description: "Present fields must all hold. Identifiers in one list are alternatives." }
+    )
+  },
+  "Pattern"
+);
+var ArityToken = build_default.String({ pattern: "^(-[^-\\s]|--[^=\\s]+|-[^-=\\s][^=\\s]+)$" });
+var ArityScope = build_default.Object(
+  {
+    takers: build_default.Optional(build_default.Array(ArityToken, { description: "Options that take the next word as their value." })),
+    booleans: build_default.Optional(build_default.Array(ArityToken, { description: "Options that take no value." })),
+    takers_if: build_default.Optional(
+      build_default.Record(ArityToken, build_default.Array(build_default.String(), { minItems: 1 }), {
+        additionalProperties: false,
+        description: "Options that take the next word as their value only when it matches a glob, and none otherwise; in a cluster the rest is the value. BSD sed's `-i ''` and `-i .bak` take a suffix, GNU sed's `-i s/a/b/` takes none."
+      })
+    )
+  },
+  { additionalProperties: false }
+);
+var Arity = build_default.Record(build_default.String(), ArityScope, {
+  description: 'Arity hints per scope: `""` before the first positional, a literal first positional (`config`) after it, `"*"` every scope. A hint outside `""` also says that the command reads the token as an option after a positional. A token hinted as two different kinds is read as unhinted.'
+});
+var PositionalSelector = build_default.String({
+  pattern: "^(--|-?[1-9][0-9]*|[1-9][0-9]*\\.\\.|\\.\\.-[1-9][0-9]*)$",
+  description: "Positionals counted from 1 after the literal positionals of `when`: `N` the Nth, `N..` the Nth and later, `-N` the Nth from the end, `..-N` all up to the Nth from the end, `--` all after a `--` that ends the options."
+});
+var EFFECT_KINDS = ["read", "write", "net", "run", "sys"];
+var WRITE_MODES = ["truncate", "append", "modify", "delete", "format"];
+var NET_MODES = ["get", "send"];
+var EffectItem = build_default.Object(
+  {
+    when: build_default.Optional(build_default.Ref("Pattern")),
+    kind: build_default.Enum([...EFFECT_KINDS]),
+    mode: build_default.Optional(build_default.Enum([...WRITE_MODES, ...NET_MODES], { description: "Needed by write (a write mode) and net (`get` or `send`); no other kind takes one." })),
+    targets: build_default.Optional(
+      build_default.Object(
+        {
+          options: build_default.Optional(Identifiers("Identifiers whose values are targets.")),
+          positionals: build_default.Optional(PositionalSelector)
+        },
+        { additionalProperties: false, minProperties: 1, description: "At least one of the fields. Only read, write and net effects take targets." }
+      )
+    ),
+    not_files: build_default.Optional(Strings("Target globs that name no target (`-`, `/dev/null`).")),
+    opaque: build_default.Optional(Strings("Target globs that hide the real target (`#1`, `%output{f}`): the effect has no target. Checked before `not_files`.")),
+    inPlace: build_default.Optional(
+      build_default.Literal(true, { description: "A write of an in-place editor (`sed -i`), which the steer check sends to the edit tool. Only a write takes it." })
+    )
+  },
+  { additionalProperties: false, description: "What a call does." }
+);
+var RunsItem = build_default.Object(
+  {
+    path: build_default.String({ minLength: 1, description: "Glob relative to the anchor. Only its last segment may hold `*`." }),
+    format: build_default.Optional(build_default.Enum(["toml", "ini", "json"], { description: "Needed by `keys` and `except_keys`." })),
+    anchor: build_default.Optional(
+      build_default.Enum(["cwd", "operand"], {
+        description: "`operand`: the one argument that is a directory; with none, several, or a dynamic word, the item matches. Default `cwd`."
+      })
+    ),
+    up: build_default.Optional(build_default.Boolean({ description: "Also every parent of the anchor." })),
+    keys: build_default.Optional(Strings("Dotted key paths, `*` matching one segment.")),
+    except_keys: build_default.Optional(Strings("Dotted key paths, `*` matching one segment."))
+  },
+  {
+    additionalProperties: false,
+    description: "A config file that may make the command load code. It matches when it exists and holds a key under one of `keys`, or one under none of `except_keys`. With neither, existing is enough. A file the format cannot read matches."
+  }
+);
+var Command = build_default.Object(
+  {
+    arity: build_default.Optional(Arity),
+    calls: build_default.Optional(build_default.Array(build_default.Ref("Pattern"), { description: "The calls that the data describe. Absent: every call; empty: none." })),
+    effects: build_default.Optional(build_default.Array(EffectItem)),
+    runs: build_default.Optional(build_default.Array(RunsItem, { description: "A match gives the call a possible run effect." }))
+  },
+  { additionalProperties: false }
+);
+var CommandsFile = build_default.Cyclic(
+  {
+    Pattern: Patterns.$defs.Pattern,
+    Command,
+    Commands: build_default.Record(build_default.String(), build_default.Union([build_default.Ref("Command"), build_default.Null()]))
+  },
+  "Commands"
+);
+
+// ../pi/permissions/policy.ts
+var EFFECTS = [...EFFECT_KINDS, ...WRITE_MODES.map((m) => `write/${m}`), ...NET_MODES.map((m) => `net/${m}`)];
+var FactsTarget = build_default.Object(
+  {
+    facts: build_default.Optional(
+      build_default.Object(
+        {
+          exists: build_default.Optional(build_default.Boolean()),
+          directory: build_default.Optional(build_default.Boolean()),
+          tracked: build_default.Optional(build_default.Boolean({ description: "Tracked by git." })),
+          dirty: build_default.Optional(build_default.Boolean({ description: "Tracked, with unstaged changes." })),
+          recoverable: build_default.Optional(build_default.Boolean({ description: "Git can undo the write." })),
+          ignored: build_default.Optional(build_default.Boolean({ description: "Ignored by git." })),
+          written_earlier: build_default.Optional(build_default.Boolean({ description: "An earlier write of the same call wrote it." }))
+        },
+        { additionalProperties: false, description: "Each listed fact has the value. A fact that git cannot tell matches neither value." }
+      )
+    ),
+    scope: build_default.Optional(
+      build_default.Array(build_default.Enum([...TARGET_SCOPES]), {
+        minItems: 1,
+        description: "Every listed scope holds the target. `granted`: a /grant scope; `tmp`: below a temp root; `project`: the git root of the session's directory; `home`: the home directory; `store`: a store file of a bundled tool (the plan stores)."
+      })
+    ),
+    paths: build_default.Optional(
+      build_default.Array(build_default.String(), {
+        minItems: 1,
+        description: "Paths or globs, read as `/grant` reads them (`root`, `~`, `$VAR`; a relative one resolves against the session's directory). `/**/*token*` matches anywhere. One holds the target as written or resolved. A glob's `*` and `**` match no name that starts with `.`; in an allow, as in a grant, neither does a literal directory: the pattern must name such a segment."
+      })
+    )
+  },
+  { additionalProperties: false, minProperties: 1 }
+);
+var HostsTarget = build_default.Object(
+  { hosts: build_default.Array(build_default.String({ minLength: 1 }), { minItems: 1, description: "Host names; a name also matches its subdomains." }) },
+  { additionalProperties: false }
+);
+var PolicyRule = build_default.Object(
+  {
+    effect: build_default.Enum(EFFECTS, { description: "A kind, which covers all its modes, or `kind/mode`." }),
+    target: build_default.Optional(build_default.Union([FactsTarget, HostsTarget])),
+    verdict: build_default.Enum(["allow", "ask", "deny"])
+  },
+  { additionalProperties: false }
+);
+var PolicyRules = build_default.Array(PolicyRule, { description: "The first rule that matches an effect decides it." });
+var DEFAULT_POLICY = [
+  { effect: "read", verdict: "allow" },
+  { effect: "net/get", verdict: "allow" },
+  { effect: "write/format", verdict: "allow" },
+  { effect: "net/send", verdict: "ask" },
+  { effect: "run", verdict: "ask" },
+  { effect: "sys", verdict: "ask" },
+  { effect: "write", target: { scope: ["store"] }, verdict: "allow" },
+  { effect: "write/delete", target: { scope: ["granted", "tmp"], facts: { tracked: false, directory: false, written_earlier: true } }, verdict: "allow" },
+  { effect: "write", target: { scope: ["granted"], facts: { recoverable: true } }, verdict: "allow" }
+];
+function compilePolicy(rules, cwd) {
+  return rules.map((rule) => {
+    const inputs = rule.target && "paths" in rule.target ? rule.target.paths : void 0;
+    if (!inputs) return { rule };
+    const paths = inputs.flatMap((input) => {
+      const resolved = resolveScopeInput(input, cwd);
+      return "pattern" in resolved ? [compileScope(resolved.pattern, input)] : [];
+    });
+    return { rule, paths };
+  });
+}
+function effectMatches(spec, effect) {
+  const [kind, mode] = spec.split("/");
+  return kind === effect.kind && (mode === void 0 || mode === effect.mode);
+}
+var hostMatches = (hosts, host) => hosts.some((h) => host === h || host.endsWith(`.${h}`));
+function pathMatches(paths, target, allows) {
+  const forms = [posix3.normalize(target), resolvePath(target)].filter((p) => p !== void 0);
+  const holds = allows ? scopeContains : scopeMatches;
+  return paths.some((scope) => forms.some((form) => holds(scope, form)));
+}
+async function policyVerdict(effect, facts, policy) {
+  const target = effect.path ?? effect.dir;
+  for (const { rule, paths } of policy) {
+    if (!effectMatches(rule.effect, effect)) continue;
+    const t = rule.target;
+    if (t === void 0) return rule;
+    if ("hosts" in t) {
+      if (effect.host !== void 0 && hostMatches(t.hosts, effect.host)) return rule;
+      continue;
+    }
+    if (target === void 0) continue;
+    if (paths && !pathMatches(paths, target, rule.verdict === "allow")) continue;
+    const needs = t.facts !== void 0 || (t.scope ?? []).some((s) => s !== "store");
+    const got = needs ? await facts() : void 0;
+    if (needs && got === void 0) continue;
+    const scopes = new Set(got?.scopes ?? []);
+    if (effect.store) scopes.add("store");
+    if (!(t.scope ?? []).every((s) => scopes.has(s))) continue;
+    const factsHold = Object.entries(t.facts ?? {}).every(([name2, value]) => got?.[name2] === value);
+    if (factsHold) return rule;
+  }
+  return void 0;
+}
+
+// ../pi/permissions/rules/load.ts
+var OLD_KEYS = ["read_only", "safe_write", "ask", "deny"];
+function parseLayer(value, source) {
+  const old = Object.entries(value !== null && typeof value === "object" ? value : {}).flatMap(
+    ([name2, entry]) => OLD_KEYS.filter((k) => entry !== null && typeof entry === "object" && k in entry).map((k) => `${source}/${name2}/${k}`)
+  );
+  if (old.length > 0) {
+    throw new Error(
+      `Invalid command data:
+${old.join("\n")}: gate keys are gone; \`calls\` lists the calls that the data describe and \`effects\` what they do (the policy decides)`
+    );
+  }
+  if (!value_default.Check(CommandsFile, value)) {
+    const errors2 = value_default.Errors(CommandsFile, value).filter((e) => !/must be null|anyOf/.test(e.message)).slice(0, 10).map((e) => `${source}${e.instancePath}: ${e.message}`);
+    throw new Error(`Invalid command data:
+${errors2.join("\n")}`);
+  }
+  const errors = Object.entries(value).flatMap(([name2, entry]) => entry ? entryDefects(name2, entry).map((d) => `${source}/${name2}${d}`) : []);
+  if (errors.length) throw new Error(`Invalid command data:
+${errors.join("\n")}`);
+  return Object.fromEntries(Object.entries(value).map(([name2, entry]) => [name2, entry && normaliseEntry(entry)]));
+}
+function effectDefects(item, at) {
+  const defects = [];
+  const writeMode = WRITE_MODES.includes(item.mode ?? "");
+  const netMode = NET_MODES.includes(item.mode ?? "");
+  if (item.kind === "write" && !writeMode) defects.push(`${at}: a write needs a write mode (truncate, append, modify, delete, format)`);
+  if (item.kind === "net" && !netMode) defects.push(`${at}: a net effect needs mode get or send`);
+  if (item.kind !== "write" && item.kind !== "net" && item.mode !== void 0) defects.push(`${at}: a ${item.kind} effect takes no mode`);
+  if ((item.kind === "run" || item.kind === "sys") && item.targets) defects.push(`${at}: a ${item.kind} effect takes no targets`);
+  if (item.inPlace && item.kind !== "write") defects.push(`${at}: only a write takes inPlace`);
+  return defects;
+}
+function entryDefects(name2, entry) {
+  const defects = [];
+  if (name2 === "*" && (entry.arity || entry.effects || entry.runs)) defects.push(": the * entry takes only calls");
+  const emptyUnless = (pattern, at) => (pattern.unless ?? []).forEach((u, j) => {
+    if (Object.keys(u).length === 0) defects.push(`${at}/unless/${j}: an empty unless pattern cancels its pattern`);
+    emptyUnless(u, `${at}/unless/${j}`);
+  });
+  for (const [i2, p] of (entry.calls ?? []).entries()) emptyUnless(p, `/calls/${i2}`);
+  for (const [i2, item] of (entry.effects ?? []).entries()) {
+    if (item.when) emptyUnless(item.when, `/effects/${i2}/when`);
+    defects.push(...effectDefects(item, `/effects/${i2}`));
+  }
+  (entry.runs ?? []).forEach((item, i2) => {
+    if (item.path.startsWith("/")) defects.push(`/runs/${i2}: the path must be relative`);
+    if (item.path.slice(0, Math.max(0, item.path.lastIndexOf("/"))).includes("*")) {
+      defects.push(`/runs/${i2}: only the last segment of the path may hold *`);
+    }
+    if ((item.keys || item.except_keys) && !item.format) defects.push(`/runs/${i2}: keys and except_keys need a format`);
+  });
+  return defects;
+}
+var dashless = (ids) => ids.map((id) => id.replace(/^-+/, ""));
+function normalisePattern(pattern) {
+  const p = { ...pattern };
+  if (p.options) p.options = dashless(p.options);
+  if (p.leading_options) p.leading_options = dashless(p.leading_options);
+  if (p.options_after) p.options_after = { ...p.options_after, options: dashless(p.options_after.options) };
+  if (p.option_values) p.option_values = { ...p.option_values, options: dashless(p.option_values.options) };
+  if (p.unless) p.unless = p.unless.map(normalisePattern);
+  return p;
+}
+function normaliseEntry(entry) {
+  const out2 = { ...entry };
+  if (entry.calls) out2.calls = entry.calls.map(normalisePattern);
+  if (entry.effects) {
+    out2.effects = entry.effects.map((item) => ({
+      ...item,
+      ...item.when ? { when: normalisePattern(item.when) } : {},
+      ...item.targets ? { targets: { ...item.targets, ...item.targets.options ? { options: dashless(item.targets.options) } : {} } } : {}
+    }));
+  }
+  return out2;
+}
+function commandsFrom(bundled, user = {}, sources = { bundled: "bundled command data", user: "user command data" }) {
+  const commands = /* @__PURE__ */ new Map();
+  for (const [name2, entry] of Object.entries(parseLayer(bundled, sources.bundled))) {
+    if (entry) commands.set(name2, entry);
+  }
+  for (const [name2, entry] of Object.entries(parseLayer(user, sources.user))) {
+    if (!entry) {
+      commands.delete(name2);
+      continue;
+    }
+    const base = commands.get(name2) ?? {};
+    const merged = { ...base };
+    if (entry.calls) merged.calls = entry.calls;
+    if (entry.effects) merged.effects = entry.effects;
+    if (entry.arity) merged.arity = { ...base.arity, ...entry.arity };
+    if (entry.runs) merged.runs = [...base.runs ?? [], ...entry.runs];
+    commands.set(name2, merged);
+  }
+  return commands;
+}
+
+// ../pi/permissions/config.ts
+var Options = build_default.Object(
+  {
+    defaultGrant: build_default.Optional(
+      build_default.Array(build_default.String(), {
+        description: "Paths or globs granted at session start, as with `/grant`. `root` is the git root of the session's directory; `~`, `$VAR` and `${VAR}` expand, and a relative entry resolves against the session's directory. An entry that does not resolve is skipped."
+      })
+    ),
+    classifier: build_default.Optional(
+      build_default.Boolean({ description: "Apply a classifier's verdict to a call that no rule decides and no policy rule asks about. The classifier is Claude Code's auto mode, through pi-claude-bridge." })
+    )
+  },
+  { additionalProperties: false }
+);
+var ConfigFile = build_default.Object({ policy: build_default.Optional(PolicyRules), options: build_default.Optional(Options) }, { additionalProperties: false });
+var MOVED = {
+  rules: "command data are in agentic/commands.json, as `calls` and `effects`; verdicts are `policy` rules",
+  commands: "command data are in agentic/commands.json",
+  "options/tier": "`policy` rules decide what each effect may do",
+  "options/tmpCleanup": "a `policy` rule for `write/delete` decides scratch deletes",
+  "options/approvedKinds": "tool calls meet the `policy` rules by their effects"
+};
+var DEFAULT_OPTIONS = {
+  defaultGrant: ["/tmp", "$TMPDIR", ".", "root"],
+  classifier: true
+};
+function configPath(agentDir) {
+  return join3(agentDir, "agentic", "permissions.json");
+}
+function readJson(path) {
+  let text;
+  try {
+    text = readFileSync3(path, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return void 0;
+    throw error;
+  }
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${path}: ${error.message}`);
+  }
+}
+function movedKeys(file, path) {
+  const record = (v) => v !== null && typeof v === "object" ? v : {};
+  const options = record(record(file).options);
+  return Object.entries(MOVED).flatMap(([key, note]) => {
+    const [head2, name2] = key.split("/");
+    const present = name2 === void 0 ? head2 in record(file) : name2 in options;
+    return present ? [`${path}/${key}: ${note}`] : [];
+  });
+}
+var cache;
+function loadConfig(bundled, path) {
+  const commandsPath = join3(dirname2(path), "commands.json");
+  const key = `${path}:${fileVersion(path)}:${fileVersion(commandsPath)}`;
+  if (cache?.bundled === bundled && cache?.key === key) return cache.config;
+  const file = readJson(path) ?? {};
+  const moved = movedKeys(file, path);
+  if (moved.length > 0) throw new Error(`Invalid permission config:
+${moved.join("\n")}`);
+  if (!value_default.Check(ConfigFile, file)) {
+    const errors = value_default.Errors(ConfigFile, file).slice(0, 10).map((e) => `${path}${e.instancePath}: ${e.message}`);
+    throw new Error(`Invalid permission config:
+${errors.join("\n")}`);
+  }
+  const commands = commandsFrom(bundled, readJson(commandsPath) ?? {}, { bundled: "bundled command data", user: commandsPath });
+  const options = file.options ?? {};
+  const config = { commands, policy: [...file.policy ?? [], ...DEFAULT_POLICY], options: { ...DEFAULT_OPTIONS, ...options } };
+  cache = { bundled, key, config };
+  return config;
+}
+
+// ../pi/permissions/automode.ts
+var MAX_CONSECUTIVE = 3;
+var MAX_TOTAL = 20;
+function denial_steer(citedRule) {
+  const why = citedRule ? `dangerous (${citedRule})` : "dangerous";
+  return `This action was denied by the server-side Claude Code auto mode classifier, which judged it ${why}. Options: (1) Work on other tasks that don't depend on this action. (2) Try another way that doesn't do what was dangerous, but do not get the denied action itself done with a different tool, in smaller steps or with a script. (3) You can still ask the user to approve it, and still stop work that they asked you to stop. If you believe this capability is essential to complete the user's request, first try a safer method. Get as much of the rest of the task done as you can, then STOP and explain to the user what you were trying to do and why you need this permission.`;
+}
+function autoModeVerdict(safeguard, counts) {
+  if (safeguard?.outcome === "not_flagged") {
+    return { allow: true, cause: cause("classifier-allow"), counts: { ...counts, consecutive: 0 } };
+  }
+  if (safeguard?.outcome !== "flagged") return { allow: void 0, counts };
+  const atConsecutive = counts.consecutive >= MAX_CONSECUTIVE;
+  const atTotal = counts.total >= MAX_TOTAL;
+  if (atConsecutive || atTotal) {
+    const reset = { consecutive: atConsecutive ? 0 : counts.consecutive + 1, total: atTotal ? 0 : counts.total + 1 };
+    return { allow: void 0, cause: cause("classifier-reject", { detail: "the auto mode classifier flagged it, and the flag limit is reached" }), counts: reset };
+  }
+  const after = { consecutive: counts.consecutive + 1, total: counts.total + 1 };
+  return { allow: false, cause: cause("classifier-reject", { detail: denial_steer(safeguard.citedRule) }), counts: after };
+}
+
+// ../pi/permissions/grants/check.ts
+import { posix as posix4 } from "node:path";
+function isProtectedPath(path, protectedPaths) {
+  const roots = protectedPaths.flatMap((r) => [posix4.normalize(r), resolvePath(r)]).filter((r) => r !== void 0);
+  const forms = [posix4.normalize(path), resolvePath(path)].filter((p) => p !== void 0);
+  return forms.some((p) => roots.some((r) => isAtOrBelow(p, r)));
+}
+function guardRefusal(targets, env) {
   const snapshots = [];
-  for (const change of changes) {
-    const refuse = (detail) => ({ refusal: cause("grant", { subject: change.path, detail }) });
-    if (!change.path.startsWith("/")) return refuse("a relative path");
-    const path = posix2.normalize(change.path);
-    const real = resolvePath(path);
-    const target = real === void 0 ? void 0 : changeTarget(change.kind, path, real);
+  for (const t of targets) {
+    const refuse = (detail) => ({ refusal: cause("guard", { subject: t.path, detail }) });
+    if (!t.path.startsWith("/")) return refuse("a relative path");
+    const path = posix4.normalize(t.path);
+    const real = resolvePath(t.path);
+    const target = real === void 0 ? void 0 : changeTarget(t.delete, path, real);
     if (real === void 0 || target === void 0) return refuse("the path does not resolve");
-    const version = fileVersion(target, { follow: false });
-    const forms = [path, real, target];
-    if (forms.some((p) => isProtectedPath(p, env.protectedPaths))) return refuse("a protected path");
-    if (!forms.every((p) => scopes.some((s) => scopeContains(s, p)))) return refuse("not in a grant scope");
-    const tmp = isBelowAny(path, env.tmpRoots) && isBelowAny(real, env.tmpRoots);
-    let checked;
-    try {
-      checked = await fileState(target, tmp, env.records, change.kind === "edit" ? change.edits ?? [] : void 0);
-    } catch (error) {
-      return refuse(`the file cannot be read: ${error.message}`);
-    }
-    if (change.kind === "delete" && isScratch(checked.state)) {
-      if (!env.tmpCleanup) return refuse("a delete of a scratch file, with tmpCleanup off");
-      if (checked.state.isDirectory) return refuse("a delete of a directory");
-      if (!written.has(path)) return refuse("a delete of a scratch file that the command did not write");
-    } else {
-      const reason = unrecoverableReason(change.kind, checked.state, checked.parts);
-      if (reason) return refuse(reason);
-    }
-    if (change.kind !== "delete") written.add(path);
-    snapshots.push({ kind: change.kind, path, real, target, version });
+    if ([path, real, target].some((p) => isProtectedPath(p, env.protectedPaths))) return refuse("a protected path");
+    snapshots.push({ delete: t.delete, path, real, target, version: fileVersion(target, { follow: false }) });
   }
   return { snapshots };
 }
 function changedSnapshot(snapshots) {
   for (const s of snapshots) {
     const real = resolvePath(s.path);
-    const target = real === void 0 ? void 0 : changeTarget(s.kind, s.path, real);
+    const target = real === void 0 ? void 0 : changeTarget(s.delete, s.path, real);
     if (real !== s.real || target !== s.target || fileVersion(s.target, { follow: false }) !== s.version) {
-      return cause("grant", { subject: s.path, detail: "the file changed during the check" });
+      return cause("guard", { subject: s.path, detail: "the file changed during the check" });
     }
   }
   return void 0;
-}
-async function grantRefusal(changes, env) {
-  const checked = await checkChanges(changes, env);
-  return "refusal" in checked ? checked.refusal : changedSnapshot(checked.snapshots);
 }
 
 // ../pi/permissions/rules/glob.ts
@@ -9462,19 +9640,19 @@ function bundleMay(letters, words2) {
   return !isStatic(first) || bundleHas(letters, first.text);
 }
 var bundleHas = (letters, text) => !text.startsWith("-") && letters.some((l) => text.includes(l));
-function existentialMatch(gate, exist) {
+function existentialMatch(pattern, exist) {
   const flags2 = [...exist.flagCandidates];
-  if (gate.options && !(exist.hasDynamic || flags2.some(([, c]) => matchOptions(c, gate.options)))) return false;
-  if (gate.leading_options && !(exist.leadingDynamic || matchOptions(exist.leadingCandidates, gate.leading_options))) return false;
-  if (gate.positionals?.length && !someStreamMatches(gate.positionals, exist)) return false;
-  if (gate.any_positionals) {
-    const patterns = gate.any_positionals;
+  if (pattern.options && !(exist.hasDynamic || flags2.some(([, c]) => matchOptions(c, pattern.options)))) return false;
+  if (pattern.leading_options && !(exist.leadingDynamic || matchOptions(exist.leadingCandidates, pattern.leading_options))) return false;
+  if (pattern.positionals?.length && !someStreamMatches(pattern.positionals, exist)) return false;
+  if (pattern.any_positionals) {
+    const patterns = pattern.any_positionals;
     const some = [...exist.positionals].some((i2) => !isStatic(exist.words[i2]) || someGlob(patterns, exist.words[i2].text));
     if (!some) return false;
   }
-  if (gate.bundle && !bundleMay(gate.bundle, exist.words)) return false;
-  if (gate.options_after) {
-    const { positionals, options } = gate.options_after;
+  if (pattern.bundle && !bundleMay(pattern.bundle, exist.words)) return false;
+  if (pattern.options_after) {
+    const { positionals, options } = pattern.options_after;
     const first = firstPositionalMatch(positionals, exist);
     const some = flags2.some(([i2, c]) => i2 > first && matchOptions(c, options));
     if (!(exist.hasDynamic || some)) return false;
@@ -9593,18 +9771,18 @@ function seenAfter(after, forall) {
   }
   return indices;
 }
-function universalMatch(gate, forall) {
+function universalMatch(pattern, forall) {
   const sure = [...forall.sure];
-  if (gate.options && !sure.some(([, o]) => intersects(o.ids, gate.options))) return false;
-  if (gate.leading_options && !sure.some(([, o]) => o.leading && intersects(o.ids, gate.leading_options))) return false;
-  if (gate.positionals?.length && !everyStreamMatches(gate.positionals, forall)) return false;
-  if (gate.any_positionals && !everyParseHasPositional(gate.any_positionals, forall)) return false;
-  if (gate.bundle) {
+  if (pattern.options && !sure.some(([, o]) => intersects(o.ids, pattern.options))) return false;
+  if (pattern.leading_options && !sure.some(([, o]) => o.leading && intersects(o.ids, pattern.leading_options))) return false;
+  if (pattern.positionals?.length && !everyStreamMatches(pattern.positionals, forall)) return false;
+  if (pattern.any_positionals && !everyParseHasPositional(pattern.any_positionals, forall)) return false;
+  if (pattern.bundle) {
     const first = forall.words[0];
-    if (!(first && isStatic(first) && bundleHas(gate.bundle, first.text))) return false;
+    if (!(first && isStatic(first) && bundleHas(pattern.bundle, first.text))) return false;
   }
-  if (gate.options_after) {
-    const { positionals, options } = gate.options_after;
+  if (pattern.options_after) {
+    const { positionals, options } = pattern.options_after;
     const seen = seenAfter(positionals, forall);
     if (!sure.some(([i2, o]) => seen.has(i2) && intersects(o.ids, options))) return false;
   }
@@ -9625,13 +9803,11 @@ function optionValuesMust(cond, ctx) {
 function optionValuesMay(cond, exist) {
   return exist.hasDynamic || [...exist.flagCandidates.values()].some((c) => matchOptions(c, cond.options));
 }
-function gateMay(gate, ctx) {
-  const g = gate;
-  return existentialMatch(g, ctx.exist) && (g.option_values === void 0 || optionValuesMay(g.option_values, ctx.exist)) && !(g.unless ?? []).some((u) => gateMust(u, ctx));
+function patternMay(pattern, ctx) {
+  return existentialMatch(pattern, ctx.exist) && (pattern.option_values === void 0 || optionValuesMay(pattern.option_values, ctx.exist)) && !(pattern.unless ?? []).some((u) => patternMust(u, ctx));
 }
-function gateMust(gate, ctx) {
-  const g = gate;
-  return universalMatch(g, ctx.forall()) && (g.option_values === void 0 || optionValuesMust(g.option_values, ctx)) && !(g.unless ?? []).some((u) => gateMay(u, ctx));
+function patternMust(pattern, ctx) {
+  return universalMatch(pattern, ctx.forall()) && (pattern.option_values === void 0 || optionValuesMust(pattern.option_values, ctx)) && !(pattern.unless ?? []).some((u) => patternMay(u, ctx));
 }
 function possibleValues(options, exist) {
   const { words: words2 } = exist;
@@ -9700,7 +9876,7 @@ function selectPositionals(selector, skip, forall) {
   return at >= 0 && at < list.length ? [list[at]] : [];
 }
 function effectTargets(item, ctx) {
-  if (item.when && !gateMay(item.when, ctx)) return [];
+  if (item.when && !patternMay(item.when, ctx)) return [];
   if (ctx.exist.hasDynamic) return void 0;
   const { options, positionals } = item.targets;
   const values = options ? possibleValues(options, ctx.exist) : [];
@@ -9712,53 +9888,50 @@ function effectTargets(item, ctx) {
 }
 
 // ../pi/permissions/rules/classify.ts
-function classify(leaf, rules) {
-  const own2 = rules.get(leaf.name);
-  const wildcard = rules.get("*");
-  const entries = [own2, wildcard].filter((e) => e !== void 0);
-  const allowEntries = leaf.name.includes("/") ? entries.filter((e) => e === own2) : entries;
-  const ctx = leafContext(leaf.words, own2?.entry.arity);
-  const gates = (kind) => entries.flatMap((e) => e.entry[kind] ?? []);
-  const holds = (kind) => allowEntries.filter((e) => (e.entry[kind] ?? []).some((g) => gateMust(g, ctx))).map((e) => e === own2 && e.userKinds.has(kind));
-  const readOnly = holds("read_only");
-  const safeWrite = holds("safe_write");
-  const holding = (kind) => gates(kind).some((g) => gateMust(g, ctx)) ? "every" : gates(kind).some((g) => gateMay(g, ctx)) ? "some" : void 0;
-  const deny = holding("deny");
-  const ask = holding("ask");
-  const userGates = entries.flatMap((e) => ["ask", "deny"].flatMap((k) => e.userKinds.has(k) ? e.entry[k] ?? [] : []));
+var DENIES = {
+  rm: { options: ["f", "force"] },
+  find: { options: ["delete"] }
+};
+function classify(leaf, commands) {
+  const own2 = commands.get(leaf.name);
+  const wildcard = leaf.name.includes("/") ? void 0 : commands.get("*");
+  const ctx = leafContext(leaf.words, own2?.arity);
+  const ownKnown = own2 !== void 0 && (own2.calls === void 0 || own2.calls.some((p) => patternMust(p, ctx)));
+  const known = ownKnown || (wildcard?.calls ?? []).some((p) => patternMust(p, ctx));
+  const denyPattern = Object.hasOwn(DENIES, leaf.name) ? DENIES[leaf.name] : void 0;
+  const deny = denyPattern === void 0 ? void 0 : patternMust(denyPattern, ctx) ? "every" : patternMay(denyPattern, ctx) ? "some" : void 0;
   return {
-    ...deny ? { deny } : {},
-    ...ask ? { ask } : {},
-    userGated: userGates.some((g) => gateMay(g, ctx)),
-    readOnly: readOnly.length > 0,
-    safeWrite: safeWrite.length > 0,
-    userAllow: [...readOnly, ...safeWrite].includes(true),
-    effects: leafEffects(own2?.entry.effects ?? [], ctx),
-    runs: own2?.entry.runs ?? []
+    known,
+    effects: leafEffects(own2?.effects ?? [], ctx),
+    runs: own2?.runs ?? [],
+    ...deny ? { deny } : {}
   };
 }
 function leafEffects(items, ctx) {
-  const certain = items.some((item) => !item.when || gateMust({ ...item.when, unless: void 0 }, ctx));
-  const possible = certain ? {} : { possible: true };
-  return items.flatMap((item) => {
-    const targets = effectTargets(item, ctx);
-    return targets ? targets.map((target) => ({ mode: item.mode, target, ...possible })) : [{ mode: item.mode, ...possible }];
-  });
+  const certain = new Set(items.filter((i2) => !i2.when || patternMust({ ...i2.when, unless: void 0 }, ctx)).map((i2) => `${i2.kind}/${i2.mode}`));
+  return items.flatMap((item) => itemEffects(item, certain.has(`${item.kind}/${item.mode}`), ctx));
 }
-function allowKind(c, tier) {
-  if (c.deny || c.ask || tier === void 0) return void 0;
-  if (c.readOnly) return "read_only";
-  return tier === "safe_write" && c.safeWrite ? "safe_write" : void 0;
+function itemEffects(item, certain, ctx) {
+  if (item.when && !patternMay(item.when, ctx)) return [];
+  const base = {
+    kind: item.kind,
+    ...item.mode ? { mode: item.mode } : {},
+    ...certain ? {} : { possible: true },
+    ...item.inPlace ? { inPlace: true } : {}
+  };
+  if (!item.targets) return [base];
+  const targets = effectTargets({ ...item, targets: item.targets }, ctx);
+  return targets ? targets.map((target) => ({ ...base, target })) : [{ ...base, unknownTarget: true }];
 }
 
 // ../pi/permissions/shell/readers/index.ts
 import { spawnSync } from "node:child_process";
-import { closeSync, fstatSync, openSync, readdirSync, readSync, realpathSync as realpathSync3, statSync as statSync2 } from "node:fs";
-import { posix as posix4 } from "node:path";
+import { closeSync, fstatSync, openSync, readdirSync, readSync, realpathSync as realpathSync3, statSync as statSync3 } from "node:fs";
+import { posix as posix6 } from "node:path";
 
 // ../pi/permissions/shell/commands.ts
-import { homedir as homedir2 } from "node:os";
-import { posix as posix3 } from "node:path";
+import { homedir as homedir3 } from "node:os";
+import { posix as posix5 } from "node:path";
 
 // ../pi/permissions/shell/arithmetic.ts
 function readsValue(text) {
@@ -10231,30 +10404,12 @@ function hostActions(name2, words2) {
   foreignCwd ||= own2.some((w) => setsOption(w.text, spec.chdirOpts) || spec.chdirOpts.length > 0 && w.knowledge === "dynamic");
   return { inner: lines.join("\n"), words: own2, foreignCwd };
 }
-function rmOperands(words2) {
-  const operands = [];
-  let recursive = false;
-  let endOfOptions = false;
-  for (const word of words2) {
-    const text = word.text;
-    if (text === "--" && !endOfOptions) {
-      endOfOptions = true;
-    } else if (endOfOptions || !text.startsWith("-") || text === "-" || word.knowledge === "dynamic") {
-      operands.push({ path: text, dynamic: !isStatic2(word) });
-      recursive ||= !endOfOptions && word.knowledge === "dynamic";
-    } else {
-      const long = /^--([\s\S]+)$/.exec(text)?.[1];
-      recursive ||= long !== void 0 ? "recursive".startsWith(long) || "dir".startsWith(long) : /[rRd]/.test(text);
-    }
-  }
-  return { operands, recursive };
-}
 function cdTarget(name2, words2) {
-  if (words2.length === 0) return name2 !== "pushd" && homedir2();
+  if (words2.length === 0) return name2 !== "pushd" && homedir3();
   const word = words2[0];
   if (words2.length > 1 || !isStatic2(word)) return false;
   const dir = word.text;
-  if (dir.startsWith("/")) return posix3.normalize(dir).replace(/(?<=.)\/$/, "");
+  if (dir.startsWith("/")) return posix5.normalize(dir).replace(/(?<=.)\/$/, "");
   if (dir.startsWith("./") || dir.startsWith("../")) return dir;
   return false;
 }
@@ -11735,10 +11890,10 @@ var nodeFileAccess = {
       return void 0;
     }
   },
-  exists: (path) => statSync2(path, { throwIfNoEntry: false }) !== void 0,
+  exists: (path) => statSync3(path, { throwIfNoEntry: false }) !== void 0,
   readFile: readRegularFile,
-  isDirectory: (path) => statSync2(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
-  isFile: (path) => statSync2(path, { throwIfNoEntry: false })?.isFile() ?? false
+  isDirectory: (path) => statSync3(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
+  isFile: (path) => statSync3(path, { throwIfNoEntry: false })?.isFile() ?? false
 };
 function run3(cmd, args2, cwd) {
   const result = spawnSync(cmd, args2, { cwd, encoding: "utf8", timeout: SUBPROCESS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
@@ -11751,7 +11906,7 @@ function shellReader(name2) {
     const operand = scriptFileSource(name2, words2);
     if (operand === void 0) return void 0;
     if (!operand.startsWith("/") && cwd === void 0) return void 0;
-    const path = operand.startsWith("/") ? posix4.normalize(operand) : posix4.join(cwd, operand);
+    const path = operand.startsWith("/") ? posix6.normalize(operand) : posix6.join(cwd, operand);
     if ((name2 === "source" || name2 === ".") && read(`${path}.zwc`) !== void 0) return void 0;
     const text = read(path);
     return typeof text === "string" ? { dir: cwd, commands: [text] } : void 0;
@@ -11762,7 +11917,7 @@ var MAKEFILE_NAMES = ["GNUmakefile", "makefile", "Makefile"];
 var makeReader = (words2, cwd, read) => {
   if (cwd === void 0 || hasUnreadWord(words2)) return void 0;
   for (const name2 of MAKEFILE_NAMES) {
-    const text = read(posix4.join(cwd, name2));
+    const text = read(posix6.join(cwd, name2));
     if (text === void 0) continue;
     if (text === false) return void 0;
     if (!makeBuiltins) {
@@ -11775,7 +11930,7 @@ var makeReader = (words2, cwd, read) => {
       words2.map((w) => w.text),
       makeBuiltins,
       // A file of unknown bytes may exist.
-      (path) => read(posix4.join(cwd, path)) !== void 0,
+      (path) => read(posix6.join(cwd, path)) !== void 0,
       name2,
       isSafeVarName
     );
@@ -11806,7 +11961,7 @@ var justReader = (words2, cwd, read, memo) => {
     dump,
     words2.map((w) => w.text)
   );
-  return commands ? { dir: posix4.dirname(source), commands } : void 0;
+  return commands ? { dir: posix6.dirname(source), commands } : void 0;
 };
 var READERS = new Map([
   ["make", makeReader],
@@ -11845,10 +12000,10 @@ function fileMatches(item, path) {
   return paths.some((p) => item.keys !== void 0 && underAny(p, item.keys) || item.except_keys !== void 0 && !underAny(p, item.except_keys));
 }
 function globFiles(dir, glob) {
-  const search = posix4.join(dir, posix4.dirname(glob));
-  const re = globRegExp(posix4.basename(glob));
+  const search = posix6.join(dir, posix6.dirname(glob));
+  const re = globRegExp(posix6.basename(glob));
   try {
-    return readdirSync(search, { withFileTypes: true }).filter((e) => !e.isDirectory() && re.test(e.name)).map((e) => posix4.join(search, e.name));
+    return readdirSync(search, { withFileTypes: true }).filter((e) => !e.isDirectory() && re.test(e.name)).map((e) => posix6.join(search, e.name));
   } catch {
     return [];
   }
@@ -11859,7 +12014,7 @@ function anchorDir(item, words2, cwd) {
   for (const w of words2) {
     if (w.knowledge !== "static") return void 0;
     if (w.text.startsWith("-")) continue;
-    const path = w.text.startsWith("/") ? w.text : posix4.join(cwd, w.text);
+    const path = w.text.startsWith("/") ? w.text : posix6.join(cwd, w.text);
     if (nodeFileAccess.isDirectory(path)) dirs.push(path);
   }
   return dirs.length === 1 ? dirs[0] : void 0;
@@ -11870,7 +12025,7 @@ function runsCode(items, words2, cwd) {
     if (anchor === void 0) return true;
     const dirs = [anchor];
     for (let d = anchor; item.up && d !== "/"; ) {
-      d = posix4.dirname(d);
+      d = posix6.dirname(d);
       dirs.push(d);
     }
     return dirs.some((dir) => globFiles(dir, item.path).some((path) => fileMatches(item, path)));
@@ -11878,7 +12033,7 @@ function runsCode(items, words2, cwd) {
 }
 
 // ../pi/permissions/shell/walk.ts
-import { posix as posix5 } from "node:path";
+import { posix as posix7 } from "node:path";
 
 // ../pi/lib/python-writes.ts
 var MODULE_OPEN = /* @__PURE__ */ new Set(["gzip", "bz2", "lzma", "io", "codecs"]);
@@ -16230,7 +16385,7 @@ function hasSideEffect(node, src) {
 }
 
 // ../pi/permissions/shell/words.ts
-import { homedir as homedir3 } from "node:os";
+import { homedir as homedir4 } from "node:os";
 function isSafeLiteral(text) {
   return /^[\w\-./=:+@,]+$/.test(text);
 }
@@ -16298,7 +16453,7 @@ function isDynamic(node, arithmeticStatic) {
 function literalText(node, leading = true) {
   switch (node.type) {
     case "word":
-      return leading && /^~(\/|$)/.test(node.text) ? homedir3() + unescapeUnquoted(node.text.slice(1)) : unescapeUnquoted(node.text);
+      return leading && /^~(\/|$)/.test(node.text) ? homedir4() + unescapeUnquoted(node.text.slice(1)) : unescapeUnquoted(node.text);
     case "number":
       return node.text;
     case "raw_string":
@@ -16528,7 +16683,6 @@ var FOR_UNROLL_CAP = 64;
 var MAX_CWDS = 8;
 var MAX_STEPS = 5e4;
 var XARGS_STDIN = "$__xargs_stdin";
-var DYNAMIC_ASK = "a word in it has no value until it runs, and may match an ask or deny rule";
 function leafKey(leaf) {
   return JSON.stringify([leaf.name, ...leaf.words.flatMap((w) => [w.text, w.knowledge])]);
 }
@@ -16543,7 +16697,7 @@ function analyse(src, options) {
       const n = shadowed.size;
       const walker = new Walker(options, shadowed, memo, src);
       const frame = { src, place: { offset: 0, clip: [0, src.length] }, depth: 0, readCode: false, readFiles: true };
-      const start3 = options.cwd === void 0 ? void 0 : [posix5.normalize(options.cwd)];
+      const start3 = options.cwd === void 0 ? void 0 : [posix7.normalize(options.cwd)];
       walker.sequence(parsed.tree.rootNode, frame, newScope(), start3);
       if (shadowed.size === n) return walker.analysis();
     }
@@ -16555,6 +16709,16 @@ function newScope(env, forBudget = FOR_UNROLL_CAP) {
   return { env: new Map(env), funcs: /* @__PURE__ */ new Map(), forBudget };
 }
 var isStatic3 = (w) => w.knowledge === "static";
+var changes = (e) => e.kind === "write" || e.kind === "run" || e.kind === "sys";
+function stableKey(value) {
+  return JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
+}
+function netTarget(value) {
+  const url = URL.canParse(value) ? new URL(value) : void 0;
+  if (url && url.hostname !== "") return { url: url.href, host: url.hostname };
+  const bare = URL.canParse(`http://${value}`) ? new URL(`http://${value}`).hostname : "";
+  return { host: bare === "" ? value : bare };
+}
 function union(...sets) {
   const dirs = /* @__PURE__ */ new Set();
   for (const set of sets) {
@@ -16571,7 +16735,7 @@ function enter(before, target) {
   if (target === false) return void 0;
   if (target.startsWith("/")) return [target];
   if (before === void 0) return void 0;
-  return union(before.map((d) => posix5.normalize(posix5.join(d, target))));
+  return union(before.map((d) => posix7.normalize(posix7.join(d, target))));
 }
 var DIR_CHANGERS = /* @__PURE__ */ new Set(["cd", "chdir", "pushd", "popd"]);
 var SAME_SHELL_PREFIXES = /* @__PURE__ */ new Set(["builtin", "exec", "noglob", "nocorrect", "time"]);
@@ -16630,14 +16794,17 @@ var Walker = class _Walker {
     this.results.refusals.set(JSON.stringify([c.code, c.range, c.detail, c.subject]), c);
   }
   /**
-   * Records an effect on `path` from each of `cwds`. A relative path stays as
-   * written when the cwds are unknown. Equal effects are recorded once.
+   * Records an effect on a file (`path`) or directory (`dir`) from each of
+   * `cwds`. A relative target stays as written when the cwds are unknown.
+   * Equal effects are recorded once. An effect in read code is marked so.
    */
-  effect(fields, path, cwds) {
-    const paths = path === void 0 ? [void 0] : path.startsWith("/") ? [posix5.normalize(path)] : cwds === void 0 ? [path] : cwds.map((d) => posix5.join(d, path));
-    for (const p of paths) {
-      const effect = { kind: "write", ...fields, ...p === void 0 ? {} : { path: p } };
-      this.results.effects.set(JSON.stringify([effect.mode, effect.via, effect.path, effect.range, effect.userAllowed, effect.possible]), effect);
+  effect(fields, target, cwds, frame) {
+    const key = target === void 0 ? void 0 : "path" in target ? "path" : "dir";
+    const value = target === void 0 ? void 0 : "path" in target ? target.path : target.dir;
+    const values = value === void 0 ? [void 0] : value.startsWith("/") ? [posix7.normalize(value)] : cwds === void 0 ? [value] : cwds.map((d) => posix7.join(d, value));
+    for (const v of values) {
+      const effect = { ...fields, ...v === void 0 ? {} : { [key]: v }, ...frame?.readCode ? { readCode: true } : {} };
+      this.results.effects.set(stableKey(effect), effect);
     }
   }
   /**
@@ -16647,13 +16814,13 @@ var Walker = class _Walker {
   resolve(path, cwd) {
     if (!path.startsWith("/")) {
       if (cwd === void 0) return void 0;
-      path = posix5.join(cwd, path);
+      path = posix7.join(cwd, path);
     }
-    const base = posix5.basename(path);
-    const parent = posix5.dirname(path);
-    if (base === "" || base === "." || base === "..") return this.options.fs.realpath(path) ?? posix5.normalize(path);
+    const base = posix7.basename(path);
+    const parent = posix7.dirname(path);
+    if (base === "" || base === "." || base === "..") return this.options.fs.realpath(path) ?? posix7.normalize(path);
     const real = this.options.fs.realpath(parent);
-    return real === void 0 ? posix5.normalize(path) : posix5.join(real, base);
+    return real === void 0 ? posix7.normalize(path) : posix7.join(real, base);
   }
   /** Records that `paths` hold `content` after this point; a second write, or a write under several cwds, holds bytes that are not known. */
   recordWrites(paths, content, cwds) {
@@ -16947,9 +17114,10 @@ var Walker = class _Walker {
   /**
    * Walks a function definition. Defining a named function runs nothing: its
    * body is walked separately, and decides how a later call is judged. A clean body
-   * (no refusal, no effect, no unsafe redirect on the definition) records the
-   * name in the sequence; any other body shadows the name for the whole
-   * command. An anonymous function runs at once, in the current shell.
+   * (no refusal, no unsafe redirect on the definition) records the name in
+   * the sequence with the body's effects, which each call records; any other
+   * body shadows the name for the whole command. An anonymous function runs
+   * at once, in the current shell.
    */
   functionDefinition(node, frame, scope, cwds) {
     const body2 = node.childForFieldName("body");
@@ -16962,7 +17130,7 @@ var Walker = class _Walker {
         cwds
       );
       const exit = this.sequence(body2, frame, inner(scope), cwds);
-      this.addWrites(writes, cwds);
+      this.addWrites(writes, cwds, frame);
       return exit;
     }
     const names = functionNames(node);
@@ -16979,9 +17147,10 @@ var Walker = class _Walker {
       return kind === "safe" || kind === "read";
     });
     const result = scratch.analysis();
-    const clean = body2 !== null && redirectsSafe && result.refusals.length === 0 && result.effects.length === 0;
+    const clean = body2 !== null && redirectsSafe && result.refusals.length === 0;
+    const readOnly = result.effects.every((e) => !changes(e));
     for (const name2 of names) {
-      if (clean) scope.funcs.set(name2, { readOnly: result.leaves.every((l) => l.class.readOnly) });
+      if (clean) scope.funcs.set(name2, { readOnly, effects: result.effects });
       else this.shadowed.add(name2);
     }
     const after = body2 && changesDir(body2) ? void 0 : cwds;
@@ -16998,11 +17167,12 @@ var Walker = class _Walker {
     for (const e of expanded) this.substitutions(e, frame, scope, cwds);
     const c = classifyRedirect(r, scope.env);
     if (c.kind === "unmodelled") this.refuse("redirect", r, frame);
+    if (c.kind === "read") this.effect({ kind: "read", via: "redirect", range: this.range(r, frame) }, c.path === void 0 ? void 0 : { path: c.path }, cwds, frame);
     return c.kind === "write" ? { path: c.path, mode: c.mode, range: this.range(r, frame) } : void 0;
   }
   /** Adds a write effect for each redirect that writes, and marks the command's files as changed (`taint`) when there is one. */
-  addWrites(writes, cwds) {
-    for (const w of writes) this.effect({ mode: w.mode, via: "redirect", range: w.range }, w.path, cwds);
+  addWrites(writes, cwds, frame) {
+    for (const w of writes) this.effect({ kind: "write", mode: w.mode, via: "redirect", range: w.range }, { path: w.path }, cwds, frame);
     if (writes.length > 0) this.taint = true;
   }
   /**
@@ -17069,7 +17239,7 @@ var Walker = class _Walker {
     const inputs = parts2.redirects.filter((r) => r.type === "heredoc_redirect" || r.type === "herestring_redirect");
     const stdin = inputs.length === 1 ? stdinOf(inputs[0], frame.src, scope.env) : void 0;
     const exit = body2 ? this.statement(body2, frame, scope, cwds, stdin) : { ok: cwds, fail: cwds };
-    this.addWrites(writes, cwds);
+    this.addWrites(writes, cwds, frame);
     return exit;
   }
   // ── Commands ───────────────────────────────────────────────────────────────
@@ -17165,6 +17335,10 @@ var Walker = class _Walker {
     }
     const func2 = scope.funcs.get(written);
     if (func2) {
+      const range = this.range(node, frame);
+      for (const { path, dir, ...e } of func2.effects) {
+        this.effect({ ...e, range }, path !== void 0 ? { path } : dir !== void 0 ? { dir } : void 0, cwds, frame);
+      }
       if (!func2.readOnly) this.taint = true;
       return { ok: cwds, fail: cwds };
     }
@@ -17180,9 +17354,8 @@ var Walker = class _Walker {
     const key = leafKey(leaf);
     const remembered = this.options.remembered?.has(key) ?? false;
     let c = this.options.classify(leaf);
-    const userAllow = c.userAllow || remembered;
     const reader = this.options.readers?.get(name2);
-    if (reader && !userAllow && frame.readFiles && frame.depth < NESTED_MAX_DEPTH) {
+    if (reader && !remembered && frame.readFiles && frame.depth < NESTED_MAX_DEPTH) {
       const bodies = this.readCode(reader, words2, cwds);
       if (bodies) {
         const place = { range: this.range(node, frame) };
@@ -17212,8 +17385,10 @@ var Walker = class _Walker {
     const shows = name2 === "uv" ? wrapperOperands(name2, words2, true) : void 0;
     const shown = shows && !shows.code ? words2[shows.inner] : void 0;
     const runs = shown && isStatic3(shown) ? { name: stripCommandPath(shown.text), words: words2.slice(shows.inner + 1), nodes: nodes.slice(shows.inner + 1) } : void 0;
-    const unknownTarget = this.leafEffects(c, runs ?? (hostWords === words2 ? { name: name2, words: words2, nodes } : void 0), userAllow, node, frame, cwds, stdin);
-    const approved = this.judge(name2, hostWords, hostWords === words2, c, unknownTarget, userAllow, remembered, node, frame, cwds, text);
+    const fields = { range: this.range(node, frame), ...remembered ? { userAllowed: true } : {} };
+    this.leafEffects(name2, hostWords, c, hostWords === words2, fields, frame, cwds);
+    this.pythonEffects(runs ?? { name: name2, words: words2, nodes }, fields, frame, cwds, stdin);
+    const approved = this.verdict(name2, hostWords, c, remembered, node, frame, text);
     const record = { name: name2, words: hostWords, class: c, range: this.range(node, frame), readCode: frame.readCode, approved, key };
     if (runs) record.shows = { name: runs.name, words: runs.words };
     this.results.leaves.set(JSON.stringify([record.range, key]), record);
@@ -17222,130 +17397,121 @@ var Walker = class _Walker {
     return { ok: cwds, fail: cwds };
   }
   /**
-   * Records the writes that a simple command declares, whatever its verdict:
-   * the effects of its rule entry, the literal files of an `rm` that is not
-   * recursive, and the files that its inline python writes (a `-c` word, or
-   * its stdin). A python target that is not a
-   * literal counts only when the code also reads a file: code that reads
-   * nothing generates its output rather than rewriting an input. Marks the
-   * command's files as changed (`taint`) when it writes a known path.
+   * Records what a simple command does by its command data, whatever its
+   * verdict: one effect per effect of its class, and a possible run effect
+   * when a config file of its `runs` items may make it load code. A file
+   * target that starts with a literal `~` names a directory `~`. Marks
+   * the command's files as changed (`taint`) when it writes, runs code or
+   * changes the system, and records the written paths for code that later
+   * reads them.
    *
+   * @param name The command name.
+   * @param words The words that the class is of.
    * @param c The command's class.
+   * @param ownWords The class is of the command's own words, not of the host
+   *                 words left after `find -exec` actions: a target that the
+   *                 actions' words would hide is not known.
+   * @param fields The range of the command, and `userAllowed` when a session allow remembers it.
+   * @param frame The frame of the source that holds the command.
+   * @param cwds The directories the command may run in.
+   */
+  leafEffects(name2, words2, c, ownWords, fields, frame, cwds) {
+    const paths = [];
+    for (const e of c.effects) {
+      const base = {
+        kind: e.kind,
+        ...e.mode ? { mode: e.mode } : {},
+        via: "rule",
+        command: name2,
+        ...fields,
+        ...e.possible ? { possible: true } : {},
+        ...e.inPlace ? { inPlace: true } : {},
+        ...e.unknownTarget || !ownWords && e.target ? { unknownTarget: true } : {}
+      };
+      const value = ownWords ? e.target?.value : void 0;
+      if (e.kind === "net") {
+        this.effect({ ...base, ...value === void 0 ? {} : netTarget(value) }, void 0, cwds, frame);
+        continue;
+      }
+      const path = value === void 0 ? void 0 : value.startsWith("~") ? `./${value}` : value;
+      this.effect(base, path === void 0 ? void 0 : { path }, cwds, frame);
+      if (path !== void 0 && e.kind === "write" && e.mode !== "delete") paths.push(path);
+    }
+    if (c.runs.length > 0 && !fields.userAllowed && (this.taint || cwds === void 0 || cwds.some((d) => this.options.runsCode?.(c.runs, words2, d) ?? true))) {
+      this.effect({ kind: "run", via: "rule", command: name2, ...fields, possible: true }, void 0, cwds, frame);
+      this.taint = true;
+    }
+    this.recordWrites(paths, void 0, cwds);
+    if (c.effects.some(changes)) this.taint = true;
+  }
+  /**
+   * Records the files that a command's inline python writes: a `-c` word, or
+   * its stdin. A target that is not a literal counts only when the code also
+   * reads a file: code that reads nothing generates its output rather than
+   * rewriting an input. Marks the command's files as changed (`taint`) when
+   * it writes a known path.
+   *
    * @param runs The command that may be python, with the node of each word:
    *             the command itself, or the command that `uv run` runs.
-   * @param userAllow A user rule or a session allow approves the command: its effects are marked `userAllowed`.
-   * @param node The command's node.
+   * @param fields The range of the command, and `userAllowed` when a session allow remembers it.
    * @param frame The frame of the source that holds the command.
    * @param cwds The directories the command may run in.
    * @param stdin The command's stdin from a heredoc or herestring.
-   *
-   * @returns Whether a rule or python target is not known before the command runs.
    */
-  leafEffects(c, runs, userAllow, node, frame, cwds, stdin) {
-    const range = this.range(node, frame);
-    const marks = userAllow ? { userAllowed: true } : {};
+  pythonEffects(runs, fields, frame, cwds, stdin) {
+    const python = this.options.pythonParser ? inlinePython(runs.name, runs.words, runs.nodes, stdin) : void 0;
+    if (!python) return;
+    const found = pythonWrites(this.options.pythonParser, python.text, python.dynamic);
     const paths = [];
-    let unknown = false;
-    if (runs?.name === "rm") {
-      const { operands, recursive } = rmOperands(runs.words);
-      if (!recursive && operands.every((o) => !o.dynamic && !o.path.endsWith("/"))) {
-        for (const o of operands) this.effect({ mode: "delete", via: "rm", range, ...marks }, o.path, cwds);
-      }
-    }
-    for (const e of c.effects) {
-      const path = e.target && (e.target.value.startsWith("~") ? `./${e.target.value}` : e.target.value);
-      this.effect({ mode: e.mode, via: "rule", range, ...marks, ...e.possible ? { possible: true } : {} }, path, cwds);
-      if (path !== void 0) paths.push(path);
-      else unknown = true;
-    }
-    const python = this.options.pythonParser && runs ? inlinePython(runs.name, runs.words, runs.nodes, stdin) : void 0;
-    if (python) {
-      const found = pythonWrites(this.options.pythonParser, python.text, python.dynamic);
-      for (const t of found.targets) {
-        if (t.path === void 0 && !found.reads) continue;
-        this.effect({ mode: t.mode, via: "python", range, ...marks }, t.path, cwds);
-        if (t.path !== void 0) paths.push(t.path);
-        else unknown = true;
-      }
+    for (const t of found.targets) {
+      if (t.path === void 0 && !found.reads) continue;
+      this.effect({ kind: "write", mode: t.mode, via: "python", ...fields }, t.path === void 0 ? void 0 : { path: t.path }, cwds, frame);
+      if (t.path !== void 0) paths.push(t.path);
     }
     this.recordWrites(paths, void 0, cwds);
     if (paths.length > 0) this.taint = true;
-    return unknown;
   }
   /**
-   * Judges a classified simple command: refuses it, or approves it. An `rm`
-   * of literal files is approved: its deletes go to the grants. A user allow
-   * skips the `runs` check and the check of the declared effects. A command
-   * that is not read-only marks the command's files as changed (`taint`),
-   * approved or not.
+   * Judges a classified simple command: refuses a fixed deny form, and a
+   * call that its data do not know and no session allow remembers. A call
+   * that is not known marks the command's files as changed (`taint`): a prompt
+   * runs it all.
    *
-   * @param unknownTarget A rule or python target of the command is not known before it runs.
+   * @param name The command name.
+   * @param words The words that the class is of.
+   * @param c The command's class.
+   * @param remembered A session allow remembers the command.
+   * @param node The command's node.
+   * @param frame The frame of the source that holds the command.
+   * @param text The command as written, the subject of a refusal.
    *
-   * @returns Whether the command is approved.
+   * @returns Whether the walk refuses no part of the command itself.
    */
-  judge(name2, words2, ownWords, c, unknownTarget, userAllow, remembered, node, frame, cwds, text) {
-    try {
-      return this.verdict(name2, words2, ownWords, c, unknownTarget, userAllow, remembered, node, frame, cwds, text);
-    } finally {
-      if (!c.readOnly) this.taint = true;
-    }
-  }
-  /** `judge` without its taint update for a command that is not read-only. */
-  verdict(name2, words2, ownWords, c, unknownTarget, userAllow, remembered, node, frame, cwds, text) {
+  verdict(name2, words2, c, remembered, node, frame, text) {
     if (c.deny === "every") {
-      if (frame.readCode) this.refuse("ask", node, frame, "a deny rule matches code it runs", text);
-      else this.refuse("deny", node, frame, void 0, text);
+      if (frame.readCode) this.refuse("ask", node, frame, "a deny check matches code it runs", text);
+      else this.refuse("deny", node, frame, `${name2} hides what it does from the check`, text);
       return false;
     }
-    if (name2 === "rm" && !userAllow && c.deny === void 0 && !c.userGated) {
-      const { operands, recursive } = rmOperands(words2);
-      if (!recursive && operands.length > 0 && operands.every((o) => !o.dynamic && !o.path.endsWith("/"))) {
-        this.taint = true;
-        return true;
-      }
-    }
-    if (c.deny === "some" || c.ask) {
-      const code = c.ask === "every" || c.userGated || frame.readCode ? "ask" : "may-ask";
-      const detail = this.dynamicReason(name2, words2, true) ? DYNAMIC_ASK : void 0;
-      this.refuse(code, node, frame, detail, text);
+    if (c.deny === "some") {
+      this.refuse(frame.readCode ? "ask" : "may-ask", node, frame, `${name2} may hide what it does from the check, in some reading of its words`, text);
       return false;
     }
-    const kind = allowKind(c, this.options.tier);
-    if (!kind && !remembered) {
-      const code = c.readOnly || c.safeWrite ? "tier" : this.dynamicReason(name2, words2, false) ? "dynamic" : "no-allow";
-      this.refuse(code, node, frame, void 0, text);
-      return false;
-    }
-    if (userAllow) return true;
-    if (c.runs.length > 0 && (this.taint || cwds === void 0 || cwds.some((d) => this.options.runsCode?.(c.runs, words2, d) ?? true))) {
-      this.refuse("inner-code", node, frame, "a config file may make it run code", text);
-      return false;
-    }
-    if (unknownTarget) {
-      this.refuse(words2.some((w) => !isStatic3(w)) ? "dynamic" : "opaque-write", node, frame, void 0, text);
-      return false;
-    }
-    if (c.effects.length > 0 && !ownWords) {
-      this.refuse("opaque-write", node, frame, "a write option beside find -exec actions", text);
-      return false;
-    }
-    return true;
+    if (c.known || remembered) return true;
+    this.taint = true;
+    this.refuse(this.dynamicReason(name2, words2) ? "dynamic" : "no-allow", node, frame, void 0, text);
+    return false;
   }
   /**
-   * Whether the words that are not static are why a command is not approved:
-   * read as written, they would clear its deny and ask gates, or match an
-   * allow gate.
+   * Whether the words that are not static are why a command is not known:
+   * read as written, they would match a `calls` pattern.
    *
    * @param name The command name.
    * @param words The command's words.
-   * @param gated Whether a deny or ask gate matched. When true, the result is
-   *              whether static words would clear the gate, else whether they
-   *              would match a read-only or safe-write allow gate.
    */
-  dynamicReason(name2, words2, gated) {
+  dynamicReason(name2, words2) {
     if (words2.every(isStatic3)) return false;
-    const c = this.options.classify({ name: name2, words: words2.map((w) => ({ text: w.text, knowledge: "static" })) });
-    return gated ? c.deny === void 0 && !c.ask : c.readOnly || c.safeWrite;
+    return this.options.classify({ name: name2, words: words2.map((w) => ({ text: w.text, knowledge: "static" })) }).known;
   }
   /**
    * The code that a shell runs from `-c`, or the command that an exec-wrapper
@@ -17461,7 +17627,7 @@ function stdinOf(r, src, env) {
 `, dynamic: true };
 }
 function inlinePython(name2, words2, nodes, stdin) {
-  const source = pythonSource(posix5.basename(name2), words2);
+  const source = pythonSource(posix7.basename(name2), words2);
   if (source?.kind === "stdin") return stdin;
   if (source === void 0) return void 0;
   const word = words2[source.word];
@@ -17481,7 +17647,7 @@ function isSubstitutionWord(node) {
 }
 function isBareCat(body2) {
   if (body2?.type !== "command" || body2.namedChildCount !== 1) return false;
-  return posix5.basename(body2.childForFieldName("name")?.text ?? "") === "cat";
+  return posix7.basename(body2.childForFieldName("name")?.text ?? "") === "cat";
 }
 function changesDir(node) {
   if (SUBSHELL_TYPES.has(node.type)) return false;
@@ -17595,23 +17761,24 @@ function updateEnv(scope, node, shadowed) {
 }
 
 // ../pi/permissions/steer.ts
-import { posix as posix6 } from "node:path";
+import { posix as posix8 } from "node:path";
 var INPLACE_KEY = "inplace";
 var PYTHON_KEY = "python";
 function isExempt(path, env) {
-  if (!path.startsWith("/") || posix6.normalize(path).startsWith("/dev/")) return true;
+  if (!path.startsWith("/") || posix8.normalize(path).startsWith("/dev/")) return true;
   const real = env.fs.realpath(path);
   return real === void 0 || !env.fs.isFile(real) || isBelowAny(real, env.tmpRoots);
 }
+var isJudged = (effect) => effect.via === "redirect" || effect.via === "python" || effect.inPlace === true || effect.via === "rule" && effect.command === "tee";
 function steerKey(effect, env) {
-  if (effect.mode !== "truncate" && effect.mode !== "modify" || effect.possible) return void 0;
+  if (effect.kind !== "write" || effect.mode !== "truncate" && effect.mode !== "modify" || effect.possible || !isJudged(effect)) return void 0;
   if (effect.path !== void 0 && isExempt(effect.path, env)) return void 0;
-  if (effect.via === "rule" && effect.mode === "modify") return INPLACE_KEY;
+  if (effect.inPlace) return INPLACE_KEY;
   if (effect.path === void 0) return effect.via === "python" ? PYTHON_KEY : void 0;
   return `file\0${env.fs.realpath(effect.path)}`;
 }
 function steerRejection(analysis, env) {
-  const tool = [...env.kinds].find(([, kind]) => kind === "edit")?.[0];
+  const tool = env.editTool;
   if (tool === void 0) return void 0;
   const claims = /* @__PURE__ */ new Set();
   const paths = /* @__PURE__ */ new Set();
@@ -17630,39 +17797,43 @@ function steerRejection(analysis, env) {
 }
 
 // ../pi/permissions/tools.ts
-import { homedir as homedir4 } from "node:os";
+import { homedir as homedir5 } from "node:os";
 import { isAbsolute as isAbsolute2, join as join4, resolve as resolve2 } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isDeepStrictEqual } from "node:util";
-var OTHER = { kind: "other", paths: [] };
 var PATH_TOOLS = {
-  read: { kind: "read", optional: false },
-  edit: { kind: "edit", optional: false },
-  write: { kind: "write", optional: false },
-  grep: { kind: "search", optional: true },
-  find: { kind: "search", optional: true },
-  ls: { kind: "search", optional: true }
+  read: { effect: (path) => ({ kind: "read", path }), optional: false },
+  edit: { effect: (path, input) => ({ kind: "write", mode: "modify", path, ...replacementsOf(input) }), optional: false },
+  write: { effect: (path) => ({ kind: "write", mode: "truncate", path }), optional: false },
+  grep: { effect: (dir) => ({ kind: "read", dir }), optional: true },
+  find: { effect: (dir) => ({ kind: "read", dir }), optional: true },
+  ls: { effect: (dir) => ({ kind: "read", dir }), optional: true }
 };
-var BUNDLED_TOOLS = {
-  plan_query: "read",
-  plan_edit: "plan",
-  usage_info: "read"
-};
-function toolKind(toolName, bundled = false) {
-  if (bundled && Object.hasOwn(BUNDLED_TOOLS, toolName)) return BUNDLED_TOOLS[toolName];
-  return Object.hasOwn(PATH_TOOLS, toolName) ? PATH_TOOLS[toolName].kind : void 0;
+var BUNDLED_READERS = /* @__PURE__ */ new Set(["plan_query", "usage_info"]);
+function replacementsOf(input) {
+  const edits = input.edits;
+  const valid = Array.isArray(edits) && edits.length > 0 && edits.every((e) => typeof e === "object" && e !== null && typeof e.oldText === "string" && typeof e.newText === "string");
+  return valid ? { replacements: edits } : {};
 }
-function toolTarget(toolName, input, cwd, bundled = false, declared = []) {
-  const kind = toolKind(toolName, bundled);
+function declaredEffects(declared, bundled) {
+  if (!value_default.Check(DeclaredEffect, declared)) return void 0;
+  if (declared.kind === "net") return [{ kind: "net", mode: declared.mode, ...declared.host ? { host: declared.host } : {} }];
+  if (declared.kind === "read") return [{ kind: "read", path: declared.path }];
+  const base = { kind: "write", mode: declared.mode, ...declared.store && bundled ? { store: true } : {} };
+  const targets = [...(declared.paths ?? []).map((path) => ({ path })), ...(declared.dirs ?? []).map((dir) => ({ dir }))];
+  return targets.length > 0 ? targets.map((t) => ({ ...base, ...t })) : [base];
+}
+function toolEffects(toolName, input, cwd, bundled = false, declared = []) {
+  if (toolName === "bash") return typeof input.command === "string" ? { command: input.command, effects: [] } : void 0;
   const tool = Object.hasOwn(PATH_TOOLS, toolName) ? PATH_TOOLS[toolName] : void 0;
-  if (kind !== void 0 && !tool) return { kind, paths: [] };
-  if (toolName === "bash") {
-    return typeof input.command === "string" ? { kind: "execute", command: input.command, paths: [] } : OTHER;
+  if (tool) {
+    const path = input.path;
+    if (typeof path === "string") return { effects: [tool.effect(resolveToolPath(path, cwd), input)] };
+    return path === void 0 && tool.optional ? { effects: [tool.effect(cwd, input)] } : void 0;
   }
-  if (kind === void 0 || !tool) return declared.length > 0 && declared.every((d) => isDeepStrictEqual(d, FETCH_TARGET)) ? { kind: "fetch", paths: [] } : OTHER;
-  const path = input.path;
-  if (typeof path === "string") return { kind, paths: [resolveToolPath(path, cwd)] };
-  return path === void 0 && tool.optional ? { kind, paths: [cwd] } : OTHER;
+  if (bundled && BUNDLED_READERS.has(toolName)) return { effects: [{ kind: "read" }] };
+  if (declared.length === 0) return void 0;
+  const effects = declared.map((d) => declaredEffects(d, bundled));
+  return effects.every((e) => e !== void 0) ? { effects: effects.flat() } : void 0;
 }
 function approvedInput(toolName, input) {
   return toolName === "bash" ? input.command : input;
@@ -17670,14 +17841,13 @@ function approvedInput(toolName, input) {
 function resolveToolPath(path, cwd) {
   let normalized = path.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ");
   if (normalized.startsWith("@")) normalized = normalized.slice(1);
-  if (normalized === "~") normalized = homedir4();
-  else if (normalized.startsWith("~/")) normalized = join4(homedir4(), normalized.slice(2));
+  if (normalized === "~") normalized = homedir5();
+  else if (normalized.startsWith("~/")) normalized = join4(homedir5(), normalized.slice(2));
   else if (normalized.startsWith("file://")) normalized = fileURLToPath(normalized);
   return isAbsolute2(normalized) ? resolve2(normalized) : resolve2(cwd, normalized);
 }
 
 // ../pi/permissions/decide.ts
-var ALLOW_CODES = ["read-only", "safe-write", "session-allow"];
 function stableJson(value) {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
   if (value !== null && typeof value === "object") {
@@ -17686,35 +17856,84 @@ function stableJson(value) {
   }
   return JSON.stringify(value) ?? "null";
 }
-function callKey(toolName, target, input) {
-  if (target.kind === "execute") return `execute\0${target.command}`;
-  if (target.kind === "edit" || target.kind === "write") return `file\0${target.paths[0]}`;
+function callKey(toolName, call, input) {
+  if (call?.command !== void 0) return `execute\0${call.command}`;
+  const only = call?.effects.length === 1 ? call.effects[0] : void 0;
+  if (only?.kind === "write" && only.path !== void 0) return `file\0${only.path}`;
   return `call\0${toolName}\0${stableJson(input)}`;
-}
-function replacements(input) {
-  const edits = input.edits;
-  const valid = Array.isArray(edits) && edits.length > 0 && edits.every((e) => typeof e === "object" && e !== null && typeof e.oldText === "string" && typeof e.newText === "string");
-  return valid ? edits : void 0;
 }
 var undecided = (causes) => ({ allow: void 0, causes });
 var failed = (error) => cause("error", { detail: `the permission check failed: ${error?.message ?? error}` });
+var distinct = (causes) => [...new Map(causes.map((c) => [JSON.stringify([c.code, c.subject, c.detail, c.range]), c])).values()];
+var effectName = (e) => e.mode ? `${e.kind}/${e.mode}` : e.kind;
+var subjectOf = (e) => e.path ?? e.dir ?? e.url ?? e.host ?? e.command;
+function ruleText(rule) {
+  const t = rule.target;
+  if (t === void 0) return rule.effect;
+  if ("hosts" in t) return `${rule.effect} of ${t.hosts.join(", ")}`;
+  const facts = Object.entries(t.facts ?? {}).map(([name2, value]) => value ? name2 : `not ${name2}`);
+  return `${rule.effect}: ${[...t.scope ?? [], ...facts, ...t.paths ?? []].join(", ")}`;
+}
+function judgement(effect, rule) {
+  const at = { ...subjectOf(effect) ? { subject: subjectOf(effect) } : {}, ...effect.range ? { range: effect.range } : {} };
+  const name2 = effectName(effect);
+  if (rule === void 0) {
+    if (effect.userAllowed) return { verdict: "allow", effect };
+    return { verdict: "may-ask", effect, cause: cause("may-ask", { ...at, detail: `no policy rule decides its ${name2}` }) };
+  }
+  if (rule.verdict === "allow" || effect.userAllowed && rule.verdict !== "deny") {
+    return effect.userAllowed ? { verdict: "allow", effect } : { verdict: "allow", effect, cause: cause("policy", { ...at, detail: `the policy allows ${ruleText(rule)}` }) };
+  }
+  const verb = rule.verdict === "deny" ? "denies" : "asks about";
+  const detail = `the policy ${verb} ${ruleText(rule)}${effect.possible ? `; the call may do a ${name2}` : ""}`;
+  const verdict = effect.readCode ? "ask" : effect.possible ? "may-ask" : rule.verdict;
+  return { verdict, effect, cause: cause(verdict, { ...at, detail }) };
+}
+async function judgeEffects(effects, policy, env) {
+  const written = /* @__PURE__ */ new Set();
+  const judged = [];
+  for (const effect of effects) {
+    const absolute = (p) => p?.startsWith("/") ? p : void 0;
+    const path = absolute(effect.path);
+    const dir = absolute(effect.dir);
+    const target = path ? { path, ...effect.kind === "write" ? { mode: effect.mode } : {}, ...effect.replacements ? { replacements: effect.replacements } : {} } : dir ? { dir, ...effect.kind === "write" ? { mode: effect.mode } : {} } : void 0;
+    const before = new Set(written);
+    let memo;
+    const facts = async () => {
+      if (target === void 0) return void 0;
+      memo ??= targetFacts(target, before, env);
+      return memo;
+    };
+    const policyEffect = {
+      kind: effect.kind,
+      ...effect.mode ? { mode: effect.mode } : {},
+      ...effect.host ? { host: effect.host } : {},
+      ...path ? { path } : {},
+      ...dir ? { dir } : {},
+      ...effect.store ? { store: true } : {}
+    };
+    judged.push(judgement(effect, await policyVerdict(policyEffect, facts, policy)));
+    if (path && effect.kind === "write" && effect.mode !== "delete") written.add(path);
+  }
+  return judged;
+}
 async function decide(toolName, input, state, ctx) {
   let key = `call\0${toolName}\0${stableJson(input)}`;
   let analysis;
   const done = (verdict2) => ({ verdict: verdict2, key, analysis, flags: state.flags });
   let verdict;
   try {
-    const target = toolTarget(toolName, input, ctx.cwd, ctx.bundled, ctx.declared);
-    key = callKey(toolName, target, input);
-    if (target.kind === "execute") {
-      if (ctx.shellMismatch !== void 0) return done(undecided([cause("structure", { subject: target.command, detail: ctx.shellMismatch })]));
+    const call = toolEffects(toolName, input, ctx.cwd, ctx.bundled, ctx.declared);
+    key = callKey(toolName, call, input);
+    let effects = call?.effects ?? [];
+    if (call?.command !== void 0) {
+      if (ctx.shellMismatch !== void 0) return done(undecided([cause("structure", { subject: call.command, detail: ctx.shellMismatch })]));
       const shell = await ctx.loadShell();
       const prefix = ctx.shellPrefix ? `${ctx.shellPrefix}
 ` : "";
-      analysis = analyse(prefix + target.command, {
+      analysis = analyse(prefix + call.command, {
         parser: shell.parser,
-        classify: (leaf) => classify(leaf, shell.rules),
-        tier: ctx.options.tier,
+        classify: (leaf) => classify(leaf, shell.commands),
         cwd: ctx.cwd,
         remembered: state.remembered,
         readers: READERS,
@@ -17723,12 +17942,15 @@ async function decide(toolName, input, state, ctx) {
         pythonParser: shell.python
       });
       if (prefix) analysis = withoutPrefix(analysis, Buffer.byteLength(prefix));
-      const denied = analysis.refusals.filter((r) => r.code === "deny");
-      if (denied.length > 0) return done({ allow: false, causes: denied });
-      const steer = ctx.steer && steerRejection(analysis, ctx.steer);
-      if (steer) return { ...done({ allow: false, causes: [steer.cause] }), claims: steer.claims };
+      effects = analysis.effects;
     }
-    verdict = await checkVerdict(target, input, key, analysis, state, ctx);
+    const env = { cwd: ctx.cwd, scopes: [...state.scopes.values()], tmpRoots: ctx.tmpRoots, records: ctx.records ?? [] };
+    const judged = await judgeEffects(effects, compilePolicy(ctx.options.policy, ctx.cwd), env);
+    const denied = [...analysis?.refusals.filter((r) => r.code === "deny") ?? [], ...judged.flatMap((j) => j.verdict === "deny" ? [j.cause] : [])];
+    if (denied.length > 0) return done({ allow: false, causes: distinct(denied) });
+    const steer = analysis && ctx.steer && steerRejection(analysis, ctx.steer);
+    if (steer) return { ...done({ allow: false, causes: [steer.cause] }), claims: steer.claims };
+    verdict = checkVerdict(call, toolName, judged, key, analysis, state, ctx);
   } catch (error) {
     return done(undecided([failed(error)]));
   }
@@ -17745,48 +17967,35 @@ function withoutPrefix(analysis, offset) {
     refusals: analysis.refusals.filter((c) => !c.range || c.range[1] > offset).map((c) => c.range ? { ...c, range: shift(c.range) } : c)
   };
 }
-async function checkVerdict(target, input, key, analysis, state, ctx) {
+function checkVerdict(call, toolName, judged, key, analysis, state, ctx) {
+  const writes = judged.map((j) => j.effect).filter((e) => e.kind === "write");
   const cached = state.cache.get(key);
   if (cached === false) return { allow: false, causes: [cause("session-reject")] };
-  const changed = [...target.paths, ...analysis?.effects.flatMap((e) => e.path ?? []) ?? []];
-  if (cached && !changed.some((p) => isProtectedPath(p, ctx.protectedPaths))) return { allow: true, causes: [cause("session-allow")] };
-  if (ctx.options.approvedKinds.includes(target.kind)) return { allow: true, causes: [cause("kind", { subject: target.kind })] };
-  const env = {
-    scopes: state.scopes.values(),
-    tmpRoots: ctx.tmpRoots,
-    protectedPaths: ctx.protectedPaths,
-    records: ctx.records ?? [],
-    tmpCleanup: ctx.options.tmpCleanup
-  };
-  if (analysis) {
-    if (analysis.refusals.length > 0) return undecided(analysis.refusals);
-    const checked = analysis.effects.filter((e) => !e.userAllowed);
-    const changes = [];
-    for (const e of checked) {
-      if (e.path === void 0) return undecided([cause("opaque-write")]);
-      changes.push({ kind: e.mode === "delete" ? "delete" : "write", path: e.path });
-    }
-    const refusal = await grantRefusal(changes, env);
-    if (refusal) return undecided([refusal]);
-    const codes = /* @__PURE__ */ new Set();
-    for (const leaf of analysis.leaves) {
-      if (state.remembered.has(leaf.key)) codes.add("session-allow");
-      const kind = allowKind(leaf.class, ctx.options.tier);
-      if (kind) codes.add(kind === "read_only" ? "read-only" : "safe-write");
-    }
-    const causes = ALLOW_CODES.filter((c) => codes.has(c)).map((c) => cause(c));
-    const granted = [...new Set(changes.map((c) => c.path))];
-    return { allow: true, causes: [...causes, ...granted.map((path) => cause("grant", { subject: path }))] };
+  if (cached && !writes.some((e) => e.path?.startsWith("/") && isProtectedPath(e.path, ctx.protectedPaths))) {
+    return { allow: true, causes: [cause("session-allow")] };
   }
-  if (target.kind === "edit" || target.kind === "write") {
-    const path = target.paths[0];
-    const edits = target.kind === "edit" ? replacements(input) : void 0;
-    if (target.kind === "edit" && !edits) return undecided([cause("grant", { subject: path, detail: "the edit has no replacements" })]);
-    const change = { kind: target.kind, path, edits };
-    const refusal = await grantRefusal([change], env);
-    return refusal ? undecided([refusal]) : { allow: true, causes: [cause("grant", { subject: path })] };
-  }
-  return undecided([cause("kind", { subject: target.kind })]);
+  if (call === void 0) return undecided([cause("no-allow", { subject: toolName })]);
+  const pending = [...judged.filter((j) => j.verdict === "ask"), ...judged.filter((j) => j.verdict === "may-ask")].map((j) => j.cause);
+  if (analysis && analysis.refusals.length > 0) return undecided(distinct([...analysis.refusals, ...pending]));
+  const edit = toolName === "edit" ? call.effects[0] : void 0;
+  if (edit && !edit.replacements) return undecided([cause("guard", { subject: edit.path, detail: "the edit has no replacements" })]);
+  const unnamed = writes.find((e) => e.unknownTarget);
+  if (unnamed) return undecided([cause("guard", { ...unnamed.command ? { subject: unnamed.command } : {}, detail: "a write whose path is not known before it runs" })]);
+  const guard = guardRefusal(
+    writes.flatMap((e) => e.path !== void 0 ? [{ path: e.path, delete: e.mode === "delete" }] : []),
+    { protectedPaths: ctx.protectedPaths }
+  );
+  if ("refusal" in guard) return undecided([guard.refusal]);
+  if (pending.length > 0) return undecided(distinct(pending));
+  return allowed(judged, analysis, state, guard.snapshots);
+}
+function allowed(judged, analysis, state, snapshots) {
+  const moved = changedSnapshot(snapshots);
+  if (moved) return undecided([moved]);
+  const codes = [];
+  if (analysis?.leaves.some((l) => state.remembered.has(l.key))) codes.push(cause("session-allow"));
+  if (judged.length === 0) codes.push(cause("pure"));
+  return { allow: true, causes: distinct([...codes, ...judged.flatMap((j) => j.cause ? [j.cause] : [])]) };
 }
 function withoutPrompt(verdict) {
   return verdict.allow === void 0 ? { ...verdict, allow: false } : verdict;
@@ -17824,7 +18033,7 @@ async function gateBlock(events, event, ctx) {
 
 // ../pi/permissions/grants/command.ts
 import { existsSync as existsSync2 } from "node:fs";
-import { homedir as homedir5 } from "node:os";
+import { homedir as homedir6 } from "node:os";
 function addGrant(scopes, input, cwd, tmpRoots2) {
   const resolved = resolveScopeInput(input, cwd);
   if ("error" in resolved) return [{ text: `/grant ${input}: ${resolved.error}`, level: "error" }];
@@ -17851,7 +18060,7 @@ function grantToggles(scopes, cwd) {
   const add = (input, key) => {
     if (toggles.some((t) => t.key === key)) return;
     const active = scopes.has(key);
-    const dir = key.startsWith(`${homedir5()}/`) ? `~${key.slice(homedir5().length)}` : key;
+    const dir = key.startsWith(`${homedir6()}/`) ? `~${key.slice(homedir6().length)}` : key;
     const shown = input === "." || input === "root" ? `${input} (${dir})` : input;
     toggles.push({ label: `${active ? "\u2713 " : ""}${shown}`, input, key, active });
   };
@@ -17868,7 +18077,7 @@ var REQUEST_ENTRY = "agentic-permission-request";
 var DECISION_ENTRY = "agentic-permission";
 function decisionRecord(toolCallId, allow, causes, input, analysis) {
   const leaves = (analysis?.leaves ?? []).map((l) => l.shows ?? l);
-  const readOnly = analysis !== void 0 && analysis.refusals.length === 0 && analysis.effects.length === 0 && analysis.leaves.every((l) => allowKind(l.class, "read_only") === "read_only");
+  const readOnly = analysis !== void 0 && analysis.refusals.length === 0 && analysis.effects.every((e) => e.kind === "read") && analysis.leaves.every((l) => l.class.known);
   return {
     toolCallId,
     allow,
@@ -17888,10 +18097,10 @@ function rejectReason(causes) {
   return lines.length > 0 ? lines.join("\n") : "the permission check rejected it";
 }
 
-// ../pi/permissions/rules.json
-var rules_default = {
+// ../pi/permissions/rules/commands.json
+var commands_default = {
   "*": {
-    read_only: [
+    calls: [
       {
         leading_options: [
           "help",
@@ -17900,23 +18109,18 @@ var rules_default = {
       }
     ]
   },
-  ls: {
-    read_only: [
-      {}
-    ]
-  },
+  ls: {},
   tree: {
-    read_only: [
-      {}
-    ],
-    ask: [
-      {
-        options: [
-          "R"
-        ]
-      }
-    ],
     effects: [
+      {
+        when: {
+          options: [
+            "R"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
       {
         kind: "write",
         mode: "truncate",
@@ -17928,146 +18132,118 @@ var rules_default = {
       }
     ]
   },
-  du: {
-    read_only: [
-      {}
-    ]
-  },
-  df: {
-    read_only: [
-      {}
-    ]
-  },
+  du: {},
+  df: {},
   file: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "C",
-          "compile"
+        when: {
+          options: [
+            "C",
+            "compile"
+          ]
+        },
+        kind: "write",
+        mode: "truncate"
+      }
+    ]
+  },
+  stat: {},
+  nm: {},
+  wc: {
+    arity: {
+      "*": {
+        booleans: [
+          "-l",
+          "-c",
+          "-w",
+          "-m",
+          "-L"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
         ]
       }
     ]
   },
-  stat: {
-    read_only: [
-      {}
-    ]
-  },
-  nm: {
-    read_only: [
-      {}
-    ]
-  },
-  wc: {
-    read_only: [
-      {}
-    ]
-  },
-  column: {
-    read_only: [
-      {}
-    ]
-  },
-  eza: {
-    read_only: [
-      {}
-    ]
-  },
-  lsd: {
-    read_only: [
-      {}
-    ]
-  },
+  column: {},
+  eza: {},
+  lsd: {},
   bat: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "pager",
-          "generate-config-file"
-        ]
+        when: {
+          options: [
+            "pager",
+            "generate-config-file"
+          ]
+        },
+        kind: "run"
       },
       {
-        positionals: [
-          "cache"
+        when: {
+          positionals: [
+            "cache"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          unless: [
+            {
+              positionals: [
+                "cache"
+              ]
+            }
+          ]
+        },
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
         ]
       }
     ]
   },
-  mdfind: {
-    read_only: [
-      {}
-    ]
-  },
-  locate: {
-    read_only: [
-      {}
-    ]
-  },
+  mdfind: {},
+  locate: {},
   "fc-list": {
-    safe_write: [
-      {}
+    effects: [
+      {
+        kind: "write",
+        mode: "modify"
+      }
     ]
   },
   "fc-match": {
-    safe_write: [
-      {}
-    ]
-  },
-  which: {
-    read_only: [
-      {}
-    ]
-  },
-  whereis: {
-    read_only: [
-      {}
-    ]
-  },
-  type: {
-    read_only: [
-      {}
-    ]
-  },
-  whence: {
-    read_only: [
-      {}
-    ]
-  },
-  realpath: {
-    read_only: [
-      {}
-    ]
-  },
-  readlink: {
-    read_only: [
-      {}
-    ]
-  },
-  dirname: {
-    read_only: [
-      {}
-    ]
-  },
-  basename: {
-    read_only: [
-      {}
-    ]
-  },
-  command: {
-    read_only: [
+    effects: [
       {
-        leading_options: [
-          "v",
-          "V"
-        ]
+        kind: "write",
+        mode: "modify"
       }
-    ],
+    ]
+  },
+  which: {},
+  whereis: {},
+  type: {},
+  whence: {},
+  realpath: {},
+  readlink: {},
+  dirname: {},
+  basename: {},
+  command: {
     arity: {
       "": {
         booleans: [
@@ -18075,40 +18251,110 @@ var rules_default = {
           "-v"
         ]
       }
-    }
+    },
+    calls: [
+      {
+        leading_options: [
+          "v",
+          "V"
+        ]
+      }
+    ]
   },
   cat: {
-    read_only: [
-      {}
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      }
     ]
   },
   head: {
-    read_only: [
-      {}
+    arity: {
+      "*": {
+        takers: [
+          "-n",
+          "-c"
+        ],
+        booleans: [
+          "-q",
+          "-v"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      }
     ]
   },
   tail: {
-    read_only: [
-      {}
+    arity: {
+      "*": {
+        takers: [
+          "-n",
+          "-c"
+        ],
+        booleans: [
+          "-f",
+          "-F",
+          "-q",
+          "-v",
+          "-r"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      }
     ]
   },
-  nl: {
-    read_only: [
-      {}
-    ]
-  },
+  nl: {},
   less: {
-    read_only: [
-      {}
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      }
     ]
   },
-  zless: {
-    read_only: [
-      {}
-    ]
-  },
+  zless: {},
   gzip: {
-    read_only: [
+    arity: {
+      "*": {
+        takers: [
+          "-S",
+          "--suffix"
+        ],
+        booleans: [
+          "-d"
+        ]
+      }
+    },
+    calls: [
       {
         options: [
           "c",
@@ -18120,21 +18366,21 @@ var rules_default = {
           "list"
         ]
       }
-    ],
-    arity: {
-      "*": {
-        takers: [
-          "-S",
-          "--suffix"
-        ],
-        booleans: [
-          "-d"
-        ]
-      }
-    }
+    ]
   },
   gunzip: {
-    read_only: [
+    arity: {
+      "*": {
+        takers: [
+          "-S",
+          "--suffix"
+        ],
+        booleans: [
+          "-d"
+        ]
+      }
+    },
+    calls: [
       {
         options: [
           "c",
@@ -18146,46 +18392,22 @@ var rules_default = {
           "list"
         ]
       }
-    ],
+    ]
+  },
+  gzcat: {},
+  bzcat: {},
+  xzcat: {},
+  lz4cat: {},
+  zstdcat: {},
+  tar: {
     arity: {
       "*": {
-        takers: [
-          "-S",
-          "--suffix"
-        ],
         booleans: [
-          "-d"
+          "-v"
         ]
       }
-    }
-  },
-  gzcat: {
-    read_only: [
-      {}
-    ]
-  },
-  bzcat: {
-    read_only: [
-      {}
-    ]
-  },
-  xzcat: {
-    read_only: [
-      {}
-    ]
-  },
-  lz4cat: {
-    read_only: [
-      {}
-    ]
-  },
-  zstdcat: {
-    read_only: [
-      {}
-    ]
-  },
-  tar: {
-    read_only: [
+    },
+    calls: [
       {
         options: [
           "t",
@@ -18199,9 +18421,7 @@ var rules_default = {
         bundle: [
           "t"
         ]
-      }
-    ],
-    ask: [
+      },
       {
         options: [
           "c",
@@ -18244,16 +18464,81 @@ var rules_default = {
         ]
       }
     ],
-    arity: {
-      "*": {
-        booleans: [
-          "-v"
-        ]
+    effects: [
+      {
+        when: {
+          options: [
+            "c",
+            "create",
+            "x",
+            "extract",
+            "get",
+            "r",
+            "append",
+            "u",
+            "update",
+            "A",
+            "catenate",
+            "concatenate",
+            "delete",
+            "index-file",
+            "volno-file",
+            "W"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          options: [
+            "I",
+            "use-compress-program",
+            "to-command",
+            "checkpoint-action",
+            "rmt-command",
+            "rsh-command",
+            "F",
+            "info-script",
+            "new-volume-script"
+          ]
+        },
+        kind: "run"
+      },
+      {
+        when: {
+          bundle: [
+            "c",
+            "x",
+            "r",
+            "u",
+            "A",
+            "W"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          bundle: [
+            "I",
+            "F"
+          ]
+        },
+        kind: "run"
       }
-    }
+    ]
   },
   bsdtar: {
-    read_only: [
+    arity: {
+      "*": {
+        booleans: [
+          "-v"
+        ]
+      }
+    },
+    calls: [
       {
         options: [
           "t",
@@ -18267,9 +18552,7 @@ var rules_default = {
         bundle: [
           "t"
         ]
-      }
-    ],
-    ask: [
+      },
       {
         options: [
           "c",
@@ -18312,266 +18595,246 @@ var rules_default = {
         ]
       }
     ],
-    arity: {
-      "*": {
-        booleans: [
-          "-v"
-        ]
+    effects: [
+      {
+        when: {
+          options: [
+            "c",
+            "create",
+            "x",
+            "extract",
+            "get",
+            "r",
+            "append",
+            "u",
+            "update",
+            "A",
+            "catenate",
+            "concatenate",
+            "delete",
+            "index-file",
+            "volno-file",
+            "W"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          options: [
+            "I",
+            "use-compress-program",
+            "to-command",
+            "checkpoint-action",
+            "rmt-command",
+            "rsh-command",
+            "F",
+            "info-script",
+            "new-volume-script"
+          ]
+        },
+        kind: "run"
+      },
+      {
+        when: {
+          bundle: [
+            "c",
+            "x",
+            "r",
+            "u",
+            "A",
+            "W"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          bundle: [
+            "I",
+            "F"
+          ]
+        },
+        kind: "run"
       }
-    }
-  },
-  cd: {
-    read_only: [
-      {}
     ]
   },
+  cd: {},
   set: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "0",
-          "1",
-          "2",
-          "3",
-          "4",
-          "5",
-          "6",
-          "7",
-          "8",
-          "9",
-          "A",
-          "B",
-          "C",
-          "D",
-          "E",
-          "F",
-          "G",
-          "H",
-          "I",
-          "J",
-          "K",
-          "L",
-          "M",
-          "N",
-          "O",
-          "P",
-          "Q",
-          "R",
-          "S",
-          "T",
-          "U",
-          "V",
-          "W",
-          "X",
-          "Y",
-          "Z",
-          "b",
-          "c",
-          "d",
-          "f",
-          "g",
-          "h",
-          "i",
-          "j",
-          "k",
-          "l",
-          "m",
-          "n",
-          "o",
-          "p",
-          "q",
-          "r",
-          "s",
-          "t",
-          "w",
-          "y",
-          "z"
-        ]
+        when: {
+          options: [
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "I",
+            "J",
+            "K",
+            "L",
+            "M",
+            "N",
+            "O",
+            "P",
+            "Q",
+            "R",
+            "S",
+            "T",
+            "U",
+            "V",
+            "W",
+            "X",
+            "Y",
+            "Z",
+            "b",
+            "c",
+            "d",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p",
+            "q",
+            "r",
+            "s",
+            "t",
+            "w",
+            "y",
+            "z"
+          ]
+        },
+        kind: "sys"
       },
       {
-        positionals: [
-          "+*o*"
-        ]
+        when: {
+          positionals: [
+            "+*o*"
+          ]
+        },
+        kind: "sys"
       },
       {
-        positionals: [
-          "+*A*"
-        ]
+        when: {
+          positionals: [
+            "+*A*"
+          ]
+        },
+        kind: "sys"
       },
       {
-        positionals: [
-          "+*",
-          "+*"
-        ]
+        when: {
+          positionals: [
+            "+*",
+            "+*"
+          ]
+        },
+        kind: "sys"
       }
     ]
   },
-  pwd: {
-    read_only: [
-      {}
-    ]
-  },
-  echo: {
-    read_only: [
-      {}
-    ]
-  },
-  printf: {
-    read_only: [
-      {}
-    ]
-  },
-  seq: {
-    read_only: [
-      {}
-    ]
-  },
-  true: {
-    read_only: [
-      {}
-    ]
-  },
-  ":": {
-    read_only: [
-      {}
-    ]
-  },
-  false: {
-    read_only: [
-      {}
-    ]
-  },
-  test: {
-    read_only: [
-      {}
-    ]
-  },
-  help: {
-    read_only: [
-      {}
-    ]
-  },
-  sleep: {
-    read_only: [
-      {}
-    ]
-  },
-  break: {
-    read_only: [
-      {}
-    ]
-  },
-  continue: {
-    read_only: [
-      {}
-    ]
-  },
-  return: {
-    read_only: [
-      {}
-    ]
-  },
-  exit: {
-    read_only: [
-      {}
-    ]
-  },
-  shift: {
-    read_only: [
-      {}
-    ]
-  },
-  read: {
-    read_only: [
-      {}
-    ]
-  },
+  pwd: {},
+  echo: {},
+  printf: {},
+  seq: {},
+  true: {},
+  ":": {},
+  false: {},
+  test: {},
+  help: {},
+  sleep: {},
+  break: {},
+  continue: {},
+  return: {},
+  exit: {},
+  shift: {},
+  read: {},
   print: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "s",
-          "S",
-          "z",
-          "p",
-          "u",
-          "v",
-          "P"
-        ]
+        when: {
+          options: [
+            "s",
+            "S",
+            "z",
+            "p",
+            "u",
+            "v",
+            "P"
+          ]
+        },
+        kind: "sys"
       }
     ]
   },
-  grep: {
-    read_only: [
-      {}
-    ]
-  },
-  zgrep: {
-    read_only: [
-      {}
-    ]
-  },
+  grep: {},
+  zgrep: {},
   rg: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "pre",
-          "hostname-bin"
-        ]
+        when: {
+          options: [
+            "pre",
+            "hostname-bin"
+          ]
+        },
+        kind: "run"
       }
     ]
   },
-  ag: {
-    read_only: [
-      {}
-    ]
-  },
-  ack: {
-    read_only: [
-      {}
-    ]
-  },
-  pdfgrep: {
-    read_only: [
-      {}
-    ]
-  },
-  pdfinfo: {
-    read_only: [
-      {}
-    ]
-  },
+  ag: {},
+  ack: {},
+  pdfgrep: {},
+  pdfinfo: {},
   "ast-grep": {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "U",
-          "update-all",
-          "i",
-          "interactive"
-        ]
+        when: {
+          options: [
+            "U",
+            "update-all",
+            "i",
+            "interactive"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       },
       {
-        positionals: [
-          "new"
-        ]
+        when: {
+          positionals: [
+            "new"
+          ]
+        },
+        kind: "write",
+        mode: "truncate"
       }
     ]
   },
   pdftotext: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "*.pdf",
@@ -18581,70 +18844,97 @@ var rules_default = {
     ]
   },
   find: {
-    read_only: [
-      {}
-    ],
-    ask: [
-      {
-        options: [
-          "exec",
-          "execdir",
-          "ok",
-          "okdir",
-          "fprint",
-          "fprint0",
-          "fprintf",
-          "fls"
-        ]
-      }
-    ],
-    deny: [
-      {
-        options: [
-          "delete"
-        ]
-      }
-    ],
     arity: {
       "*": {
         booleans: [
           "-delete"
         ]
       }
-    }
-  },
-  fd: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    },
+    effects: [
       {
-        options: [
-          "x",
-          "X",
-          "exec",
-          "exec-batch"
-        ]
+        when: {
+          options: [
+            "exec",
+            "execdir",
+            "ok",
+            "okdir"
+          ]
+        },
+        kind: "run"
+      },
+      {
+        when: {
+          options: [
+            "fprint",
+            "fprint0",
+            "fprintf",
+            "fls"
+          ]
+        },
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "fprint",
+            "fprint0",
+            "fprintf",
+            "fls"
+          ]
+        }
+      },
+      {
+        when: {
+          options: [
+            "delete"
+          ]
+        },
+        kind: "write",
+        mode: "delete"
       }
     ]
   },
-  diff: {
-    read_only: [
-      {}
+  fd: {
+    effects: [
+      {
+        when: {
+          options: [
+            "x",
+            "X",
+            "exec",
+            "exec-batch"
+          ]
+        },
+        kind: "run"
+      }
     ]
   },
-  cmp: {
-    read_only: [
-      {}
-    ]
-  },
-  comm: {
-    read_only: [
-      {}
-    ]
-  },
+  diff: {},
+  cmp: {},
+  comm: {},
   git: {
-    read_only: [
+    arity: {
+      "": {
+        takers: [
+          "-C",
+          "-c",
+          "--git-dir",
+          "--work-tree",
+          "--namespace",
+          "--super-prefix",
+          "--attr-source"
+        ],
+        booleans: [
+          "--no-pager"
+        ]
+      },
+      config: {
+        booleans: [
+          "--global"
+        ]
+      }
+    },
+    calls: [
       {
         positionals: [
           "diff"
@@ -18845,9 +19135,7 @@ var rules_default = {
         positionals: [
           "reflog"
         ]
-      }
-    ],
-    ask: [
+      },
       {
         positionals: [
           "branch"
@@ -19057,28 +19345,331 @@ var rules_default = {
         ]
       }
     ],
-    arity: {
-      "": {
-        takers: [
-          "-C",
-          "-c",
-          "--git-dir",
-          "--work-tree",
-          "--namespace",
-          "--super-prefix",
-          "--attr-source"
-        ],
-        booleans: [
-          "--no-pager"
-        ]
-      },
-      config: {
-        booleans: [
-          "--global"
-        ]
-      }
-    },
     effects: [
+      {
+        when: {
+          positionals: [
+            "branch"
+          ],
+          options: [
+            "d",
+            "D",
+            "m",
+            "M",
+            "c",
+            "C",
+            "f",
+            "u",
+            "delete",
+            "move",
+            "copy",
+            "force",
+            "set-upstream-to",
+            "unset-upstream",
+            "edit-description"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "branch",
+            "*"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "tag",
+            "*"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "remote",
+            "add"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "remote",
+            "remove"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "remote",
+            "rm"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "remote",
+            "rename"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "remote",
+            "set-url"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "remote",
+            "set-head"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "remote",
+            "set-branches"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "remote",
+            "prune"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "remote",
+            "update"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "config",
+            "set"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "config",
+            "unset"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "config",
+            "edit"
+          ]
+        },
+        kind: "run"
+      },
+      {
+        when: {
+          positionals: [
+            "config",
+            "remove-section"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "config",
+            "rename-section"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "config"
+          ],
+          options: [
+            "unset",
+            "unset-all",
+            "add",
+            "replace-all",
+            "remove-section",
+            "rename-section",
+            "edit",
+            "e"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "stash",
+            "drop"
+          ]
+        },
+        kind: "write",
+        mode: "delete"
+      },
+      {
+        when: {
+          positionals: [
+            "stash",
+            "clear"
+          ]
+        },
+        kind: "write",
+        mode: "delete"
+      },
+      {
+        when: {
+          positionals: [
+            "checkout"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "reset"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "push"
+          ]
+        },
+        kind: "net",
+        mode: "send"
+      },
+      {
+        when: {
+          leading_options: [
+            "c",
+            "config-env"
+          ]
+        },
+        kind: "run"
+      },
+      {
+        when: {
+          positionals: [
+            "reflog",
+            "expire"
+          ]
+        },
+        kind: "write",
+        mode: "delete"
+      },
+      {
+        when: {
+          positionals: [
+            "reflog",
+            "delete"
+          ]
+        },
+        kind: "write",
+        mode: "delete"
+      },
+      {
+        when: {
+          positionals: [
+            "reflog",
+            "drop"
+          ]
+        },
+        kind: "write",
+        mode: "delete"
+      },
+      {
+        when: {
+          positionals: [
+            "reflog",
+            "write"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "grep"
+          ],
+          options: [
+            "O",
+            "open-files-in-pager"
+          ]
+        },
+        kind: "run"
+      },
+      {
+        when: {
+          positionals: [
+            "ls-remote"
+          ],
+          options: [
+            "exec",
+            "upload-pack"
+          ]
+        },
+        kind: "run"
+      },
       {
         when: {
           unless: [
@@ -19210,7 +19801,7 @@ var rules_default = {
     ]
   },
   sort: {
-    read_only: [
+    calls: [
       {
         unless: [
           {
@@ -19235,9 +19826,6 @@ var rules_default = {
     ]
   },
   shuf: {
-    read_only: [
-      {}
-    ],
     effects: [
       {
         kind: "write",
@@ -19252,21 +19840,6 @@ var rules_default = {
     ]
   },
   uniq: {
-    read_only: [
-      {}
-    ],
-    effects: [
-      {
-        kind: "write",
-        mode: "truncate",
-        targets: {
-          positionals: "2"
-        },
-        not_files: [
-          "-"
-        ]
-      }
-    ],
     arity: {
       "*": {
         takers: [
@@ -19291,53 +19864,63 @@ var rules_default = {
           "--zero-terminated"
         ]
       }
-    }
-  },
-  cut: {
-    read_only: [
-      {}
-    ]
-  },
-  tr: {
-    read_only: [
-      {}
-    ]
-  },
-  jq: {
-    read_only: [
-      {}
-    ]
-  },
-  yq: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    },
+    effects: [
       {
-        options: [
-          "i",
-          "inplace",
-          "in-place"
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          positionals: "2"
+        },
+        not_files: [
+          "-"
         ]
+      }
+    ]
+  },
+  cut: {},
+  tr: {},
+  jq: {},
+  yq: {
+    effects: [
+      {
+        when: {
+          options: [
+            "i",
+            "inplace",
+            "in-place"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       }
     ]
   },
   xq: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "i",
-          "inplace",
-          "in-place"
-        ]
+        when: {
+          options: [
+            "i",
+            "inplace",
+            "in-place"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       }
     ]
   },
   sqlite3: {
-    read_only: [
+    arity: {
+      "*": {
+        booleans: [
+          "--safe",
+          "--readonly"
+        ]
+      }
+    },
+    calls: [
       {
         options: [
           "readonly"
@@ -19346,28 +19929,18 @@ var rules_default = {
           "safe"
         ]
       }
-    ],
-    arity: {
-      "*": {
-        booleans: [
-          "--safe",
-          "--readonly"
-        ]
-      }
-    }
+    ]
   },
   xmllint: {
-    read_only: [
-      {}
-    ],
-    ask: [
-      {
-        options: [
-          "shell"
-        ]
-      }
-    ],
     effects: [
+      {
+        when: {
+          options: [
+            "shell"
+          ]
+        },
+        kind: "run"
+      },
       {
         kind: "write",
         mode: "truncate",
@@ -19381,37 +19954,23 @@ var rules_default = {
     ]
   },
   xxd: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        positionals: [
-          "*",
-          "*"
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          positionals: "2"
+        },
+        not_files: [
+          "-"
         ]
       }
     ]
   },
-  hexdump: {
-    read_only: [
-      {}
-    ]
-  },
-  od: {
-    read_only: [
-      {}
-    ]
-  },
-  strings: {
-    read_only: [
-      {}
-    ]
-  },
+  hexdump: {},
+  od: {},
+  strings: {},
   base64: {
-    read_only: [
-      {}
-    ],
     effects: [
       {
         kind: "write",
@@ -19425,65 +19984,30 @@ var rules_default = {
       }
     ]
   },
-  base32: {
-    read_only: [
-      {}
-    ]
-  },
-  basenc: {
-    read_only: [
-      {}
-    ]
-  },
-  md5: {
-    read_only: [
-      {}
-    ]
-  },
-  md5sum: {
-    read_only: [
-      {}
-    ]
-  },
-  shasum: {
-    read_only: [
-      {}
-    ]
-  },
-  sha256sum: {
-    read_only: [
-      {}
-    ]
-  },
-  cksum: {
-    read_only: [
-      {}
-    ]
-  },
-  uuidgen: {
-    read_only: [
-      {}
-    ]
-  },
+  base32: {},
+  basenc: {},
+  md5: {},
+  md5sum: {},
+  shasum: {},
+  sha256sum: {},
+  cksum: {},
+  uuidgen: {},
   man: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "P",
-          "pager",
-          "H",
-          "html"
-        ]
+        when: {
+          options: [
+            "P",
+            "pager",
+            "H",
+            "html"
+          ]
+        },
+        kind: "run"
       }
     ]
   },
   info: {
-    read_only: [
-      {}
-    ],
     effects: [
       {
         kind: "write",
@@ -19501,119 +20025,58 @@ var rules_default = {
       }
     ]
   },
-  apropos: {
-    read_only: [
-      {}
-    ]
-  },
-  whatis: {
-    read_only: [
-      {}
-    ]
-  },
-  tldr: {
-    read_only: [
-      {}
-    ]
-  },
-  uname: {
-    read_only: [
-      {}
-    ]
-  },
+  apropos: {},
+  whatis: {},
+  tldr: {},
+  uname: {},
   hostname: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        positionals: [
-          "*"
-        ]
+        when: {
+          positionals: [
+            "*"
+          ]
+        },
+        kind: "sys"
       },
       {
-        options: [
-          "F",
-          "file"
-        ]
+        when: {
+          options: [
+            "F",
+            "file"
+          ]
+        },
+        kind: "sys"
       }
     ]
   },
   date: {
-    read_only: [
-      {}
-    ],
-    deny: [
+    effects: [
       {
-        options: [
-          "s",
-          "set"
-        ]
+        when: {
+          options: [
+            "s",
+            "set"
+          ]
+        },
+        kind: "sys"
       }
     ]
   },
-  cal: {
-    read_only: [
-      {}
-    ]
-  },
-  uptime: {
-    read_only: [
-      {}
-    ]
-  },
-  id: {
-    read_only: [
-      {}
-    ]
-  },
-  whoami: {
-    read_only: [
-      {}
-    ]
-  },
-  groups: {
-    read_only: [
-      {}
-    ]
-  },
-  who: {
-    read_only: [
-      {}
-    ]
-  },
-  w: {
-    read_only: [
-      {}
-    ]
-  },
-  nproc: {
-    read_only: [
-      {}
-    ]
-  },
-  sw_vers: {
-    read_only: [
-      {}
-    ]
-  },
-  lsblk: {
-    read_only: [
-      {}
-    ]
-  },
-  lscpu: {
-    read_only: [
-      {}
-    ]
-  },
-  lspci: {
-    read_only: [
-      {}
-    ]
-  },
+  cal: {},
+  uptime: {},
+  id: {},
+  whoami: {},
+  groups: {},
+  who: {},
+  w: {},
+  nproc: {},
+  sw_vers: {},
+  lsblk: {},
+  lscpu: {},
+  lspci: {},
   timedatectl: {
-    read_only: [
+    calls: [
       {
         unless: [
           {
@@ -19651,7 +20114,7 @@ var rules_default = {
     ]
   },
   localectl: {
-    read_only: [
+    calls: [
       {
         unless: [
           {
@@ -19674,7 +20137,7 @@ var rules_default = {
     ]
   },
   loginctl: {
-    read_only: [
+    calls: [
       {
         unless: [
           {
@@ -19701,122 +20164,65 @@ var rules_default = {
       }
     ]
   },
-  free: {
-    read_only: [
-      {}
-    ]
-  },
+  free: {},
   dmesg: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "c",
-          "read-clear",
-          "C",
-          "clear",
-          "n",
-          "console-level",
-          "D",
-          "console-off",
-          "E",
-          "console-on"
-        ]
+        when: {
+          options: [
+            "c",
+            "read-clear",
+            "C",
+            "clear",
+            "n",
+            "console-level",
+            "D",
+            "console-off",
+            "E",
+            "console-on"
+          ]
+        },
+        kind: "sys"
       }
     ]
   },
-  vulkaninfo: {
-    read_only: [
-      {}
-    ]
-  },
-  ps: {
-    read_only: [
-      {}
-    ]
-  },
-  pgrep: {
-    read_only: [
-      {}
-    ]
-  },
-  pidof: {
-    read_only: [
-      {}
-    ]
-  },
-  pstree: {
-    read_only: [
-      {}
-    ]
-  },
-  lsof: {
-    read_only: [
-      {}
-    ]
-  },
-  dig: {
-    read_only: [
-      {}
-    ]
-  },
-  host: {
-    read_only: [
-      {}
-    ]
-  },
-  nslookup: {
-    read_only: [
-      {}
-    ]
-  },
-  ping: {
-    read_only: [
-      {}
-    ]
-  },
-  traceroute: {
-    read_only: [
-      {}
-    ]
-  },
-  ss: {
-    read_only: [
-      {}
-    ]
-  },
-  netstat: {
-    read_only: [
-      {}
-    ]
-  },
+  vulkaninfo: {},
+  ps: {},
+  pgrep: {},
+  pidof: {},
+  pstree: {},
+  lsof: {},
+  dig: {},
+  host: {},
+  nslookup: {},
+  ping: {},
+  traceroute: {},
+  ss: {},
+  netstat: {},
   mount: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        positionals: [
-          "*"
-        ]
+        when: {
+          positionals: [
+            "*"
+          ]
+        },
+        kind: "sys"
       },
       {
-        options: [
-          "a",
-          "all"
-        ]
+        when: {
+          options: [
+            "a",
+            "all"
+          ]
+        },
+        kind: "sys"
       }
     ]
   },
-  printenv: {
-    read_only: [
-      {}
-    ]
-  },
+  printenv: {},
   env: {
-    read_only: [
+    calls: [
       {
         unless: [
           {
@@ -19835,7 +20241,7 @@ var rules_default = {
     ]
   },
   defaults: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "read"
@@ -19844,21 +20250,22 @@ var rules_default = {
     ]
   },
   xattr: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "w",
-          "d",
-          "c"
-        ]
+        when: {
+          options: [
+            "w",
+            "d",
+            "c"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       }
     ]
   },
   log: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "show"
@@ -19867,7 +20274,7 @@ var rules_default = {
     ]
   },
   launchctl: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "list"
@@ -19876,7 +20283,44 @@ var rules_default = {
     ]
   },
   sed: {
-    read_only: [
+    arity: {
+      "*": {
+        takers: [
+          "-e",
+          "-f",
+          "--expression",
+          "--file",
+          "--line-length",
+          "-I"
+        ],
+        booleans: [
+          "-n",
+          "-E",
+          "-r",
+          "-s",
+          "-u",
+          "-z",
+          "--in-place",
+          "--quiet",
+          "--silent",
+          "--regexp-extended",
+          "--separate",
+          "--unbuffered",
+          "--null-data",
+          "--posix",
+          "--debug",
+          "--sandbox",
+          "--follow-symlinks"
+        ],
+        takers_if: {
+          "-i": [
+            "",
+            ".*"
+          ]
+        }
+      }
+    },
+    calls: [
       {
         unless: [
           {
@@ -19926,43 +20370,6 @@ var rules_default = {
         ]
       }
     ],
-    arity: {
-      "*": {
-        takers: [
-          "-e",
-          "-f",
-          "--expression",
-          "--file",
-          "--line-length",
-          "-I"
-        ],
-        booleans: [
-          "-n",
-          "-E",
-          "-r",
-          "-s",
-          "-u",
-          "-z",
-          "--in-place",
-          "--quiet",
-          "--silent",
-          "--regexp-extended",
-          "--separate",
-          "--unbuffered",
-          "--null-data",
-          "--posix",
-          "--debug",
-          "--sandbox",
-          "--follow-symlinks"
-        ],
-        takers_if: {
-          "-i": [
-            "",
-            ".*"
-          ]
-        }
-      }
-    },
     effects: [
       {
         when: {
@@ -19986,7 +20393,8 @@ var rules_default = {
         mode: "modify",
         targets: {
           positionals: "2.."
-        }
+        },
+        inPlace: true
       },
       {
         when: {
@@ -20011,12 +20419,27 @@ var rules_default = {
         mode: "modify",
         targets: {
           positionals: "1.."
-        }
+        },
+        inPlace: true
       }
     ]
   },
   awk: {
-    read_only: [
+    arity: {
+      "": {
+        takers: [
+          "-v",
+          "--assign",
+          "-F",
+          "--field-separator",
+          "-i",
+          "--include",
+          "-l",
+          "--load"
+        ]
+      }
+    },
+    calls: [
       {
         unless: [
           {
@@ -20030,9 +20453,7 @@ var rules_default = {
             ]
           }
         ]
-      }
-    ],
-    ask: [
+      },
       {
         options: [
           "e",
@@ -20054,21 +20475,38 @@ var rules_default = {
         ]
       }
     ],
-    arity: {
-      "": {
-        takers: [
-          "-v",
-          "--assign",
-          "-F",
-          "--field-separator",
-          "-i",
-          "--include",
-          "-l",
-          "--load"
-        ]
-      }
-    },
     effects: [
+      {
+        when: {
+          options: [
+            "e",
+            "source",
+            "f",
+            "file",
+            "i",
+            "include",
+            "l",
+            "load",
+            "E",
+            "exec"
+          ]
+        },
+        kind: "run"
+      },
+      {
+        when: {
+          options: [
+            "d",
+            "dump-variables",
+            "p",
+            "profile",
+            "o",
+            "pretty-print"
+          ]
+        },
+        kind: "write",
+        mode: "truncate"
+      },
       {
         when: {
           option_values: {
@@ -20096,7 +20534,8 @@ var rules_default = {
         mode: "modify",
         targets: {
           positionals: "2.."
-        }
+        },
+        inPlace: true
       },
       {
         when: {
@@ -20121,24 +20560,14 @@ var rules_default = {
         mode: "modify",
         targets: {
           positionals: "1.."
-        }
+        },
+        inPlace: true
       }
     ]
   },
-  bc: {
-    read_only: [
-      {}
-    ]
-  },
-  getent: {
-    read_only: [
-      {}
-    ]
-  },
+  bc: {},
+  getent: {},
   h5dump: {
-    read_only: [
-      {}
-    ],
     effects: [
       {
         kind: "write",
@@ -20154,37 +20583,27 @@ var rules_default = {
       }
     ]
   },
-  h5ls: {
-    read_only: [
-      {}
-    ]
-  },
-  ncdump: {
-    read_only: [
-      {}
-    ]
-  },
+  h5ls: {},
+  ncdump: {},
   journalctl: {
-    read_only: [
-      {}
-    ],
-    ask: [
-      {
-        options: [
-          "vacuum-size",
-          "vacuum-time",
-          "vacuum-files",
-          "rotate",
-          "flush",
-          "sync",
-          "relinquish-var",
-          "smart-relinquish-var",
-          "setup-keys",
-          "update-catalog"
-        ]
-      }
-    ],
     effects: [
+      {
+        when: {
+          options: [
+            "vacuum-size",
+            "vacuum-time",
+            "vacuum-files",
+            "rotate",
+            "flush",
+            "sync",
+            "relinquish-var",
+            "smart-relinquish-var",
+            "setup-keys",
+            "update-catalog"
+          ]
+        },
+        kind: "sys"
+      },
       {
         kind: "write",
         mode: "modify",
@@ -20197,7 +20616,7 @@ var rules_default = {
     ]
   },
   systemctl: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "is-active"
@@ -20221,29 +20640,32 @@ var rules_default = {
     ]
   },
   sysctl: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "w",
-          "write",
-          "p",
-          "load",
-          "system",
-          "f"
-        ]
+        when: {
+          options: [
+            "w",
+            "write",
+            "p",
+            "load",
+            "system",
+            "f"
+          ]
+        },
+        kind: "sys"
       },
       {
-        any_positionals: [
-          "*=*"
-        ]
+        when: {
+          any_positionals: [
+            "*=*"
+          ]
+        },
+        kind: "sys"
       }
     ]
   },
   "xdg-mime": {
-    read_only: [
+    calls: [
       {
         positionals: [
           "query"
@@ -20252,23 +20674,6 @@ var rules_default = {
     ]
   },
   luac: {
-    read_only: [
-      {
-        leading_options: [
-          "p"
-        ],
-        options: [
-          "l"
-        ]
-      }
-    ],
-    ask: [
-      {
-        options: [
-          "o"
-        ]
-      }
-    ],
     arity: {
       "*": {
         booleans: [
@@ -20276,10 +20681,48 @@ var rules_default = {
           "-l"
         ]
       }
-    }
+    },
+    calls: [
+      {
+        leading_options: [
+          "p"
+        ],
+        options: [
+          "l"
+        ]
+      },
+      {
+        options: [
+          "o"
+        ]
+      }
+    ],
+    effects: [
+      {
+        when: {
+          options: [
+            "o"
+          ]
+        },
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "o"
+          ]
+        }
+      }
+    ]
   },
   luajit: {
-    read_only: [
+    arity: {
+      "*": {
+        booleans: [
+          "-b"
+        ]
+      }
+    },
+    calls: [
       {
         leading_options: [
           "h"
@@ -20292,9 +20735,7 @@ var rules_default = {
         options: [
           "l"
         ]
-      }
-    ],
-    ask: [
+      },
       {
         leading_options: [
           "b"
@@ -20305,35 +20746,177 @@ var rules_default = {
         ]
       }
     ],
-    arity: {
-      "*": {
-        booleans: [
-          "-b"
-        ]
+    effects: [
+      {
+        when: {
+          leading_options: [
+            "b"
+          ]
+        },
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          positionals: "2"
+        }
       }
-    }
+    ]
   },
   typst: {
-    read_only: [
+    effects: [
       {
-        positionals: [
-          "query"
+        when: {
+          positionals: [
+            "compile"
+          ]
+        },
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          positionals: "2"
+        },
+        not_files: [
+          "-"
         ]
+      },
+      {
+        when: {
+          positionals: [
+            "c"
+          ]
+        },
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          positionals: "2"
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          positionals: [
+            "watch"
+          ]
+        },
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          positionals: "2"
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          positionals: [
+            "w"
+          ]
+        },
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          positionals: "2"
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          positionals: [
+            "compile",
+            "*"
+          ],
+          unless: [
+            {
+              positionals: [
+                "compile",
+                "*",
+                "*"
+              ]
+            }
+          ]
+        },
+        kind: "write",
+        mode: "truncate"
+      },
+      {
+        when: {
+          positionals: [
+            "c",
+            "*"
+          ],
+          unless: [
+            {
+              positionals: [
+                "c",
+                "*",
+                "*"
+              ]
+            }
+          ]
+        },
+        kind: "write",
+        mode: "truncate"
+      },
+      {
+        when: {
+          positionals: [
+            "watch",
+            "*"
+          ],
+          unless: [
+            {
+              positionals: [
+                "watch",
+                "*",
+                "*"
+              ]
+            }
+          ]
+        },
+        kind: "write",
+        mode: "truncate"
+      },
+      {
+        when: {
+          positionals: [
+            "w",
+            "*"
+          ],
+          unless: [
+            {
+              positionals: [
+                "w",
+                "*",
+                "*"
+              ]
+            }
+          ]
+        },
+        kind: "write",
+        mode: "truncate"
+      },
+      {
+        when: {
+          positionals: [
+            "init"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       }
-    ],
-    safe_write: [
-      {}
     ]
   },
   tlmgr: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "info"
         ]
-      }
-    ],
-    safe_write: [
+      },
       {
         positionals: [
           "install"
@@ -20344,22 +20927,31 @@ var rules_default = {
           "update"
         ]
       }
-    ]
-  },
-  kpsewhich: {
-    read_only: [
-      {}
-    ]
-  },
-  javap: {
-    read_only: [
-      {}
-    ]
-  },
-  pkgconf: {
-    read_only: [
-      {}
     ],
+    effects: [
+      {
+        when: {
+          positionals: [
+            "install"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "update"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      }
+    ]
+  },
+  kpsewhich: {},
+  javap: {},
+  pkgconf: {
     effects: [
       {
         kind: "write",
@@ -20373,9 +20965,6 @@ var rules_default = {
     ]
   },
   "pkg-config": {
-    read_only: [
-      {}
-    ],
     effects: [
       {
         kind: "write",
@@ -20389,7 +20978,7 @@ var rules_default = {
     ]
   },
   brew: {
-    read_only: [
+    calls: [
       {
         leading_options: [
           "prefix",
@@ -20572,9 +21161,7 @@ var rules_default = {
           "n",
           "dry-run"
         ]
-      }
-    ],
-    safe_write: [
+      },
       {
         positionals: [
           "outdated"
@@ -20595,10 +21182,48 @@ var rules_default = {
           "fetch"
         ]
       }
+    ],
+    effects: [
+      {
+        when: {
+          positionals: [
+            "outdated"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "update"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "up"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "fetch"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      }
     ]
   },
   cargo: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "locate-project"
@@ -20633,9 +21258,7 @@ var rules_default = {
         positionals: [
           "verify-project"
         ]
-      }
-    ],
-    safe_write: [
+      },
       {
         positionals: [
           "fetch"
@@ -20655,14 +21278,59 @@ var rules_default = {
         positionals: [
           "update"
         ]
-      }
-    ],
-    ask: [
+      },
       {
         options: [
           "config",
           "Z"
         ]
+      }
+    ],
+    effects: [
+      {
+        when: {
+          options: [
+            "config",
+            "Z"
+          ]
+        },
+        kind: "run"
+      },
+      {
+        when: {
+          positionals: [
+            "fetch"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "fmt"
+          ]
+        },
+        kind: "write",
+        mode: "format"
+      },
+      {
+        when: {
+          positionals: [
+            "generate-lockfile"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "update"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       }
     ],
     runs: [
@@ -20711,7 +21379,7 @@ var rules_default = {
     ]
   },
   conda: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "info"
@@ -20750,7 +21418,7 @@ var rules_default = {
     ]
   },
   flatpak: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "info"
@@ -20764,7 +21432,7 @@ var rules_default = {
     ]
   },
   npm: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "root"
@@ -20793,23 +21461,6 @@ var rules_default = {
     ]
   },
   opencode: {
-    read_only: [
-      {
-        positionals: [
-          "models"
-        ]
-      }
-    ],
-    ask: [
-      {
-        positionals: [
-          "models"
-        ],
-        options: [
-          "refresh"
-        ]
-      }
-    ],
     arity: {
       models: {
         booleans: [
@@ -20821,10 +21472,46 @@ var rules_default = {
           "--log-level"
         ]
       }
-    }
+    },
+    calls: [
+      {
+        positionals: [
+          "models"
+        ]
+      },
+      {
+        positionals: [
+          "models"
+        ],
+        options: [
+          "refresh"
+        ]
+      }
+    ],
+    effects: [
+      {
+        when: {
+          positionals: [
+            "models"
+          ],
+          options: [
+            "refresh"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      }
+    ]
   },
   pacman: {
-    read_only: [
+    arity: {
+      "": {
+        booleans: [
+          "-S"
+        ]
+      }
+    },
+    calls: [
       {
         options: [
           "Q"
@@ -20838,9 +21525,7 @@ var rules_default = {
           "i",
           "s"
         ]
-      }
-    ],
-    ask: [
+      },
       {
         options: [
           "R",
@@ -20853,16 +21538,25 @@ var rules_default = {
         ]
       }
     ],
-    arity: {
-      "": {
-        booleans: [
-          "-S"
-        ]
+    effects: [
+      {
+        when: {
+          options: [
+            "R",
+            "U",
+            "D",
+            "F",
+            "T",
+            "y",
+            "w"
+          ]
+        },
+        kind: "sys"
       }
-    }
+    ]
   },
   pip: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "list"
@@ -20876,7 +21570,7 @@ var rules_default = {
     ]
   },
   pip3: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "list"
@@ -20890,7 +21584,7 @@ var rules_default = {
     ]
   },
   pnpm: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "info"
@@ -20899,7 +21593,7 @@ var rules_default = {
     ]
   },
   uv: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "pip",
@@ -20921,7 +21615,7 @@ var rules_default = {
     ]
   },
   luarocks: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "search"
@@ -20930,42 +21624,68 @@ var rules_default = {
     ]
   },
   basedpyright: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "createstub",
-          "writebaseline",
-          "gitlabcodequality"
-        ]
+        when: {
+          options: [
+            "createstub",
+            "writebaseline"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          options: [
+            "gitlabcodequality"
+          ]
+        },
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "gitlabcodequality"
+          ]
+        }
       }
     ]
   },
   pyright: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "createstub"
-        ]
+        when: {
+          options: [
+            "createstub"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       }
     ]
   },
   mypy: {
-    safe_write: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "install-types",
-          "python-executable",
-          "config-file"
-        ]
+        when: {
+          options: [
+            "install-types"
+          ]
+        },
+        kind: "sys"
+      },
+      {
+        when: {
+          options: [
+            "python-executable",
+            "config-file"
+          ]
+        },
+        kind: "run"
+      },
+      {
+        kind: "write",
+        mode: "modify"
       }
     ],
     runs: [
@@ -21011,20 +21731,9 @@ var rules_default = {
       }
     ]
   },
-  shellcheck: {
-    read_only: [
-      {}
-    ]
-  },
-  luacheck: {
-    read_only: [
-      {}
-    ]
-  },
+  shellcheck: {},
+  luacheck: {},
   "lua-language-server": {
-    read_only: [
-      {}
-    ],
     runs: [
       {
         path: ".luarc.json",
@@ -21046,25 +21755,10 @@ var rules_default = {
       }
     ]
   },
-  "bash-language-server": {
-    read_only: [
-      {}
-    ]
-  },
-  "harper-ls": {
-    read_only: [
-      {}
-    ]
-  },
-  texlab: {
-    read_only: [
-      {}
-    ]
-  },
+  "bash-language-server": {},
+  "harper-ls": {},
+  texlab: {},
   chktex: {
-    read_only: [
-      {}
-    ],
     effects: [
       {
         kind: "write",
@@ -21079,16 +21773,16 @@ var rules_default = {
     ]
   },
   pylint: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "init-hook",
-          "load-plugins",
-          "rcfile"
-        ]
+        when: {
+          options: [
+            "init-hook",
+            "load-plugins",
+            "rcfile"
+          ]
+        },
+        kind: "run"
       }
     ],
     runs: [
@@ -21140,8 +21834,16 @@ var rules_default = {
     ]
   },
   flake8: {
-    read_only: [
-      {}
+    effects: [
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "output-file"
+          ]
+        }
+      }
     ],
     runs: [
       {
@@ -21168,23 +21870,9 @@ var rules_default = {
           "flake8:local-plugins"
         ]
       }
-    ],
-    effects: [
-      {
-        kind: "write",
-        mode: "truncate",
-        targets: {
-          options: [
-            "output-file"
-          ]
-        }
-      }
     ]
   },
   bandit: {
-    read_only: [
-      {}
-    ],
     effects: [
       {
         kind: "write",
@@ -21198,45 +21886,35 @@ var rules_default = {
       }
     ]
   },
-  yamllint: {
-    read_only: [
-      {}
-    ]
-  },
+  yamllint: {},
   vale: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        positionals: [
-          "sync"
-        ]
+        when: {
+          positionals: [
+            "sync"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       }
     ]
   },
-  hadolint: {
-    read_only: [
-      {}
-    ]
-  },
+  hadolint: {},
   actionlint: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "shellcheck",
-          "pyflakes"
-        ]
+        when: {
+          options: [
+            "shellcheck",
+            "pyflakes"
+          ]
+        },
+        kind: "run"
       }
     ]
   },
   lintr: {
-    read_only: [
-      {}
-    ],
     runs: [
       {
         path: ".lintr",
@@ -21245,173 +21923,229 @@ var rules_default = {
     ]
   },
   markdownlint: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "fix"
-        ]
+        when: {
+          options: [
+            "fix"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       }
     ]
   },
   typos: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "w",
-          "write-changes"
-        ]
+        when: {
+          options: [
+            "w",
+            "write-changes"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       }
     ]
   },
   codespell: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "w",
-          "write-changes"
-        ]
+        when: {
+          options: [
+            "w",
+            "write-changes"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       }
     ]
   },
   "clang-tidy": {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "fix",
-          "fix-errors",
-          "fix-notes"
-        ]
+        when: {
+          options: [
+            "fix",
+            "fix-errors",
+            "fix-notes"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       }
     ]
   },
   "golangci-lint": {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "fix"
-        ]
+        when: {
+          options: [
+            "fix"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       }
     ]
   },
   sqlfluff: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        positionals: [
-          "fix"
-        ]
+        when: {
+          positionals: [
+            "fix"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       },
       {
-        positionals: [
-          "format"
-        ]
+        when: {
+          positionals: [
+            "format"
+          ]
+        },
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
       }
     ]
   },
   shfmt: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "w"
-        ]
+        when: {
+          options: [
+            "w"
+          ]
+        },
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
       }
     ]
   },
   "clang-format": {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "i"
-        ]
+        when: {
+          options: [
+            "i"
+          ]
+        },
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
       }
     ]
   },
   gofmt: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "w"
-        ]
+        when: {
+          options: [
+            "w"
+          ]
+        },
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
       }
     ]
   },
   goimports: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "w"
-        ]
+        when: {
+          options: [
+            "w"
+          ]
+        },
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
       }
     ]
   },
   latexindent: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "w",
-          "o",
-          "overwrite",
-          "output",
-          "outputfile"
-        ]
+        when: {
+          options: [
+            "w",
+            "overwrite"
+          ]
+        },
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
+      },
+      {
+        when: {
+          options: [
+            "o",
+            "output",
+            "outputfile"
+          ]
+        },
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "o",
+            "output",
+            "outputfile"
+          ]
+        }
       }
     ]
   },
   typstyle: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "i",
-          "inplace"
-        ]
+        when: {
+          options: [
+            "i",
+            "inplace"
+          ]
+        },
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
       }
     ]
   },
   prettier: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "w",
-          "write"
-        ]
+        when: {
+          options: [
+            "w",
+            "write"
+          ]
+        },
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
       }
     ],
     runs: [
@@ -21458,15 +22192,19 @@ var rules_default = {
     ]
   },
   prettierd: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "w",
-          "write"
-        ]
+        when: {
+          options: [
+            "w",
+            "write"
+          ]
+        },
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
       }
     ],
     runs: [
@@ -21513,14 +22251,15 @@ var rules_default = {
     ]
   },
   eslint: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "fix"
-        ]
+        when: {
+          options: [
+            "fix"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       }
     ],
     runs: [
@@ -21547,14 +22286,15 @@ var rules_default = {
     ]
   },
   eslint_d: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "fix"
-        ]
+        when: {
+          options: [
+            "fix"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       }
     ],
     runs: [
@@ -21581,23 +22321,30 @@ var rules_default = {
     ]
   },
   biome: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "write",
-          "fix",
-          "apply",
-          "apply-unsafe"
-        ]
+        when: {
+          options: [
+            "write",
+            "fix",
+            "apply",
+            "apply-unsafe"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
       }
     ]
   },
   rustfmt: {
-    safe_write: [
-      {}
+    effects: [
+      {
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
+      }
     ],
     runs: [
       {
@@ -21619,42 +22366,81 @@ var rules_default = {
     ]
   },
   black: {
-    safe_write: [
-      {}
+    effects: [
+      {
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
+      }
     ]
   },
   isort: {
-    safe_write: [
-      {}
+    effects: [
+      {
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
+      }
     ]
   },
   yamlfmt: {
-    safe_write: [
-      {}
+    effects: [
+      {
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
+      }
     ]
   },
   mdformat: {
-    safe_write: [
-      {}
+    effects: [
+      {
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
+      }
     ]
   },
   typstfmt: {
-    safe_write: [
-      {}
+    effects: [
+      {
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
+      }
     ]
   },
   styler: {
-    safe_write: [
-      {}
+    effects: [
+      {
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
+      }
     ]
   },
   tsc: {
-    safe_write: [
-      {}
+    effects: [
+      {
+        kind: "write",
+        mode: "truncate"
+      }
     ]
   },
   taplo: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "lint"
@@ -21664,9 +22450,7 @@ var rules_default = {
         positionals: [
           "get"
         ]
-      }
-    ],
-    safe_write: [
+      },
       {
         positionals: [
           "format"
@@ -21677,10 +22461,36 @@ var rules_default = {
           "fmt"
         ]
       }
+    ],
+    effects: [
+      {
+        when: {
+          positionals: [
+            "format"
+          ]
+        },
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
+      },
+      {
+        when: {
+          positionals: [
+            "fmt"
+          ]
+        },
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
+      }
     ]
   },
   tinymist: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "lsp"
@@ -21689,7 +22499,7 @@ var rules_default = {
     ]
   },
   docker: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "images"
@@ -21698,7 +22508,7 @@ var rules_default = {
     ]
   },
   go: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "vet"
@@ -21707,23 +22517,73 @@ var rules_default = {
     ]
   },
   air: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "check"
         ]
-      }
-    ],
-    safe_write: [
+      },
       {
         positionals: [
           "format"
         ]
       }
+    ],
+    effects: [
+      {
+        when: {
+          positionals: [
+            "format"
+          ]
+        },
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
+      }
     ]
   },
   gh: {
-    read_only: [
+    arity: {
+      "*": {
+        takers: [
+          "-R",
+          "--repo",
+          "--hostname"
+        ]
+      },
+      api: {
+        takers: [
+          "-X",
+          "--method",
+          "-f",
+          "--raw-field",
+          "-F",
+          "--field",
+          "-H",
+          "--header",
+          "-q",
+          "--jq",
+          "-t",
+          "--template",
+          "--input",
+          "-p",
+          "--preview",
+          "--cache"
+        ],
+        booleans: [
+          "-i",
+          "--include",
+          "--paginate",
+          "--slurp",
+          "--silent",
+          "--verbose",
+          "--allow-escape-sequences"
+        ]
+      }
+    },
+    calls: [
       {
         positionals: [
           "alias",
@@ -21911,9 +22771,7 @@ var rules_default = {
           "workflow",
           "view"
         ]
-      }
-    ],
-    ask: [
+      },
       {
         positionals: [
           "api"
@@ -21966,47 +22824,92 @@ var rules_default = {
         ]
       }
     ],
+    effects: [
+      {
+        when: {
+          positionals: [
+            "api"
+          ],
+          options: [
+            "X",
+            "method",
+            "f",
+            "raw-field"
+          ],
+          unless: [
+            {
+              option_values: {
+                options: [
+                  "X",
+                  "method"
+                ],
+                values: [
+                  "GET"
+                ]
+              }
+            }
+          ]
+        },
+        kind: "net",
+        mode: "send"
+      },
+      {
+        when: {
+          positionals: [
+            "api"
+          ],
+          options: [
+            "F",
+            "field",
+            "input",
+            "hostname"
+          ]
+        },
+        kind: "net",
+        mode: "send"
+      },
+      {
+        when: {
+          positionals: [
+            "api",
+            "graphql"
+          ],
+          options: [
+            "f",
+            "raw-field"
+          ]
+        },
+        kind: "net",
+        mode: "send"
+      },
+      {
+        when: {
+          positionals: [
+            "issue",
+            "create"
+          ]
+        },
+        kind: "net",
+        mode: "send"
+      }
+    ]
+  },
+  aws: {
     arity: {
       "*": {
         takers: [
-          "-R",
-          "--repo",
-          "--hostname"
-        ]
-      },
-      api: {
-        takers: [
-          "-X",
-          "--method",
-          "-f",
-          "--raw-field",
-          "-F",
-          "--field",
-          "-H",
-          "--header",
-          "-q",
-          "--jq",
-          "-t",
-          "--template",
-          "--input",
-          "-p",
-          "--preview",
-          "--cache"
-        ],
-        booleans: [
-          "-i",
-          "--include",
-          "--paginate",
-          "--slurp",
-          "--silent",
-          "--verbose",
-          "--allow-escape-sequences"
+          "--region",
+          "--profile",
+          "--endpoint-url",
+          "--output",
+          "--cli-binary-format",
+          "--ca-bundle",
+          "--cli-read-timeout",
+          "--cli-connect-timeout"
         ]
       }
-    }
-  },
-  aws: {
-    read_only: [
+    },
+    calls: [
       {
         positionals: [
           "s3",
@@ -22037,24 +22940,10 @@ var rules_default = {
           "head-*"
         ]
       }
-    ],
-    arity: {
-      "*": {
-        takers: [
-          "--region",
-          "--profile",
-          "--endpoint-url",
-          "--output",
-          "--cli-binary-format",
-          "--ca-bundle",
-          "--cli-read-timeout",
-          "--cli-connect-timeout"
-        ]
-      }
-    }
+    ]
   },
   kitty: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "@",
@@ -22072,9 +22961,7 @@ var rules_default = {
           "@",
           "ls"
         ]
-      }
-    ],
-    ask: [
+      },
       {
         positionals: [
           "@",
@@ -22093,10 +22980,39 @@ var rules_default = {
           "launch"
         ]
       }
+    ],
+    effects: [
+      {
+        when: {
+          positionals: [
+            "@",
+            "close-tab"
+          ]
+        },
+        kind: "sys"
+      },
+      {
+        when: {
+          positionals: [
+            "@",
+            "close-window"
+          ]
+        },
+        kind: "sys"
+      },
+      {
+        when: {
+          positionals: [
+            "@",
+            "launch"
+          ]
+        },
+        kind: "run"
+      }
     ]
   },
   hyprctl: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "activewindow"
@@ -22205,7 +23121,7 @@ var rules_default = {
     ]
   },
   mlr: {
-    read_only: [
+    calls: [
       {
         unless: [
           {
@@ -22234,9 +23150,7 @@ var rules_default = {
             }
           }
         ]
-      }
-    ],
-    ask: [
+      },
       {
         options: [
           "I",
@@ -22258,38 +23172,110 @@ var rules_default = {
           "s"
         ]
       }
-    ]
-  },
-  qalc: {
-    read_only: [
-      {}
     ],
-    ask: [
+    effects: [
       {
-        options: [
-          "s",
-          "set"
-        ]
+        when: {
+          options: [
+            "I",
+            "in-place"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          any_positionals: [
+            "split",
+            "tee"
+          ]
+        },
+        kind: "write",
+        mode: "truncate"
+      },
+      {
+        when: {
+          leading_options: [
+            "prepipe",
+            "prepipex",
+            "load",
+            "mload",
+            "s"
+          ]
+        },
+        kind: "run"
       }
     ]
   },
-  paste: {
-    read_only: [
-      {}
+  qalc: {
+    effects: [
+      {
+        when: {
+          options: [
+            "s",
+            "set"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      }
     ]
   },
-  tac: {
-    read_only: [
-      {}
-    ]
-  },
-  col: {
-    read_only: [
-      {}
-    ]
-  },
+  paste: {},
+  tac: {},
+  col: {},
   curl: {
-    read_only: [
+    arity: {
+      "*": {
+        takers: [
+          "-o",
+          "--output",
+          "-D",
+          "--dump-header",
+          "-w",
+          "--write-out",
+          "-H",
+          "--header",
+          "-A",
+          "--user-agent",
+          "-e",
+          "--referer",
+          "-u",
+          "--user",
+          "-m",
+          "--max-time",
+          "--connect-timeout",
+          "--retry",
+          "-b",
+          "--cookie",
+          "-X",
+          "--request"
+        ],
+        booleans: [
+          "-s",
+          "--silent",
+          "-S",
+          "--show-error",
+          "-L",
+          "--location",
+          "-f",
+          "--fail",
+          "-I",
+          "--head",
+          "-i",
+          "--include",
+          "-k",
+          "--insecure",
+          "-v",
+          "--verbose",
+          "-G",
+          "--get",
+          "--compressed"
+        ]
+      }
+    },
+    calls: [
       {
         unless: [
           {
@@ -22353,55 +23339,6 @@ var rules_default = {
         ]
       }
     ],
-    arity: {
-      "*": {
-        takers: [
-          "-o",
-          "--output",
-          "-D",
-          "--dump-header",
-          "-w",
-          "--write-out",
-          "-H",
-          "--header",
-          "-A",
-          "--user-agent",
-          "-e",
-          "--referer",
-          "-u",
-          "--user",
-          "-m",
-          "--max-time",
-          "--connect-timeout",
-          "--retry",
-          "-b",
-          "--cookie",
-          "-X",
-          "--request"
-        ],
-        booleans: [
-          "-s",
-          "--silent",
-          "-S",
-          "--show-error",
-          "-L",
-          "--location",
-          "-f",
-          "--fail",
-          "-I",
-          "--head",
-          "-i",
-          "--include",
-          "-k",
-          "--insecure",
-          "-v",
-          "--verbose",
-          "-G",
-          "--get",
-          "--compressed"
-        ]
-      }
-    },
     effects: [
       {
         kind: "write",
@@ -22489,70 +23426,37 @@ var rules_default = {
           "@*",
           "*%output{*"
         ]
+      },
+      {
+        kind: "net",
+        mode: "get",
+        targets: {
+          positionals: "1.."
+        }
+      },
+      {
+        when: {
+          options: [
+            "d",
+            "data",
+            "data-ascii",
+            "data-binary",
+            "data-raw",
+            "data-urlencode",
+            "F",
+            "form",
+            "form-string",
+            "T",
+            "upload-file",
+            "json"
+          ]
+        },
+        kind: "net",
+        mode: "send"
       }
     ]
   },
   wget: {
-    read_only: [
-      {
-        options: [
-          "O",
-          "output-document"
-        ],
-        unless: [
-          {
-            options: [
-              "o",
-              "output-file",
-              "a",
-              "append-output",
-              "rejected-log",
-              "b",
-              "background",
-              "P",
-              "directory-prefix",
-              "x",
-              "force-directories",
-              "r",
-              "recursive",
-              "m",
-              "mirror",
-              "p",
-              "page-requisites",
-              "k",
-              "convert-links",
-              "K",
-              "backup-converted",
-              "backups",
-              "delete-after",
-              "no-remove-listing",
-              "save-cookies",
-              "warc-file",
-              "warc-cdx",
-              "warc-tempdir",
-              "e",
-              "execute",
-              "config",
-              "use-askpass",
-              "i",
-              "input-file",
-              "B",
-              "base",
-              "input-metalink",
-              "metalink-over-http",
-              "metalink-index",
-              "preferred-location",
-              "post-data",
-              "post-file",
-              "method",
-              "body-data",
-              "body-file",
-              "hsts-file"
-            ]
-          }
-        ]
-      }
-    ],
     arity: {
       "*": {
         takers: [
@@ -22674,6 +23578,66 @@ var rules_default = {
         ]
       }
     },
+    calls: [
+      {
+        options: [
+          "O",
+          "output-document"
+        ],
+        unless: [
+          {
+            options: [
+              "o",
+              "output-file",
+              "a",
+              "append-output",
+              "rejected-log",
+              "b",
+              "background",
+              "P",
+              "directory-prefix",
+              "x",
+              "force-directories",
+              "r",
+              "recursive",
+              "m",
+              "mirror",
+              "p",
+              "page-requisites",
+              "k",
+              "convert-links",
+              "K",
+              "backup-converted",
+              "backups",
+              "delete-after",
+              "no-remove-listing",
+              "save-cookies",
+              "warc-file",
+              "warc-cdx",
+              "warc-tempdir",
+              "e",
+              "execute",
+              "config",
+              "use-askpass",
+              "i",
+              "input-file",
+              "B",
+              "base",
+              "input-metalink",
+              "metalink-over-http",
+              "metalink-index",
+              "preferred-location",
+              "post-data",
+              "post-file",
+              "method",
+              "body-data",
+              "body-file",
+              "hsts-file"
+            ]
+          }
+        ]
+      }
+    ],
     effects: [
       {
         kind: "write",
@@ -22690,62 +23654,100 @@ var rules_default = {
           "/dev/stderr",
           "-"
         ]
+      },
+      {
+        kind: "net",
+        mode: "get",
+        targets: {
+          positionals: "1.."
+        }
       }
     ]
   },
   http: {
-    read_only: [
-      {}
-    ],
-    ask: [
-      {
-        options: [
-          "d",
-          "download"
-        ]
-      },
-      {
-        positionals: [
-          "POST"
-        ]
-      },
-      {
-        positionals: [
-          "post"
-        ]
-      },
-      {
-        positionals: [
-          "PUT"
-        ]
-      },
-      {
-        positionals: [
-          "put"
-        ]
-      },
-      {
-        positionals: [
-          "DELETE"
-        ]
-      },
-      {
-        positionals: [
-          "delete"
-        ]
-      },
-      {
-        positionals: [
-          "PATCH"
-        ]
-      },
-      {
-        positionals: [
-          "patch"
-        ]
-      }
-    ],
     effects: [
+      {
+        when: {
+          options: [
+            "d",
+            "download"
+          ]
+        },
+        kind: "write",
+        mode: "truncate"
+      },
+      {
+        when: {
+          positionals: [
+            "POST"
+          ]
+        },
+        kind: "net",
+        mode: "send"
+      },
+      {
+        when: {
+          positionals: [
+            "post"
+          ]
+        },
+        kind: "net",
+        mode: "send"
+      },
+      {
+        when: {
+          positionals: [
+            "PUT"
+          ]
+        },
+        kind: "net",
+        mode: "send"
+      },
+      {
+        when: {
+          positionals: [
+            "put"
+          ]
+        },
+        kind: "net",
+        mode: "send"
+      },
+      {
+        when: {
+          positionals: [
+            "DELETE"
+          ]
+        },
+        kind: "net",
+        mode: "send"
+      },
+      {
+        when: {
+          positionals: [
+            "delete"
+          ]
+        },
+        kind: "net",
+        mode: "send"
+      },
+      {
+        when: {
+          positionals: [
+            "PATCH"
+          ]
+        },
+        kind: "net",
+        mode: "send"
+      },
+      {
+        when: {
+          positionals: [
+            "patch"
+          ]
+        },
+        kind: "net",
+        mode: "send"
+      },
       {
         kind: "write",
         mode: "truncate",
@@ -22761,46 +23763,70 @@ var rules_default = {
           "/dev/stderr",
           "-"
         ]
+      },
+      {
+        kind: "net",
+        mode: "get"
       }
     ]
   },
   mktemp: {
-    safe_write: [
-      {}
-    ]
-  },
-  ruff: {
-    safe_write: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "fix",
-          "fix-only"
-        ]
+        kind: "write",
+        mode: "truncate"
       }
     ]
   },
-  selene: {
-    read_only: [
-      {}
+  ruff: {
+    effects: [
+      {
+        when: {
+          options: [
+            "fix",
+            "fix-only"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        when: {
+          positionals: [
+            "format"
+          ]
+        },
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
+      }
     ]
   },
+  selene: {},
   stylua: {
-    safe_write: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        options: [
-          "replace"
-        ]
+        when: {
+          options: [
+            "replace"
+          ]
+        },
+        kind: "write",
+        mode: "modify"
+      },
+      {
+        kind: "write",
+        mode: "format",
+        targets: {
+          positionals: "1.."
+        }
       }
     ]
   },
   claude: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "config",
@@ -22816,7 +23842,7 @@ var rules_default = {
     ]
   },
   flyte: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "get"
@@ -22825,13 +23851,6 @@ var rules_default = {
     ]
   },
   flytectl: {
-    read_only: [
-      {
-        positionals: [
-          "get"
-        ]
-      }
-    ],
     arity: {
       "*": {
         takers: [
@@ -22839,17 +23858,22 @@ var rules_default = {
           "--admin-endpoint"
         ]
       }
-    }
+    },
+    calls: [
+      {
+        positionals: [
+          "get"
+        ]
+      }
+    ]
   },
   zsh: {
-    read_only: [
+    calls: [
       {
         options: [
           "n"
         ]
-      }
-    ],
-    ask: [
+      },
       {
         options: [
           "c",
@@ -22865,20 +23889,32 @@ var rules_default = {
           "+*"
         ]
       }
+    ],
+    effects: [
+      {
+        when: {
+          options: [
+            "c",
+            "i",
+            "s",
+            "f",
+            "o",
+            "exec"
+          ]
+        },
+        kind: "run"
+      },
+      {
+        when: {
+          positionals: [
+            "+*"
+          ]
+        },
+        kind: "run"
+      }
     ]
   },
   rm: {
-    ask: [
-      {}
-    ],
-    deny: [
-      {
-        options: [
-          "f",
-          "force"
-        ]
-      }
-    ],
     arity: {
       "*": {
         booleans: [
@@ -22891,17 +23927,53 @@ var rules_default = {
           "-v"
         ]
       }
-    }
+    },
+    effects: [
+      {
+        when: {
+          unless: [
+            {
+              options: [
+                "r",
+                "R",
+                "recursive",
+                "d",
+                "dir"
+              ]
+            }
+          ]
+        },
+        kind: "write",
+        mode: "delete",
+        targets: {
+          positionals: "1.."
+        },
+        opaque: [
+          "*/"
+        ]
+      },
+      {
+        when: {
+          options: [
+            "r",
+            "R",
+            "recursive",
+            "d",
+            "dir"
+          ]
+        },
+        kind: "write",
+        mode: "delete"
+      }
+    ]
   },
   magick: {
-    read_only: [
+    calls: [
       {
         positionals: [
           "identify"
         ]
-      }
-    ],
-    ask: [
+      },
       {
         any_positionals: [
           "msl:*",
@@ -22914,31 +23986,80 @@ var rules_default = {
           "MSL:*",
           "@*"
         ]
+      }
+    ],
+    effects: [
+      {
+        when: {
+          any_positionals: [
+            "msl:*",
+            "msL:*",
+            "mSl:*",
+            "mSL:*",
+            "Msl:*",
+            "MsL:*",
+            "MSl:*",
+            "MSL:*",
+            "@*"
+          ]
+        },
+        kind: "run"
       }
     ]
   },
   identify: {
-    read_only: [
-      {}
-    ],
-    ask: [
+    effects: [
       {
-        any_positionals: [
-          "msl:*",
-          "msL:*",
-          "mSl:*",
-          "mSL:*",
-          "Msl:*",
-          "MsL:*",
-          "MSl:*",
-          "MSL:*",
-          "@*"
-        ]
+        when: {
+          any_positionals: [
+            "msl:*",
+            "msL:*",
+            "mSl:*",
+            "mSL:*",
+            "Msl:*",
+            "MsL:*",
+            "MSl:*",
+            "MSL:*",
+            "@*"
+          ]
+        },
+        kind: "run"
       }
     ]
   },
   gsed: {
-    read_only: [
+    arity: {
+      "*": {
+        takers: [
+          "-e",
+          "-f",
+          "--expression",
+          "--file",
+          "--line-length"
+        ],
+        booleans: [
+          "-n",
+          "-E",
+          "-r",
+          "-s",
+          "-u",
+          "-z",
+          "-i",
+          "--in-place",
+          "--quiet",
+          "--silent",
+          "--regexp-extended",
+          "--separate",
+          "--unbuffered",
+          "--null-data",
+          "--posix",
+          "--debug",
+          "--sandbox",
+          "--follow-symlinks"
+        ]
+      }
+    },
+    calls: [
       {
         unless: [
           {
@@ -22988,37 +24109,6 @@ var rules_default = {
         ]
       }
     ],
-    arity: {
-      "*": {
-        takers: [
-          "-e",
-          "-f",
-          "--expression",
-          "--file",
-          "--line-length"
-        ],
-        booleans: [
-          "-n",
-          "-E",
-          "-r",
-          "-s",
-          "-u",
-          "-z",
-          "-i",
-          "--in-place",
-          "--quiet",
-          "--silent",
-          "--regexp-extended",
-          "--separate",
-          "--unbuffered",
-          "--null-data",
-          "--posix",
-          "--debug",
-          "--sandbox",
-          "--follow-symlinks"
-        ]
-      }
-    },
     effects: [
       {
         when: {
@@ -23042,7 +24132,8 @@ var rules_default = {
         mode: "modify",
         targets: {
           positionals: "2.."
-        }
+        },
+        inPlace: true
       },
       {
         when: {
@@ -23067,7 +24158,8 @@ var rules_default = {
         mode: "modify",
         targets: {
           positionals: "1.."
-        }
+        },
+        inPlace: true
       }
     ]
   },
@@ -23106,6 +24198,7 @@ var rules_default = {
         ]
       }
     },
+    calls: [],
     effects: [
       {
         when: {
@@ -23125,7 +24218,8 @@ var rules_default = {
         mode: "modify",
         targets: {
           positionals: "2.."
-        }
+        },
+        inPlace: true
       },
       {
         when: {
@@ -23146,7 +24240,8 @@ var rules_default = {
         mode: "modify",
         targets: {
           positionals: "1.."
-        }
+        },
+        inPlace: true
       }
     ]
   },
@@ -23180,6 +24275,7 @@ var rules_default = {
         ]
       }
     },
+    calls: [],
     effects: [
       {
         when: {
@@ -23198,7 +24294,8 @@ var rules_default = {
         mode: "modify",
         targets: {
           positionals: "2.."
-        }
+        },
+        inPlace: true
       },
       {
         when: {
@@ -23218,7 +24315,8 @@ var rules_default = {
         mode: "modify",
         targets: {
           positionals: "1.."
-        }
+        },
+        inPlace: true
       }
     ]
   },
@@ -23237,6 +24335,7 @@ var rules_default = {
         ]
       }
     },
+    calls: [],
     effects: [
       {
         when: {
@@ -23265,7 +24364,8 @@ var rules_default = {
         mode: "modify",
         targets: {
           positionals: "2.."
-        }
+        },
+        inPlace: true
       },
       {
         when: {
@@ -23290,7 +24390,8 @@ var rules_default = {
         mode: "modify",
         targets: {
           positionals: "1.."
-        }
+        },
+        inPlace: true
       }
     ]
   },
@@ -23342,7 +24443,7 @@ var rules_default = {
 };
 
 // ../pi/permissions/state.ts
-var REMEMBERABLE_CODES = /* @__PURE__ */ new Set(["no-allow", "tier"]);
+var EFFECT_CODES = /* @__PURE__ */ new Set(["ask", "may-ask", "guard"]);
 var SessionState = class {
   cache = /* @__PURE__ */ new Map();
   remembered = /* @__PURE__ */ new Set();
@@ -23350,9 +24451,10 @@ var SessionState = class {
   flags = { consecutive: 0, total: 0 };
   /**
    * Keeps an `allow_always` or `reject_always` answer for later calls. A
-   * shell allow remembers each simple command whose only refusal is a
-   * missing allow rule. It also caches the whole command when it has no
-   * refusals, or when a refusal has no such simple command.
+   * shell allow remembers each simple command whose only refusal is that
+   * its command data do not know the call. It also caches the whole command when it has no
+   * refusals, when a refusal has no such simple command, or when the policy
+   * or a guard left an effect undecided.
    *
    * @param decision The decision the user answered.
    * @param allow True for `allow_always`, false for `reject_always`.
@@ -23364,11 +24466,12 @@ var SessionState = class {
       return;
     }
     const leaves = analysis.leaves.filter(
-      (l) => !l.approved && !l.readCode && l.class.deny === void 0 && !l.class.ask && l.words.every((w) => w.knowledge === "static")
+      (l) => !l.approved && !l.readCode && !l.class.known && l.class.deny === void 0 && l.words.every((w) => w.knowledge === "static")
     );
-    let whole = analysis.refusals.length === 0;
+    const refused = new Set(analysis.refusals);
+    let whole = analysis.refusals.length === 0 || decision.verdict.causes.some((c) => !refused.has(c) && EFFECT_CODES.has(c.code));
     for (const r of analysis.refusals) {
-      const own2 = leaves.filter((l) => REMEMBERABLE_CODES.has(r.code) && l.range[0] === r.range?.[0] && l.range[1] === r.range[1]);
+      const own2 = leaves.filter((l) => r.code === "no-allow" && l.range[0] === r.range?.[0] && l.range[1] === r.range[1]);
       if (own2.length === 0) whole = true;
       for (const l of own2) this.remembered.add(l.key);
     }
@@ -23414,17 +24517,12 @@ function declaredTargets(pi, event, ctx, toolSource) {
       return null;
     }
   });
-  return isDeepStrictEqual2(input, event.input) ? targets : [];
+  return isDeepStrictEqual(input, event.input) ? targets : [];
 }
+var EDIT_TOOL = "edit";
 function steerEnv(pi, ctx, toolCallId, tmpRoots2) {
-  const all = pi.getAllTools();
-  const kinds = /* @__PURE__ */ new Map();
-  for (const name2 of pi.getActiveTools()) {
-    const tool = all.find((t) => t.name === name2);
-    const kind = toolKind(name2, tool !== void 0 && isBundled(tool.sourceInfo.path));
-    if (kind !== void 0) kinds.set(name2, kind);
-  }
-  return { kinds, tmpRoots: tmpRoots2, fs: nodeFileAccess, claimed: claimedOutside(ctx, STEER_CLAIM, toolCallId) };
+  const editTool = pi.getActiveTools().includes(EDIT_TOOL) ? { editTool: EDIT_TOOL } : {};
+  return { ...editTool, tmpRoots: tmpRoots2, fs: nodeFileAccess, claimed: claimedOutside(ctx, STEER_CLAIM, toolCallId) };
 }
 function index_default(pi) {
   const agentDir = getAgentDir();
@@ -23433,7 +24531,7 @@ function index_default(pi) {
   let state = new SessionState();
   const safeguards = /* @__PURE__ */ new Map();
   const approved = /* @__PURE__ */ new Map();
-  const config = () => loadConfig(rules_default, settingsPath);
+  const config = () => loadConfig(commands_default, settingsPath);
   pi.on("session_start", (_event, ctx) => {
     state = new SessionState();
     safeguards.clear();
@@ -23463,13 +24561,13 @@ function index_default(pi) {
     let decision;
     let verdict;
     try {
-      const { rules, options } = config();
+      const { commands, policy, options } = config();
       const settings2 = pi.getSettings();
       const tool = pi.getAllTools().find((t) => t.name === event.toolName);
       decision = await decide(event.toolName, input, state, {
         cwd: ctx.cwd,
-        options,
-        loadShell: async () => ({ parser: await loadZsh(WASM_DIR), python: await loadPython(WASM_DIR), rules }),
+        options: { policy, classifier: options.classifier },
+        loadShell: async () => ({ parser: await loadZsh(WASM_DIR), python: await loadPython(WASM_DIR), commands }),
         shellMismatch: shellMismatch(settings2.shellPath),
         shellPrefix: settings2.shellCommandPrefix,
         tmpRoots: roots,
@@ -23516,7 +24614,7 @@ function index_default(pi) {
     const ran = event.durationMs !== void 0;
     const entry = approved.get(id);
     approved.delete(id);
-    if (!ran || entry && isDeepStrictEqual2(entry.copy, approvedInput(entry.toolName, entry.live))) return;
+    if (!ran || entry && isDeepStrictEqual(entry.copy, approvedInput(entry.toolName, entry.live))) return;
     const what = entry ? "ran with input that differs from the approved input" : "ran with no permission decision";
     ctx.ui.notify(`Tool call ${id} (${event.toolName}) ${what}`, "error");
   });

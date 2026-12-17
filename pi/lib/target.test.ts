@@ -4,10 +4,11 @@ import { test } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 // Not in the package's exports: pi's event bus, which does not await listeners.
 import { createEventBus } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/event-bus.js";
-import { type FetchTarget, registerTarget, TARGET_CHANNEL, type TargetQuery } from "./target.ts";
+import { type DeclaredEffect, registerTarget, TARGET_CHANNEL, type TargetQuery } from "./target.ts";
 
 const self = fileURLToPath(import.meta.url);
-const fetch: FetchTarget = { kind: "fetch", paths: [] };
+const get: DeclaredEffect = { kind: "net", mode: "get", host: "example.com" };
+const write: DeclaredEffect = { kind: "write", mode: "modify" };
 
 /**
  * Registers a target of the tool `tool` from this file on a stub pi, and emits one query.
@@ -17,7 +18,7 @@ const fetch: FetchTarget = { kind: "fetch", paths: [] };
  *
  * @returns The declarations pushed while the emit ran.
  */
-function declared(target: () => FetchTarget | undefined, toolName = "tool"): unknown[] {
+function declared(target: () => readonly DeclaredEffect[] | undefined, toolName = "tool"): unknown[] {
   const events = createEventBus();
   registerTarget({ events } as unknown as ExtensionAPI, import.meta.url, "tool", target);
   const query: TargetQuery = { toolName, input: {}, cwd: "/", targets: [] };
@@ -25,13 +26,17 @@ function declared(target: () => FetchTarget | undefined, toolName = "tool"): unk
   return [...query.targets];
 }
 
-test("registerTarget pushes the target of a call of its tool at once, with the path of its source", () => {
-  assert.deepEqual(declared(() => fetch), [{ source: self, target: fetch }]);
+test("registerTarget pushes each effect of a call of its tool at once, with the path of its source", () => {
+  assert.deepEqual(declared(() => [get, write]), [
+    { source: self, target: get },
+    { source: self, target: write },
+  ]);
 });
 
-test("registerTarget pushes nothing for another tool, or a target that is undefined or throws", () => {
-  assert.deepEqual(declared(() => fetch, "other"), []);
+test("registerTarget pushes nothing for another tool, or effects that are undefined, empty or throw", () => {
+  assert.deepEqual(declared(() => [get], "other"), []);
   assert.deepEqual(declared(() => undefined), []);
+  assert.deepEqual(declared(() => []), []);
   assert.deepEqual(
     declared(() => {
       throw new Error("x");

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Word } from "../shell/words.ts";
-import { allowKind, classify, type Tier } from "./classify.ts";
-import { rulesFrom } from "./load.ts";
+import { classify } from "./classify.ts";
+import { commandsFrom } from "./load.ts";
 
 /** A word: `$…` is dynamic, `"…"` is a single word that is not an option, else static. */
 function word(text: string): Word {
@@ -12,36 +12,37 @@ function word(text: string): Word {
 }
 
 /**
- * The outcome for a leaf: `reject` (a deny in every parse), `deny` (a deny in
- * some parse, which prompts), `ask`, the allow kind the tier admits, or
- * undefined.
+ * The outcome for a leaf: `every` (a sys effect that is certain: its `when`
+ * holds in every parse), `some` (a sys effect that is possible), `effect`
+ * (another effect applies), `known` (a `calls` pattern holds in every
+ * parse), or undefined.
  */
-function decide(rules: object, name: string, words: string[], tier: Tier = "safe_write"): string | undefined {
-  const c = classify({ name, words: words.map(word) }, rulesFrom(rules));
-  if (c.deny === "every") return "reject";
-  if (c.deny === "some") return "deny";
-  if (c.ask) return "ask";
-  return allowKind(c, tier);
+function decide(commands: object, name: string, words: string[]): string | undefined {
+  const c = classify({ name, words: words.map(word) }, commandsFrom(commands));
+  if (c.effects.some((e) => e.kind === "sys" && !e.possible)) return "every";
+  if (c.effects.some((e) => e.kind === "sys")) return "some";
+  if (c.effects.length > 0) return "effect";
+  return c.known ? "known" : undefined;
 }
 
-describe("allow holds in every parse", () => {
-  const withC = (arity?: object) => ({ foo: { read_only: [{ options: ["c"] }], ...(arity ? { arity } : {}) } });
+describe("calls hold in every parse", () => {
+  const withC = (arity?: object) => ({ foo: { calls: [{ options: ["c"] }], ...(arity ? { arity } : {}) } });
 
   test("arity hints cut the parses", () => {
     const cases: [object, string[], string | undefined][] = [
-      [withC({ "*": { takers: ["-C"] } }), ["-Cfoo", "-c"], "read_only"],
+      [withC({ "*": { takers: ["-C"] } }), ["-Cfoo", "-c"], "known"],
       [withC(), ["-x", "-c"], undefined],
       [withC({ "*": { booleans: ["-d"], takers: ["-S"] } }), ["-dS", "-c", "x"], undefined],
-      [withC({ "*": { booleans: ["-d"], takers: ["-S"] } }), ["-S", "-k", "-c", "f"], "read_only"],
+      [withC({ "*": { booleans: ["-d"], takers: ["-S"] } }), ["-S", "-k", "-c", "f"], "known"],
       [withC(), ["-S", "-k", "-c", "f"], undefined],
       [withC({ "": { takers: ["-x"] }, "*": { booleans: ["-x"] } }), ["-x", "-c"], undefined],
-      [withC(), ["--file=x", "-c"], "read_only"],
+      [withC(), ["--file=x", "-c"], "known"],
       [withC(), ["--file", "-c"], undefined],
-      [withC({ "*": { takers: ["-C"] } }), ["-C foo", "-c"], "read_only"],
+      [withC({ "*": { takers: ["-C"] } }), ["-C foo", "-c"], "known"],
       [withC(), ["-d -c", "-c"], undefined],
-      [withC({ "*": { takers_if: { "-i": ["", ".*"] } } }), ["-i", "-c"], "read_only"],
-      [withC({ "*": { takers_if: { "-i": ["", ".*"] } } }), ["-i", ".bak", "-c"], "read_only"],
-      [withC({ "*": { takers_if: { "-i": ["", ".*"] } } }), ["-ic", "-c"], "read_only"],
+      [withC({ "*": { takers_if: { "-i": ["", ".*"] } } }), ["-i", "-c"], "known"],
+      [withC({ "*": { takers_if: { "-i": ["", ".*"] } } }), ["-i", ".bak", "-c"], "known"],
+      [withC({ "*": { takers_if: { "-i": ["", ".*"] } } }), ["-ic", "-c"], "known"],
       [withC({ "*": { takers_if: { "-i": ["-c"] } } }), ["-i", "-c"], undefined],
       [withC(), ["-i", "-c"], undefined],
     ];
@@ -49,280 +50,268 @@ describe("allow holds in every parse", () => {
   });
 
   test("a taker that is the last word leaves no condition", () => {
-    const rules = { git: { read_only: [{ positionals: ["log"] }], arity: { "": { takers: ["-C"] } } } };
-    assert.equal(decide(rules, "git", ["-C"]), "read_only");
+    const rules = { git: { calls: [{ positionals: ["log"] }], arity: { "": { takers: ["-C"] } } } };
+    assert.equal(decide(rules, "git", ["-C"]), "known");
   });
 
   test("an unknown option may take `--`", () => {
-    const rules = { foo: { read_only: [{ positionals: ["log"] }] } };
+    const rules = { foo: { calls: [{ positionals: ["log"] }] } };
     assert.equal(decide(rules, "foo", ["-x", "--", "-p", "log"]), undefined);
-    assert.equal(decide(rules, "foo", ["-x", "--", "log"]), "read_only");
+    assert.equal(decide(rules, "foo", ["-x", "--", "log"]), "known");
   });
 
   test("no positional matches at or after a word that is not static", () => {
-    const rules = { aws: { read_only: [{ positionals: ["*", "describe-*"] }], arity: { "*": { takers: ["--region"] } } } };
+    const rules = { aws: { calls: [{ positionals: ["*", "describe-*"] }], arity: { "*": { takers: ["--region"] } } } };
     assert.equal(decide(rules, "aws", ["--region", "$x", "ec2", "describe-x"]), undefined);
     assert.equal(decide(rules, "aws", ["$x", "describe-a"]), undefined);
     assert.equal(decide(rules, "aws", ["ec2", '"d-$x"']), undefined);
   });
 
   test("a positional scope applies only after that positional", () => {
-    const rules = { git: { read_only: [{ positionals: ["config"], options: ["get"] }], arity: { config: { takers: ["--file"] } } } };
-    assert.equal(decide(rules, "git", ["config", "--file", "x", "--get"]), "read_only");
+    const rules = { git: { calls: [{ positionals: ["config"], options: ["get"] }], arity: { config: { takers: ["--file"] } } } };
+    assert.equal(decide(rules, "git", ["config", "--file", "x", "--get"]), "known");
     assert.equal(decide(rules, "git", ["--file", "x", "config", "--get"]), undefined);
   });
 
   test("an allow identifier matches exactly", () => {
-    const rules = { "*": { read_only: [{ leading_options: ["help"] }] } };
-    assert.equal(decide(rules, "cp", ["--help"]), "read_only");
+    const rules = { "*": { calls: [{ leading_options: ["help"] }] } };
+    assert.equal(decide(rules, "cp", ["--help"]), "known");
     assert.equal(decide(rules, "cp", ["-S", "--help", "a", "b"]), undefined);
     for (const flag of ["--he", "-help", "-he", "-h"]) assert.equal(decide(rules, "foo", [flag]), undefined, flag);
   });
 
   test("an option after a single word is still read", () => {
-    const rules = { curl: { read_only: [{ options: ["s"] }] } };
-    assert.equal(decide(rules, "curl", ['"https://h/$p"', "-s"]), "read_only");
+    const rules = { curl: { calls: [{ options: ["s"] }] } };
+    assert.equal(decide(rules, "curl", ['"https://h/$p"', "-s"]), "known");
     assert.equal(decide(rules, "curl", ["$u", "-s"]), undefined);
   });
 
   test("positionals match in order from the first, with later ones free", () => {
     const cases: [object, string, string[], string | undefined][] = [
-      [{ git: { read_only: [{ positionals: ["push"] }] } }, "git", ["push", "--foo", "bar"], "read_only"],
-      [{ git: { read_only: [{ positionals: ["push"] }] } }, "git", ["pop"], undefined],
-      [{ pdftotext: { read_only: [{ positionals: ["*.pdf", "-"] }] } }, "pdftotext", ["foo.pdf", "-"], "read_only"],
-      [{ git: { read_only: [{ positionals: ["diff"] }] } }, "git", ["-C", "diff", "push"], undefined],
+      [{ git: { calls: [{ positionals: ["push"] }] } }, "git", ["push", "--foo", "bar"], "known"],
+      [{ git: { calls: [{ positionals: ["push"] }] } }, "git", ["pop"], undefined],
+      [{ pdftotext: { calls: [{ positionals: ["*.pdf", "-"] }] } }, "pdftotext", ["foo.pdf", "-"], "known"],
+      [{ git: { calls: [{ positionals: ["diff"] }] } }, "git", ["-C", "diff", "push"], undefined],
       [
-        { git: { read_only: [{ positionals: ["config"], options: ["get"] }], arity: { "": { takers: ["-C"] } } } },
+        { git: { calls: [{ positionals: ["config"], options: ["get"] }], arity: { "": { takers: ["-C"] } } } },
         "git",
         ["-C", "path", "config", "--get", "foo"],
-        "read_only",
+        "known",
       ],
-      [{ xargs: { read_only: [{ positionals: ["ls"] }], arity: { "": { booleans: ["-0"] } } } }, "xargs", ["-0", "ls"], "read_only"],
+      [{ xargs: { calls: [{ positionals: ["ls"] }], arity: { "": { booleans: ["-0"] } } } }, "xargs", ["-0", "ls"], "known"],
     ];
     for (const [rules, name, words, expected] of cases) assert.equal(decide(rules, name, words), expected, `${name} ${words.join(" ")}`);
   });
 
-  test("a gate list matches nothing when empty, and an empty gate matches anything", () => {
-    assert.equal(decide({ grep: { read_only: [] } }, "grep", ["x"]), undefined);
-    assert.equal(decide({ grep: { read_only: [{}] } }, "grep", ["x", "f"]), "read_only");
+  test("a calls list matches nothing when empty, and an empty pattern matches anything", () => {
+    assert.equal(decide({ grep: { calls: [] } }, "grep", ["x"]), undefined);
+    assert.equal(decide({ grep: { calls: [{}] } }, "grep", ["x", "f"]), "known");
   });
 });
 
-describe("ask and deny hold in some parse", () => {
+describe("when holds in some parse", () => {
   const git = {
     git: {
-      read_only: [{ positionals: ["log"] }, { positionals: ["diff"] }],
-      ask: [{ positionals: ["push"] }, { positionals: ["commit"] }, { leading_options: ["c", "config-env"] }],
+      calls: [{ positionals: ["log"] }, { positionals: ["diff"] }],
+      effects: [{ when: { positionals: ["push"] }, kind: "run" }, { when: { positionals: ["commit"] }, kind: "run" }, { when: { leading_options: ["c", "config-env"] }, kind: "run" }],
       arity: { "": { takers: ["-C"] } },
     },
   };
 
   test("a parse where an option takes no value exposes a subcommand", () => {
     const cases: [string[], string | undefined][] = [
-      [["-C", "/repo", "log"], "read_only"],
-      [["-C", "push", "log"], "ask"],
-      [["-p", "push"], "ask"],
-      [["--no-pager", "push"], "ask"],
-      [["--new-global", "val", "push"], "ask"],
+      [["-C", "/repo", "log"], "known"],
+      [["-C", "push", "log"], "effect"],
+      [["-p", "push"], "effect"],
+      [["--no-pager", "push"], "effect"],
+      [["--new-global", "val", "push"], "effect"],
       [["--foo", "ci", "log"], undefined],
-      [["-c", "x", "log"], "ask"],
-      [["log", "-c"], "read_only"],
-      [["--attr-source", "--", "-p", "push"], "ask"],
+      [["-c", "x", "log"], "effect"],
+      [["log", "-c"], "known"],
+      [["--attr-source", "--", "-p", "push"], "effect"],
     ];
     for (const [words, expected] of cases) assert.equal(decide(git, "git", words), expected, words.join(" "));
   });
 
-  test("a multi-word positional gate matches through options that may take values", () => {
-    assert.equal(decide({ gh: { ask: [{ positionals: ["issue", "create"] }] } }, "gh", ["-R", "x", "issue", "create"]), "ask");
-    assert.equal(decide({ git: { ask: [{ positionals: ["remote", "add"] }] } }, "git", ["-c", "--", "-p", "remote", "add"]), "ask");
-    assert.equal(decide({ git: { ask: [{ leading_options: ["p"] }] } }, "git", ["-c", "--", "-p", "push"]), "ask");
+  test("a multi-word positional pattern matches through options that may take values", () => {
+    assert.equal(decide({ gh: { effects: [{ when: { positionals: ["issue", "create"] }, kind: "run" }] } }, "gh", ["-R", "x", "issue", "create"]), "effect");
+    assert.equal(decide({ git: { effects: [{ when: { positionals: ["remote", "add"] }, kind: "run" }] } }, "git", ["-c", "--", "-p", "remote", "add"]), "effect");
+    assert.equal(decide({ git: { effects: [{ when: { leading_options: ["p"] }, kind: "run" }] } }, "git", ["-c", "--", "-p", "push"]), "effect");
   });
 
   test("a dynamic word matches what it could expand to", () => {
-    const find = { find: { read_only: [{}], deny: [{ options: ["exec"] }] } };
-    assert.equal(decide(find, "find", [".", "$f"]), "deny");
-    assert.equal(decide(find, "find", [".", '"a$f"']), "read_only");
-    assert.equal(decide(git, "git", ["$sub"]), "ask");
-    assert.equal(decide(git, "git", ["log", "$ref"]), "read_only");
-    assert.equal(decide(git, "git", ["-C", "$x", "log"]), "ask");
-    assert.equal(decide({ ls: { read_only: [{ positionals: ["src"] }] } }, "ls", ["$dir"]), undefined);
+    const find = { find: { calls: [{}], effects: [{ when: { options: ["exec"] }, kind: "sys" }] } };
+    assert.equal(decide(find, "find", [".", "$f"]), "some");
+    assert.equal(decide(find, "find", [".", '"a$f"']), "known");
+    assert.equal(decide(git, "git", ["$sub"]), "effect");
+    assert.equal(decide(git, "git", ["log", "$ref"]), "known");
+    assert.equal(decide(git, "git", ["-C", "$x", "log"]), "effect");
+    assert.equal(decide({ ls: { calls: [{ positionals: ["src"] }] } }, "ls", ["$dir"]), undefined);
   });
 
   test("an option after `--` that may be a value counts", () => {
-    const tar = { tar: { read_only: [{ options: ["t"] }], ask: [{ options: ["use-compress-program"] }] } };
-    assert.equal(decide(tar, "tar", ["-tf", "--", "--use-compress-program=./p.sh"]), "ask");
-    assert.equal(decide(tar, "tar", ["-tf", "--", "--", "--use-compress-program=./p.sh"]), "read_only");
-    assert.equal(decide(tar, "tar", ["$o", "--", "--use-compress-program=./p.sh"]), "ask");
+    const tar = { tar: { calls: [{ options: ["t"] }], effects: [{ when: { options: ["use-compress-program"] }, kind: "run" }] } };
+    assert.equal(decide(tar, "tar", ["-tf", "--", "--use-compress-program=./p.sh"]), "effect");
+    assert.equal(decide(tar, "tar", ["-tf", "--", "--", "--use-compress-program=./p.sh"]), "known");
+    assert.equal(decide(tar, "tar", ["$o", "--", "--use-compress-program=./p.sh"]), "effect");
   });
 
   test("a letter of a cluster asks", () => {
-    const pacman = { pacman: { read_only: [{ options: ["Q", "Si", "Ss"] }], ask: [{ options: ["R", "U", "D"] }] } };
-    assert.equal(decide(pacman, "pacman", ["-QR", "foo"]), "ask");
-    assert.equal(decide(pacman, "pacman", ["-Q", "kitty"]), "read_only");
+    const pacman = { pacman: { calls: [{ options: ["Q", "Si", "Ss"] }], effects: [{ when: { options: ["R", "U", "D"] }, kind: "run" }] } };
+    assert.equal(decide(pacman, "pacman", ["-QR", "foo"]), "effect");
+    assert.equal(decide(pacman, "pacman", ["-Q", "kitty"]), "known");
   });
 });
 
-describe("a deny rejects only when it holds in every parse", () => {
+describe("an effect is certain only when when holds in every parse", () => {
   test("with the option a flag in every parse", () => {
     const cases: [object, string, string[], string | undefined][] = [
-      [{ sed: { read_only: [{}], deny: [{ options: ["i"] }] } }, "sed", ["-i", "s/a/b/", "f"], "reject"],
-      [{ curl: { read_only: [{}], deny: [{ options: ["K", "config"] }] } }, "curl", ["-K", "config.txt"], "reject"],
-      [{ sort: { deny: [{ options: ["o", "output"] }] } }, "sort", ["-oFILE"], "reject"],
-      [{ sort: { deny: [{ options: ["o", "output"] }] } }, "sort", ["-uo", "out"], "deny"],
-      [{ sort: { deny: [{ options: ["o"] }], arity: { "*": { booleans: ["-u"], takers: ["-o"] } } } }, "sort", ["-uo", "out"], "reject"],
-      [{ sort: { deny: [{ options: ["o", "output"] }] } }, "sort", ["--out=x"], "deny"],
-      [{ find: { deny: [{ options: ["exec"] }] } }, "find", [".", "-exec", "rm", "{}"], "deny"],
-      [{ find: { deny: [{ options: ["exec"] }], arity: { "*": { booleans: ["-exec"] } } } }, "find", [".", "-exec", "rm", "{}"], "reject"],
-      [{ find: { deny: [{ options: ["exec"] }] } }, "find", [".", "-name", "x"], undefined],
-      [{ date: { read_only: [{}], deny: [{ options: ["s", "set"] }] } }, "date", ["-d", "-5 minutes", "+%s"], "read_only"],
-      [{ date: { read_only: [{}], deny: [{ options: ["s", "set"] }] } }, "date", ["-s", "12:00"], "reject"],
+      [{ sed: { calls: [{}], effects: [{ when: { options: ["i"] }, kind: "sys" }] } }, "sed", ["-i", "s/a/b/", "f"], "every"],
+      [{ curl: { calls: [{}], effects: [{ when: { options: ["K", "config"] }, kind: "sys" }] } }, "curl", ["-K", "config.txt"], "every"],
+      [{ sort: { effects: [{ when: { options: ["o", "output"] }, kind: "sys" }] } }, "sort", ["-oFILE"], "every"],
+      [{ sort: { effects: [{ when: { options: ["o", "output"] }, kind: "sys" }] } }, "sort", ["-uo", "out"], "some"],
+      [{ sort: { effects: [{ when: { options: ["o"] }, kind: "sys" }], arity: { "*": { booleans: ["-u"], takers: ["-o"] } } } }, "sort", ["-uo", "out"], "every"],
+      [{ sort: { effects: [{ when: { options: ["o", "output"] }, kind: "sys" }] } }, "sort", ["--out=x"], "some"],
+      [{ find: { effects: [{ when: { options: ["exec"] }, kind: "sys" }] } }, "find", [".", "-exec", "rm", "{}"], "some"],
+      [{ find: { effects: [{ when: { options: ["exec"] }, kind: "sys" }], arity: { "*": { booleans: ["-exec"] } } } }, "find", [".", "-exec", "rm", "{}"], "every"],
+      [{ find: { effects: [{ when: { options: ["exec"] }, kind: "sys" }] } }, "find", [".", "-name", "x"], "known"],
+      [{ date: { calls: [{}], effects: [{ when: { options: ["s", "set"] }, kind: "sys" }] } }, "date", ["-d", "-5 minutes", "+%s"], "known"],
+      [{ date: { calls: [{}], effects: [{ when: { options: ["s", "set"] }, kind: "sys" }] } }, "date", ["-s", "12:00"], "every"],
     ];
     for (const [rules, name, words, expected] of cases) assert.equal(decide(rules, name, words), expected, `${name} ${words.join(" ")}`);
   });
 
   test("a value of an option of unknown arity only asks", () => {
-    const awk = { awk: { read_only: [{}], deny: [{ positionals: ["*system*"] }] } };
-    assert.equal(decide(awk, "awk", ['{system("x")}', "f"]), "reject");
-    assert.equal(decide(awk, "awk", ["-F,", "{print $1}", "systems.csv"]), "deny");
-    assert.equal(decide(awk, "awk", ["-v", "kind=system", "{print kind}", "log.txt"]), "deny");
+    const awk = { awk: { calls: [{}], effects: [{ when: { positionals: ["*system*"] }, kind: "sys" }] } };
+    assert.equal(decide(awk, "awk", ['{system("x")}', "f"]), "every");
+    assert.equal(decide(awk, "awk", ["-F,", "{print $1}", "systems.csv"]), "some");
+    assert.equal(decide(awk, "awk", ["-v", "kind=system", "{print kind}", "log.txt"]), "some");
   });
 
   test("a dynamic word or `--` after an option only asks", () => {
-    const rm = { rm: { deny: [{ options: ["f", "force"] }], arity: { "*": { booleans: ["-r", "-f"] } } } };
-    assert.equal(decide(rm, "rm", ["-rf", "x"]), "reject");
-    assert.equal(decide(rm, "rm", ["$flags", "x"]), "deny");
-    assert.equal(decide({ rm: { deny: [{ options: ["f"] }] } }, "rm", ["-r", "--", "-f"]), "deny");
+    const rm = { rm: { effects: [{ when: { options: ["f", "force"] }, kind: "sys" }], arity: { "*": { booleans: ["-r", "-f"] } } } };
+    assert.equal(decide(rm, "rm", ["-rf", "x"]), "every");
+    assert.equal(decide(rm, "rm", ["$flags", "x"]), "some");
+    assert.equal(decide({ rm: { effects: [{ when: { options: ["f"] }, kind: "sys" }] } }, "rm", ["-r", "--", "-f"]), "some");
     for (const words of [["--", "-f"], ["x", "--", "-f"], ["-a", "--", "--", "-f"]]) {
-      assert.equal(decide({ rm: { deny: [{ options: ["f"] }] } }, "rm", words), undefined, words.join(" "));
+      assert.equal(decide({ rm: { effects: [{ when: { options: ["f"] }, kind: "sys" }] } }, "rm", words), "known", words.join(" "));
     }
   });
 
-  test("a deny wins over ask and allow", () => {
-    const rules = { foo: { read_only: [{}], deny: [{ options: ["force"] }], ask: [{ positionals: ["run"] }] } };
-    const c = classify({ name: "foo", words: ["run", "--force"].map(word) }, rulesFrom(rules));
-    assert.deepEqual([c.deny, c.ask, c.readOnly], ["every", "every", true]);
+  test("rm -f and find -delete are fixed denies, in every or some parse", () => {
+    const commands = commandsFrom({ rm: { arity: { "*": { booleans: ["-r", "-f"] } } }, find: {} });
+    const deny = (name: string, words: string[]) => classify({ name, words: words.map(word) }, commands).deny;
+    assert.equal(deny("rm", ["-rf", "x"]), "every");
+    assert.equal(deny("rm", ["$o", "x"]), "some");
+    assert.equal(deny("rm", ["-r", "x"]), undefined);
+    assert.equal(deny("find", [".", "-delete"]), "some");
+    assert.equal(deny("find", [".", "-name", "x"]), undefined);
+    assert.equal(deny("ls", ["-f"]), undefined);
   });
 });
 
-describe("gate fields", () => {
+describe("pattern fields", () => {
   test("unless and option_values read the other way", () => {
     const rules = {
       foo: {
-        read_only: [{}],
-        ask: [{ options: ["m"], unless: [{ option_values: { options: ["m"], values: ["GET"] }, unless: [{ options: ["f"] }] }] }],
+        calls: [{}],
+        effects: [{ when: { options: ["m"], unless: [{ option_values: { options: ["m"], values: ["GET"] }, unless: [{ options: ["f"] }] }] }, kind: "run" }],
         arity: { "*": { takers: ["-m", "-f"] } },
       },
     };
     const cases: [string[], string | undefined][] = [
-      [["-m", "GET", "x"], "read_only"],
-      [["-mGET", "x"], "read_only"],
-      [["-m", "GET", "-f", "y"], "ask"],
-      [["-m", "POST"], "ask"],
-      [["-m=GET"], "ask"],
-      [["-m", "GET", "-m", "POST"], "ask"],
-      [["-m", "GET", "$x"], "ask"],
-      [["-q", "-m", "GET"], "ask"],
+      [["-m", "GET", "x"], "known"],
+      [["-mGET", "x"], "known"],
+      [["-m", "GET", "-f", "y"], "effect"],
+      [["-m", "POST"], "effect"],
+      [["-m=GET"], "effect"],
+      [["-m", "GET", "-m", "POST"], "effect"],
+      [["-m", "GET", "$x"], "effect"],
+      [["-q", "-m", "GET"], "effect"],
     ];
-    for (const [words, expected] of cases) assert.equal(decide(rules, "foo", words, "read_only"), expected, words.join(" "));
+    for (const [words, expected] of cases) assert.equal(decide(rules, "foo", words), expected, words.join(" "));
   });
 
   test("any_positionals matches a positional at any place", () => {
-    const ask = { identify: { read_only: [{}], ask: [{ any_positionals: ["msl:*"] }] } };
+    const ask = { identify: { calls: [{}], effects: [{ when: { any_positionals: ["msl:*"] }, kind: "run" }] } };
     const cases: [string[], string | undefined][] = [
-      [["-verbose", "a.png", "msl:s"], "ask"],
-      [["a.png"], "read_only"],
-      [["$x"], "ask"],
-      [["--", "msl:x"], "ask"],
-      [["-x", "msl:s"], "ask"],
+      [["-verbose", "a.png", "msl:s"], "effect"],
+      [["a.png"], "known"],
+      [["$x"], "effect"],
+      [["--", "msl:x"], "effect"],
+      [["-x", "msl:s"], "effect"],
     ];
     for (const [words, expected] of cases) assert.equal(decide(ask, "identify", words), expected, words.join(" "));
-    const allow = { tool: { read_only: [{ any_positionals: ["*.png"] }] } };
-    assert.equal(decide(allow, "tool", ["a.png"]), "read_only");
+    const allow = { tool: { calls: [{ any_positionals: ["*.png"] }] } };
+    assert.equal(decide(allow, "tool", ["a.png"]), "known");
     assert.equal(decide(allow, "tool", ["-x", "a.png"]), undefined);
-    assert.equal(decide({ tool: { ...allow.tool, arity: { "*": { booleans: ["-x"] } } } }, "tool", ["-x", "a.png"]), "read_only");
+    assert.equal(decide({ tool: { ...allow.tool, arity: { "*": { booleans: ["-x"] } } } }, "tool", ["-x", "a.png"]), "known");
     assert.equal(decide(allow, "tool", ["$x", "a.png"]), undefined);
-    const unless = { tool: { read_only: [{ unless: [{ any_positionals: ["bad*"] }] }] } };
-    assert.equal(decide(unless, "tool", ["ok"]), "read_only");
+    const unless = { tool: { calls: [{ unless: [{ any_positionals: ["bad*"] }] }] } };
+    assert.equal(decide(unless, "tool", ["ok"]), "known");
     assert.equal(decide(unless, "tool", ["ok", "bad1"]), undefined);
-    assert.equal(decide({ tool: { deny: [{ any_positionals: ["bad*"] }] } }, "tool", ["$x"]), "deny");
+    assert.equal(decide({ tool: { effects: [{ when: { any_positionals: ["bad*"] }, kind: "sys" }] } }, "tool", ["$x"]), "some");
   });
 
   test("bundle reads the letters of a first word with no dash", () => {
     const tar = {
       tar: {
-        read_only: [{ options: ["t"] }, { bundle: ["t"] }],
-        ask: [{ options: ["c", "x", "I", "use-compress-program"] }, { bundle: ["c", "x", "I"] }],
+        calls: [{ options: ["t"] }, { bundle: ["t"] }],
+        effects: [{ when: { options: ["c", "x", "I", "use-compress-program"] }, kind: "run" }, { when: { bundle: ["c", "x", "I"] }, kind: "run" }],
       },
     };
     const cases: [string[], string | undefined][] = [
-      [["tf", "x.tar"], "read_only"],
-      [["tzf", "x.tar"], "read_only"],
-      [["-tf", "x.tar"], "read_only"],
-      [["-tf", "x.tar", "cx"], "read_only"],
-      [["tfI", "x.tar", "prog"], "ask"],
-      [["fI", "x.tar", "prog", "-t"], "ask"],
-      [["xf", "a.tar"], "ask"],
-      [["$b", "x.tar"], "ask"],
-      [['"t$b"', "x.tar"], "ask"],
+      [["tf", "x.tar"], "known"],
+      [["tzf", "x.tar"], "known"],
+      [["-tf", "x.tar"], "known"],
+      [["-tf", "x.tar", "cx"], "known"],
+      [["tfI", "x.tar", "prog"], "effect"],
+      [["fI", "x.tar", "prog", "-t"], "effect"],
+      [["xf", "a.tar"], "effect"],
+      [["$b", "x.tar"], "effect"],
+      [['"t$b"', "x.tar"], "effect"],
     ];
     for (const [words, expected] of cases) assert.equal(decide(tar, "tar", words), expected, words.join(" "));
   });
 
   test("options_after matches an option after a given positional", () => {
-    const mlr = { mlr: { read_only: [{}], ask: [{ options_after: { positionals: ["put", "filter"], options: ["f"] } }] } };
+    const mlr = { mlr: { calls: [{}], effects: [{ when: { options_after: { positionals: ["put", "filter"], options: ["f"] } }, kind: "run" }] } };
     const cases: [string[], string | undefined][] = [
-      [["-t", "put", "-f", "s.mlr", "x.tsv"], "ask"],
-      [["-t", "cat", "then", "filter", "-f", "s.mlr", "x.tsv"], "ask"],
-      [["-t", "sort", "-f", "a", "x.tsv"], "read_only"],
-      [["-t", "sort", "-f", "a", "then", "put", "$x=1", "x.tsv"], "ask"],
-      [["-t", "sort", "-f", "a", "then", "put", "'$x=1'", "x.tsv"], "read_only"],
-      [["$v", "-f", "s"], "ask"],
+      [["-t", "put", "-f", "s.mlr", "x.tsv"], "effect"],
+      [["-t", "cat", "then", "filter", "-f", "s.mlr", "x.tsv"], "effect"],
+      [["-t", "sort", "-f", "a", "x.tsv"], "known"],
+      [["-t", "sort", "-f", "a", "then", "put", "$x=1", "x.tsv"], "effect"],
+      [["-t", "sort", "-f", "a", "then", "put", "'$x=1'", "x.tsv"], "known"],
+      [["$v", "-f", "s"], "effect"],
     ];
     for (const [words, expected] of cases) assert.equal(decide(mlr, "mlr", words), expected, words.join(" "));
-    const allow = { foo: { read_only: [{ options_after: { positionals: ["log"], options: ["q"] } }] } };
-    assert.equal(decide(allow, "foo", ["log", "-q"]), "read_only");
+    const allow = { foo: { calls: [{ options_after: { positionals: ["log"], options: ["q"] } }] } };
+    assert.equal(decide(allow, "foo", ["log", "-q"]), "known");
     assert.equal(decide(allow, "foo", ["-q", "log"]), undefined);
     assert.equal(decide(allow, "foo", ["-x", "log", "-q"]), undefined);
   });
 });
 
 describe("entries", () => {
-  test("the * entry applies to every command, and its allow gates not to a path", () => {
-    const rules = { "*": { read_only: [{ options: ["help"] }], deny: [{ options: ["nuke"] }] }, ls: null };
-    assert.equal(decide(rules, "ls", ["--help"]), "read_only");
-    assert.equal(decide(rules, "./s.sh", ["--help"]), undefined);
-    assert.equal(decide(rules, "./s.sh", ["--nuke"]), "reject");
-    assert.equal(decide({}, "tee", ["out"]), undefined);
+  test("the * entry's calls apply to every command but one named by a path", () => {
+    const commands = { "*": { calls: [{ options: ["help"] }] }, ls: null };
+    assert.equal(decide(commands, "ls", ["--help"]), "known");
+    assert.equal(decide(commands, "./s.sh", ["--help"]), undefined);
+    assert.equal(decide(commands, "sort", ["x"]), undefined);
   });
 
-  test("a read_only match of any entry makes the leaf read_only", () => {
-    const rules = { sort: { safe_write: [{}] }, "*": { read_only: [{ leading_options: ["help"] }] } };
-    assert.equal(decide(rules, "sort", ["--help"], "read_only"), "read_only");
-    assert.equal(decide(rules, "sort", ["x"], "read_only"), undefined);
-    assert.equal(decide(rules, "sort", ["x"]), "safe_write");
+  test("no calls knows every call, calls: [] none; a * entry with no calls knows none", () => {
+    assert.equal(decide({ tee: { effects: [{ kind: "write", mode: "truncate" }] } }, "tee", ["out"]), "effect");
+    assert.equal(classify({ name: "tee", words: [word("out")] }, commandsFrom({ tee: {} })).known, true);
+    assert.equal(classify({ name: "tee", words: [word("out")] }, commandsFrom({ tee: { calls: [] } })).known, false);
+    assert.equal(classify({ name: "tee", words: [word("out")] }, commandsFrom({ "*": {} })).known, false);
+    assert.equal(classify({ name: "perl", words: [word("--version")] }, commandsFrom({ perl: { calls: [] }, "*": { calls: [{ leading_options: ["version"] }] } })).known, true);
   });
 
-  test("allowKind gives the kind the tier admits, read_only first", () => {
-    const base = { userGated: false, readOnly: false, safeWrite: false, userAllow: false, effects: [], runs: [] };
-    const cases: [Partial<typeof base> & { deny?: "every" | "some"; ask?: "every" | "some" }, Tier, string | undefined][] = [
-      [{ readOnly: true, safeWrite: true, ask: "some" }, "safe_write", undefined],
-      [{ readOnly: true, deny: "some" }, "safe_write", undefined],
-      [{ readOnly: true }, "read_only", "read_only"],
-      [{ readOnly: true }, "safe_write", "read_only"],
-      [{ safeWrite: true }, "read_only", undefined],
-      [{ readOnly: true, safeWrite: true }, "safe_write", "read_only"],
-      [{ safeWrite: true }, "safe_write", "safe_write"],
-      [{ readOnly: true }, undefined, undefined],
-    ];
-    for (const [c, tier, expected] of cases) assert.equal(allowKind({ ...base, ...c }, tier), expected, JSON.stringify([c, tier]));
-  });
-
-  test("userAllow says that a user gate allowed the leaf", () => {
-    const bundled = { cat: { read_only: [{}] }, make: { ask: [{}] } };
-    const user = { make: { read_only: [{ positionals: ["test"] }], ask: [] } };
-    const rules = rulesFrom(bundled, user);
-    const of = (name: string, words: string[]) => classify({ name, words: words.map(word) }, rules);
-    assert.deepEqual([of("cat", ["x"]).userAllow, of("make", ["test"]).userAllow, of("make", ["test"]).ask], [false, true, undefined]);
+  test("a user entry's calls replace the bundled ones", () => {
+    const commands = commandsFrom({ make: { calls: [] } }, { make: { calls: [{ positionals: ["test"] }] } });
+    const known = (words: string[]) => classify({ name: "make", words: words.map(word) }, commands).known;
+    assert.deepEqual([known(["test"]), known(["install"])], [true, false]);
   });
 });
 
@@ -347,7 +336,7 @@ describe("effects", () => {
     ar: { effects: [write({ positionals: "..-2" }, { when: { positionals: ["x"] } })] },
     sel: { effects: [write({ positionals: "--" })], arity: { "*": { booleans: ["-a"] } } },
   };
-  const effects = (name: string, words: string[]) => classify({ name, words: words.map(word) }, rulesFrom(rules)).effects;
+  const effects = (name: string, words: string[]) => classify({ name, words: words.map(word) }, commandsFrom(rules)).effects;
   const values = (name: string, words: string[]) => effects(name, words).map((e) => e.target?.value);
 
   test("gives each value a listed option may get, with its word", () => {
@@ -369,7 +358,7 @@ describe("effects", () => {
     for (const [words, expected] of cases) {
       assert.deepEqual(
         effects("foo", words),
-        expected.map((target) => ({ mode: "truncate", target })),
+        expected.map((target) => ({ kind: "write", mode: "truncate", target })),
         words.join(" "),
       );
     }
@@ -378,7 +367,7 @@ describe("effects", () => {
   });
 
   test("gives an effect with no target when a written path cannot be named", () => {
-    const unknown = [{ mode: "truncate" }];
+    const unknown = [{ kind: "write", mode: "truncate", unknownTarget: true }];
     assert.deepEqual(effects("foo", ["-o", "f_#1"]), unknown);
     assert.deepEqual(effects("foo", ["-w", "@fmt"]), unknown);
     assert.deepEqual(effects("foo", ["-o", "F", "$x"]), unknown.concat(unknown));
@@ -400,39 +389,45 @@ describe("effects", () => {
       ["sel", ["a", "b"], []],
     ];
     for (const [name, words, expected] of cases) assert.deepEqual(values(name, words), expected, `${name} ${words.join(" ")}`);
-    assert.deepEqual(effects("ed", ["-i", "s/a/b/", "f"]), [{ mode: "modify", target: { value: "f", word: 2 } }]);
+    assert.deepEqual(effects("ed", ["-i", "s/a/b/", "f"]), [{ kind: "write", mode: "modify", target: { value: "f", word: 2 } }]);
+  });
+
+  test("an effect with no targets has none; one whose when holds in some parse only is possible", () => {
+    const commands = { tool: { effects: [{ kind: "run" }, { when: { positionals: ["push"] }, kind: "net", mode: "send" }] } };
+    const of = (words: string[]) => classify({ name: "tool", words: words.map(word) }, commandsFrom(commands)).effects;
+    assert.deepEqual(of(["log"]), [{ kind: "run" }]);
+    assert.deepEqual(of(["push"]), [{ kind: "run" }, { kind: "net", mode: "send" }]);
+    assert.deepEqual(of(["$x"]), [{ kind: "run" }, { kind: "net", mode: "send", possible: true }]);
+    const inPlace = { ed: { effects: [{ kind: "write", mode: "modify", targets: { positionals: "1.." }, inPlace: true }] } };
+    assert.deepEqual(classify({ name: "ed", words: [word("f")] }, commandsFrom(inPlace)).effects, [{ kind: "write", mode: "modify", target: { value: "f", word: 0 }, inPlace: true }]);
   });
 });
 
 describe("matching is exact at any word count", () => {
   const pairs = (n: number, value: (i: number) => string) => Array.from({ length: n }, (_, i) => ["-x", value(i)]).flat();
 
-  test("a multi-word deny matches only a parse that shows it, past many options", () => {
-    const rules = { tool: { deny: [{ positionals: ["danger", "now"] }], read_only: [{ positionals: ["safe", "*"] }] } };
+  test("a multi-word when matches only a parse that shows it, past many options", () => {
+    const rules = { tool: { effects: [{ when: { positionals: ["danger", "now"] }, kind: "sys" }], calls: [{ positionals: ["safe", "*"] }] } };
     assert.equal(decide(rules, "tool", [...pairs(30, (i) => `v${i}`), "safe", "file"]), undefined);
-    assert.equal(decide(rules, "tool", [...pairs(30, (i) => `v${i}`), "danger", "now"]), "deny");
-    const wide = { tool: { deny: [{ positionals: ["*", "*", "*", "*", "*", "*", "b"] }] } };
-    assert.equal(decide(wide, "tool", [...pairs(200, () => "a"), "x"]), undefined);
+    assert.equal(decide(rules, "tool", [...pairs(30, (i) => `v${i}`), "danger", "now"]), "some");
+    const wide = { tool: { effects: [{ when: { positionals: ["*", "*", "*", "*", "*", "*", "b"] }, kind: "sys" }] } };
+    assert.equal(decide(wide, "tool", [...pairs(200, () => "a"), "x"]), "known");
   });
 
-  test("a long command neither overflows nor loses a gate", () => {
-    const rules = { tool: { read_only: [{ positionals: ["safe"] }], arity: { "*": { booleans: ["-a"] } } } };
+  test("a long command neither overflows nor loses a pattern", () => {
+    const rules = { tool: { calls: [{ positionals: ["safe"] }], arity: { "*": { booleans: ["-a"] } } } };
     const flags = Array(20_000).fill("-a");
-    assert.equal(decide(rules, "tool", [...flags, "safe", "file"]), "read_only");
-    assert.equal(decide({ tool: { read_only: [{ positionals: ["safe"] }] } }, "tool", [...flags, "safe"]), undefined);
+    assert.equal(decide(rules, "tool", [...flags, "safe", "file"]), "known");
+    assert.equal(decide({ tool: { calls: [{ positionals: ["safe"] }] } }, "tool", [...flags, "safe"]), undefined);
   });
 });
 
 test("globs and option scans stay linear on long words", () => {
   const start = Date.now();
-  const rules = { mlr: { ask: [{ any_positionals: ["*tee*>*"] }, { options_after: { positionals: ["put"], options: ["f"] } }] } };
-  assert.equal(decide(rules, "mlr", ["put", "tee".repeat(100_000)]), undefined);
-  assert.equal(decide(rules, "mlr", Array(8_000).fill(["-f", "a"]).flat()), undefined);
-  assert.equal(decide({ tar: { ask: [{ options: ["c"] }] } }, "tar", [`-${"字".repeat(40_000)}`]), undefined);
+  const rules = { mlr: { effects: [{ when: { any_positionals: ["*tee*>*"] }, kind: "run" }, { when: { options_after: { positionals: ["put"], options: ["f"] } }, kind: "run" }] } };
+  assert.equal(decide(rules, "mlr", ["put", "tee".repeat(100_000)]), "known");
+  assert.equal(decide(rules, "mlr", Array(8_000).fill(["-f", "a"]).flat()), "known");
+  assert.equal(decide({ tar: { effects: [{ when: { options: ["c"] }, kind: "run" }] } }, "tar", [`-${"字".repeat(40_000)}`]), "known");
   assert.ok(Date.now() - start < 2000, `${Date.now() - start} ms`);
 });
 
-test("a user allow of the * entry is not a user allow of the command", () => {
-  const rules = rulesFrom({ sort: { read_only: [{}] } }, { "*": { read_only: [{ leading_options: ["help"] }] } });
-  assert.equal(classify({ name: "sort", words: [word("--help")] }, rules).userAllow, false);
-});

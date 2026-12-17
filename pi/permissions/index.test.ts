@@ -8,7 +8,8 @@ import type { ExtensionAPI, ToolCallEventResult } from "@earendil-works/pi-codin
 // Not in the package's exports: pi's event bus, which does not await listeners.
 import { createEventBus } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/event-bus.js";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { TARGET_CHANNEL, type TargetQuery } from "../lib/target.ts";
+import { type DeclaredEffect, TARGET_CHANNEL, type TargetQuery } from "../lib/target.ts";
+import { editEffects } from "../plans/index.ts";
 import { makeRepo } from "../test/git-fixture.ts";
 import { ledgerCalls } from "../test/ledger-fixture.ts";
 import { user } from "../test/session-fixture.ts";
@@ -214,7 +215,7 @@ describe("gate check", () => {
 });
 
 describe("declared targets", () => {
-  const fetch = { kind: "fetch", paths: [] };
+  const get: DeclaredEffect = { kind: "net", mode: "get" };
   /** The entry file of the web tools' extension, and a link to it. */
   const web = join(dir, "web.ts");
   const webLink = join(dir, "web-link.ts");
@@ -222,11 +223,11 @@ describe("declared targets", () => {
   symlinkSync(web, webLink);
   const tools = ["web_fetch", "web_search"].map((name) => ({ name, path: webLink }));
 
-  /** Adds a listener that declares fetch from `source` for each call for which `when` holds. */
-  function declare(events: ReturnType<typeof createEventBus>, source: string, when: (query: TargetQuery) => boolean = () => true) {
+  /** Adds a listener that declares `target` (a net get) from `source` for each call for which `when` holds. */
+  function declare(events: ReturnType<typeof createEventBus>, source: string, when: (query: TargetQuery) => boolean = () => true, target: unknown = get) {
     events.on(TARGET_CHANNEL, (data) => {
       const query = data as TargetQuery;
-      if (when(query)) query.targets.push({ source, target: fetch });
+      if (when(query)) query.targets.push({ source, target });
     });
   }
 
@@ -234,7 +235,7 @@ describe("declared targets", () => {
     assert.equal(TARGET_CHANNEL, "permission:target");
   });
 
-  test("a call that the tool's own extension declares fetch is approved by its kind; an undeclared call prompts", async () => {
+  test("a call whose own extension declares a net get meets the policy, which allows it; an undeclared call prompts", async () => {
     const { events, call, selects, decisions } = await load({ tools });
     declare(events, web, (query) => query.input.url !== "https://example.com/?q=1");
     assert.equal((await call("web_fetch", { url: "10.1038/x" })).result, undefined);
@@ -244,7 +245,7 @@ describe("declared targets", () => {
     assert.equal(selects.length, 1);
     assert.deepEqual(
       decisions().map((d) => d.causes.map((c) => [c.code, c.subject])),
-      [[["kind", "fetch"]], [["kind", "fetch"]], [["prompt-allow", undefined]]],
+      [[["policy", undefined]], [["policy", undefined]], [["prompt-allow", undefined]]],
     );
   });
 
@@ -258,11 +259,23 @@ describe("declared targets", () => {
     assert.equal(selects.length, 2);
   });
 
-  test("a declaration of the tool's own extension that is not fetch gives kind other, also beside a fetch", async () => {
-    const { events, call, selects } = await load({ tools });
+  test("a declaration of the tool's own extension that is not an effect makes the call unknown, also beside an effect", async () => {
+    const { events, call, selects, decisions } = await load({ tools, answer: LABELS.reject_once });
     declare(events, web);
-    events.on(TARGET_CHANNEL, (data) => (data as TargetQuery).targets.push({ source: web, target: { kind: "read", paths: [] } }));
+    declare(events, web, () => true, { kind: "fetch", paths: [] });
     await call("web_fetch", { url: "10.1038/x" });
+    assert.equal(selects.length, 1);
+    assert.deepEqual(
+      decisions().map((d) => d.causes.map((c) => c.code)),
+      [["prompt-reject"]],
+    );
+  });
+
+  test("a write declaration meets the policy; a store marks only a bundled tool's", async () => {
+    const store = { kind: "write", mode: "modify", dirs: [join(dir, "store")], store: true };
+    const { events, call, selects } = await load({ tools: [{ name: "w", path: web }] });
+    declare(events, web, () => true, store);
+    await call("w", {});
     assert.equal(selects.length, 1);
   });
 
@@ -284,7 +297,7 @@ describe("declared targets", () => {
     const { events, call, selects } = await load({ tools });
     events.on(TARGET_CHANNEL, async (data) => {
       await Promise.resolve();
-      (data as TargetQuery).targets.push({ source: web, target: fetch });
+      (data as TargetQuery).targets.push({ source: web, target: get });
     });
     await call("web_fetch", { url: "10.1038/x" });
     assert.equal(selects.length, 1);
@@ -298,7 +311,7 @@ describe("declared targets", () => {
     });
     events.on(TARGET_CHANNEL, (data) => {
       input!.url = "https://example.com";
-      (data as TargetQuery).targets.push({ source: web, target: fetch });
+      (data as TargetQuery).targets.push({ source: web, target: get });
     });
     await call("web_fetch", { url: "10.1038/x" });
     assert.equal(selects.length, 1);
@@ -374,35 +387,48 @@ describe("decision", () => {
     assert.equal(result?.reason?.includes(decisions()[0]!.causes[0]!.text), true);
   });
 
-  test("the plan tools of the plugin, also through a symlink, are approved by their kind", async () => {
+  /** Declares plan_edit's effects (`editEffects`) from `source`, as the plans extension does from its bundle. */
+  function declarePlans(events: ReturnType<typeof createEventBus>, source: string) {
+    events.on(TARGET_CHANNEL, (data) => {
+      const query = data as TargetQuery;
+      if (query.toolName !== "plan_edit") return;
+      for (const target of editEffects(query.input, query.cwd)) query.targets.push({ source, target });
+    });
+  }
+
+  test("the plan tools of the plugin, also through a symlink, meet the policy: plan_query reads, plan_edit writes its stores", async () => {
     const link = join(dir, "plans-link.js");
     symlinkSync(plansBundle, link);
     for (const path of [plansBundle, link]) {
       const tools = ["plan_query", "plan_edit"].map((name) => ({ name, path }));
-      const { call, selects, decisions } = await load({ tools });
+      const { events, call, selects, decisions } = await load({ tools });
+      declarePlans(events, path);
       assert.equal((await call("plan_query", { op: "list" })).result, undefined);
       assert.equal((await call("plan_edit", { ops: [{ op: "set", id: "x" }] })).result, undefined);
       assert.deepEqual(selects, [], path);
       assert.deepEqual(
-        decisions().map((d) => d.causes.map((c) => [c.code, c.subject])),
-        [[["kind", "read"]], [["kind", "plan"]]],
+        decisions().map((d) => [...new Set(d.causes.map((c) => c.code))]),
+        [["policy"], ["policy"]],
       );
     }
   });
 
-  test("a plan tool of another source is undecided", async () => {
+  test("a plan tool of another source is undecided; plan_edit with no declaration is unknown", async () => {
     const other = join(dir, "other.js");
     writeFileSync(other, "");
     const tools = [
       { name: "plan_query", path: other },
-      { name: "plan_edit", path: plansBundle },
+      { name: "plan_edit", path: other },
     ];
-    const { call, selects } = await load({ tools });
+    const { events, call, selects } = await load({ tools });
+    declarePlans(events, other);
     await call("plan_query", { op: "list" });
     await call("plan_edit", { ops: [{ op: "set", id: "x" }] });
+    const bundled = await load({ tools: [{ name: "plan_edit", path: plansBundle }] });
+    await bundled.call("plan_edit", { ops: [{ op: "set", id: "x" }] });
     assert.deepEqual(
-      selects.map((s) => s.title),
-      ['Allow plan_query: {"op":"list"}'],
+      [...selects, ...bundled.selects].map((s) => s.title),
+      ['Allow plan_query: {"op":"list"}', 'Allow plan_edit: {"ops":[{"op":"set","id":"x"}]}', 'Allow plan_edit: {"ops":[{"op":"set","id":"x"}]}'],
     );
   });
 

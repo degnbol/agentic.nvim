@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -38,7 +38,7 @@ function writeAged(file: string, days: number): void {
   utimesSync(file, time, time);
 }
 
-test("web_fetch declares fetch for a paper identifier, Wikipedia article or plain public URL, web_search always", async () => {
+test("web_fetch declares a net get for a paper identifier, Wikipedia article or plain public URL, a read for a local file; web_search a net get", async () => {
   const stub = stubPi("/tmp");
   await web(stub.pi);
   const source = fileURLToPath(new URL("./index.ts", import.meta.url));
@@ -47,18 +47,20 @@ test("web_fetch declares fetch for a paper identifier, Wikipedia article or plai
     stub.pi.events.emit(TARGET_CHANNEL, query);
     return query.targets;
   };
-  const fetch = [{ source, target: { kind: "fetch", paths: [] } }];
+  const get = [{ source, target: { kind: "net", mode: "get" } }];
+  const getOf = (host: string) => [{ source, target: { kind: "net", mode: "get", host } }];
+  const read = (path: string) => [{ source, target: { kind: "read", path } }];
   const cases: [Record<string, unknown>, unknown[]][] = [
-    [{ url: "10.1038/s41586-021-03819-2" }, fetch],
-    [{ url: "https://doi.org/10.1038/s41586-021-03819-2" }, fetch],
-    [{ url: "PMID: 34265844" }, fetch],
-    [{ url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC8371605/" }, fetch],
-    [{ url: "https://en.wikipedia.org/wiki/Protein_folding" }, fetch],
+    [{ url: "10.1038/s41586-021-03819-2" }, get],
+    [{ url: "https://doi.org/10.1038/s41586-021-03819-2" }, get],
+    [{ url: "PMID: 34265844" }, get],
+    [{ url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC8371605/" }, get],
+    [{ url: "https://en.wikipedia.org/wiki/Protein_folding" }, get],
     [{ url: "10.1000/../../x" }, []],
-    [{ url: "https://www.sciencedirect.com/science/article/pii/S0022283620303648" }, fetch],
-    [{ url: "https://example.com" }, fetch],
-    [{ url: "x.com/a?" }, fetch],
-    [{ url: "http://example.com:8080/a#b" }, fetch],
+    [{ url: "https://www.sciencedirect.com/science/article/pii/S0022283620303648" }, getOf("www.sciencedirect.com")],
+    [{ url: "https://example.com" }, getOf("example.com")],
+    [{ url: "x.com/a?" }, getOf("x.com")],
+    [{ url: "http://example.com:8080/a#b" }, getOf("example.com")],
     [{ url: "https://example.com/a?q=1" }, []],
     [{ url: "https://user:pw@example.com/" }, []],
     [{ url: "https://localhost./" }, []],
@@ -68,13 +70,13 @@ test("web_fetch declares fetch for a paper identifier, Wikipedia article or plai
     [{ url: "http://2130706433/" }, []],
     [{ url: "http://10.0.0.1/" }, []],
     [{ url: "ftp://example.com/a" }, []],
-    [{ url: "file:///etc/hosts" }, []],
-    [{ url: "~/notes.md" }, []],
+    [{ url: "file:///etc/hosts" }, read("/etc/hosts")],
+    [{ url: "~/notes.md" }, read(join(homedir(), "notes.md"))],
     [{ url: "protein folding" }, []],
     [{ url: 1 }, []],
   ];
   for (const [input, expected] of cases) assert.deepEqual(declared("web_fetch", input), expected, JSON.stringify(input));
-  assert.deepEqual(declared("web_search", { query: "x" }), fetch);
+  assert.deepEqual(declared("web_search", { query: "x" }), get);
 });
 
 test("web_fetch rejects invalid settings", async () => {

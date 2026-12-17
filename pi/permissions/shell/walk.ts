@@ -2,8 +2,8 @@ import { posix } from "node:path";
 import type { Node, Parser } from "web-tree-sitter";
 import { type Cause, type CauseCode, cause, type Range, utf8Range } from "../cause.ts";
 import { pythonWrites } from "../../lib/python-writes.ts";
-import { allowKind, type LeafClass, type Tier } from "../rules/classify.ts";
-import type { RunsItem, WriteMode } from "../rules/schema.ts";
+import type { LeafClass } from "../rules/classify.ts";
+import type { EffectKind, NetMode, RunsItem, WriteMode } from "../rules/schema.ts";
 import {
   builtinArgsReadValue,
   builtinBindTargets,
@@ -12,7 +12,6 @@ import {
   hostActions,
   isSafeVarName,
   pythonSource,
-  rmOperands,
   runsWithoutCall,
   scriptFileSource,
   shellCodeIndex,
@@ -44,26 +43,43 @@ const MAX_STEPS = 50_000;
 /** Stand-in word for the stdin items that `xargs` appends. The name avoids a variable of the command. */
 const XARGS_STDIN = "$__xargs_stdin";
 
-/** The detail of an `ask` refusal that only a word with no value until it runs may match. */
-export const DYNAMIC_ASK = "a word in it has no value until it runs, and may match an ask or deny rule";
-
 /** The directories that a point in a command may run in; undefined when any directory is possible. */
 export type Cwds = readonly string[] | undefined;
 
-/** A file that a command writes. */
+/**
+ * What a command does: an effect of its command data, a redirect's write, or
+ * a write of its inline python. At most one of `path`, `dir` and `url` or
+ * `host` names the target; with none, the effect has no target or one that
+ * is not known before the command runs.
+ */
 export type Effect = {
-  kind: "write";
-  mode: WriteMode;
-  /** What writes it: a redirect, an effect of the command's rule entry, inline python, or `rm`. */
-  via: "redirect" | "rule" | "python" | "rm";
-  /** Absolute when the command's directory is known, else as written. Absent when the path is not known before the command runs. */
+  kind: EffectKind;
+  /** The mode of a write or net effect. */
+  mode?: WriteMode | NetMode;
+  /** What gives it: a redirect, the command's data, or inline python. */
+  via: "redirect" | "rule" | "python";
+  /** The command whose data give a `rule` effect. */
+  command?: string;
+  /** A file: absolute when the command's directory is known, else as written. */
   path?: string;
+  /** A directory whose files below it are not known: absolute when the command's directory is known, else as written. */
+  dir?: string;
+  /** The URL of a net effect, when its target parses as one. */
+  url?: string;
+  /** The host of a net effect. */
+  host?: string;
   /** The redirect or command in the top-level source. */
   range: Range;
-  /** A user rule or a session allow approves the command: no grant checks the write. */
+  /** A session allow remembers the command. */
   userAllowed?: true;
-  /** A rule effect of a command that may not write: no effect of its entry holds in every parse (`LeafEffect`). */
+  /** The command may not do it: its command data do not make it certain (`LeafEffect.possible`), or it is a run effect of a config file. */
   possible?: true;
+  /** The command is in code that another command reads from a file, which the classifier does not see. */
+  readCode?: true;
+  /** A write of an in-place editor (`sed -i`). */
+  inPlace?: true;
+  /** The command's data name a target that is not known before it runs. */
+  unknownTarget?: true;
 };
 
 /** The code or data that a command reads on stdin from a heredoc or herestring. */
@@ -80,7 +96,7 @@ export type WalkLeaf = Leaf & {
   range: Range;
   /** The command is in code that another command reads from a file. */
   readCode: boolean;
-  /** No rule asks for a prompt for the command. Its effects are still reported. */
+  /** The walk refuses no part of the command itself: its data know the call, or a session allow remembers it. Its effects are still reported. */
   approved: boolean;
   /** For a report: the command that `uv run` runs. Its rules do not judge it, as `uv run` may run a file of the project. */
   shows?: Leaf;
@@ -113,10 +129,8 @@ export type FileAccess = {
 /** The parser, rules and environment of a walk. */
 export type WalkOptions = {
   parser: Parser;
-  /** Classifies a simple command by the rules. */
+  /** Classifies a simple command by the command data. */
   classify: (leaf: Leaf) => LeafClass;
-  /** The highest allow kind that approves. */
-  tier: Tier;
   /** The absolute directory where the command starts; undefined when not known. */
   cwd: string | undefined;
   /** Simple commands that the user allowed for the session, as `leafKey` gives them. */
@@ -164,8 +178,8 @@ type Frame = {
 /** The variables and functions that a statement sequence knows. */
 type Scope = {
   env: Map<string, string>;
-  /** Each function defined earlier in the sequence whose body has no refusal and no effect, and whether its body only reads. */
-  funcs: Map<string, { readOnly: boolean }>;
+  /** Each function defined earlier in the sequence whose body has no refusal: the effects of its body, and whether the body changes nothing. */
+  funcs: Map<string, { readOnly: boolean; effects: readonly Effect[] }>;
   /** The number of body walks that literal for-loops in the scope may still unroll into. */
   forBudget: number;
 };
@@ -218,6 +232,30 @@ function newScope(env?: ReadonlyMap<string, string>, forBudget = FOR_UNROLL_CAP)
 }
 
 const isStatic = (w: Word) => w.knowledge === "static";
+
+/** Whether an effect may change files: a write, code that runs, a change of the system. */
+const changes = (e: { kind: EffectKind }) => e.kind === "write" || e.kind === "run" || e.kind === "sys";
+
+/** JSON with object keys sorted, so equal effects give equal text. */
+function stableKey(value: object): string {
+  return JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
+}
+
+/**
+ * The target of a net effect: a URL with a host gives the URL and its host;
+ * another value is a host, with a path or port after it dropped
+ * (`example.com/x`).
+ *
+ * @param value The target as written.
+ *
+ * @returns The URL and host, or the host.
+ */
+export function netTarget(value: string): { url?: string; host: string } {
+  const url = URL.canParse(value) ? new URL(value) : undefined;
+  if (url && url.hostname !== "") return { url: url.href, host: url.hostname };
+  const bare = URL.canParse(`http://${value}`) ? new URL(`http://${value}`).hostname : "";
+  return { host: bare === "" ? value : bare };
+}
 
 /** The cwds in any of the sets: unknown when one is unknown or past `MAX_CWDS` directories. */
 function union(...sets: Cwds[]): Cwds {
@@ -325,15 +363,18 @@ class Walker {
   }
 
   /**
-   * Records an effect on `path` from each of `cwds`. A relative path stays as
-   * written when the cwds are unknown. Equal effects are recorded once.
+   * Records an effect on a file (`path`) or directory (`dir`) from each of
+   * `cwds`. A relative target stays as written when the cwds are unknown.
+   * Equal effects are recorded once. An effect in read code is marked so.
    */
-  private effect(fields: Omit<Effect, "kind" | "path">, path: string | undefined, cwds: Cwds) {
-    const paths =
-      path === undefined ? [undefined] : path.startsWith("/") ? [posix.normalize(path)] : cwds === undefined ? [path] : cwds.map((d) => posix.join(d, path));
-    for (const p of paths) {
-      const effect: Effect = { kind: "write", ...fields, ...(p === undefined ? {} : { path: p }) };
-      this.results.effects.set(JSON.stringify([effect.mode, effect.via, effect.path, effect.range, effect.userAllowed, effect.possible]), effect);
+  private effect(fields: Omit<Effect, "path" | "dir">, target: { path: string } | { dir: string } | undefined, cwds: Cwds, frame?: Frame) {
+    const key = target === undefined ? undefined : "path" in target ? "path" : "dir";
+    const value = target === undefined ? undefined : "path" in target ? target.path : target.dir;
+    const values =
+      value === undefined ? [undefined] : value.startsWith("/") ? [posix.normalize(value)] : cwds === undefined ? [value] : cwds.map((d) => posix.join(d, value));
+    for (const v of values) {
+      const effect: Effect = { ...fields, ...(v === undefined ? {} : { [key!]: v }), ...(frame?.readCode ? { readCode: true as const } : {}) };
+      this.results.effects.set(stableKey(effect), effect);
     }
   }
 
@@ -664,9 +705,10 @@ class Walker {
   /**
    * Walks a function definition. Defining a named function runs nothing: its
    * body is walked separately, and decides how a later call is judged. A clean body
-   * (no refusal, no effect, no unsafe redirect on the definition) records the
-   * name in the sequence; any other body shadows the name for the whole
-   * command. An anonymous function runs at once, in the current shell.
+   * (no refusal, no unsafe redirect on the definition) records the name in
+   * the sequence with the body's effects, which each call records; any other
+   * body shadows the name for the whole command. An anonymous function runs
+   * at once, in the current shell.
    */
   private functionDefinition(node: Node, frame: Frame, scope: Scope, cwds: Cwds): Exit {
     const body = node.childForFieldName("body");
@@ -679,7 +721,7 @@ class Walker {
         cwds,
       );
       const exit = this.sequence(body, frame, inner(scope), cwds);
-      this.addWrites(writes, cwds);
+      this.addWrites(writes, cwds, frame);
       return exit;
     }
     const names = functionNames(node);
@@ -697,9 +739,10 @@ class Walker {
       return kind === "safe" || kind === "read";
     });
     const result = scratch.analysis();
-    const clean = body !== null && redirectsSafe && result.refusals.length === 0 && result.effects.length === 0;
+    const clean = body !== null && redirectsSafe && result.refusals.length === 0;
+    const readOnly = result.effects.every((e) => !changes(e));
     for (const name of names) {
-      if (clean) scope.funcs.set(name, { readOnly: result.leaves.every((l) => l.class.readOnly) });
+      if (clean) scope.funcs.set(name, { readOnly, effects: result.effects });
       else this.shadowed.add(name);
     }
     const after = body && changesDir(body) ? undefined : cwds;
@@ -719,12 +762,13 @@ class Walker {
     for (const e of expanded) this.substitutions(e, frame, scope, cwds);
     const c = classifyRedirect(r, scope.env);
     if (c.kind === "unmodelled") this.refuse("redirect", r, frame);
+    if (c.kind === "read") this.effect({ kind: "read", via: "redirect", range: this.range(r, frame) }, c.path === undefined ? undefined : { path: c.path }, cwds, frame);
     return c.kind === "write" ? { path: c.path, mode: c.mode, range: this.range(r, frame) } : undefined;
   }
 
   /** Adds a write effect for each redirect that writes, and marks the command's files as changed (`taint`) when there is one. */
-  private addWrites(writes: readonly { path: string; mode: WriteMode; range: Range }[], cwds: Cwds) {
-    for (const w of writes) this.effect({ mode: w.mode, via: "redirect", range: w.range }, w.path, cwds);
+  private addWrites(writes: readonly { path: string; mode: WriteMode; range: Range }[], cwds: Cwds, frame: Frame) {
+    for (const w of writes) this.effect({ kind: "write", mode: w.mode, via: "redirect", range: w.range }, { path: w.path }, cwds, frame);
     if (writes.length > 0) this.taint = true;
   }
 
@@ -800,7 +844,7 @@ class Walker {
     const inputs = parts.redirects.filter((r) => r.type === "heredoc_redirect" || r.type === "herestring_redirect");
     const stdin = inputs.length === 1 ? stdinOf(inputs[0]!, frame.src, scope.env) : undefined;
     const exit: Exit = body ? this.statement(body, frame, scope, cwds, stdin) : { ok: cwds, fail: cwds };
-    this.addWrites(writes, cwds);
+    this.addWrites(writes, cwds, frame);
     return exit;
   }
 
@@ -908,6 +952,11 @@ class Walker {
 
     const func = scope.funcs.get(written);
     if (func) {
+      // The body was walked with unknown cwds: a relative target resolves against the call's cwds.
+      const range = this.range(node, frame);
+      for (const { path, dir, ...e } of func.effects) {
+        this.effect({ ...e, range }, path !== undefined ? { path } : dir !== undefined ? { dir } : undefined, cwds, frame);
+      }
       if (!func.readOnly) this.taint = true;
       return { ok: cwds, fail: cwds };
     }
@@ -925,10 +974,9 @@ class Walker {
     const key = leafKey(leaf);
     const remembered = this.options.remembered?.has(key) ?? false;
     let c = this.options.classify(leaf);
-    const userAllow = c.userAllow || remembered;
 
     const reader = this.options.readers?.get(name);
-    if (reader && !userAllow && frame.readFiles && frame.depth < NESTED_MAX_DEPTH) {
+    if (reader && !remembered && frame.readFiles && frame.depth < NESTED_MAX_DEPTH) {
       const bodies = this.readCode(reader, words, cwds);
       if (bodies) {
         const place = { range: this.range(node, frame) };
@@ -962,8 +1010,10 @@ class Walker {
     const shown = shows && !shows.code ? words[shows.inner] : undefined;
     const runs =
       shown && isStatic(shown) ? { name: stripCommandPath(shown.text), words: words.slice(shows!.inner + 1), nodes: nodes.slice(shows!.inner + 1) } : undefined;
-    const unknownTarget = this.leafEffects(c, runs ?? (hostWords === words ? { name, words, nodes } : undefined), userAllow, node, frame, cwds, stdin);
-    const approved = this.judge(name, hostWords, hostWords === words, c, unknownTarget, userAllow, remembered, node, frame, cwds, text);
+    const fields = { range: this.range(node, frame), ...(remembered ? { userAllowed: true as const } : {}) };
+    this.leafEffects(name, hostWords, c, hostWords === words, fields, frame, cwds);
+    this.pythonEffects(runs ?? { name, words, nodes }, fields, frame, cwds, stdin);
+    const approved = this.verdict(name, hostWords, c, remembered, node, frame, text);
     const record: WalkLeaf = { name, words: hostWords, class: c, range: this.range(node, frame), readCode: frame.readCode, approved, key };
     if (runs) record.shows = { name: runs.name, words: runs.words };
     this.results.leaves.set(JSON.stringify([record.range, key]), record);
@@ -974,172 +1024,130 @@ class Walker {
   }
 
   /**
-   * Records the writes that a simple command declares, whatever its verdict:
-   * the effects of its rule entry, the literal files of an `rm` that is not
-   * recursive, and the files that its inline python writes (a `-c` word, or
-   * its stdin). A python target that is not a
-   * literal counts only when the code also reads a file: code that reads
-   * nothing generates its output rather than rewriting an input. Marks the
-   * command's files as changed (`taint`) when it writes a known path.
+   * Records what a simple command does by its command data, whatever its
+   * verdict: one effect per effect of its class, and a possible run effect
+   * when a config file of its `runs` items may make it load code. A file
+   * target that starts with a literal `~` names a directory `~`. Marks
+   * the command's files as changed (`taint`) when it writes, runs code or
+   * changes the system, and records the written paths for code that later
+   * reads them.
    *
+   * @param name The command name.
+   * @param words The words that the class is of.
    * @param c The command's class.
+   * @param ownWords The class is of the command's own words, not of the host
+   *                 words left after `find -exec` actions: a target that the
+   *                 actions' words would hide is not known.
+   * @param fields The range of the command, and `userAllowed` when a session allow remembers it.
+   * @param frame The frame of the source that holds the command.
+   * @param cwds The directories the command may run in.
+   */
+  private leafEffects(name: string, words: readonly Word[], c: LeafClass, ownWords: boolean, fields: Pick<Effect, "range" | "userAllowed">, frame: Frame, cwds: Cwds) {
+    const paths: string[] = [];
+    for (const e of c.effects) {
+      const base: Omit<Effect, "path" | "dir"> = {
+        kind: e.kind,
+        ...(e.mode ? { mode: e.mode } : {}),
+        via: "rule",
+        command: name,
+        ...fields,
+        ...(e.possible ? { possible: true as const } : {}),
+        ...(e.inPlace ? { inPlace: true as const } : {}),
+        ...(e.unknownTarget || (!ownWords && e.target) ? { unknownTarget: true as const } : {}),
+      };
+      const value = ownWords ? e.target?.value : undefined;
+      if (e.kind === "net") {
+        this.effect({ ...base, ...(value === undefined ? {} : netTarget(value)) }, undefined, cwds, frame);
+        continue;
+      }
+      const path = value === undefined ? undefined : value.startsWith("~") ? `./${value}` : value;
+      this.effect(base, path === undefined ? undefined : { path }, cwds, frame);
+      if (path !== undefined && e.kind === "write" && e.mode !== "delete") paths.push(path);
+    }
+    if (c.runs.length > 0 && !fields.userAllowed && (this.taint || cwds === undefined || cwds.some((d) => this.options.runsCode?.(c.runs, words, d) ?? true))) {
+      this.effect({ kind: "run", via: "rule", command: name, ...fields, possible: true }, undefined, cwds, frame);
+      this.taint = true;
+    }
+    this.recordWrites(paths, undefined, cwds);
+    if (c.effects.some(changes)) this.taint = true;
+  }
+
+  /**
+   * Records the files that a command's inline python writes: a `-c` word, or
+   * its stdin. A target that is not a literal counts only when the code also
+   * reads a file: code that reads nothing generates its output rather than
+   * rewriting an input. Marks the command's files as changed (`taint`) when
+   * it writes a known path.
+   *
    * @param runs The command that may be python, with the node of each word:
    *             the command itself, or the command that `uv run` runs.
-   * @param userAllow A user rule or a session allow approves the command: its effects are marked `userAllowed`.
-   * @param node The command's node.
+   * @param fields The range of the command, and `userAllowed` when a session allow remembers it.
    * @param frame The frame of the source that holds the command.
    * @param cwds The directories the command may run in.
    * @param stdin The command's stdin from a heredoc or herestring.
-   *
-   * @returns Whether a rule or python target is not known before the command runs.
    */
-  private leafEffects(
-    c: LeafClass,
-    runs: { name: string; words: readonly Word[]; nodes: readonly Node[] } | undefined,
-    userAllow: boolean,
-    node: Node,
+  private pythonEffects(
+    runs: { name: string; words: readonly Word[]; nodes: readonly Node[] },
+    fields: Pick<Effect, "range" | "userAllowed">,
     frame: Frame,
     cwds: Cwds,
     stdin: Stdin | undefined,
-  ): boolean {
-    const range = this.range(node, frame);
-    const marks = userAllow ? { userAllowed: true as const } : {};
+  ) {
+    const python = this.options.pythonParser ? inlinePython(runs.name, runs.words, runs.nodes, stdin) : undefined;
+    if (!python) return;
+    const found = pythonWrites(this.options.pythonParser!, python.text, python.dynamic);
     const paths: string[] = [];
-    let unknown = false;
-    if (runs?.name === "rm") {
-      const { operands, recursive } = rmOperands(runs.words);
-      if (!recursive && operands.every((o) => !o.dynamic && !o.path.endsWith("/"))) {
-        for (const o of operands) this.effect({ mode: "delete", via: "rm", range, ...marks }, o.path, cwds);
-      }
-    }
-    for (const e of c.effects) {
-      // A value that starts with a literal `~` names a directory `~`.
-      const path = e.target && (e.target.value.startsWith("~") ? `./${e.target.value}` : e.target.value);
-      this.effect({ mode: e.mode, via: "rule", range, ...marks, ...(e.possible ? { possible: true as const } : {}) }, path, cwds);
-      if (path !== undefined) paths.push(path);
-      else unknown = true;
-    }
-    const python = this.options.pythonParser && runs ? inlinePython(runs.name, runs.words, runs.nodes, stdin) : undefined;
-    if (python) {
-      const found = pythonWrites(this.options.pythonParser!, python.text, python.dynamic);
-      for (const t of found.targets) {
-        if (t.path === undefined && !found.reads) continue;
-        this.effect({ mode: t.mode, via: "python", range, ...marks }, t.path, cwds);
-        if (t.path !== undefined) paths.push(t.path);
-        else unknown = true;
-      }
+    for (const t of found.targets) {
+      if (t.path === undefined && !found.reads) continue;
+      this.effect({ kind: "write", mode: t.mode, via: "python", ...fields }, t.path === undefined ? undefined : { path: t.path }, cwds, frame);
+      if (t.path !== undefined) paths.push(t.path);
     }
     this.recordWrites(paths, undefined, cwds);
     if (paths.length > 0) this.taint = true;
-    return unknown;
   }
 
   /**
-   * Judges a classified simple command: refuses it, or approves it. An `rm`
-   * of literal files is approved: its deletes go to the grants. A user allow
-   * skips the `runs` check and the check of the declared effects. A command
-   * that is not read-only marks the command's files as changed (`taint`),
-   * approved or not.
+   * Judges a classified simple command: refuses a fixed deny form, and a
+   * call that its data do not know and no session allow remembers. A call
+   * that is not known marks the command's files as changed (`taint`): a prompt
+   * runs it all.
    *
-   * @param unknownTarget A rule or python target of the command is not known before it runs.
+   * @param name The command name.
+   * @param words The words that the class is of.
+   * @param c The command's class.
+   * @param remembered A session allow remembers the command.
+   * @param node The command's node.
+   * @param frame The frame of the source that holds the command.
+   * @param text The command as written, the subject of a refusal.
    *
-   * @returns Whether the command is approved.
+   * @returns Whether the walk refuses no part of the command itself.
    */
-  private judge(
-    name: string,
-    words: readonly Word[],
-    ownWords: boolean,
-    c: LeafClass,
-    unknownTarget: boolean,
-    userAllow: boolean,
-    remembered: boolean,
-    node: Node,
-    frame: Frame,
-    cwds: Cwds,
-    text: string,
-  ): boolean {
-    try {
-      return this.verdict(name, words, ownWords, c, unknownTarget, userAllow, remembered, node, frame, cwds, text);
-    } finally {
-      // Anything but a read_only command may change files, approved or not:
-      // a prompt runs it all.
-      if (!c.readOnly) this.taint = true;
-    }
-  }
-
-  /** `judge` without its taint update for a command that is not read-only. */
-  private verdict(
-    name: string,
-    words: readonly Word[],
-    ownWords: boolean,
-    c: LeafClass,
-    unknownTarget: boolean,
-    userAllow: boolean,
-    remembered: boolean,
-    node: Node,
-    frame: Frame,
-    cwds: Cwds,
-    text: string,
-  ): boolean {
+  private verdict(name: string, words: readonly Word[], c: LeafClass, remembered: boolean, node: Node, frame: Frame, text: string): boolean {
     if (c.deny === "every") {
-      if (frame.readCode) this.refuse("ask", node, frame, "a deny rule matches code it runs", text);
-      else this.refuse("deny", node, frame, undefined, text);
+      if (frame.readCode) this.refuse("ask", node, frame, "a deny check matches code it runs", text);
+      else this.refuse("deny", node, frame, `${name} hides what it does from the check`, text);
       return false;
     }
-    // An rm of literal files is approved: its deletes (`leafEffects`) go to the grants, in place of its ask.
-    if (name === "rm" && !userAllow && c.deny === undefined && !c.userGated) {
-      const { operands, recursive } = rmOperands(words);
-      if (!recursive && operands.length > 0 && operands.every((o) => !o.dynamic && !o.path.endsWith("/"))) {
-        this.taint = true;
-        return true;
-      }
-    }
-    if (c.deny === "some" || c.ask) {
-      // No rule or grant approves it. The classifier verdict decides it, unless
-      // an ask gate holds in every parse, a user gate holds in some parse, or
-      // it is in code a command reads, which the classifier does not see.
-      const code = c.ask === "every" || c.userGated || frame.readCode ? "ask" : "may-ask";
-      const detail = this.dynamicReason(name, words, true) ? DYNAMIC_ASK : undefined;
-      this.refuse(code, node, frame, detail, text);
+    if (c.deny === "some") {
+      this.refuse(frame.readCode ? "ask" : "may-ask", node, frame, `${name} may hide what it does from the check, in some reading of its words`, text);
       return false;
     }
-    const kind = allowKind(c, this.options.tier);
-    if (!kind && !remembered) {
-      const code = c.readOnly || c.safeWrite ? "tier" : this.dynamicReason(name, words, false) ? "dynamic" : "no-allow";
-      this.refuse(code, node, frame, undefined, text);
-      return false;
-    }
-    if (userAllow) return true;
-    if (c.runs.length > 0 && (this.taint || cwds === undefined || cwds.some((d) => this.options.runsCode?.(c.runs, words, d) ?? true))) {
-      this.refuse("inner-code", node, frame, "a config file may make it run code", text);
-      return false;
-    }
-    if (unknownTarget) {
-      this.refuse(words.some((w) => !isStatic(w)) ? "dynamic" : "opaque-write", node, frame, undefined, text);
-      return false;
-    }
-    if (c.effects.length > 0 && !ownWords) {
-      this.refuse("opaque-write", node, frame, "a write option beside find -exec actions", text);
-      return false;
-    }
-    return true;
+    if (c.known || remembered) return true;
+    this.taint = true;
+    this.refuse(this.dynamicReason(name, words) ? "dynamic" : "no-allow", node, frame, undefined, text);
+    return false;
   }
 
   /**
-   * Whether the words that are not static are why a command is not approved:
-   * read as written, they would clear its deny and ask gates, or match an
-   * allow gate.
+   * Whether the words that are not static are why a command is not known:
+   * read as written, they would match a `calls` pattern.
    *
    * @param name The command name.
    * @param words The command's words.
-   * @param gated Whether a deny or ask gate matched. When true, the result is
-   *              whether static words would clear the gate, else whether they
-   *              would match a read-only or safe-write allow gate.
    */
-  private dynamicReason(name: string, words: readonly Word[], gated: boolean): boolean {
+  private dynamicReason(name: string, words: readonly Word[]): boolean {
     if (words.every(isStatic)) return false;
-    const c = this.options.classify({ name, words: words.map((w) => ({ text: w.text, knowledge: "static" })) });
-    return gated ? c.deny === undefined && !c.ask : c.readOnly || c.safeWrite;
+    return this.options.classify({ name, words: words.map((w) => ({ text: w.text, knowledge: "static" })) }).known;
   }
 
   /**
