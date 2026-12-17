@@ -8,8 +8,9 @@ description:
   Use when editing any of these, the permission keymaps, `/grant`, the
   bundled command data (`pi/permissions/rules/commands.json`), a tool's
   declared effects (`lib/target.ts`), or a reader of a permission record
-  (footer causes, `shell_facts`, rejection lines). Per-function rationale lives in docstrings — read them first; this
-  skill is the cross-file overview and the index of guarantees.
+  (footer causes, `shell_facts`, rejection lines). Per-function rationale
+  lives in docstrings — read them first; this skill is the cross-file
+  overview and the index of guarantees.
 ---
 
 # Permissions
@@ -119,9 +120,9 @@ a refusal, so a deny anywhere rejects. Mechanics:
 
 Every leaf records its effects, refused ones too; a remembered leaf's are
 `userAllowed`. A write whose named target is not static
-(`unknownTarget`) fails a guard. Inline python (`-c`, a heredoc or herestring on stdin, also under `uv
-run`) gives effects by `lib/python-writes.ts`, with the python grammar of
-`pi/dist/grammars/`.
+(`unknownTarget`) fails a guard. Inline python (`-c`, a heredoc or
+herestring on stdin, also under `uv run`) gives effects by
+`lib/python-writes.ts`, with the python grammar of `pi/dist/grammars/`.
 
 `rules/schema.ts` holds the command data format and its doc. Describe a
 command by what it does without redirects: `calls` lists the calls the
@@ -163,13 +164,12 @@ The fixed guards (`grants/check.ts` `guardRefusal`) hold for every write
 effect with a path, a remembered leaf's too: absolute, resolves (no `..`
 after a link), not protected (pi's agent dir, with the config file,
 `isProtectedPath`), and unchanged between the check and the run
-(`changedSnapshot`). The cache runs before them, but a cached allow does
-not cover a protected path.
+(`changedSnapshot`).
 
 ## Classifier verdict
 
-The classifier is Claude Code's auto mode. The patched pi-claude-bridge emits `claude-bridge:safeguard` before
-`tool_call`. `autoModeVerdict`: `not_flagged` allows and resets the
+The classifier is Claude Code's auto mode. The patched pi-claude-bridge
+emits `claude-bridge:safeguard` before `tool_call`. `autoModeVerdict`: `not_flagged` allows and resets the
 consecutive count; `flagged` rejects with Claude Code's denial text; after 3
 consecutive or 20 total flags the next flag prompts instead, and the counter
 at its limit resets to 0; no verdict prompts.
@@ -179,20 +179,27 @@ at its limit resets to 0; no verdict prompts.
 `records.ts`. Each cause carries its `text` (`cause.ts`); Neovim holds no
 copy.
 
-| Neovim reader | Field |
-|---|---|
-| Footer words (`footer_note`) | `causes[].code` |
-| Rejection line (`rejection_line`) | first line of pi's block reason = the not-run line of `blockedReason` (`gate.ts`); the block's reasons follow |
-| Execute fold (`tool_call_layout`) | `shell_facts.read_only` (known leaves, no refusal, only read effects) |
-| Grep highlights (`GrepHighlights.for_command`) | `shell_facts.leaves` |
-| File activity (`_record_shell_ops`) | `shell_facts.effects` (writes with a path) |
-| Unapproved highlight (`PermissionHighlight.apply`) | request `causes[].range`, mapped onto the displayed command (`TextAlign.map_ranges`) |
+Neovim readers and the fields they read:
+
+- Footer words (`footer_note`): `causes[].code`.
+- Rejection line (`rejection_line`): the first line of pi's block reason,
+  which is the not-run line of `blockedReason` (`gate.ts`); the block's
+  reasons follow.
+- Execute fold (`tool_call_layout`): `shell_facts.read_only` (known
+  leaves, no refusal, only read effects).
+- Grep highlights (`GrepHighlights.for_command`): `shell_facts.leaves`.
+- File activity (`_record_shell_ops`): `shell_facts.effects` (writes with
+  a path).
+- Unapproved highlight (`PermissionHighlight.apply`): the request's
+  `causes[].range`, mapped onto the displayed command
+  (`TextAlign.map_ranges`).
 
 ## Config
 
 `<pi agent dir>/agentic/permissions.json` (`config.ts`): `policy` and
-`options` (`defaultGrant`, `classifier`); a moved key (`rules`, `commands`, `tier`, `tmpCleanup`, `approvedKinds`) fails
-naming its new place. `agentic/commands.json` beside it: user command data
+`options` (`defaultGrant`, `classifier`); a moved key (`rules`,
+`commands`, `tier`, `tmpCleanup`, `approvedKinds`) fails naming its new
+place. `agentic/commands.json` beside it: user command data
 over the bundled data (`commandsFrom`). No project file. User docs:
 `:h agentic-permissions`.
 

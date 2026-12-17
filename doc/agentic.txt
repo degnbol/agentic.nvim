@@ -35,8 +35,8 @@ CONTENTS                                                    *agentic-contents*
        7.4 :Agentic ................................ |agentic-commands-open|
     8. Permissions ..................................... |agentic-permissions|
        8.1 The permission prompt ................ |agentic-permissions-prompt|
-       8.2 Auto-approval .......................... |agentic-permissions-auto|
-       8.3 Effects and policy ................... |agentic-permissions-policy|
+       8.2 Effects and policy ................... |agentic-permissions-policy|
+       8.3 Auto-approval .......................... |agentic-permissions-auto|
        8.4 Grants ................................ |agentic-permissions-grant|
        8.5 Shell commands ........................ |agentic-permissions-shell|
        8.6 Config file .......................... |agentic-permissions-config|
@@ -856,19 +856,120 @@ Keys: |agentic-keymaps-permission|.
 
 An always-decision lasts until the pi session ends. It applies to an edit or
 write of the same file, and to another tool's call with the same input. On a
-shell command, "Allow always" remembers each simple command in it that only
-lacked command data that know it, so a later command made of remembered and
-allowed parts runs (|agentic-permissions-policy|). When a part has any
-other refusal (a construct the check does not model), the policy leaves an
-effect undecided, or nothing is refused, "Allow always" remembers the
-exact command. "Reject always" remembers the
-exact command.
+shell command, "Allow always" remembers each unknown simple command
+(|agentic-permissions-policy|), else the exact command. "Reject always"
+remembers the exact command.
 
 Prompts highlight the tool call's footer and unapproved command parts:
 |AgenticUnapprovedCommand|.
 
 ------------------------------------------------------------------------------
-8.2 AUTO-APPROVAL                                   *agentic-permissions-auto*
+8.2 EFFECTS AND POLICY                            *agentic-permissions-policy*
+
+Each call has effects. An effect has a kind, for some kinds a mode, and a
+target: a file, a directory or a host.
+
+    Kind     Modes ~
+    `read`   none
+    `write`  `truncate` (replace the content), `append`, `modify` (change
+             in place, or in a way not known), `delete`, `format` (a
+             formatter: no change of meaning)
+    `net`    `get` (only fetch), `send` (send data or change state)
+    `run`    none: run code that the check does not see
+    `sys`    none: change the system (packages, kernel settings, mounts)
+
+pi's `read` tool reads its file, `edit` modifies its file, `write`
+truncates its file, and `grep`, `find` and `ls` read their directory (the
+working directory when no path is given). Another extension's tool has the
+effects that its extension declares. A shell command has the effects of
+its command data (|agentic-permissions-shell|), of its redirects (`<`
+reads, `>` and `>>` write) and of the files that inline python writes.
+
+Of the reads of pi's tools and shell commands, the policy sees only those
+of the `read`, `grep`, `find` and `ls` tools, of commands whose command
+data give a `read` effect (bundled: `cat`, `head`, `tail`, `bat`, `less`,
+`wc`), and of input redirects. The reads of other commands are not
+checked. A directory read is matched as a read of the directory, not of
+the files below it.
+
+The policy is a list of rules (an example: |agentic-permissions-config|).
+A rule's `effect` is a kind, which covers all its modes, or a kind and a
+mode: `write/delete`, `net/send`. Its `verdict` is `allow`, `ask` (prompt)
+or `deny` (reject). Its `target`, when given, holds either `hosts`, or one
+or more of `paths`, `scope` and `facts`, which must all hold:
+
+    `hosts`   Host names of a net effect; a name also matches its
+              subdomains.
+    `paths`   Paths or globs, read as `/grant` reads them (`root`, `~`,
+              `$VAR`; a relative one resolves against the session's
+              directory). One must hold the target as written or
+              resolved. `/**/*token*` matches anywhere. An `ask` or
+              `deny` on a literal directory covers everything below it,
+              names that start with `.` included (a `deny` of `~/.ssh`
+              covers `~/.ssh/id_rsa`), and its `*` and `**` match names
+              that start with `.`. In an `allow`, as in a grant, a name
+              that starts with `.` below the path's literal part must be
+              named. An entry that does not resolve (`root` outside a
+              repository, a variable that is not set) matches nothing.
+    `scope`   Every listed scope holds the target in each form (as
+              written, resolved, and for a delete the link itself):
+              `granted` (|agentic-permissions-grant|), `tmp` (below
+              `/tmp` or `$TMPDIR`), `project` (the git root of the
+              session's directory), `home`, `store` (the plan stores of
+              the plugin's plan tools).
+    `facts`   Each listed fact has the value: `exists`, `directory`,
+              `tracked`, `dirty` (tracked, with unstaged changes),
+              `recoverable` (a write, see below), `ignored`,
+              `written_earlier` (by an earlier write of the same call).
+              A fact that git or the file system cannot tell matches
+              neither value.
+
+A change is recoverable when:
+- the file does not exist,
+- the file is tracked by git and has no unstaged change,
+- an edit to a tracked file only adds lines, or changes no line with an
+  unstaged change other than lines the agent wrote earlier in the
+  session that are unchanged since, or
+- the file is untracked and a `tmp` path.
+A delete needs a tracked file with no unstaged change.
+
+The user's rules (|agentic-permissions-config|) come before the default
+rules, and the first rule that matches an effect decides it. An effect
+whose target is not known matches only a rule with no target. The default
+rules: >json
+    [
+      { "effect": "read", "verdict": "allow" },
+      { "effect": "net/get", "verdict": "allow" },
+      { "effect": "write/format", "verdict": "allow" },
+      { "effect": "net/send", "verdict": "ask" },
+      { "effect": "run", "verdict": "ask" },
+      { "effect": "sys", "verdict": "ask" },
+      { "effect": "write", "target": { "scope": ["store"] },
+        "verdict": "allow" },
+      { "effect": "write/delete",
+        "target": { "scope": ["granted", "tmp"], "facts": {
+          "tracked": false, "directory": false, "written_earlier": true } },
+        "verdict": "allow" },
+      { "effect": "write", "target": { "scope": ["granted"],
+        "facts": { "recoverable": true } }, "verdict": "allow" }
+    ]
+<
+The verdict of an effect is that of its rule, with these exceptions:
+- No rule matches: the classifier decides (|agentic-permissions-auto|).
+- A possible effect, which the call has only in some readings of its words
+  (a word with no value until it runs, an option of unknown arity), or a
+  `run` effect of a config file (`runs`, |agentic-permissions-shell|): an
+  `ask` or `deny` goes to the classifier.
+- An effect in code that a command reads from a file (a script, a
+  makefile, a justfile): an `ask` or `deny` prompts, as the classifier
+  does not see that code.
+- An effect of a command that "Allow always" remembers
+  (|agentic-permissions-prompt|): only a `deny` applies, and no rule is
+  needed. The fixed guards (|agentic-permissions-auto|) still apply.
+The strictest verdict of a call's effects applies to the call.
+
+------------------------------------------------------------------------------
+8.3 AUTO-APPROVAL                                   *agentic-permissions-auto*
 
 Every tool call goes through the permission extension, a pi extension that
 the plugin starts pi with (`pi/dist/permissions.js`). It decides each call
@@ -888,12 +989,14 @@ The policy gives each effect of a call a verdict
   `python3 - <<EOF`) that writes a file. The call is
   rejected with a request to use the edit tool, once per file, and once
   for all in-place editors, which can have many operands. A retry runs
-  through the checks below. Appends, deletes, new files and files below
-  `/tmp` or `$TMPDIR` are not rejected. Each such rejection is a session
-  entry, and holds while the entry is in the context: after a compaction
-  or a branch change, the next such command is rejected again. `steer`
+  through the checks below. Appends, deletes, new files and `tmp` paths
+  are not rejected. Each such rejection is a session entry, and holds
+  while the entry is in the context: after a compaction or a branch
+  change, the next such command is rejected again. `steer`
 - A remembered "Reject always" or "Allow always" answer
   (|agentic-permissions-prompt|). `session-reject`, `session-allow`
+- A tool that nothing describes, or a shell command part that the check
+  refuses, is undecided. `no-allow`, `structure`
 - A write that does not name an absolute path that resolves, a write under
   pi's agent directory, and a write of a file that changes during the
   check are undecided, and so is a write whose path is not known before it
@@ -919,111 +1022,20 @@ construct the check does not model leaves a call undecided, and the
 classifier verdict then applies, unless a policy `ask` stops it. pi's
 `shellCommandPrefix` is analysed with each command, as pi runs it, but the
 check does not judge the prefix: it is the user's own code. A
-prompted call shows `prompt-allow` or `prompt-reject`, or `prompt-cancel` when its prompt closed unanswered. A
-rejected call shows the text the agent got as its result. With no UI (pi's
-print and JSON modes), a call that would prompt is rejected.
+prompted call shows `prompt-allow` or `prompt-reject`, or `prompt-cancel`
+when its prompt closed unanswered. A rejected call shows the text the
+agent got as its result. With no UI (pi's print and JSON modes), a call
+that would prompt is rejected.
 
 A call that runs with input that differs from the approved input, or with
 no decision, is reported.
-
-------------------------------------------------------------------------------
-8.3 EFFECTS AND POLICY                            *agentic-permissions-policy*
-
-Each call has effects. An effect has a kind, for some kinds a mode, and a
-target: a file, a directory or a host.
-
-    Kind     Modes ~
-    `read`   none
-    `write`  `truncate` (replace the content), `append`, `modify` (change
-             in place, or in a way not known), `delete`, `format` (a
-             formatter: no change of meaning)
-    `net`    `get` (only fetch), `send` (send data or change state)
-    `run`    none: run code that the check does not see
-    `sys`    none: change the system (packages, kernel settings, mounts)
-
-pi's `read` tool reads its file, `edit` modifies its file, `write`
-truncates its file, and `grep`, `find` and `ls` read their directory (the
-working directory when no path is given). Another extension's tool has the
-effects that its extension declares. A shell command has the effects of
-its command data (|agentic-permissions-shell|), of its redirects (`<`
-reads, `>` and `>>` write) and of the files that inline python writes.
-
-Of the reads of pi's tools and shell commands, the policy sees only those
-of the `read`, `grep`, `find` and `ls` tools, of `cat`, `head`, `tail`,
-`bat`, `less` and `wc` on their operands, and of input redirects. The
-reads of other commands are not checked. A directory read is matched as a
-read of the directory, not of the files below it.
-
-The policy is a list of rules (an example: |agentic-permissions-config|).
-A rule's `effect` is a kind, which covers all its modes, or a kind and a
-mode: `write/delete`, `net/send`. Its `verdict` is `allow`, `ask` (prompt)
-or `deny` (reject). Its `target`, when given, holds either `hosts`, or one
-or more of `paths`, `scope` and `facts`, which must all hold:
-
-    `hosts`   Host names of a net effect; a name also matches its
-              subdomains.
-    `paths`   Paths or globs, read as `/grant` reads them (`root`, `~`,
-              `$VAR`; a relative one resolves against the session's
-              directory). One must hold the target as written or
-              resolved. `/**/*token*` matches anywhere. In an `ask` or
-              `deny`, `*` and `**` match names that start with `.`
-              (`~/.ssh/token`). In an `allow`, as in a grant, a name
-              that starts with `.` below the path's literal part must be
-              named. An entry that does not resolve (`root` outside a
-              repository, a variable that is not set) matches nothing.
-    `scope`   Every listed scope holds the target in each form (as
-              written, resolved, and for a delete the link itself):
-              `granted` (|agentic-permissions-grant|), `tmp` (below
-              `/tmp` or `$TMPDIR`), `project` (the git root of the
-              session's directory), `home`, `store` (the plan stores of
-              the plugin's plan tools).
-    `facts`   Each listed fact has the value: `exists`, `directory`,
-              `tracked`, `dirty` (tracked, with unstaged changes),
-              `recoverable` (a write, |agentic-permissions-grant|),
-              `ignored`, `written_earlier` (by an earlier write of the
-              same call). A fact that git or the file system cannot tell
-              matches neither value.
-
-The user's rules (|agentic-permissions-config|) come before the default
-rules, and the first rule that matches an effect decides it. An effect
-whose target is not known matches only a rule with no target. The default
-rules: >json
-    { "effect": "read", "verdict": "allow" },
-    { "effect": "net/get", "verdict": "allow" },
-    { "effect": "write/format", "verdict": "allow" },
-    { "effect": "net/send", "verdict": "ask" },
-    { "effect": "run", "verdict": "ask" },
-    { "effect": "sys", "verdict": "ask" },
-    { "effect": "write", "target": { "scope": ["store"] },
-      "verdict": "allow" },
-    { "effect": "write/delete",
-      "target": { "scope": ["granted", "tmp"], "facts": { "tracked": false,
-        "directory": false, "written_earlier": true } },
-      "verdict": "allow" },
-    { "effect": "write", "target": { "scope": ["granted"],
-      "facts": { "recoverable": true } }, "verdict": "allow" }
-<
-The verdict of an effect is that of its rule, with these exceptions:
-- No rule matches: the classifier decides (|agentic-permissions-auto|).
-- A possible effect, which the call has only in some readings of its words
-  (a word with no value until it runs, an option of unknown arity), or a
-  `run` effect of a config file (`runs`): an `ask` or `deny` goes to the
-  classifier.
-- An effect in code that a command reads from a file (a script, a
-  makefile, a justfile): an `ask` or `deny` prompts, as the classifier
-  does not see that code.
-- An effect of a command that "Allow always" remembers
-  (|agentic-permissions-prompt|): only a `deny` applies, and no rule is
-  needed. The fixed guards (|agentic-permissions-auto|) still apply.
-The strictest verdict of a call's effects applies to the call.
 
 ------------------------------------------------------------------------------
 8.4 GRANTS                                         *agentic-permissions-grant*
 
 `/grant` adds a path to the session's grants: the `granted` scope of
 the policy (|agentic-permissions-policy|). The default rules allow a
-recoverable write under a granted path (an edit, a redirect, `curl -o`,
-`rm`, a file that inline python writes). Grants last until the pi session
+recoverable write under a granted path. Grants last until the pi session
 ends: a new, loaded or restarted session starts again from `defaultGrant`.
 
     `/grant .`        The session's working directory.
@@ -1040,15 +1052,6 @@ A path covers everything below it. A glob covers the paths it matches. Below
 the granted directory, a file or directory whose name starts with `.`
 (`.git`, `.env`) is excluded unless the path names it: `/grant .github`, or
 `/grant **/.github/**`. A symlink needs both the link and its target granted.
-
-A change is recoverable when:
-- the file does not exist,
-- the file is tracked by git and has no unstaged change,
-- an edit to a tracked file only adds lines, or changes no line with an
-  unstaged change other than lines the agent wrote earlier in the
-  session that are unchanged since, or
-- the file is untracked and below `/tmp` or `$TMPDIR`.
-A delete needs a tracked file with no unstaged change.
 
 ------------------------------------------------------------------------------
 8.5 SHELL COMMANDS                                 *agentic-permissions-shell*
@@ -1067,11 +1070,12 @@ every directory the command may be in at that point. Inline python (a
 for the files it opens to write.
 
 Command data describe what a command does; the policy
-(|agentic-permissions-policy|) decides. An entry is keyed by command name, without a system bin directory (`/usr/bin/git`
-is `git`). Its `calls` patterns say which calls it knows (`git status`,
-`git push`, not `git commit`); its `effects` say what a known call does
-(`git push` sends to a host, `sed -i` modifies its operands, `black`
-formats its operands, `cat` reads them). A known call with no effect only
+(|agentic-permissions-policy|) decides. An entry is keyed by command name,
+without a system bin directory (`/usr/bin/git` is `git`). Its `calls`
+patterns say which calls it knows (`git status`, `git push`, not
+`git commit`); its `effects` say what a known call does (`git push` sends
+to a host, `sed -i` modifies its operands, `black` formats its operands,
+`cat` reads them). A known call with no effect only
 prints. Patterns match option identifiers and positionals, so option
 clustering (`sort -uo out`) and GNU abbreviation (`sort --out=x`) are
 matched. A config file that may make a command run code (`runs`) gives
@@ -1118,8 +1122,7 @@ over the bundled data: >json
 <
 A user entry's `calls` and `effects` replace the bundled ones, an `arity`
 scope replaces the bundled scope, `runs` items add to the bundled ones,
-and `null` removes the entry. Data do not approve: the policy judges the
-effects of every call.
+and `null` removes the entry.
 
 ==============================================================================
 9. CHAT BEHAVIOUR                                               *agentic-chat*
