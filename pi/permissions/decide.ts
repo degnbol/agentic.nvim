@@ -337,14 +337,15 @@ function checkVerdict(
 
   // pi applies an edit by its replacements: one without them changes lines that no check located.
   const edit = toolName === "edit" ? call.effects[0] : undefined;
-  if (edit && !edit.replacements) return undecided([cause("guard", { subject: edit.path, detail: "the edit has no replacements" })]);
+  // A guard keeps the pending causes: a policy ask still prompts.
+  if (edit && !edit.replacements) return undecided([cause("guard", { subject: edit.path, detail: "the edit has no replacements" }), ...pending]);
   const unnamed = writes.find((e) => e.unknownTarget);
-  if (unnamed) return undecided([cause("guard", { ...(unnamed.command ? { subject: unnamed.command } : {}), detail: "a write whose path is not known before it runs" })]);
+  if (unnamed) return undecided([cause("guard", { ...(unnamed.command ? { subject: unnamed.command } : {}), detail: "a write whose path is not known before it runs" }), ...pending]);
   const guard = guardRefusal(
     writes.flatMap((e) => (e.path !== undefined ? [{ path: e.path, delete: e.mode === "delete" }] : [])),
     { protectedPaths: ctx.protectedPaths },
   );
-  if ("refusal" in guard) return undecided([guard.refusal]);
+  if ("refusal" in guard) return undecided(distinct([guard.refusal, ...pending]));
   if (pending.length > 0) return undecided(distinct(pending));
   return allowed(judged, analysis, state, guard.snapshots);
 }

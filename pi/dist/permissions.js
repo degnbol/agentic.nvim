@@ -20526,14 +20526,14 @@ function checkVerdict(call, toolName, judged, key, analysis, state, ctx) {
   const pending = [...judged.filter((j) => j.verdict === "ask"), ...judged.filter((j) => j.verdict === "may-ask")].map((j) => j.cause);
   if (analysis && analysis.refusals.length > 0) return undecided(distinct([...analysis.refusals, ...pending]));
   const edit = toolName === "edit" ? call.effects[0] : void 0;
-  if (edit && !edit.replacements) return undecided([cause("guard", { subject: edit.path, detail: "the edit has no replacements" })]);
+  if (edit && !edit.replacements) return undecided([cause("guard", { subject: edit.path, detail: "the edit has no replacements" }), ...pending]);
   const unnamed = writes.find((e) => e.unknownTarget);
-  if (unnamed) return undecided([cause("guard", { ...unnamed.command ? { subject: unnamed.command } : {}, detail: "a write whose path is not known before it runs" })]);
+  if (unnamed) return undecided([cause("guard", { ...unnamed.command ? { subject: unnamed.command } : {}, detail: "a write whose path is not known before it runs" }), ...pending]);
   const guard = guardRefusal(
     writes.flatMap((e) => e.path !== void 0 ? [{ path: e.path, delete: e.mode === "delete" }] : []),
     { protectedPaths: ctx.protectedPaths }
   );
-  if ("refusal" in guard) return undecided([guard.refusal]);
+  if ("refusal" in guard) return undecided(distinct([guard.refusal, ...pending]));
   if (pending.length > 0) return undecided(distinct(pending));
   return allowed(judged, analysis, state, guard.snapshots);
 }

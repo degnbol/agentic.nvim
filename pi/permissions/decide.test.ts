@@ -90,8 +90,8 @@ test("a cached allow does not cover a protected path, in any form", async () => 
   state.cache.set(`file\0${join(dir, "cfg/p.json")}`, true);
   state.cache.set(`execute\0echo x > cfg/p.json`, true);
   const protectedPaths = [join(dir, "cfg-link")];
-  assert.equal(await outcome("write", { path: "cfg/p.json", content: "" }, state, { protectedPaths }), "undecided guard");
-  assert.equal(await outcome("bash", { command: "echo x > cfg/p.json" }, state, { protectedPaths }), "undecided guard");
+  assert.equal(await outcome("write", { path: "cfg/p.json", content: "" }, state, { protectedPaths }), "undecided guard may-ask");
+  assert.equal(await outcome("bash", { command: "echo x > cfg/p.json" }, state, { protectedPaths }), "undecided guard may-ask");
   state.cache.set(`file\0${join(dir, "cfg/p.json")}`, false);
   assert.equal(await outcome("write", { path: "cfg/p.json", content: "" }, state, { protectedPaths }), "reject session-reject");
 });
@@ -141,6 +141,10 @@ test("the effects of a user's command entry meet the policy", async () => {
 test("a write whose named target is not known is undecided, a formatter's too; one with no target in its data is not", async () => {
   assert.equal(await outcome("bash", { command: 'black "$d"' }, new SessionState(), noClassifier), "undecided guard");
   assert.equal(await outcome("bash", { command: "cargo fmt" }), "allow policy");
+});
+
+test("a guard keeps a policy ask: the call prompts, the classifier does not decide it", async () => {
+  assert.equal(await outcome("bash", { command: 'black "$d"; git push' }, new SessionState(), notFlagged), "undecided guard ask");
 });
 
 test("a user policy rule comes first: an ask of every write prompts for a formatter", async () => {
