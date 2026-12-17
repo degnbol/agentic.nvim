@@ -3,7 +3,7 @@ Status: spec
 
 ## Relevant files
 - `pi/permissions/records.ts` — `decisionRecord`, `RecordLeaf`
-- `pi/permissions/shell/commands.ts` — `stripCommandPath`
+- `pi/call-analysis/shell/special.ts` — `stripCommandPath`
 - `pi/permissions/records.test.ts`
 - `lua/agentic/utils/grep_highlights.lua` — `GrepArgs.parse(leaf.name, …)` in
   `grep_invocations_in`

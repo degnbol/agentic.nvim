@@ -1,5 +1,5 @@
 import type { Node } from "web-tree-sitter";
-import type { WriteMode } from "../rules/schema.ts";
+import type { WriteMode } from "../commands/schema.ts";
 import { deliver, type Env } from "./words.ts";
 
 /**

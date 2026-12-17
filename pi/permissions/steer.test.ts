@@ -3,12 +3,12 @@ import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import bundledCommands from "./rules/commands.json" with { type: "json" };
-import { classify } from "./rules/classify.ts";
-import { commandsFrom } from "./rules/load.ts";
-import { loadPython, loadZsh } from "./shell/parse.ts";
-import { nodeFileAccess } from "./shell/readers/index.ts";
-import { analyse } from "./shell/walk.ts";
+import bundledCommands from "../call-analysis/commands/commands.json" with { type: "json" };
+import { classify } from "../call-analysis/commands/classify.ts";
+import { commandsFrom } from "../call-analysis/commands/load.ts";
+import { loadPython, loadZsh } from "../call-analysis/shell/parse.ts";
+import { nodeFileAccess } from "../call-analysis/shell/readers/index.ts";
+import { analyse } from "../call-analysis/shell/walk.ts";
 import { type SteerEnv, steerRejection } from "./steer.ts";
 
 const dist = join(import.meta.dirname, "../dist");

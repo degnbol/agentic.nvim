@@ -3,8 +3,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { type DecideContext, decide } from "./decide.ts";
 import { DEFAULT_POLICY } from "./policy.ts";
-import { commandsFrom } from "./rules/load.ts";
-import { loadPython, loadZsh } from "./shell/parse.ts";
+import { analyserOf, commandsFrom, loadPython, loadZsh } from "../call-analysis/index.ts";
 import { SessionState } from "./state.ts";
 
 const parser = await loadZsh(join(import.meta.dirname, "../dist"));
@@ -13,7 +12,7 @@ const commands = commandsFrom({ cat: {}, git: { calls: [{ positionals: ["push"] 
 const ctx: DecideContext = {
   cwd: "/",
   options: { policy: DEFAULT_POLICY, classifier: false },
-  loadShell: async () => ({ parser, python, commands }),
+  loadAnalyser: async () => analyserOf({ zsh: parser, python }, () => ({ commands, userErrors: [] }), { shellPath: "/bin/zsh" }),
   tmpRoots: [],
   protectedPaths: [],
 };

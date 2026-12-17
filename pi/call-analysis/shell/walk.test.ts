@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import bundledCommands from "../rules/commands.json" with { type: "json" };
-import { classify } from "../rules/classify.ts";
-import { commandsFrom } from "../rules/load.ts";
+import bundledCommands from "../commands/commands.json" with { type: "json" };
+import { classify, patternHolds } from "../commands/classify.ts";
+import { commandsFrom } from "../commands/load.ts";
 import { loadPython, loadZsh } from "./parse.ts";
 import { nodeFileAccess, READERS, runsCode } from "./readers/index.ts";
 import { redirectedParts } from "./redirected.ts";
@@ -52,24 +52,38 @@ function run(src: string, extra: Partial<WalkOptions> & { user?: Record<string, 
   });
 }
 
-/** Each effect as `<kind>[/<mode>] <via> <target>`, `?` for no target, ` possible` and ` user` (a remembered command) when set. */
+/** Each effect as `<kind>[/<mode>] <via> <target>`, `?` for no target, ` possible` when set. */
 function files(a: Analysis): string[] {
-  return a.effects.map(
-    (e) => `${e.kind}${e.mode ? `/${e.mode}` : ""} ${e.via} ${e.path ?? e.dir ?? e.url ?? e.host ?? "?"}${e.possible ? " possible" : ""}${e.userAllowed ? " user" : ""}`,
-  );
+  return a.effects.map((e) => `${e.kind}${e.mode ? `/${e.mode}` : ""} ${e.via} ${e.path ?? e.dir ?? e.url ?? e.host ?? "?"}${e.possible ? " possible" : ""}`);
 }
 
-/** `reject`, `allow` (no refusal, no effect), `effects` (no refusal) or the refusal codes, sorted. */
+/**
+ * The deny forms that the permission check reads off the leaves (`rm -f`,
+ * `find -delete`): they show which words a leaf has after the walk.
+ */
+const DENY_FORMS: Record<string, string[]> = { rm: ["f", "force"], find: ["delete"] };
+const denyCommands = commandsFrom(COMMANDS);
+
+/**
+ * `reject` (a deny form holds in every reading), `allow` (no unknown, no
+ * effect), `effects` (no unknown) or the unknown codes with `ask` (a deny
+ * form in read code) and `may-ask` (one in some reading), sorted.
+ */
 function outcome(a: Analysis): string {
-  if (a.refusals.some((r) => r.code === "deny")) return "reject";
-  if (a.refusals.length === 0) return a.effects.length === 0 ? "allow" : "effects";
-  return [...new Set(a.refusals.map((r) => r.code))].sort().join(",");
+  const forms = a.leaves.flatMap((l) => {
+    const holds = Object.hasOwn(DENY_FORMS, l.name) ? patternHolds(l, { options: DENY_FORMS[l.name]! }, denyCommands) : undefined;
+    return holds === undefined ? [] : [l.readCode ? "ask" : holds === "every" ? "reject" : "may-ask"];
+  });
+  if (forms.includes("reject")) return "reject";
+  const codes = [...a.unknowns.map((r) => r.code), ...forms];
+  if (codes.length === 0) return a.effects.length === 0 ? "allow" : "effects";
+  return [...new Set(codes)].sort().join(",");
 }
 
 /** The text of each refusal's range in `src`. */
-function refusedTexts(src: string, a: Analysis): string[] {
+function unknownTexts(src: string, a: Analysis): string[] {
   const bytes = Buffer.from(src);
-  return a.refusals.map((r) => bytes.subarray(r.range![0], r.range![1]).toString());
+  return a.unknowns.map((r) => bytes.subarray(r.range![0], r.range![1]).toString());
 }
 
 function tmp(): string {
@@ -83,12 +97,12 @@ describe("structure", () => {
       ["if ls; then echo a; elif true; then echo b; else echo c; fi", "allow"],
       ["for f in a b; do cat $f; done", "allow"],
       ["while true; do ls; done", "allow"],
-      ["case $x in a) ls;; *) frob;; esac", "no-allow"],
-      ["{ ls; frob; }", "no-allow"],
-      ["(ls; frob)", "no-allow"],
-      ["! frob", "no-allow"],
+      ["case $x in a) ls;; *) frob;; esac", "unknown-command"],
+      ["{ ls; frob; }", "unknown-command"],
+      ["(ls; frob)", "unknown-command"],
+      ["! frob", "unknown-command"],
       ["[[ -f x ]] && ls", "allow"],
-      ["ls & frob", "no-allow"],
+      ["ls & frob", "unknown-command"],
     ];
     for (const [src, expected] of cases) assert.equal(outcome(run(src)), expected, src);
   });
@@ -102,9 +116,9 @@ describe("structure", () => {
       ["x=$(ls)", "allow"],
       ["[[ -f $(ls) ]]", "allow"],
       ["case $(ls) in a) ;; esac", "allow"],
-      ["cat $(frob)", "no-allow"],
-      ["[[ -f $(frob) ]]", "no-allow"],
-      ["x=(a $(frob))", "no-allow"],
+      ["cat $(frob)", "unknown-command"],
+      ["[[ -f $(frob) ]]", "unknown-command"],
+      ["x=(a $(frob))", "unknown-command"],
       ["cat a$(ls)b", "dirty-subst"],
       ["$(echo rm) x", "dynamic"],
     ];
@@ -134,7 +148,7 @@ describe("structure", () => {
     const cases: [string, string][] = [
       ["export PYTHONUNBUFFERED=1\nls", "allow"],
       ["export A=1 B; ls", "allow"],
-      ["export A=$(frob)", "no-allow"],
+      ["export A=$(frob)", "unknown-command"],
       ["export PATH=/x", "structure"],
       ["export -n A", "structure"],
       ["typeset A=1", "structure"],
@@ -191,6 +205,22 @@ describe("functions", () => {
     assert.equal(Buffer.from(src).subarray(start, end).toString(), "f");
   });
 
+  test("a call records the body's leaves at its range, with their effects", () => {
+    const a = run("f() { touch a; }; ls; f", { cwd: "/w" });
+    assert.deepEqual(
+      a.leaves.map((l) => [l.name, l.range]),
+      [
+        ["ls", [18, 20]],
+        ["touch", [22, 23]],
+      ],
+    );
+    assert.deepEqual(
+      a.effects.map((e) => [e.path, e.leaf, e.range]),
+      [["/w/a", 1, [22, 23]]],
+    );
+    assert.equal(outcome(run("f() { rm -f x; }; f")), "reject");
+  });
+
   test("a definition with an unsafe body shadows the name in any order", () => {
     assert.equal(outcome(run("f() { frob; }; f")), "code-builtin");
     assert.equal(outcome(run("f() { ls; }; g() { cat; }; g; cat() { frob; }", { user: {} })), "code-builtin");
@@ -206,7 +236,7 @@ describe("functions", () => {
 describe("redirects and effects", () => {
   test("a write to a literal path is an effect, not a refusal", () => {
     const a = run("echo a > /tmp/x/f; cat < /tmp/y");
-    assert.deepEqual(a.refusals, []);
+    assert.deepEqual(a.unknowns, []);
     assert.deepEqual(files(a), ["write/truncate redirect /tmp/x/f", "read redirect /tmp/y"]);
   });
 
@@ -235,17 +265,44 @@ describe("redirects and effects", () => {
     assert.deepEqual([outcome(run("sort -o $x f")), files(run("sort -o $x f"))], ["effects", ["write/truncate rule ?"]]);
   });
 
-  test("a user entry's effects are not marked; a remembered leaf's are", () => {
+  test("a user entry's effects meet the same record as bundled ones", () => {
     const user = { sort: { calls: [{}] } };
     assert.deepEqual(files(run("sort -o /tmp/o f", { user })), ["write/truncate rule /tmp/o"]);
-    const remembered = new Set([leafKey({ name: "sort", words: ["-o", "/tmp/o", "f"].map((text) => ({ text, knowledge: "static" as const })) })]);
-    assert.deepEqual(files(run("sort -o /tmp/o f", { remembered })), ["write/truncate rule /tmp/o user"]);
   });
 
-  test("a remembered leaf approves, but not past a deny", () => {
-    const remembered = new Set([leafKey({ name: "frob", words: [{ text: "x", knowledge: "static" }] })]);
-    assert.equal(outcome(run("frob x", { remembered })), "allow");
-    assert.equal(outcome(run("frob y", { remembered })), "no-allow");
+  test("an effect and an unknown of a simple command carry its index in the leaves, and the leaf its cwds", () => {
+    const a = run("ls; cd /w && frob x && sort -o o f", { cwd: "/s" });
+    assert.deepEqual(
+      a.leaves.map((l) => [l.name, l.cwds]),
+      [
+        ["ls", ["/s"]],
+        ["cd", ["/s"]],
+        ["frob", ["/w"]],
+        ["sort", ["/w"]],
+      ],
+    );
+    assert.deepEqual(
+      a.unknowns.map((u) => [u.code, u.leaf]),
+      [["unknown-command", 2]],
+    );
+    assert.deepEqual(
+      a.effects.map((e) => [e.path, e.leaf]),
+      [["/w/o", 3]],
+    );
+    assert.equal(a.leaves[2]!.key, leafKey({ name: "frob", words: [{ text: "x", knowledge: "static" }] }));
+  });
+
+  test("a background statement that may change files is unknown; its effects are still recorded", () => {
+    assert.deepEqual(
+      run("touch a &").unknowns.map((u) => u.code),
+      ["background"],
+    );
+    assert.deepEqual(files(run("touch a &", { cwd: "/w" })), ["write/modify rule /w/a"]);
+    assert.deepEqual(run("ls & wait", { user: { wait: {} } }).unknowns, []);
+    assert.deepEqual(
+      run("f() { touch a & }; f").unknowns.map((u) => u.code),
+      ["background"],
+    );
   });
 });
 
@@ -253,11 +310,11 @@ describe("prefixes and action hosts", () => {
   test("wrapped commands and -c bodies are walked", () => {
     const cases: [string, string][] = [
       ["timeout 5 ls", "allow"],
-      ["timeout 5 frob", "no-allow"],
+      ["timeout 5 frob", "unknown-command"],
       ["xargs grep x", "allow"],
       ["xargs find .", "may-ask"],
       ["zsh -c 'ls | wc'", "allow"],
-      ["sh -c 'frob'", "no-allow"],
+      ["sh -c 'frob'", "unknown-command"],
       ["command ls", "allow"],
       ["timeout 5 find . -delete", "reject"],
     ];
@@ -266,16 +323,16 @@ describe("prefixes and action hosts", () => {
 
   test("find -exec actions are walked, and the host is judged without them", () => {
     assert.equal(outcome(run("find . -name x -exec cat {} \\;")), "allow");
-    assert.equal(outcome(run("find . -exec frob {} \\;")), "no-allow");
+    assert.equal(outcome(run("find . -exec frob {} \\;")), "unknown-command");
     assert.equal(outcome(run("find . -exec rm -f {} \\;")), "reject");
     assert.equal(outcome(run("find . -exec cat {} \\; -delete")), "reject");
   });
 
   test("a refusal inside a wrapped command points at its place, clipped to the command", () => {
     const src = "printf x | xargs sed -i s/a/b/";
-    assert.deepEqual(refusedTexts(src, run(src, { user: { printf: {} } })), ["sed -i s/a/b/"]);
+    assert.deepEqual(unknownTexts(src, run(src, { user: { printf: {} } })), ["sed -i s/a/b/"]);
     const quoted = "zsh -c 'ls; frob x'";
-    assert.deepEqual(refusedTexts(quoted, run(quoted)), ["frob x"]);
+    assert.deepEqual(unknownTexts(quoted, run(quoted)), ["frob x"]);
   });
 });
 
@@ -301,28 +358,28 @@ describe("code a command reads", () => {
     writeFileSync(join(dir, "may.sh"), "tool -x bad\n");
     assert.equal(outcome(run("zsh ok.sh", { cwd: dir })), "allow");
     assert.equal(outcome(run("source ./ok.sh", { cwd: dir })), "allow");
-    assert.equal(outcome(run("zsh bad.sh", { cwd: dir })), "no-allow");
+    assert.equal(outcome(run("zsh bad.sh", { cwd: dir })), "unknown-command");
     // A deny in read code prompts.
     assert.equal(outcome(run("zsh deny.sh", { cwd: dir })), "ask");
     // An effect in read code is marked: the classifier sees only the command that reads the code.
     assert.deepEqual(files(run("tool -x bad", { cwd: dir })), ["sys rule ? possible"]);
     assert.deepEqual(run("zsh may.sh", { cwd: dir }).effects.map((e) => [e.kind, e.readCode]), [["sys", true]]);
     assert.equal(run("tool -x bad", { cwd: dir }).effects[0]!.readCode, undefined);
-    assert.deepEqual(refusedTexts("zsh bad.sh", run("zsh bad.sh", { cwd: dir })), ["zsh bad.sh"]);
-    assert.equal(outcome(run("zsh ok.sh")), "no-allow");
+    assert.deepEqual(unknownTexts("zsh bad.sh", run("zsh bad.sh", { cwd: dir })), ["zsh bad.sh"]);
+    assert.equal(outcome(run("zsh ok.sh")), "unknown-command");
   });
 
   test("a write earlier in the command wins over the disk", () => {
     const dir = tmp();
     writeFileSync(join(dir, "run.sh"), "frob\n");
     assert.equal(outcome(run("cat > run.sh <<'EOF'\nls\nEOF\nzsh run.sh", { cwd: dir })), "effects");
-    assert.equal(outcome(run("echo x > run.sh; zsh run.sh", { cwd: dir })), "no-allow");
+    assert.equal(outcome(run("echo x > run.sh; zsh run.sh", { cwd: dir })), "unknown-command");
   });
 
   test("once something may have changed files, no file is read", () => {
     const dir = tmp();
     writeFileSync(join(dir, "ok.sh"), "ls\n");
-    assert.equal(outcome(run("touch y; zsh ok.sh", { cwd: dir })), "no-allow");
+    assert.equal(outcome(run("touch y; zsh ok.sh", { cwd: dir })), "unknown-command");
   });
 
   test("a runs item gives a possible run effect while a config file is present", () => {
@@ -338,8 +395,8 @@ describe("code a command reads", () => {
   test("an unknown call taints the command: no file is read after it", () => {
     const dir = tmp();
     writeFileSync(join(dir, "ok.sh"), "ls\n");
-    assert.equal(outcome(run("frob; zsh ok.sh", { cwd: dir })), "no-allow");
-    assert.deepEqual(refusedTexts("frob; zsh ok.sh", run("frob; zsh ok.sh", { cwd: dir })), ["frob", "zsh ok.sh"]);
+    assert.equal(outcome(run("frob; zsh ok.sh", { cwd: dir })), "unknown-command");
+    assert.deepEqual(unknownTexts("frob; zsh ok.sh", run("frob; zsh ok.sh", { cwd: dir })), ["frob", "zsh ok.sh"]);
   });
 });
 
@@ -412,7 +469,7 @@ describe("review cases", () => {
   });
 
   test("xargs with a replacement string is not unwrapped", () => {
-    assert.equal(outcome(run("echo id | xargs -I{} sh -c {}")), "no-allow");
+    assert.equal(outcome(run("echo id | xargs -I{} sh -c {}")), "unknown-command");
   });
 
   test("known variables drop at a function call, an anonymous function, a prefixed builtin, =~ and an if condition", () => {
@@ -440,9 +497,9 @@ describe("review cases", () => {
     const dir = tmp();
     const shows = (src: string) => outcome(run(`${src}\nzsh s.sh`, { cwd: dir }));
     assert.equal(shows("cat > s.sh <<'EOF'\nls\nEOF"), "effects");
-    assert.equal(shows("cat > s.sh <<EOF\necho \\\\'; frob; echo \\\\'\nEOF"), "no-allow");
+    assert.equal(shows("cat > s.sh <<EOF\necho \\\\'; frob; echo \\\\'\nEOF"), "unknown-command");
     assert.equal(shows("cat > s.sh <<-EOF\n\tls\n\tEOF"), "effects");
-    assert.equal(shows("cat() { echo; }; cat > s.sh <<'EOF'\nls\nEOF"), "no-allow");
+    assert.equal(shows("cat() { echo; }; cat > s.sh <<'EOF'\nls\nEOF"), "unknown-command");
   });
 
   test("a redirect on an && chain applies to its last command, in the cwd it reaches", () => {
@@ -495,11 +552,11 @@ describe("declared effects of every leaf", () => {
     for (const [src, expected] of cases) {
       const a = walk(src);
       assert.deepEqual(files(a), expected, src);
-      assert.notDeepEqual(a.refusals, [], src);
+      assert.notDeepEqual(a.unknowns, [], src);
     }
     assert.deepEqual(files(walk("echo x | tee f /tmp/g")), ["write/truncate rule /w/f", "write/truncate rule /tmp/g"]);
     assert.deepEqual(files(walk("echo x | tee -a f")), ["write/append rule /w/f"]);
-    assert.deepEqual(walk("echo x | tee f").refusals, []);
+    assert.deepEqual(walk("echo x | tee f").unknowns, []);
     assert.deepEqual(files(walk("sed 's/a/b/' f")), []);
   });
 
@@ -507,7 +564,7 @@ describe("declared effects of every leaf", () => {
     for (const src of ["git cat-file -t $(git rev-parse HEAD)", "git show-ref $r", "git for-each-ref $r"]) {
       const a = walk(src);
       assert.deepEqual(files(a), [], src);
-      assert.deepEqual(a.refusals, [], src);
+      assert.deepEqual(a.unknowns, [], src);
     }
     for (const src of ["git blame $c -- f", "git rev-list $r"]) assert.deepEqual(files(walk(src)), ["write/truncate rule ?"], src);
     const any = walk("git $sub HEAD").effects;
@@ -550,12 +607,6 @@ describe("declared effects of every leaf", () => {
     assert.equal(walk("sed -i 's/a/b/' $f").effects[0]!.possible, undefined);
   });
 
-  test("rm records its deletes also when a session allow remembers it", () => {
-    const a = run("rm a", { cwd: "/w", remembered: new Set([leafKey({ name: "rm", words: [{ text: "a", knowledge: "static" }] })]) });
-    assert.deepEqual(a.refusals, []);
-    assert.deepEqual(files(a), ["write/delete rule /w/a user"]);
-  });
-
   test("net effects: a URL gives the URL and its host, another value the host", () => {
     assert.deepEqual(files(walk("curl -s https://example.com/a")), ["net/get rule https://example.com/a"]);
     assert.deepEqual(walk("curl -s https://example.com/a").effects.map((e) => e.host), ["example.com"]);
@@ -581,6 +632,6 @@ describe("declared effects of every leaf", () => {
       [`python3 -c 'open("f", "w"'`, []],
     ];
     for (const [src, expected] of cases) assert.deepEqual(files(walk(src)), expected, src);
-    assert.notDeepEqual(walk(`python3 -c 'open("f", "w")'`).refusals, []);
+    assert.notDeepEqual(walk(`python3 -c 'open("f", "w")'`).unknowns, []);
   });
 });

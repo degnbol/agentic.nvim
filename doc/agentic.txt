@@ -1004,7 +1004,7 @@ The policy gives each effect of a call a verdict
 - A remembered "Reject always" or "Allow always" answer
   (|agentic-permissions-prompt|). `session-reject`, `session-allow`
 - A tool that nothing describes, or a shell command part that the check
-  refuses, is undecided. `no-allow`, `structure`
+  cannot see, is undecided. `unknown-command`, `structure`
 - A write that does not name an absolute path that resolves, a write under
   pi's agent directory, and a write of a file that changes during the
   check are undecided, and so is a write whose path is not known before it
@@ -1016,7 +1016,7 @@ The policy gives each effect of a call a verdict
 - Otherwise the classifier decides, when it returns not flagged: an effect
   that the policy leaves to it, a tool that nothing describes, or a shell
   command part that its command data do not know (`may-ask`,
-  `no-allow`). The classifier is Claude Code's auto mode
+  `unknown-command`). The classifier is Claude Code's auto mode
   classifier; it requires a pi-claude-bridge that sends auto mode verdicts.
   `classifier-allow`
   A flagged call is rejected with Claude Code's denial text
@@ -1088,8 +1088,8 @@ prints. Patterns match option identifiers and positionals, so option
 clustering (`sort -uo out`) and GNU abbreviation (`sort --out=x`) are
 matched. A config file that may make a command run code (`runs`) gives
 it a possible `run` effect. The format, with `arity`, is documented in
-`pi/permissions/rules/schema.ts`; the bundled data are
-`pi/permissions/rules/commands.json`. Your own data:
+`pi/call-analysis/commands/schema.ts`; the bundled data are
+`pi/call-analysis/commands/commands.json`. Your own data:
 |agentic-permissions-config|.
 
 ------------------------------------------------------------------------------
@@ -1097,8 +1097,9 @@ it a possible `run` effect. The format, with `arity`, is documented in
 
 `<pi agent dir>/agentic/` (`~/.pi/agent/agentic/` unless
 `PI_CODING_AGENT_DIR` moves it) holds two files. There is no project
-file: a cloned repository cannot add rules. A file that does not load
-leaves every call undecided.
+file: a cloned repository cannot add rules. A `permissions.json` that
+does not load leaves every call undecided; a `commands.json` that does not
+load leaves every shell call undecided.
 
 `permissions.json` holds the policy and the options: >json
     {

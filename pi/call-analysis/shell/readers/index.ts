@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { closeSync, fstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from "node:fs";
 import { posix } from "node:path";
-import type { RunsItem } from "../../rules/schema.ts";
-import { isSafeVarName, SHELL_C_COMMANDS, scriptFileSource } from "../commands.ts";
+import type { RunsItem } from "../../commands/schema.ts";
+import { isSafeVarName, SHELL_C_COMMANDS, scriptFileSource } from "../special.ts";
 import type { FileAccess } from "../walk.ts";
 import type { Word } from "../words.ts";
 import { keyPaths } from "./config-keys.ts";

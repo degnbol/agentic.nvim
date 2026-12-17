@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Word } from "../shell/words.ts";
-import { classify } from "./classify.ts";
+import { classify, patternHolds } from "./classify.ts";
 import { commandsFrom } from "./load.ts";
 
 /** A word: `$…` is dynamic, `"…"` is a single word that is not an option, else static. */
@@ -198,15 +198,14 @@ describe("an effect is certain only when when holds in every parse", () => {
     }
   });
 
-  test("rm -f and find -delete are fixed denies, in every or some parse", () => {
+  test("patternHolds reads a pattern with the entry's arity, in every or some parse", () => {
     const commands = commandsFrom({ rm: { arity: { "*": { booleans: ["-r", "-f"] } } }, find: {} });
-    const deny = (name: string, words: string[]) => classify({ name, words: words.map(word) }, commands).deny;
-    assert.equal(deny("rm", ["-rf", "x"]), "every");
-    assert.equal(deny("rm", ["$o", "x"]), "some");
-    assert.equal(deny("rm", ["-r", "x"]), undefined);
-    assert.equal(deny("find", [".", "-delete"]), "some");
-    assert.equal(deny("find", [".", "-name", "x"]), undefined);
-    assert.equal(deny("ls", ["-f"]), undefined);
+    const holds = (name: string, words: string[], options: string[]) => patternHolds({ name, words: words.map(word) }, { options }, commands);
+    assert.equal(holds("rm", ["-rf", "x"], ["f", "force"]), "every");
+    assert.equal(holds("rm", ["$o", "x"], ["f", "force"]), "some");
+    assert.equal(holds("rm", ["-r", "x"], ["f", "force"]), undefined);
+    assert.equal(holds("find", [".", "-delete"], ["delete"]), "some");
+    assert.equal(holds("find", [".", "-name", "x"], ["delete"]), undefined);
   });
 });
 

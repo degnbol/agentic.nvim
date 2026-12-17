@@ -3,8 +3,10 @@ import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import Value from "typebox/value";
 import { DeclaredEffect } from "../lib/target.ts";
-import type { Replacement } from "./grants/edits.ts";
-import type { EffectKind, NetMode, WriteMode } from "./rules/schema.ts";
+import type { EffectKind, NetMode, WriteMode } from "./commands/schema.ts";
+
+/** One replacement of pi's `edit` tool. */
+export type Replacement = { oldText: string; newText: string };
 
 /** What a tool call does to one target. At most one of `path`, `dir` and `host` names it; with none, the target is not known. */
 export type ToolEffect = {
@@ -86,20 +88,6 @@ export function toolEffects(toolName: string, input: Record<string, unknown>, cw
   if (declared.length === 0) return undefined;
   const effects = declared.map((d) => declaredEffects(d, bundled));
   return effects.every((e) => e !== undefined) ? { effects: effects.flat() } : undefined;
-}
-
-/**
- * The part of a tool call's input that its decision approves: the `command`
- * of a bash call, without its `timeout` and `description`, else the whole
- * input.
- *
- * @param toolName The tool's name.
- * @param input The call's input.
- *
- * @returns The approved part.
- */
-export function approvedInput(toolName: string, input: Record<string, unknown>): unknown {
-  return toolName === "bash" ? input.command : input;
 }
 
 /**

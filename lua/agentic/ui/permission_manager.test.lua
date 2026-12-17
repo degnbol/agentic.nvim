@@ -440,7 +440,7 @@ describe("agentic.ui.PermissionManager", function()
                 sessionId = "s",
                 cwd = REQUEST_CWD,
                 causes = {
-                    { code = "no-allow", range = { 4, 8 } },
+                    { code = "unknown-command", range = { 4, 8 } },
                     { code = "structure" },
                 },
                 toolCall = {

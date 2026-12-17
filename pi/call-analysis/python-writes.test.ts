@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
-import { loadPython } from "../permissions/shell/parse.ts";
+import { loadPython } from "./shell/parse.ts";
 import { pythonWrites } from "./python-writes.ts";
 
 const parser = await loadPython(join(import.meta.dirname, "../dist"));

@@ -1,5 +1,10 @@
-/** Why a check decided a call, or why it could not. */
+import type { Range, Unknown, UnknownCode } from "../call-analysis/index.ts";
+
+export type { Range };
+
+/** Why a check decided a call, or why it could not. A part of a call that the analysis cannot see gives its own code. */
 export type CauseCode =
+  | UnknownCode
   | "pure"
   | "policy"
   | "session-allow"
@@ -11,16 +16,8 @@ export type CauseCode =
   | "prompt-cancel"
   | "classifier-allow"
   | "classifier-reject"
-  | "no-allow"
   | "ask"
   | "may-ask"
-  | "dynamic"
-  | "code-builtin"
-  | "inner-code"
-  | "dirty-subst"
-  | "redirect"
-  | "structure"
-  | "unparsed"
   | "gate"
   | "steer"
   | "error";
@@ -38,7 +35,7 @@ const CAUSE_TEXT: Record<CauseCode, string> = {
   "prompt-cancel": "the prompt closed with no answer",
   "classifier-allow": "the classifier did not flag it",
   "classifier-reject": "the classifier flagged it",
-  "no-allow": "no command data or tool declaration says what it does",
+  "unknown-command": "no command data or tool declaration says what it does",
   ask: "a policy rule asks about its effect",
   "may-ask": "no policy rule decides its effect, or the effect is possible only",
   dynamic: "a word in it has no value until it runs",
@@ -49,13 +46,11 @@ const CAUSE_TEXT: Record<CauseCode, string> = {
   redirect: "a redirect, herestring or heredoc here may write a file",
   structure: "the check does not model this shell construct",
   unparsed: "the command, or code it runs, does not parse",
+  background: "a statement here may change files after the command returns",
   gate: "a gate of another extension blocked it",
   steer: "prefer the edit tool for editing existing files; retry the command if it is one mechanical substitution across many files",
   error: "the permission check failed",
 };
-
-/** A byte range `[start, end)` in UTF-8 bytes. */
-export type Range = readonly [number, number];
 
 /** One reason behind a verdict. */
 export type Cause = {
@@ -90,15 +85,13 @@ export function cause(code: CauseCode, fields: Omit<Cause, "code" | "text"> = {}
 }
 
 /**
- * Converts a range of JavaScript string indices to UTF-8 bytes.
+ * The cause of a part of a call that the analysis cannot see.
  *
- * @param text The text the indices are in.
- * @param start The first index, in UTF-16 code units.
- * @param end The index after the last, in UTF-16 code units.
+ * @param unknown The part.
  *
- * @returns The same range in UTF-8 bytes.
+ * @returns The cause, with the unknown's code, range, subject and detail.
  */
-export function utf8Range(text: string, start: number, end: number): Range {
-  const first = Buffer.byteLength(text.slice(0, start));
-  return [first, first + Buffer.byteLength(text.slice(start, end))];
+export function causeOf(unknown: Unknown): Cause {
+  const { code, leaf: _, ...fields } = unknown;
+  return cause(code, fields);
 }

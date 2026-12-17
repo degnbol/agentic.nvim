@@ -14,7 +14,7 @@ import { makeRepo } from "../test/git-fixture.ts";
 import { ledgerCalls } from "../test/ledger-fixture.ts";
 import { user } from "../test/session-fixture.ts";
 import { blockedReason, GATE_CHANNEL, type GateCheck } from "./gate.ts";
-import register, { LABELS, shellMismatch } from "./index.ts";
+import register, { LABELS } from "./index.ts";
 import { DECISION_ENTRY, type DecisionRecord, REQUEST_ENTRY, type RequestRecord } from "./records.ts";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "permissions-index-")));
@@ -43,10 +43,13 @@ type Notice = { text: string; level: string };
  * @param opts.tools The registered tools, as name and source path, that `getAllTools` returns.
  * @param opts.active The names of the active tools, that `getActiveTools` returns: pi's default tools when absent.
  * @param opts.branch Entries of the session's branch before the context's entries, that `getBranch` returns.
+ * @param opts.shellPath pi's `shellPath` setting: zsh when absent.
  *
  * @returns The bus, the handlers, the entries, the prompts, the notices and helpers.
  */
-async function load(opts: { answer?: string; hasUI?: boolean; tools?: { name: string; path: string }[]; active?: string[]; branch?: unknown[] } = {}) {
+async function load(
+  opts: { answer?: string; hasUI?: boolean; tools?: { name: string; path: string }[]; active?: string[]; branch?: unknown[]; shellPath?: string } = {},
+) {
   const events = createEventBus();
   const handlers = new Map<string, Handler>();
   const commands = new Map<string, { handler: Handler }>();
@@ -59,7 +62,7 @@ async function load(opts: { answer?: string; hasUI?: boolean; tools?: { name: st
   register({
     events,
     on: (name: string, handler: Handler) => handlers.set(name, handler),
-    getSettings: () => ({ shellPath: "/bin/zsh" }),
+    getSettings: () => ({ shellPath: opts.shellPath ?? "/bin/zsh" }),
     getAllTools: () => (opts.tools ?? []).map(({ name, path }) => ({ name, sourceInfo: { path } })),
     getActiveTools: () => opts.active ?? ["read", "bash", "edit", "write"],
     appendEntry: (type: string, data: unknown) => {
@@ -432,10 +435,29 @@ describe("decision", () => {
     );
   });
 
-  test("a shell other than zsh leaves every shell call undecided", () => {
-    assert.equal(shellMismatch("/bin/zsh"), undefined);
-    assert.match(shellMismatch(undefined)!, /default shell/);
-    assert.match(shellMismatch("/bin/bash")!, /bash/);
+  test("a shell other than zsh leaves every shell call undecided", async () => {
+    const { call, requests } = await load({ shellPath: "/bin/bash" });
+    await call("bash", ls);
+    assert.deepEqual(
+      requests().map((r) => [r.causes[0]!.code, r.causes[0]!.text]),
+      [["structure", "pi runs commands with /bin/bash, and the analysis models zsh"]],
+    );
+  });
+
+  test("invalid user command data leave shell calls undecided with an error, until the file is fixed", async () => {
+    const path = join(agentDir, "agentic/commands.json");
+    writeFileSync(path, JSON.stringify({ ls: { read_only: [{}] } }));
+    try {
+      const { call, requests } = await load();
+      await call("bash", ls);
+      assert.deepEqual(
+        requests().map((r) => r.causes[0]!.code),
+        ["error"],
+      );
+      assert.match(requests()[0]!.causes[0]!.text, /commands\.json\/ls\/read_only/);
+    } finally {
+      rmSync(path);
+    }
   });
 });
 

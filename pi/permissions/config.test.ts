@@ -8,7 +8,6 @@ import { DEFAULT_POLICY } from "./policy.ts";
 
 const root = mkdtempSync(join(tmpdir(), "config-"));
 after(() => rmSync(root, { recursive: true }));
-const bundled = { ls: {} };
 
 /** Writes a file with a new mtime, so the cache sees a change. */
 let tick = 0;
@@ -20,15 +19,14 @@ function write(path: string, text: string) {
 
 /** A new config directory, with the path of its permissions.json. */
 let n = 0;
-function configDir(): { dir: string; path: string } {
+function configDir(): { path: string } {
   const dir = join(root, String(n++));
   mkdirSync(dir);
-  return { dir, path: join(dir, "permissions.json") };
+  return { path: join(dir, "permissions.json") };
 }
 
-test("missing files give the bundled command data, the default policy and the default options", () => {
-  const config = loadConfig(bundled, configDir().path);
-  assert.deepEqual([...config.commands.keys()], ["ls"]);
+test("a missing file gives the default policy and the default options", () => {
+  const config = loadConfig(configDir().path);
   assert.deepEqual(config.policy, DEFAULT_POLICY);
   assert.deepEqual(config.options, DEFAULT_OPTIONS);
 });
@@ -37,19 +35,11 @@ test("the file's policy rules come before the default rules, and its options ove
   const { path } = configDir();
   const rule = { effect: "write", verdict: "ask" };
   write(path, JSON.stringify({ policy: [rule], options: { classifier: false } }));
-  const config = loadConfig(bundled, path);
+  const config = loadConfig(path);
   assert.deepEqual(config.policy, [rule, ...DEFAULT_POLICY]);
   assert.equal(config.options.classifier, false);
   assert.deepEqual(config.options.defaultGrant, DEFAULT_OPTIONS.defaultGrant);
-  assert.equal(loadConfig(bundled, path), config);
-});
-
-test("user command data load from agentic/commands.json beside the config and merge over the bundled data", () => {
-  const { dir, path } = configDir();
-  write(join(dir, "commands.json"), JSON.stringify({ cat: {}, ls: null }));
-  assert.deepEqual([...loadConfig(bundled, path).commands.keys()], ["cat"]);
-  write(join(dir, "commands.json"), JSON.stringify({ cat: { read_only: [{}] } }));
-  assert.throws(() => loadConfig(bundled, path), /commands\.json\/cat\/read_only: .*`calls`/);
+  assert.equal(loadConfig(path), config);
 });
 
 test("rules, commands, tier, tmpCleanup and approvedKinds fail, naming the new place", () => {
@@ -64,7 +54,7 @@ test("rules, commands, tier, tmpCleanup and approvedKinds fail, naming the new p
   for (const [file, error] of cases) {
     const { path } = configDir();
     write(path, JSON.stringify(file));
-    assert.throws(() => loadConfig(bundled, path), error, JSON.stringify(file));
+    assert.throws(() => loadConfig(path), error, JSON.stringify(file));
   }
 });
 
@@ -80,6 +70,6 @@ test("an invalid file throws with its path", () => {
     JSON.stringify({ policy: [{ effect: "read", target: { scope: ["nowhere"] }, verdict: "allow" }] }),
   ]) {
     write(path, text);
-    assert.throws(() => loadConfig(bundled, path), new RegExp(path), text);
+    assert.throws(() => loadConfig(path), new RegExp(path), text);
   }
 });

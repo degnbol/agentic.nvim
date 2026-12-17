@@ -15,7 +15,7 @@ import {
   shellCodeIndex,
   stripCommandPath,
   wrapperOperands,
-} from "./commands.ts";
+} from "./special.ts";
 import { loadZsh, parse } from "./parse.ts";
 import { deliver, type Word } from "./words.ts";
 import { ZSH_SPECIAL_PARAMS } from "./zsh-special-params.ts";

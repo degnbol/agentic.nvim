@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import Value from "typebox/value";
 import { type Command, type Commands, CommandsFile, type EffectItem, NET_MODES, type Pattern, WRITE_MODES } from "./schema.ts";
 
@@ -134,4 +135,32 @@ export function commandsFrom(bundled: unknown, user: unknown = {}, sources = { b
     commands.set(name, merged);
   }
   return commands;
+}
+
+/**
+ * Loads the bundled command data with the user's file merged over them
+ * (`commandsFrom`). A missing user file is no user data; a user file that
+ * cannot be read, parsed or validated is left out, with its errors.
+ *
+ * @param bundled The bundled command data, as parsed JSON.
+ * @param userPath The user's command data file, a JSON object.
+ *
+ * @returns The command data, and the errors of the user file: none when it
+ *          loads or is missing.
+ *
+ * @throws When the bundled data are not valid command data.
+ */
+export function loadCommands(bundled: unknown, userPath?: string): { commands: Commands; userErrors: string[] } {
+  let user: unknown = {};
+  try {
+    user = userPath === undefined ? {} : JSON.parse(readFileSync(userPath, "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return { commands: commandsFrom(bundled), userErrors: [`${userPath}: ${(error as Error).message}`] };
+  }
+  try {
+    return { commands: commandsFrom(bundled, user, { bundled: "bundled command data", user: userPath ?? "user command data" }), userErrors: [] };
+  } catch (error) {
+    // When the bundled layer is the invalid one, it throws again here.
+    return { commands: commandsFrom(bundled), userErrors: [(error as Error).message] };
+  }
 }

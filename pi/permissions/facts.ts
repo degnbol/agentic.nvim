@@ -8,10 +8,10 @@ import { posix } from "node:path";
 import { editableText } from "../lib/edits.ts";
 import { type FileRecord, ownedLines } from "../lib/ledger.ts";
 import { gitRoot, isIgnored } from "../lib/paths.ts";
-import { editParts, type Replacement } from "./grants/edits.ts";
+import { editParts } from "./grants/edits.ts";
 import { type ChangeKind, type EditPart, type FileState, overwrittenHunks, unrecoverableReason } from "./grants/recoverable.ts";
 import { changeTarget, isAtOrBelow, isBelowAny, resolvePath, type Scope, scopeContains } from "./grants/scope.ts";
-import type { WriteMode } from "./rules/schema.ts";
+import type { Replacement, WriteMode } from "../call-analysis/index.ts";
 import { diffHunks, isTracked } from "./util/git.ts";
 
 /** The target of an effect: a file, or a directory whose files below it are not known. */

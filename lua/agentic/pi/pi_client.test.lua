@@ -989,7 +989,7 @@ describe("agentic.pi.PiClient", function()
                 input = { command = "frob" },
                 causes = {
                     {
-                        code = "no-allow",
+                        code = "unknown-command",
                         text = "no allow rule",
                         range = { 0, 4 },
                     },
@@ -1015,7 +1015,7 @@ describe("agentic.pi.PiClient", function()
             assert.equal(1, #permissions)
             assert.same({
                 {
-                    code = "no-allow",
+                    code = "unknown-command",
                     text = "no allow rule",
                     range = { 0, 4 },
                 },

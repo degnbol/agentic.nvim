@@ -4,7 +4,7 @@
  * record per tool call.
  */
 import type { Cause } from "./cause.ts";
-import type { Analysis, Effect } from "./shell/walk.ts";
+import type { Analysis, Effect } from "../call-analysis/index.ts";
 
 /** The custom type of a request record. */
 export const REQUEST_ENTRY = "agentic-permission-request";
@@ -40,7 +40,7 @@ export type DecisionRecord = {
   causes: Cause[];
   /** The input that was approved or rejected. */
   input: Record<string, unknown>;
-  /** A shell call only reads: its command data know every command, nothing is refused, and every effect is a read. */
+  /** A shell call only reads: its command data know every command, the analysis sees every part, and every effect is a read. */
   readOnly: boolean;
   /** The simple commands of a shell call, with the command that `uv run` runs in place of `uv run`. */
   leaves: RecordLeaf[];
@@ -69,7 +69,7 @@ export function decisionRecord(
   const leaves = (analysis?.leaves ?? []).map((l) => l.shows ?? l);
   const readOnly =
     analysis !== undefined &&
-    analysis.refusals.length === 0 &&
+    analysis.unknowns.length === 0 &&
     analysis.effects.every((e) => e.kind === "read") &&
     analysis.leaves.every((l) => l.class.known);
   return {

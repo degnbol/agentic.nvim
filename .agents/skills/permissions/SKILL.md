@@ -2,15 +2,14 @@
 name: permissions
 description:
   The permission decision of tool calls — the pi extension in `pi/permissions/`
-  (index.ts, decide.ts, policy.ts, facts.ts, tools.ts, steer.ts, state.ts,
-  records.ts, config.ts, grants/, rules/, shell/) and Neovim's side of it
+  (index.ts, decide.ts, policy.ts, facts.ts, steer.ts, state.ts,
+  records.ts, config.ts, cause.ts, grants/) and Neovim's side of it
   (PiPermission, PermissionManager, PermissionFloat, PermissionHighlight).
-  Use when editing any of these, the permission keymaps, `/grant`, the
-  bundled command data (`pi/permissions/rules/commands.json`), a tool's
-  declared effects (`lib/target.ts`), or a reader of a permission record
-  (footer causes, `shell_facts`, rejection lines). Per-function rationale
-  lives in docstrings — read them first; this skill is the cross-file
-  overview and the index of guarantees.
+  Use when editing any of these, the permission keymaps, `/grant`, a
+  tool's declared effects (`lib/target.ts`), or a reader of a permission
+  record (footer causes, `shell_facts`, rejection lines). Per-function
+  rationale lives in docstrings — read them first; this skill is the
+  cross-file overview and the index of guarantees.
 ---
 
 # Permissions
@@ -57,17 +56,12 @@ on the block, held until the block exists.
 
 ## Effects and policy
 
-Every call is a set of effects (kind `read`/`write`/`net`/`run`/`sys`,
-mode, target). Sources: `toolEffects` (`tools.ts`) for pi's path tools,
-the bundled readers and declared effects; the walk for a shell command;
-`rules/schema.ts` for what command data may state. Command data and
-declarations state facts, never verdicts. A bundled reader
-(`BUNDLED_READERS`) counts only when `isBundled` (`index.ts`) finds its
-`sourceInfo.path` under the plugin's `pi/`. Declarations
-(`DeclaredEffect`, `registerTarget` in `lib/target.ts`) count when their
-`source` is the tool's `sourceInfo.path` (`declaredTargets`); one that is
-not a `DeclaredEffect` makes the call unknown, and `store` counts only for
-a bundled tool.
+Every call is a set of effects, from the call analysis
+(`pi/call-analysis/`, the `call-analysis` skill): `toolEffects` for a
+tool, an `Analysis` for a shell command. `index.ts` tells it whether a
+tool is bundled (`isBundled`: its `sourceInfo.path` is under the plugin's
+`pi/`) and which declarations are the tool's own (`declaredTargets`: their
+`source` is the tool's `sourceInfo.path`).
 
 `policy.ts`: rule shape, `DEFAULT_POLICY`, `policyVerdict` (first match
 wins; a target that is not known matches only a targetless rule).
@@ -90,13 +84,13 @@ takes only a deny. The call takes the strictest. User docs:
 
 `decide`'s docstring is canonical: deny
 (fixed or policy) → steer → session cache (a cached reject wins; a cached
-allow does not cover a write of a protected path) → unknown call and walk
+allow does not cover a write of a protected path) → unknown call and
 refusals → fixed guards → the strictest policy verdict → classifier
 verdict → prompt. A check that throws leaves the call undecided with an
-`error` cause and no classifier verdict. An `ask` cause keeps it undecided
+`error` cause and no classifier verdict; so do invalid user command data for a
+shell call (`Analyser.userErrors`). An `ask` cause keeps it undecided
 with no classifier verdict; a `may-ask` cause goes to the classifier
-verdict (the walk's own refusals:
-[references/parsing.md](references/parsing.md)). The steer
+verdict. The steer
 (`steer.ts`) rejects a shell call with a redirect, `tee`, inline python
 or in-place editor write of mode truncate or modify on an existing file
 while pi's `edit` tool is active. Its claim keys are custom entries
@@ -104,38 +98,23 @@ of type `STEER_CLAIM` (`index.ts`), written and read by `lib/claims.ts`;
 `index.ts` passes the keys that calls of other assistant messages claimed,
 so siblings of one message are all steered.
 
-Under a shell the walk does not model (`shellMismatch`: `shellPath` not
-zsh) every shell call is undecided. A `shellCommandPrefix` is analysed with
-the command, as pi joins them (`withoutPrefix` maps the result back). With
-no UI, undecided is rejected (`withoutPrompt`).
+Under a shell the analysis does not model (`Analyser.shellMismatch`)
+every shell call is undecided, before any other check. With no UI,
+undecided is rejected (`withoutPrompt`).
 
 ## Shell commands
 
-`shell/walk.ts` `analyse` is the one walk: classified leaves, effects
-(a set: kind, mode, via, target when known, range), and one refusal per
-part the policy cannot judge (a construct the walk does not model, an
-unknown call, a fixed deny), with its range in UTF-8 bytes. It walks past
-a refusal, so a deny anywhere rejects. Mechanics:
-[references/parsing.md](references/parsing.md).
+`decide` reads an `Analysis` (`createAnalyser`, made in `index.ts` for pi's shell settings):
 
-Every leaf records its effects, refused ones too; a remembered leaf's are
-`userAllowed`. A write whose named target is not static
-(`unknownTarget`) fails a guard. Inline python (`-c`, a heredoc or
-herestring on stdin, also under `uv run`) gives effects by
-`lib/python-writes.ts`, with the python grammar of `pi/dist/grammars/`.
-
-`rules/schema.ts` holds the command data format and its doc. Describe a
-command by what it does without redirects: `calls` lists the calls the
-entry fully describes, and each `effects` item what such a call does
-(`read` only for file readers; `format` for a formatter, `modify` for a
-fix that changes meaning). A form whose effect the data cannot state
-(code in a script text) stays out of `calls`.
-
-Known limits: `sed` scripts and `awk` programs are not parsed. Globs on their
-text keep the call unknown instead (`rules/commands.json`), so a harmless
-program can lose it (`s/hello/x/` holds `e`).
-A bash/sh script, `-c` body or recipe is parsed as zsh.
-`just` diamond dependencies give commands of exponential count.
+1. `withRemembered`: the unknowns of a leaf that a session allow
+   remembers drop, by the `leaf` index, and its effects are `userAllowed`.
+   The walk still treats a remembered unknown command as unknown: after
+   it, no code is read from disk.
+2. `fixedDenies`: the deny forms `rm -f` and `find -delete` over the
+   leaves (`Analyser.patternHolds`) — `deny` in every parse, `may-ask`
+   in some; `ask` in read code.
+3. `refusals`: each unknown but `background` (`causeOf`, its text from
+   `cause.ts`), and the deny forms.
 
 ## Session state
 
@@ -145,7 +124,7 @@ the default grants then apply again.
 
 `callKey`: the command of a shell call, the file of a call whose one
 effect writes it, else the exact call. `allow_always` on a shell call
-remembers each unknown leaf whose only refusal is `no-allow`
+remembers each leaf whose only refusal is `unknown-command`
 (`remember`), and caches the whole command when a refusal has no such
 leaf, the policy or a guard left an effect undecided, or nothing is
 refused.
@@ -164,7 +143,9 @@ The fixed guards (`grants/check.ts` `guardRefusal`) hold for every write
 effect with a path, a remembered leaf's too: absolute, resolves (no `..`
 after a link), not protected (pi's agent dir, with the config file,
 `isProtectedPath`), and unchanged between the check and the run
-(`changedSnapshot`).
+(`changedSnapshot`). Before them, a write whose named target is not
+static (`unknownTarget`) and an edit with no replacements are undecided
+(`guard`).
 
 ## Classifier verdict
 
@@ -186,7 +167,7 @@ Neovim readers and the fields they read:
   which is the not-run line of `blockedReason` (`gate.ts`); the block's
   reasons follow.
 - Execute fold (`tool_call_layout`): `shell_facts.read_only` (known
-  leaves, no refusal, only read effects).
+  leaves, no unknown, only read effects).
 - Grep highlights (`GrepHighlights.for_command`): `shell_facts.leaves`.
 - File activity (`_record_shell_ops`): `shell_facts.effects` (writes with
   a path).
@@ -199,8 +180,8 @@ Neovim readers and the fields they read:
 `<pi agent dir>/agentic/permissions.json` (`config.ts`): `policy` and
 `options` (`defaultGrant`, `classifier`); a moved key (`rules`,
 `commands`, `tier`, `tmpCleanup`, `approvedKinds`) fails naming its new
-place. `agentic/commands.json` beside it: user command data
-over the bundled data (`commandsFrom`). No project file. User docs:
+place. `agentic/commands.json` beside it (`commandsPath`) is the user's
+command data, which the call analysis reads. No project file. User docs:
 `:h agentic-permissions`.
 
 ## Permission response keys

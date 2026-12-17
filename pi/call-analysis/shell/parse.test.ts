@@ -137,15 +137,15 @@ test("parse refuses a redirect glued to a glob or brace", () => {
   );
   assert.deepEqual(mismatches(["cat <(ls)", "echo '>x*'", "echo \\>x*", "ls f<1-5>", "echo '<'*"], true), []);
   const result = parse(parser, "echo é >x*");
-  assert.deepEqual(result.ok ? undefined : [result.cause.code, result.cause.range], ["redirect", [8, 11]]);
+  assert.deepEqual(result.ok ? undefined : [result.unknown.code, result.unknown.range], ["redirect", [8, 11]]);
 });
 
 test("parse refuses a syntax error with its range in bytes", () => {
   const result = parse(parser, "echo é; ls )");
-  assert.deepEqual(result.ok ? undefined : [result.cause.code, result.cause.range], ["unparsed", [12, 13]]);
+  assert.deepEqual(result.ok ? undefined : [result.unknown.code, result.unknown.range], ["unparsed", [12, 13]]);
 });
 
 test("parse refuses a parse past its timeout", () => {
   const result = parse(parser, "echo a\n".repeat(20_000), 0);
-  assert.deepEqual(result.ok ? undefined : result.cause.detail, "the parse timed out");
+  assert.deepEqual(result.ok ? undefined : result.unknown.detail, "the parse timed out");
 });

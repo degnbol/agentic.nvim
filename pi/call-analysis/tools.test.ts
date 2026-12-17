@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 import { homedir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
-import { decide } from "./decide.ts";
-import { DEFAULT_POLICY } from "./policy.ts";
-import { SessionState } from "./state.ts";
 import { toolEffects } from "./tools.ts";
 
 const cwd = "/work/repo";
@@ -68,16 +64,4 @@ test("toolEffects gives undefined for an unknown tool or invalid input", () => {
   ] as const) {
     assert.equal(toolEffects(name, input, cwd), undefined, name);
   }
-});
-
-test("tool calls meet the policy by their effects: a user read deny rejects a read tool call; an unknown tool is no-allow", async () => {
-  const policy = [{ effect: "read", target: { paths: ["**/*token*"] }, verdict: "deny" as const }, ...DEFAULT_POLICY];
-  const ctx = { cwd, options: { policy, classifier: false }, loadShell: () => Promise.reject(new Error("no shell")), tmpRoots: [], protectedPaths: [] };
-  const verdict = async (tool: string, input: Record<string, unknown>) => {
-    const { verdict } = await decide(tool, input, new SessionState(), ctx);
-    return [verdict.allow, ...verdict.causes.map((c) => c.code)];
-  };
-  assert.deepEqual(await verdict("read", { path: join(cwd, "gh-token.txt") }), [false, "deny"]);
-  assert.deepEqual(await verdict("read", { path: join(cwd, "a.ts") }), [true, "policy"]);
-  assert.deepEqual(await verdict("lsp", { operation: "hover" }), [undefined, "no-allow"]);
 });

@@ -4,7 +4,7 @@
 import { posix } from "node:path";
 import { type Cause, cause } from "./cause.ts";
 import { isBelowAny } from "./grants/scope.ts";
-import type { Analysis, Effect, FileAccess } from "./shell/walk.ts";
+import type { Analysis, Effect, FileAccess } from "../call-analysis/index.ts";
 
 /** What the steer check reads besides the analysis. */
 export type SteerEnv = {

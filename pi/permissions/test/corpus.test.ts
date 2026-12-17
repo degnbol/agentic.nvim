@@ -14,16 +14,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import type { Verdict } from "../cause.ts";
-import { callKey, type DecideContext, decide, type Shell } from "../decide.ts";
+import { callKey, type DecideContext, decide } from "../decide.ts";
 import { compileScope } from "../grants/scope.ts";
 import { DEFAULT_POLICY, type PolicyRule } from "../policy.ts";
-import { classify } from "../rules/classify.ts";
-import { commandsFrom } from "../rules/load.ts";
-import type { Commands } from "../rules/schema.ts";
-import { loadPython, loadZsh } from "../shell/parse.ts";
-import { analyse } from "../shell/walk.ts";
+import { classify } from "../../call-analysis/commands/classify.ts";
+import { analyserOf, type Commands, commandsFrom, loadPython, loadZsh, toolEffects } from "../../call-analysis/index.ts";
+import { analyse } from "../../call-analysis/shell/walk.ts";
 import { SessionState } from "../state.ts";
-import { toolEffects } from "../tools.ts";
 
 type Outcome = "allow" | "reject" | "undecided";
 
@@ -92,7 +89,7 @@ const corpusText = readFileSync(join(here, "corpus.json"), "utf8");
 const resolutions: Resolution[] = JSON.parse(readFileSync(join(here, "corpus-resolved.json"), "utf8"));
 const parser = await loadZsh(join(here, "../../dist"));
 const python = await loadPython(join(here, "../../dist"));
-const bundled = JSON.parse(readFileSync(join(here, "../rules/commands.json"), "utf8"));
+const bundled = JSON.parse(readFileSync(join(here, "../../call-analysis/commands/commands.json"), "utf8"));
 const tmpRoots = ["/tmp", tmpdir()].flatMap((p) => [p, realpathSync(p)]);
 
 const base = mkdtempSync(join(tmpdir(), "corpus-"));
@@ -246,9 +243,10 @@ async function run(c: Case): Promise<{ outcome: Outcome; verdict: Verdict } | un
   const ctx: DecideContext = {
     cwd,
     options: { policy, classifier: setup.classifier ?? false },
-    loadShell: async (): Promise<Shell> => {
+    loadAnalyser: async () => {
       if (rules instanceof Error) throw rules;
-      return { parser, python, commands: rules };
+      const commands = rules;
+      return analyserOf({ zsh: parser, python }, () => ({ commands, userErrors: [] }), { shellPath: "/bin/zsh" });
     },
     tmpRoots,
     protectedPaths: [],

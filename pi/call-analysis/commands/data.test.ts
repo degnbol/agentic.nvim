@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { loadZsh, parse } from "../shell/parse.ts";
 import { deliver, type Leaf } from "../shell/words.ts";
-import { classify } from "./classify.ts";
+import { classify, patternHolds } from "./classify.ts";
 import { commandsFrom } from "./load.ts";
 
 const parser = await loadZsh(join(import.meta.dirname, "../../dist"));
@@ -24,14 +24,19 @@ function leafOf(src: string): Leaf {
   return leaf;
 }
 
+/** The deny forms of the permission check (`rm -f`, `find -delete`), which the bundled arity must read. */
+const DENY_FORMS: Record<string, string[]> = { rm: ["f", "force"], find: ["delete"] };
+
 /**
- * A command under the bundled data: `deny-every` or `deny-some` for a fixed
- * deny, else `known` or `unknown`, then each distinct effect as
+ * A command under the bundled data: `deny-every` or `deny-some` for a deny
+ * form, else `known` or `unknown`, then each distinct effect as
  * `kind[/mode][?][:target]` (`?`: possible).
  */
 function outcome(src: string): string {
-  const c = classify(leafOf(src), commands);
-  if (c.deny) return `deny-${c.deny}`;
+  const leaf = leafOf(src);
+  const deny = Object.hasOwn(DENY_FORMS, leaf.name) ? patternHolds(leaf, { options: DENY_FORMS[leaf.name]! }, commands) : undefined;
+  if (deny) return `deny-${deny}`;
+  const c = classify(leaf, commands);
   const effects = c.effects.map((e) => `${e.kind}${e.mode ? `/${e.mode}` : ""}${e.possible ? "?" : ""}${e.target ? `:${e.target.value}` : ""}`);
   return [c.known ? "known" : "unknown", ...new Set(effects)].join(" ");
 }

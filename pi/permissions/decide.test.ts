@@ -4,13 +4,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
+import { analyserOf, type Commands, commandsFrom, leafKey, loadPython, loadZsh, nodeFileAccess } from "../call-analysis/index.ts";
 import { type DecideContext, decide, withoutPrompt } from "./decide.ts";
 import { compileScope } from "./grants/scope.ts";
 import { DEFAULT_POLICY, type PolicyRule } from "./policy.ts";
-import { commandsFrom } from "./rules/load.ts";
-import { loadPython, loadZsh } from "./shell/parse.ts";
-import { nodeFileAccess } from "./shell/readers/index.ts";
-import { leafKey } from "./shell/walk.ts";
 import { SessionState } from "./state.ts";
 import type { SteerEnv } from "./steer.ts";
 
@@ -37,13 +34,19 @@ const bundled = {
   prettier: { runs: [{ path: "prettier.config.*" }] },
 };
 const commands = commandsFrom(bundled);
+
+/** The analysis of shell commands with `data`, under zsh with `shell`'s prefix, or under another shell. */
+const analyser = (data: Commands = commands, shell: { shellPath?: string; shellPrefix?: string } = {}) =>
+  analyserOf({ zsh: parser, python }, () => ({ commands: data, userErrors: [] }), { shellPath: "/bin/zsh", ...shell });
+/** The context fields of an analysis with `shell`. */
+const under = (shell: { shellPath?: string; shellPrefix?: string }) => ({ loadAnalyser: async () => analyser(commands, shell) });
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "decide-")));
 after(() => rmSync(dir, { recursive: true }));
 
 const ctx = (over: Partial<DecideContext> = {}): DecideContext => ({
   cwd: dir,
   options: { policy: DEFAULT_POLICY, classifier: true },
-  loadShell: async () => ({ parser, python, commands }),
+  loadAnalyser: async () => analyser(),
   tmpRoots: [],
   protectedPaths: [],
   ...over,
@@ -70,6 +73,7 @@ test("a fixed deny and a policy deny reject before a cached allow", async () => 
   state.cache.set(`execute\0rm -f x`, true);
   state.cache.set(`execute\0git push`, true);
   assert.equal(await outcome("bash", { command: "rm -f x" }, state), "reject deny");
+  assert.equal(await outcome("bash", { command: "f() { rm -f x; }; f" }, state), "reject deny");
   assert.equal(await outcome("bash", { command: "git push" }, state, withPolicy([{ effect: "net", verdict: "deny" }])), "reject deny");
   assert.equal(await outcome("bash", { command: "git push" }, state), "allow session-allow");
 });
@@ -107,7 +111,7 @@ test("the strictest effect wins: deny, ask, may-ask, allow", async () => {
   const state = granted();
   assert.equal(await outcome("bash", { command: "echo x > out; git push" }, state, notFlagged), "undecided ask");
   assert.equal(await outcome("bash", { command: "git push; rm $x" }, state, notFlagged), "undecided may-ask ask");
-  assert.equal(await outcome("bash", { command: "frob; git push" }, state, notFlagged), "undecided no-allow ask");
+  assert.equal(await outcome("bash", { command: "frob; git push" }, state, notFlagged), "undecided unknown-command ask");
   assert.equal(await outcome("bash", { command: "git push; echo x > out" }, state, withPolicy([{ effect: "write", verdict: "deny" }])), "reject deny");
 });
 
@@ -118,7 +122,7 @@ test("an effect that no rule decides, an unknown target, and a possible effect g
   assert.equal(await outcome("bash", { command: "git $sub" }, new SessionState(), notFlagged), "allow classifier-allow");
   assert.equal(await outcome("bash", { command: "sed -x bad" }, new SessionState(), noClassifier), "undecided may-ask");
   assert.equal(await outcome("bash", { command: "frob" }, new SessionState(), { safeguard: { outcome: "flagged" } }), "reject classifier-reject");
-  assert.equal(await outcome("bash", { command: "frob" }, new SessionState(), { ...notFlagged, ...noClassifier }), "undecided no-allow");
+  assert.equal(await outcome("bash", { command: "frob" }, new SessionState(), { ...notFlagged, ...noClassifier }), "undecided unknown-command");
 });
 
 test("a possible run may ask; in code a command reads, it asks", async () => {
@@ -133,9 +137,9 @@ test("a possible run may ask; in code a command reads, it asks", async () => {
 
 test("the effects of a user's command entry meet the policy", async () => {
   const user = commandsFrom(bundled, { frob: { effects: [{ kind: "run" }] }, deploy: {} });
-  const loadShell = async () => ({ parser, python, commands: user });
-  assert.equal(await outcome("bash", { command: "frob" }, new SessionState(), { loadShell, ...notFlagged }), "undecided ask");
-  assert.equal(await outcome("bash", { command: "deploy" }, new SessionState(), { loadShell }), "allow pure");
+  const loadAnalyser = async () => analyser(user);
+  assert.equal(await outcome("bash", { command: "frob" }, new SessionState(), { loadAnalyser, ...notFlagged }), "undecided ask");
+  assert.equal(await outcome("bash", { command: "deploy" }, new SessionState(), { loadAnalyser }), "allow pure");
 });
 
 test("a write whose named target is not known is undecided, a formatter's too; one with no target in its data is not", async () => {
@@ -160,31 +164,31 @@ test("a flag raises the counts of the decision, not of the state", async () => {
 });
 
 test("a failed check leaves the call undecided, with no classifier verdict", async () => {
-  const failing = { ...notFlagged, loadShell: async () => Promise.reject(new Error("no parser")) };
+  const failing = { ...notFlagged, loadAnalyser: async () => Promise.reject(new Error("no parser")) };
   assert.equal(await outcome("bash", { command: "cat a" }, new SessionState(), failing), "undecided error");
 });
 
 test("a shell the check does not model leaves every command undecided", async () => {
-  const other = { shellMismatch: "pi runs bash", ...notFlagged };
+  const other = { ...under({ shellPath: "/bin/bash" }), ...notFlagged };
   assert.equal(await outcome("bash", { command: "cat a" }, new SessionState(), other), "undecided structure");
   assert.equal(await outcome("bash", { command: "rm -f x" }, new SessionState(), other), "undecided structure");
 });
 
 test("pi's command prefix is analysed with the command, and the check does not judge it", async () => {
-  const safe = { shellPrefix: "export PYTHONUNBUFFERED=1" };
+  const safe = under({ shellPrefix: "export PYTHONUNBUFFERED=1" });
   assert.equal(await outcome("bash", { command: "cat a" }, new SessionState(), safe), "allow policy");
   const { verdict, analysis } = await decide("bash", { command: "cat a | frob" }, new SessionState(), ctx(safe));
   assert.deepEqual(
     verdict.causes.map((c) => [c.code, c.range]),
-    [["no-allow", [8, 12]]],
+    [["unknown-command", [8, 12]]],
   );
   assert.deepEqual(
     analysis!.leaves.map((l) => l.name),
     ["cat", "frob"],
   );
-  assert.equal(await outcome("bash", { command: "cat a" }, new SessionState(), { shellPrefix: "frob" }), "allow policy");
-  assert.equal(await outcome("bash", { command: "cat a" }, new SessionState(), { shellPrefix: "rm -f x" }), "allow policy");
-  assert.equal(await outcome("bash", { command: "cat a" }, new SessionState(), { shellPrefix: "path=(/x(N) $path)" }), "allow policy");
+  assert.equal(await outcome("bash", { command: "cat a" }, new SessionState(), under({ shellPrefix: "frob" })), "allow policy");
+  assert.equal(await outcome("bash", { command: "cat a" }, new SessionState(), under({ shellPrefix: "rm -f x" })), "allow policy");
+  assert.equal(await outcome("bash", { command: "cat a" }, new SessionState(), under({ shellPrefix: "path=(/x(N) $path)" })), "allow policy");
 });
 
 test("an edit with no replacements is undecided; tool calls meet the policy; an unknown tool is undecided", async () => {
@@ -192,11 +196,11 @@ test("an edit with no replacements is undecided; tool calls meet the policy; an 
   assert.equal(await outcome("edit", { path: "a" }, state), "undecided guard");
   assert.equal(await outcome("edit", { path: "a", edits: [{ oldText: "x", newText: "y" }] }, state), "allow policy");
   assert.equal(await outcome("grep", { pattern: "x" }, state), "allow policy");
-  assert.equal(await outcome("frob", {}, state, noClassifier), "undecided no-allow");
+  assert.equal(await outcome("frob", {}, state, noClassifier), "undecided unknown-command");
 });
 
 test("withoutPrompt rejects an undecided verdict and keeps its causes", () => {
-  const causes = [{ code: "no-allow" as const, text: "t" }];
+  const causes = [{ code: "unknown-command" as const, text: "t" }];
   assert.deepEqual(withoutPrompt({ allow: undefined, causes }), { allow: false, causes });
   assert.deepEqual(withoutPrompt({ allow: true, causes }), { allow: true, causes });
 });
@@ -207,15 +211,37 @@ test("a cached allow does not cover a refused leaf that writes a protected path"
   state.cache.set(`execute\0ed guard/p.json`, true);
   state.cache.set(`execute\0ed other.json`, true);
   const protectedPaths = [join(dir, "guard")];
-  assert.equal(await outcome("bash", { command: "ed guard/p.json" }, state, { protectedPaths, ...noClassifier }), "undecided no-allow may-ask");
+  assert.equal(await outcome("bash", { command: "ed guard/p.json" }, state, { protectedPaths, ...noClassifier }), "undecided unknown-command may-ask");
   assert.equal(await outcome("bash", { command: "ed other.json" }, state, { protectedPaths }), "allow session-allow");
 });
 
 test("the effects of pi's command prefix are dropped", async () => {
-  const { analysis } = await decide("bash", { command: "cat a" }, new SessionState(), ctx({ shellPrefix: "echo x > pre.txt" }));
+  const { analysis } = await decide("bash", { command: "cat a" }, new SessionState(), ctx(under({ shellPrefix: "echo x > pre.txt" })));
   assert.deepEqual(
     analysis!.effects.map((e) => e.kind),
     ["read"],
+  );
+});
+
+test("tool calls meet the policy by their effects: a user read deny rejects a read tool call; an unknown tool is unknown", async () => {
+  const policy = [{ effect: "read", target: { paths: ["**/*token*"] }, verdict: "deny" as const }, ...DEFAULT_POLICY];
+  const noShell = { options: { policy, classifier: false }, loadAnalyser: () => Promise.reject(new Error("no shell")) };
+  assert.equal(await outcome("read", { path: join(dir, "gh-token.txt") }, new SessionState(), noShell), "reject deny");
+  assert.equal(await outcome("read", { path: join(dir, "a.ts") }, new SessionState(), noShell), "allow policy");
+  assert.equal(await outcome("lsp", { operation: "hover" }, new SessionState(), noShell), "undecided unknown-command");
+});
+
+test("a remembered leaf drops its own unknowns only, and not past a fixed deny", async () => {
+  const state = new SessionState();
+  state.remembered.add(leafKey({ name: "frob", words: [{ text: "x", knowledge: "static" }] }));
+  state.remembered.add(leafKey({ name: "rm", words: ["-f", "x"].map((text) => ({ text, knowledge: "static" as const })) }));
+  assert.equal(await outcome("bash", { command: "frob x" }, state), "allow session-allow pure");
+  assert.equal(await outcome("bash", { command: "frob y" }, state, noClassifier), "undecided unknown-command");
+  assert.equal(await outcome("bash", { command: "rm -f x" }, state), "reject deny");
+  const { analysis } = await decide("bash", { command: "frob x | frob y" }, state, ctx(noClassifier));
+  assert.deepEqual(
+    analysis!.unknowns.map((u) => [u.code, u.leaf]),
+    [["unknown-command", 1]],
   );
 });
 
@@ -296,7 +322,7 @@ describe("effects on targets", () => {
     });
 
     test("under a shell the check does not model, nothing is steered", async () => {
-      assert.equal(await outcome("bash", heredoc, new SessionState(), { ...at, shellMismatch: "pi runs bash", steer: steer() }), "undecided structure");
+      assert.equal(await outcome("bash", heredoc, new SessionState(), { ...at, ...under({ shellPath: "/bin/bash" }), steer: steer() }), "undecided structure");
     });
   });
 });

@@ -1,18 +1,23 @@
-import type { Parser } from "web-tree-sitter";
+import {
+  type Analyser,
+  type Analysis,
+  type EffectKind,
+  type NetMode,
+  type Pattern,
+  type Replacement,
+  type ToolEffects,
+  toolEffects,
+  type WalkLeaf,
+  type WriteMode,
+} from "../call-analysis/index.ts";
+import type { FileRecord } from "../lib/ledger.ts";
 import { type AutoModeResult, autoModeVerdict, type FlagCounts, type Safeguard } from "./automode.ts";
-import { type Cause, cause, type Range, type Verdict } from "./cause.ts";
+import { type Cause, cause, causeOf, type Range, type Verdict } from "./cause.ts";
 import { type EffectTarget, type FactsEnv, type TargetFacts, targetFacts } from "./facts.ts";
 import { changedSnapshot, guardRefusal, isProtectedPath, type Snapshot } from "./grants/check.ts";
-import type { FileRecord } from "../lib/ledger.ts";
-import type { Replacement } from "./grants/edits.ts";
 import type { Scope } from "./grants/scope.ts";
 import { compilePolicy, type Policy, type PolicyEffect, type PolicyRule, policyVerdict } from "./policy.ts";
-import { classify } from "./rules/classify.ts";
-import type { Commands, EffectKind, NetMode, WriteMode } from "./rules/schema.ts";
-import { nodeFileAccess, READERS, runsCode } from "./shell/readers/index.ts";
-import { type Analysis, analyse } from "./shell/walk.ts";
 import { type SteerEnv, steerRejection } from "./steer.ts";
-import { type ToolEffects, toolEffects } from "./tools.ts";
 
 /** The user's permission options that the decision reads. */
 export type DecideOptions = {
@@ -33,20 +38,13 @@ export type DecideState = {
   flags: FlagCounts;
 };
 
-/** The parsers and command data of the shell check: `python` finds the files that inline python writes. */
-export type Shell = { parser: Parser; python: Parser; commands: Commands };
-
 /** The environment of one decision. */
 export type DecideContext = {
   /** The absolute directory that the call runs in. */
   cwd: string;
   options: DecideOptions;
-  /** Loads the parsers and the command data. Throws when it cannot. */
-  loadShell: () => Promise<Shell>;
-  /** Why pi's shell is not the one the shell check models (not zsh). Undefined when it is. */
-  shellMismatch?: string;
-  /** Code pi runs before every shell command, on its own line (pi's `shellCommandPrefix`). */
-  shellPrefix?: string;
+  /** The analysis of shell commands. Throws when it does not load. */
+  loadAnalyser: () => Promise<Analyser>;
   /** The temp roots, in literal and resolved form. */
   tmpRoots: readonly string[];
   /** Paths that no write may change and no cached answer covers, with what is below them. */
@@ -68,8 +66,12 @@ export type Decision = {
   verdict: Verdict;
   /** The key of the call's cached answers. */
   key: string;
-  /** The shell command's analysis. */
+  /** The shell command's analysis, with the session's remembered commands applied (`withRemembered`). */
   analysis?: Analysis;
+  /** The fixed deny forms in the shell command (`fixedDenies`). */
+  denies?: Deny[];
+  /** The parts of the shell command that the policy cannot judge (`refusals`). */
+  refused?: Cause[];
   /** The classifier's flags after the call. */
   flags: FlagCounts;
   /** The keys that a steer rejection claims. */
@@ -254,64 +256,112 @@ async function judgeEffects(effects: readonly CallEffect[], policy: Policy, env:
 export async function decide(toolName: string, input: Record<string, unknown>, state: DecideState, ctx: DecideContext): Promise<Decision> {
   let key = `call\0${toolName}\0${stableJson(input)}`;
   let analysis: Analysis | undefined;
-  const done = (verdict: Verdict): Decision => ({ verdict, key, analysis, flags: state.flags });
+  let denies: Deny[] | undefined;
+  let refused: Cause[] | undefined;
+  const kept = () => ({ analysis, ...(denies ? { denies } : {}), ...(refused ? { refused } : {}) });
+  const done = (verdict: Verdict): Decision => ({ verdict, key, ...kept(), flags: state.flags });
   let verdict: Verdict;
   try {
     const call = toolEffects(toolName, input, ctx.cwd, ctx.bundled, ctx.declared);
     key = callKey(toolName, call, input);
     let effects: CallEffect[] = call?.effects ?? [];
     if (call?.command !== undefined) {
-      // With no deny check, no other check may decide.
-      if (ctx.shellMismatch !== undefined) return done(undecided([cause("structure", { subject: call.command, detail: ctx.shellMismatch })]));
-      const shell = await ctx.loadShell();
-      const prefix = ctx.shellPrefix ? `${ctx.shellPrefix}\n` : "";
-      analysis = analyse(prefix + call.command, {
-        parser: shell.parser,
-        classify: (leaf) => classify(leaf, shell.commands),
-        cwd: ctx.cwd,
-        remembered: state.remembered,
-        readers: READERS,
-        runsCode,
-        fs: nodeFileAccess,
-        pythonParser: shell.python,
-      });
-      if (prefix) analysis = withoutPrefix(analysis, Buffer.byteLength(prefix));
+      const analyser = await ctx.loadAnalyser();
+      const raw = analyser.analyse(call.command, ctx.cwd);
+      // With no deny check, no other check may decide: not the session cache, not the classifier.
+      if (analyser.shellMismatch !== undefined) return done(undecided(raw.unknowns.map(causeOf)));
+      if (analyser.userErrors.length > 0) throw new Error(`the user command data do not load:\n${analyser.userErrors.join("\n")}`);
+      analysis = withRemembered(raw, state.remembered);
+      denies = fixedDenies(analysis.leaves, analyser);
+      refused = refusals(analysis, denies);
       effects = analysis.effects;
     }
     const env: FactsEnv = { cwd: ctx.cwd, scopes: [...state.scopes.values()], tmpRoots: ctx.tmpRoots, records: ctx.records ?? [] };
     const judged = await judgeEffects(effects, compilePolicy(ctx.options.policy, ctx.cwd), env);
-    const denied = [...(analysis?.refusals.filter((r) => r.code === "deny") ?? []), ...judged.flatMap((j) => (j.verdict === "deny" ? [j.cause!] : []))];
+    const denied = [...(denies ?? []).flatMap((d) => (d.cause.code === "deny" ? [d.cause] : [])), ...judged.flatMap((j) => (j.verdict === "deny" ? [j.cause!] : []))];
     if (denied.length > 0) return done({ allow: false, causes: distinct(denied) });
     const steer = analysis && ctx.steer && steerRejection(analysis, ctx.steer);
     if (steer) return { ...done({ allow: false, causes: [steer.cause] }), claims: steer.claims };
-    verdict = checkVerdict(call, toolName, judged, key, analysis, state, ctx);
+    verdict = checkVerdict(call, toolName, judged, key, analysis, refused ?? [], state, ctx);
   } catch (error) {
     return done(undecided([failed(error)]));
   }
   if (verdict.allow !== undefined || !ctx.options.classifier || verdict.causes.some((c) => c.code === "ask")) return done(verdict);
   const auto: AutoModeResult = autoModeVerdict(ctx.safeguard, state.flags);
   const causes = auto.allow === undefined ? [...verdict.causes, ...(auto.cause ? [auto.cause] : [])] : [auto.cause!];
-  return { verdict: { allow: auto.allow, causes }, key, analysis, flags: auto.counts };
+  return { verdict: { allow: auto.allow, causes }, key, ...kept(), flags: auto.counts };
 }
 
 /**
- * The analysis of a command that runs after a prefix, as an analysis of the
- * command: ranges move to the command's text, and a range that starts in the
- * prefix starts at 0. The prefix's leaves, refusals and effects are left
- * out, as the prefix is trusted.
+ * An analysis with the session's remembered simple commands applied: the
+ * unknowns of a remembered command drop, and its effects are `userAllowed`.
+ * The analysis is otherwise as for an unknown command: after it, the walk
+ * read no code from disk.
  *
- * @param analysis The analysis of the prefix and the command as one source.
- * @param offset The UTF-8 bytes of the prefix, with its line end.
+ * @param analysis The analysis of a shell command.
+ * @param remembered The simple commands that the user allowed for the session, by `leafKey`.
  *
- * @returns The analysis of the command.
+ * @returns The analysis.
  */
-function withoutPrefix(analysis: Analysis, offset: number): Analysis {
-  const shift = (r: Range): Range => [Math.max(0, r[0] - offset), Math.max(0, r[1] - offset)];
+export function withRemembered(analysis: Analysis, remembered: ReadonlySet<string>): Analysis {
+  const allowed = new Set(analysis.leaves.flatMap((l, i) => (remembered.has(l.key) ? [i] : [])));
+  const of = (x: { leaf?: number }) => x.leaf !== undefined && allowed.has(x.leaf);
   return {
-    leaves: analysis.leaves.filter((l) => l.range[0] >= offset).map((l) => ({ ...l, range: shift(l.range) })),
-    effects: analysis.effects.filter((e) => e.range[0] >= offset).map((e) => ({ ...e, range: shift(e.range) })),
-    refusals: analysis.refusals.filter((c) => !c.range || c.range[1] > offset).map((c) => (c.range ? { ...c, range: shift(c.range) } : c)),
+    leaves: analysis.leaves,
+    effects: analysis.effects.map((e) => (of(e) ? { ...e, userAllowed: true as const } : e)),
+    unknowns: analysis.unknowns.filter((u) => !of(u)),
   };
+}
+
+/** A fixed deny form in a simple command: the command's index in the leaves, and the cause. */
+export type Deny = { leaf: number; cause: Cause };
+
+/**
+ * Forms that are rejected whatever the policy says: the command hides what
+ * it does from a reader of the call. `rm -f` deletes what it may not be
+ * asked about, `find -delete` deletes files that no word of the call names.
+ */
+const DENIES: Readonly<Record<string, Pattern>> = {
+  rm: { options: ["f", "force"] },
+  find: { options: ["delete"] },
+};
+
+/**
+ * The fixed deny forms in a shell command's simple commands. A form that
+ * holds in every parse of the words denies; in some parse only, it may
+ * ask. In code that a command reads from a file, which the classifier does
+ * not see, either asks.
+ *
+ * @param leaves The simple commands.
+ * @param analyser Reads a pattern against a command.
+ *
+ * @returns One per command with a deny form: its index in `leaves` and the cause.
+ */
+function fixedDenies(leaves: readonly WalkLeaf[], analyser: Analyser): Deny[] {
+  return leaves.flatMap((leaf, i): Deny[] => {
+    const pattern = Object.hasOwn(DENIES, leaf.name) ? DENIES[leaf.name]! : undefined;
+    const holds = pattern && analyser.patternHolds(leaf, pattern);
+    if (!holds) return [];
+    const at = { subject: [leaf.name, ...leaf.words.map((w) => w.text)].join(" "), range: leaf.range };
+    if (holds === "every" && !leaf.readCode) return [{ leaf: i, cause: cause("deny", { ...at, detail: `${leaf.name} hides what it does from the check` }) }];
+    if (holds === "every") return [{ leaf: i, cause: cause("ask", { ...at, detail: "a deny check matches code it runs" }) }];
+    const detail = `${leaf.name} may hide what it does from the check, in some parse of its words`;
+    return [{ leaf: i, cause: cause(leaf.readCode ? "ask" : "may-ask", { ...at, detail }) }];
+  });
+}
+
+/**
+ * The parts of a shell command that the policy cannot judge: its unknowns
+ * but for background statements, whose effects the policy judges, and the
+ * fixed deny forms.
+ *
+ * @param analysis The analysis, with the session applied.
+ * @param denies The fixed deny forms.
+ *
+ * @returns One cause per part.
+ */
+function refusals(analysis: Analysis, denies: readonly Deny[]): Cause[] {
+  return [...analysis.unknowns.filter((u) => u.code !== "background").map(causeOf), ...denies.map((d) => d.cause)];
 }
 
 /** The checks of `decide` after the deny and steer checks, up to the classifier verdict. */
@@ -321,6 +371,7 @@ function checkVerdict(
   judged: readonly Judgement[],
   key: string,
   analysis: Analysis | undefined,
+  refused: readonly Cause[],
   state: DecideState,
   ctx: DecideContext,
 ): Verdict {
@@ -330,10 +381,10 @@ function checkVerdict(
   if (cached && !writes.some((e) => e.path?.startsWith("/") && isProtectedPath(e.path, ctx.protectedPaths))) {
     return { allow: true, causes: [cause("session-allow")] };
   }
-  if (call === undefined) return undecided([cause("no-allow", { subject: toolName })]);
+  if (call === undefined) return undecided([cause("unknown-command", { subject: toolName })]);
   // Strictest first: an ask before a may-ask.
   const pending = [...judged.filter((j) => j.verdict === "ask"), ...judged.filter((j) => j.verdict === "may-ask")].map((j) => j.cause!);
-  if (analysis && analysis.refusals.length > 0) return undecided(distinct([...analysis.refusals, ...pending]));
+  if (refused.length > 0) return undecided(distinct([...refused, ...pending]));
 
   // pi applies an edit by its replacements: one without them changes lines that no check located.
   const edit = toolName === "edit" ? call.effects[0] : undefined;

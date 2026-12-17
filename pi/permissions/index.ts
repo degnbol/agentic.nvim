@@ -18,7 +18,7 @@
 // Claude Code's auto mode verdict for each tool call on
 // `claude-bridge:safeguard` before pi's `tool_call`.
 import { realpathSync } from "node:fs";
-import { basename, isAbsolute } from "node:path";
+import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -27,25 +27,22 @@ import {
   getAgentDir,
   type ToolCallEvent,
 } from "@earendil-works/pi-coding-agent";
+import { type Analyser, createAnalyser, nodeFileAccess } from "../call-analysis/index.ts";
 import { claim, claimedOutside } from "../lib/claims.ts";
 import { fileRecords } from "../lib/ledger.ts";
 import { deepFreeze } from "../lib/object.ts";
 import { TARGET_CHANNEL, type TargetQuery } from "../lib/target.ts";
 import type { Safeguard } from "./automode.ts";
 import { type Cause, cause, type Verdict } from "./cause.ts";
-import { type Config, configPath, loadConfig } from "./config.ts";
+import { type Config, commandsPath, configPath, loadConfig } from "./config.ts";
 import { type Decision, decide, withoutPrompt } from "./decide.ts";
 import { isUnder, sameFile } from "../lib/paths.ts";
 import { blockedReason, gateBlock } from "./gate.ts";
 import { addGrant, addGrantsQuietly, grantToggles } from "./grants/command.ts";
 import { tmpRoots } from "./grants/scope.ts";
 import { DECISION_ENTRY, decisionRecord, REQUEST_ENTRY, type RequestRecord, rejectReason } from "./records.ts";
-import bundledCommands from "./rules/commands.json" with { type: "json" };
-import { nodeFileAccess } from "./shell/readers/index.ts";
-import { loadPython, loadZsh } from "./shell/parse.ts";
 import { SessionState } from "./state.ts";
 import type { SteerEnv } from "./steer.ts";
-import { approvedInput } from "./tools.ts";
 
 /** The prompt's options, by answer. */
 export const LABELS = {
@@ -82,15 +79,17 @@ export function isBundled(sourcePath: string): boolean {
 }
 
 /**
- * Why pi's shell is not the one the shell check models.
+ * The part of a tool call's input that its decision approves: the `command`
+ * of a bash call, without its `timeout` and `description`, else the whole
+ * input.
  *
- * @param shellPath pi's `shellPath` setting.
+ * @param toolName The tool's name.
+ * @param input The call's input.
  *
- * @returns The reason, or undefined when pi runs commands with zsh.
+ * @returns The approved part.
  */
-export function shellMismatch(shellPath: string | undefined): string | undefined {
-  if (shellPath === undefined || basename(shellPath) !== "zsh") return `pi runs commands with ${shellPath ?? "its default shell"}, and the check models zsh`;
-  return undefined;
+export function approvedInput(toolName: string, input: Record<string, unknown>): unknown {
+  return toolName === "bash" ? input.command : input;
 }
 
 /**
@@ -169,7 +168,23 @@ export default function (pi: ExtensionAPI) {
   /** Per allowed tool call: a copy of the approved part of its input (`approvedInput`), and the input object that pi runs. */
   const approved = new Map<string, { toolName: string; copy: unknown; live: Record<string, unknown> }>();
 
-  const config = (): Config => loadConfig(bundledCommands, settingsPath);
+  const config = (): Config => loadConfig(settingsPath);
+  /** The analysis under pi's shell settings when it was created; a failed load is tried again at the next call. */
+  let analyser: { settings: string; promise: Promise<Analyser> } | undefined;
+  /** The analysis under pi's current shell settings. */
+  const loadAnalyser = (): Promise<Analyser> => {
+    const { shellPath, shellCommandPrefix } = pi.getSettings();
+    const settings = JSON.stringify([shellPath, shellCommandPrefix]);
+    if (analyser?.settings !== settings) {
+      const promise = createAnalyser({ distDir: WASM_DIR, userCommandsPath: commandsPath(agentDir), shellPath, shellPrefix: shellCommandPrefix });
+      const created = { settings, promise };
+      analyser = created;
+      promise.catch(() => {
+        if (analyser === created) analyser = undefined;
+      });
+    }
+    return analyser.promise;
+  };
 
   pi.on("session_start", (_event, ctx) => {
     state = new SessionState();
@@ -205,15 +220,12 @@ export default function (pi: ExtensionAPI) {
     let decision: Decision | undefined;
     let verdict: Verdict;
     try {
-      const { commands, policy, options } = config();
-      const settings = pi.getSettings();
+      const { policy, options } = config();
       const tool = pi.getAllTools().find((t) => t.name === event.toolName);
       decision = await decide(event.toolName, input, state, {
         cwd: ctx.cwd,
         options: { policy, classifier: options.classifier },
-        loadShell: async () => ({ parser: await loadZsh(WASM_DIR), python: await loadPython(WASM_DIR), commands }),
-        shellMismatch: shellMismatch(settings.shellPath),
-        shellPrefix: settings.shellCommandPrefix,
+        loadAnalyser,
         tmpRoots: roots,
         protectedPaths: [agentDir, settingsPath],
         records: fileRecords(ctx.sessionManager.getBranch()),

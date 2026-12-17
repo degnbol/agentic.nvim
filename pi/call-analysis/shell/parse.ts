@@ -1,11 +1,11 @@
 import { Language, type Node, Parser, type Tree } from "web-tree-sitter";
-import { type Cause, cause, utf8Range } from "../cause.ts";
+import { type Unknown, utf8Range } from "../unknown.ts";
 import { readsValue } from "./arithmetic.ts";
 
 /** Time a parse may take. Grammar bugs can make a parse never finish. */
 const PARSE_TIMEOUT_MS = 1000;
 
-export type ParseResult = { ok: true; tree: Tree } | { ok: false; cause: Cause };
+export type ParseResult = { ok: true; tree: Tree } | { ok: false; unknown: Unknown };
 
 /** The init of the web-tree-sitter runtime, per WASM directory. */
 const runtimes = new Map<string, Promise<void>>();
@@ -71,22 +71,22 @@ export const loadPython = (wasmDir: string) => loadGrammar(wasmDir, "grammars/py
  * @param src The source.
  * @param timeoutMs The time the parse may take.
  *
- * @returns The tree, which the caller must delete, or the cause of the refusal.
+ * @returns The tree, which the caller must delete, or why it is refused.
  */
 export function parse(parser: Parser, src: string, timeoutMs = PARSE_TIMEOUT_MS): ParseResult {
   const start = Date.now();
   const tree = parser.parse(src, null, { progressCallback: () => Date.now() - start > timeoutMs });
-  if (!tree) return { ok: false, cause: misparseCause("unparsed", src, 0, src.length, "the parse timed out") };
+  if (!tree) return { ok: false, unknown: misparseUnknown("unparsed", src, 0, src.length, "the parse timed out") };
   const refusal = misparse(tree.rootNode, src);
   if (refusal) {
     tree.delete();
-    return { ok: false, cause: refusal };
+    return { ok: false, unknown: refusal };
   }
   return { ok: true, tree };
 }
 
-function misparseCause(code: "unparsed" | "redirect", src: string, start: number, end: number, detail?: string): Cause {
-  return cause(code, { range: utf8Range(src, start, end), ...(detail ? { detail } : {}) });
+function misparseUnknown(code: "unparsed" | "redirect", src: string, start: number, end: number, detail?: string): Unknown {
+  return { code, range: utf8Range(src, start, end), ...(detail ? { detail } : {}) };
 }
 
 /** Every node of the tree under `root`, `root` included, in document order. A cursor walk, so deep nesting cannot overflow the stack. */
@@ -105,28 +105,28 @@ function descendants(root: Node): Node[] {
   }
 }
 
-/** The cause of a reason that the tree may not match what zsh runs, or undefined. */
-function misparse(root: Node, src: string): Cause | undefined {
+/** Why the tree may not match what zsh runs, or undefined. */
+function misparse(root: Node, src: string): Unknown | undefined {
   const nodes = descendants(root);
   if (root.hasError) {
     const bad = nodes.find((n) => n.isError || n.isMissing) ?? root;
-    return misparseCause("unparsed", src, bad.startIndex, bad.endIndex);
+    return misparseUnknown("unparsed", src, bad.startIndex, bad.endIndex);
   }
   const glued = nodes.find(isGluedRedirect);
-  if (glued) return misparseCause("redirect", src, glued.startIndex, glued.endIndex, "a redirect glued to a glob or brace");
+  if (glued) return misparseUnknown("redirect", src, glued.startIndex, glued.endIndex, "a redirect glued to a glob or brace");
   if (/[`\\]/.test(src)) {
     const literal = literalSpans(nodes);
     const hidden = hiddenBacktick(nodes, src, literal);
     if (hidden !== undefined) {
-      return misparseCause("unparsed", src, hidden, hidden + 1, "a backtick substitution the parse does not show");
+      return misparseUnknown("unparsed", src, hidden, hidden + 1, "a backtick substitution the parse does not show");
     }
     const continuation = continuationInWord(nodes, src, literal);
     if (continuation !== undefined) {
-      return misparseCause("unparsed", src, continuation, continuation + 2, "a line continuation inside a word");
+      return misparseUnknown("unparsed", src, continuation, continuation + 2, "a line continuation inside a word");
     }
   }
   const effect = nodes.find((n) => hasSideEffect(n, src));
-  if (effect) return misparseCause("unparsed", src, effect.startIndex, effect.endIndex, "an expansion that runs code or assigns a parameter");
+  if (effect) return misparseUnknown("unparsed", src, effect.startIndex, effect.endIndex, "an expansion that runs code or assigns a parameter");
   return undefined;
 }
 

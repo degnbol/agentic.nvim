@@ -1,7 +1,5 @@
+import type { Replacement } from "../../call-analysis/index.ts";
 import type { EditPart, LineRange } from "./recoverable.ts";
-
-/** One replacement of pi's `edit` tool. */
-export type Replacement = { oldText: string; newText: string };
 
 const lineAt = (text: string, index: number) => text.slice(0, index).split("\n").length;
 

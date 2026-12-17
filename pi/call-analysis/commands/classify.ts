@@ -25,19 +25,23 @@ export type LeafClass = {
   effects: LeafEffect[];
   /** The config files that may make the command load code. */
   runs: RunsItem[];
-  /** A fixed deny pattern holds: `every` in every parse, `some` in some parse only. */
-  deny?: "every" | "some";
 };
 
 /**
- * Forms that are rejected whatever the policy says: the command hides what
- * it does from a reader of the call. `rm -f` deletes what it may not be
- * asked about, `find -delete` deletes files that no word of the call names.
+ * Whether a pattern holds for a simple command, read with the arity of the
+ * command's entry.
+ *
+ * @param leaf The command name and its words.
+ * @param pattern The pattern, with option identifiers without dashes.
+ * @param commands The loaded command data.
+ *
+ * @returns `every` when it holds in every parse of the words, `some` when in
+ *          some parse only, else undefined.
  */
-const DENIES: Readonly<Record<string, Pattern>> = {
-  rm: { options: ["f", "force"] },
-  find: { options: ["delete"] },
-};
+export function patternHolds(leaf: Leaf, pattern: Pattern, commands: Commands): "every" | "some" | undefined {
+  const ctx = leafContext(leaf.words, commands.get(leaf.name)?.arity);
+  return patternMust(pattern, ctx) ? "every" : patternMay(pattern, ctx) ? "some" : undefined;
+}
 
 /**
  * Classifies a leaf by its command's entry and the `*` entry's calls. The
@@ -55,14 +59,7 @@ export function classify(leaf: Leaf, commands: Commands): LeafClass {
   const ctx = leafContext(leaf.words, own?.arity);
   const ownKnown = own !== undefined && (own.calls === undefined || own.calls.some((p) => patternMust(p, ctx)));
   const known = ownKnown || (wildcard?.calls ?? []).some((p) => patternMust(p, ctx));
-  const denyPattern = Object.hasOwn(DENIES, leaf.name) ? DENIES[leaf.name] : undefined;
-  const deny = denyPattern === undefined ? undefined : patternMust(denyPattern, ctx) ? "every" : patternMay(denyPattern, ctx) ? "some" : undefined;
-  return {
-    known,
-    effects: leafEffects(own?.effects ?? [], ctx),
-    runs: own?.runs ?? [],
-    ...(deny ? { deny } : {}),
-  };
+  return { known, effects: leafEffects(own?.effects ?? [], ctx), runs: own?.runs ?? [] };
 }
 
 /**

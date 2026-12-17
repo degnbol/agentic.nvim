@@ -13,7 +13,7 @@ import { posix } from "node:path";
 import Type, { type Static } from "typebox";
 import { TARGET_SCOPES, type TargetFacts, type TargetScope } from "./facts.ts";
 import { compileScope, resolvePath, resolveScopeInput, type Scope, scopeBelow, scopeContains, scopeMatches } from "./grants/scope.ts";
-import { EFFECT_KINDS, type EffectKind, NET_MODES, type NetMode, WRITE_MODES, type WriteMode } from "./rules/schema.ts";
+import { EFFECT_KINDS, type EffectKind, NET_MODES, type NetMode, WRITE_MODES, type WriteMode } from "../call-analysis/index.ts";
 
 const EFFECTS = [...EFFECT_KINDS, ...WRITE_MODES.map((m) => `write/${m}`), ...NET_MODES.map((m) => `net/${m}`)];
 

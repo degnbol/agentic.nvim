@@ -1,9 +1,9 @@
 import { posix } from "node:path";
 import type { Node, Parser } from "web-tree-sitter";
-import { type Cause, type CauseCode, cause, type Range, utf8Range } from "../cause.ts";
-import { pythonWrites } from "../../lib/python-writes.ts";
-import type { LeafClass } from "../rules/classify.ts";
-import type { EffectKind, NetMode, RunsItem, WriteMode } from "../rules/schema.ts";
+import type { LeafClass } from "../commands/classify.ts";
+import type { EffectKind, NetMode, RunsItem, WriteMode } from "../commands/schema.ts";
+import { pythonWrites } from "../python-writes.ts";
+import { type Range, type Unknown, type UnknownCode, utf8Range } from "../unknown.ts";
 import {
   builtinArgsReadValue,
   builtinBindTargets,
@@ -17,7 +17,7 @@ import {
   shellCodeIndex,
   stripCommandPath,
   wrapperOperands,
-} from "./commands.ts";
+} from "./special.ts";
 import { parse } from "./parse.ts";
 import type { Code, ReadFile, Reader } from "./readers/types.ts";
 import { classifyRedirect } from "./redirect.ts";
@@ -27,7 +27,7 @@ import { deliver, type Env, isSafeLiteral, type Leaf, unquotedText, type Word } 
 /**
  * Nesting depth of code that a command runs: `-c` bodies, wrapped commands,
  * `find -exec` actions and code read from files. Code at the cap is not
- * entered: its command is judged by its own rules.
+ * entered: its command is classified by its own data.
  */
 const NESTED_MAX_DEPTH = 3;
 
@@ -70,11 +70,11 @@ export type Effect = {
   host?: string;
   /** The redirect or command in the top-level source. */
   range: Range;
-  /** A session allow remembers the command. */
-  userAllowed?: true;
+  /** The index in `Analysis.leaves` of the simple command that gives it. */
+  leaf?: number;
   /** The command may not do it: its command data do not make it certain (`LeafEffect.possible`), or it is a run effect of a config file. */
   possible?: true;
-  /** The command is in code that another command reads from a file, which the classifier does not see. */
+  /** The command is in code that another command reads from a file, which the call's text does not show. */
   readCode?: true;
   /** A write of an in-place editor (`sed -i`). */
   inPlace?: true;
@@ -96,20 +96,19 @@ export type WalkLeaf = Leaf & {
   range: Range;
   /** The command is in code that another command reads from a file. */
   readCode: boolean;
-  /** The walk refuses no part of the command itself: its data know the call, or a session allow remembers it. Its effects are still reported. */
-  approved: boolean;
-  /** For a report: the command that `uv run` runs. Its rules do not judge it, as `uv run` may run a file of the project. */
+  /** The directories the command may run in. */
+  cwds: Cwds;
+  /** For a report: the command that `uv run` runs. Its data do not classify it, as `uv run` may run a file of the project. */
   shows?: Leaf;
   /** The identity of the simple command (`leafKey`): its name and all its words, `find -exec` actions included, where `words` holds only the host's own words. */
   key: string;
 };
 
-/** What a shell command runs and writes, and every part that the walk does not approve. */
+/** What a shell command runs and does, and every part of it that the walk cannot see. */
 export type Analysis = {
   leaves: WalkLeaf[];
   effects: Effect[];
-  /** One cause per part that is not approved. A `deny` cause rejects the command. */
-  refusals: Cause[];
+  unknowns: Unknown[];
 };
 
 /** File-system access of the walk. */
@@ -126,15 +125,13 @@ export type FileAccess = {
   isFile(path: string): boolean;
 };
 
-/** The parser, rules and environment of a walk. */
+/** The parser, command data and environment of a walk. */
 export type WalkOptions = {
   parser: Parser;
   /** Classifies a simple command by the command data. */
   classify: (leaf: Leaf) => LeafClass;
   /** The absolute directory where the command starts; undefined when not known. */
   cwd: string | undefined;
-  /** Simple commands that the user allowed for the session, as `leafKey` gives them. */
-  remembered?: ReadonlySet<string>;
   /** The reader of each command name that runs code it reads. */
   readers?: ReadonlyMap<string, Reader>;
   /** Whether a command may load code from a config file of `items`, in `cwd`. */
@@ -145,7 +142,7 @@ export type WalkOptions = {
 };
 
 /**
- * The key of a simple command for the session's remembered allows.
+ * The identity of a simple command.
  *
  * @param leaf The simple command.
  *
@@ -178,38 +175,46 @@ type Frame = {
 /** The variables and functions that a statement sequence knows. */
 type Scope = {
   env: Map<string, string>;
-  /** Each function defined earlier in the sequence whose body has no refusal: the effects of its body, and whether the body changes nothing. */
-  funcs: Map<string, { readOnly: boolean; effects: readonly Effect[] }>;
+  /** The body of each function defined earlier in the sequence (`FunctionBody`). */
+  funcs: Map<string, FunctionBody>;
   /** The number of body walks that literal for-loops in the scope may still unroll into. */
   forBudget: number;
 };
+
+/**
+ * A function body that the walk sees, but for background statements: its
+ * analysis, and whether it changes nothing.
+ */
+type FunctionBody = Analysis & { readOnly: boolean };
 
 /** The cwds after a statement on success and on failure. */
 type Exit = { ok: Cwds; fail: Cwds };
 
 /** Results of one walk. */
 type Results = {
-  leaves: Map<string, WalkLeaf>;
+  leaves: WalkLeaf[];
+  /** The index of each leaf in `leaves`, by its range and key. */
+  leafIndex: Map<string, number>;
   effects: Map<string, Effect>;
-  refusals: Map<string, Cause>;
+  unknowns: Map<string, Unknown>;
 };
 
 /**
- * Analyses a shell command: what it runs, what it writes, and the parts that
- * no rule approves. The walk visits every part: it records a refusal and goes
- * on, so every leaf that runs is classified, also behind a refusal.
+ * Analyses a shell command: what it runs, what it does, and the parts that
+ * the walk cannot see. The walk visits every part: it records an unknown and
+ * goes on, so every leaf that runs is classified, also behind an unknown.
  *
  * @param src The command line.
- * @param options The parser, the classifier and the environment of the walk.
+ * @param options The parser, the command classifier and the environment of the walk.
  *
  * @returns The analysis. A source that is empty or does not parse gives one
- *          refusal.
+ *          unknown.
  */
 export function analyse(src: string, options: WalkOptions): Analysis {
-  // An empty command is a call that went wrong: no rule judged it.
-  if (src.trim() === "") return { leaves: [], effects: [], refusals: [cause("unparsed", { detail: "an empty command" })] };
+  // An empty command is a call that went wrong: nothing describes it.
+  if (src.trim() === "") return { leaves: [], effects: [], unknowns: [{ code: "unparsed", detail: "an empty command" }] };
   const parsed = parse(options.parser, src);
-  if (!parsed.ok) return { leaves: [], effects: [], refusals: [parsed.cause] };
+  if (!parsed.ok) return { leaves: [], effects: [], unknowns: [parsed.unknown] };
   try {
     const shadowed = new Set<string>();
     const memo = new Map<string, unknown>();
@@ -315,7 +320,7 @@ function functionNames(node: Node): string[] | undefined {
 
 /** One walk of a command: its results, and the bytes the command writes before each point. */
 class Walker {
-  private readonly results: Results = { leaves: new Map(), effects: new Map(), refusals: new Map() };
+  private readonly results: Results = { leaves: [], leafIndex: new Map(), effects: new Map(), unknowns: new Map() };
   /** Something that may have changed files has run: no code is read from disk. */
   private taint = false;
   /** The bytes that writes earlier in the command leave in each resolved path, false when not known. */
@@ -340,9 +345,9 @@ class Walker {
 
   analysis(): Analysis {
     return {
-      leaves: [...this.results.leaves.values()],
+      leaves: [...this.results.leaves],
       effects: [...this.results.effects.values()],
-      refusals: [...this.results.refusals.values()],
+      unknowns: [...this.results.unknowns.values()],
     };
   }
 
@@ -356,10 +361,16 @@ class Walker {
     return utf8Range(this.top, clip(node.startIndex), clip(node.endIndex));
   }
 
-  /** Records a refusal at a node. Equal refusals are recorded once. */
-  private refuse(code: CauseCode, node: Node, frame: Frame, detail?: string, subject?: string) {
-    const c = cause(code, { range: this.range(node, frame), ...(detail ? { detail } : {}), ...(subject ? { subject } : {}) });
-    this.results.refusals.set(JSON.stringify([c.code, c.range, c.detail, c.subject]), c);
+  /** Records an unknown at a node, of the leaf with index `leaf` when given. Equal unknowns are recorded once. */
+  private addUnknown(code: UnknownCode, node: Node, frame: Frame, detail?: string, subject?: string, leaf?: number) {
+    const u: Unknown = {
+      code,
+      range: this.range(node, frame),
+      ...(detail ? { detail } : {}),
+      ...(subject ? { subject } : {}),
+      ...(leaf === undefined ? {} : { leaf }),
+    };
+    this.results.unknowns.set(JSON.stringify([u.code, u.range, u.detail, u.subject, u.leaf]), u);
   }
 
   /**
@@ -425,8 +436,13 @@ class Walker {
         }
         if (child.type === "comment") continue;
         const from = first ? cwds : op === "&&" ? ok : op === "||" ? fail : union(ok, fail);
+        const background = isBackground(child);
+        const known = background ? new Set(this.results.effects.keys()) : undefined;
         let exit = this.statement(child, frame, scope, from);
-        if (isBackground(child)) exit = { ok: from, fail: from };
+        if (known) {
+          exit = { ok: from, fail: from };
+          if ([...this.results.effects].some(([k, e]) => !known.has(k) && changes(e))) this.addUnknown("background", child, frame, "a statement that may change files after the command returns");
+        }
         if (first || (op !== "&&" && op !== "||")) [ok, fail] = [exit.ok, exit.fail];
         else if (op === "&&") [ok, fail] = [exit.ok, union(fail, exit.fail)];
         else [ok, fail] = [union(ok, exit.ok), exit.fail];
@@ -458,7 +474,7 @@ class Walker {
    */
   private statement(node: Node, frame: Frame, scope: Scope, cwds: Cwds, stdin?: Stdin): Exit {
     if (++this.budget.steps > MAX_STEPS) {
-      this.refuse("structure", node, frame, "a command too large to check");
+      this.addUnknown("structure", node, frame, "a command too large to check");
       return { ok: undefined, fail: undefined };
     }
     const same = { ok: cwds, fail: cwds };
@@ -513,7 +529,7 @@ class Walker {
         return this.loop(node, cwds, (start) => this.whileStatement(node, frame, scope, start));
       default:
         // Still classify every command inside, so that a deny rejects.
-        this.refuse("structure", node, frame, `a ${node.type.replaceAll("_", " ")}`);
+        this.addUnknown("structure", node, frame, `a ${node.type.replaceAll("_", " ")}`);
         for (const part of runnableParts(node)) {
           if (SUBSHELL_TYPES.has(part.type)) this.sequence(part, frame, inner(scope), undefined);
           else this.statement(part, frame, inner(scope), undefined);
@@ -629,7 +645,7 @@ class Walker {
         // A fall-through (`;&`, `;|`) may run a body after an earlier one.
         after = union(after, ...Object.values(this.sequenceOf(body, frame, inner(scope), after)));
       } else if (child.isNamed && child.type !== "comment") {
-        this.refuse("structure", child, frame, "an unknown part of a case statement");
+        this.addUnknown("structure", child, frame, "an unknown part of a case statement");
       }
     }
     return after;
@@ -648,7 +664,7 @@ class Walker {
     const items = node.childrenForFieldName("value").filter((c) => c.isNamed);
     const name = variable?.text;
     if (!body || name === undefined || !isSafeVarName(name)) {
-      this.refuse("structure", variable ?? node, frame, "a loop variable that may change what runs");
+      this.addUnknown("structure", variable ?? node, frame, "a loop variable that may change what runs");
       this.substitutions(node, frame, scope, cwds);
       return undefined;
     }
@@ -675,7 +691,7 @@ class Walker {
     const condition = node.childrenForFieldName("condition").filter((c) => c.isNamed);
     const body = node.childForFieldName("body");
     if (condition.length === 0 || !body) {
-      this.refuse("structure", node, frame, "a loop without a condition or body");
+      this.addUnknown("structure", node, frame, "a loop without a condition or body");
       this.substitutions(node, frame, scope, cwds);
       return undefined;
     }
@@ -697,17 +713,18 @@ class Walker {
   /** Walks an assignment statement: refuses a name that may change what runs, and walks the substitutions of the value. */
   private assignment(node: Node, frame: Frame, scope: Scope, cwds: Cwds) {
     const name = node.childForFieldName("name");
-    if (!name || !isSafeVarName(name.text)) this.refuse("structure", node, frame, "an assignment to a variable that may change what runs");
+    if (!name || !isSafeVarName(name.text)) this.addUnknown("structure", node, frame, "an assignment to a variable that may change what runs");
     const value = node.childForFieldName("value");
     if (value) this.substitutions(value, frame, scope, cwds);
   }
 
   /**
    * Walks a function definition. Defining a named function runs nothing: its
-   * body is walked separately, and decides how a later call is judged. A clean body
-   * (no refusal, no unsafe redirect on the definition) records the name in
-   * the sequence with the body's effects, which each call records; any other
-   * body shadows the name for the whole command. An anonymous function runs
+   * body is walked separately, and decides what a later call records. A
+   * clean body (no unknown but background statements, no unsafe redirect on
+   * the definition) records the name in the sequence with the body's
+   * analysis, which each call records; any other body shadows the name for
+   * the whole command. An anonymous function runs
    * at once, in the current shell.
    */
   private functionDefinition(node: Node, frame: Frame, scope: Scope, cwds: Cwds): Exit {
@@ -726,7 +743,7 @@ class Walker {
     }
     const names = functionNames(node);
     if (!names || names.some(runsWithoutCall)) {
-      this.refuse("structure", node, frame, "a function that zsh calls by its name, or a name that is not a word");
+      this.addUnknown("structure", node, frame, "a function that zsh calls by its name, or a name that is not a word");
       return { ok: cwds, fail: cwds };
     }
     const scratch = new Walker(this.options, this.shadowed, this.memo, this.top, this.budget);
@@ -739,10 +756,10 @@ class Walker {
       return kind === "safe" || kind === "read";
     });
     const result = scratch.analysis();
-    const clean = body !== null && redirectsSafe && result.refusals.length === 0;
+    const clean = body !== null && redirectsSafe && result.unknowns.every((u) => u.code === "background");
     const readOnly = result.effects.every((e) => !changes(e));
     for (const name of names) {
-      if (clean) scope.funcs.set(name, { readOnly, effects: result.effects });
+      if (clean) scope.funcs.set(name, { readOnly, ...result });
       else this.shadowed.add(name);
     }
     const after = body && changesDir(body) ? undefined : cwds;
@@ -761,7 +778,7 @@ class Walker {
     const expanded = r.type === "heredoc_redirect" ? r.children.filter((c) => c.type === "heredoc_body") : [r];
     for (const e of expanded) this.substitutions(e, frame, scope, cwds);
     const c = classifyRedirect(r, scope.env);
-    if (c.kind === "unmodelled") this.refuse("redirect", r, frame);
+    if (c.kind === "unmodelled") this.addUnknown("redirect", r, frame);
     if (c.kind === "read") this.effect({ kind: "read", via: "redirect", range: this.range(r, frame) }, c.path === undefined ? undefined : { path: c.path }, cwds, frame);
     return c.kind === "write" ? { path: c.path, mode: c.mode, range: this.range(r, frame) } : undefined;
   }
@@ -781,14 +798,14 @@ class Walker {
   private redirected(node: Node, frame: Frame, scope: Scope, cwds: Cwds): Exit {
     const parts = redirectedParts(node);
     if (!parts) {
-      this.refuse("structure", node, frame, "a heredoc line that zsh may group otherwise");
+      this.addUnknown("structure", node, frame, "a heredoc line that zsh may group otherwise");
       for (const part of runnableParts(node)) {
         if (SUBSHELL_TYPES.has(part.type)) this.sequence(part, frame, inner(scope), undefined);
         else this.statement(part, frame, inner(scope), undefined);
       }
       return { ok: undefined, fail: undefined };
     }
-    for (const w of parts.words) this.refuse("redirect", w, frame, "a word after a redirect target");
+    for (const w of parts.words) this.addUnknown("redirect", w, frame, "a word after a redirect target");
     const once = (): Exit => {
       let exit: Exit;
       const body = parts.body;
@@ -871,15 +888,15 @@ class Walker {
       if (child.type === "variable_assignment") {
         const name = child.childForFieldName("name");
         const value = child.childForFieldName("value");
-        if (!name || !isSafeVarName(name.text)) this.refuse("structure", child, frame, "an assignment to a variable that may change what runs");
+        if (!name || !isSafeVarName(name.text)) this.addUnknown("structure", child, frame, "an assignment to a variable that may change what runs");
         if (value && substitutionsIn(value).length > 0) {
-          this.refuse("dirty-subst", child, frame, "a substitution in a prefix assignment");
+          this.addUnknown("dirty-subst", child, frame, "a substitution in a prefix assignment");
           this.substitutions(value, frame, scope, cwds);
         }
         continue;
       }
       if (field !== "argument") {
-        this.refuse("structure", child, frame, `a ${child.type.replaceAll("_", " ")} in a command`);
+        this.addUnknown("structure", child, frame, `a ${child.type.replaceAll("_", " ")} in a command`);
         this.substitutions(child, frame, scope, cwds);
         broken = true;
         continue;
@@ -890,14 +907,14 @@ class Walker {
         if (child.type === "process_substitution") words.push({ text: "/dev/fd", knowledge: "static" });
         else if (isSubstitutionWord(child)) words.push({ text: child.text, knowledge: "dynamic" });
         else {
-          this.refuse("dirty-subst", child, frame, "a substitution joined to other text");
+          this.addUnknown("dirty-subst", child, frame, "a substitution joined to other text");
           words.push({ text: child.text, knowledge: "dynamic" });
         }
         nodes.push(child);
         continue;
       }
       const word = deliver(child, scope.env, true);
-      if (!word) this.refuse("structure", child, frame, "a word whose text the check cannot read");
+      if (!word) this.addUnknown("structure", child, frame, "a word whose text the check cannot read");
       words.push(word ?? { text: child.text, knowledge: "dynamic" });
       nodes.push(child);
     }
@@ -928,7 +945,7 @@ class Walker {
     const extracted = this.words(node, frame, scope, cwds);
     const nameWord = nameNode ? deliver(nameNode, scope.env) : undefined;
     if (!nameNode || !nameWord || !isStatic(nameWord)) {
-      this.refuse("dynamic", nameNode ?? node, frame, "a command name with no value until it runs");
+      this.addUnknown("dynamic", nameNode ?? node, frame, "a command name with no value until it runs");
       return unknown;
     }
     const written = nameWord.text;
@@ -946,18 +963,13 @@ class Walker {
       !targets.every(isSafeVarName) ||
       this.shadowed.has(written)
     ) {
-      this.refuse("code-builtin", node, frame, undefined, text);
+      this.addUnknown("code-builtin", node, frame, undefined, text);
       return name === "source" || name === "." || name === "eval" || DIR_CHANGERS.has(name) ? unknown : { ok: cwds, fail: cwds };
     }
 
     const func = scope.funcs.get(written);
     if (func) {
-      // The body was walked with unknown cwds: a relative target resolves against the call's cwds.
-      const range = this.range(node, frame);
-      for (const { path, dir, ...e } of func.effects) {
-        this.effect({ ...e, range }, path !== undefined ? { path } : dir !== undefined ? { dir } : undefined, cwds, frame);
-      }
-      if (!func.readOnly) this.taint = true;
+      this.functionCall(func, node, frame, cwds);
       return { ok: cwds, fail: cwds };
     }
 
@@ -972,11 +984,10 @@ class Walker {
 
     const leaf: Leaf = { name, words };
     const key = leafKey(leaf);
-    const remembered = this.options.remembered?.has(key) ?? false;
     let c = this.options.classify(leaf);
 
     const reader = this.options.readers?.get(name);
-    if (reader && !remembered && frame.readFiles && frame.depth < NESTED_MAX_DEPTH) {
+    if (reader && frame.readFiles && frame.depth < NESTED_MAX_DEPTH) {
       const bodies = this.readCode(reader, words, cwds);
       if (bodies) {
         const place = { range: this.range(node, frame) };
@@ -1000,7 +1011,7 @@ class Walker {
         const place = { range: this.range(node, frame) };
         this.nested(actions.inner, place, frame, node, newScope(), actions.foreignCwd ? undefined : cwds, frame.readFiles && !actions.foreignCwd);
         // A relative path in an action that runs elsewhere names another file.
-        if (actions.foreignCwd && this.results.effects.size > effects) this.refuse("inner-code", node, frame, "an action that writes outside the current directory");
+        if (actions.foreignCwd && this.results.effects.size > effects) this.addUnknown("inner-code", node, frame, "an action that writes outside the current directory");
         hostWords = actions.words;
         c = this.options.classify({ name, words: hostWords });
       }
@@ -1010,13 +1021,17 @@ class Walker {
     const shown = shows && !shows.code ? words[shows.inner] : undefined;
     const runs =
       shown && isStatic(shown) ? { name: stripCommandPath(shown.text), words: words.slice(shows!.inner + 1), nodes: nodes.slice(shows!.inner + 1) } : undefined;
-    const fields = { range: this.range(node, frame), ...(remembered ? { userAllowed: true as const } : {}) };
+    const range = this.range(node, frame);
+    const id = JSON.stringify([range, key]);
+    const index = this.results.leafIndex.get(id) ?? this.results.leaves.length;
+    const fields = { range, leaf: index };
     this.leafEffects(name, hostWords, c, hostWords === words, fields, frame, cwds);
     this.pythonEffects(runs ?? { name, words, nodes }, fields, frame, cwds, stdin);
-    const approved = this.verdict(name, hostWords, c, remembered, node, frame, text);
-    const record: WalkLeaf = { name, words: hostWords, class: c, range: this.range(node, frame), readCode: frame.readCode, approved, key };
+    this.unknownCall(name, hostWords, c, node, frame, text, index);
+    const record: WalkLeaf = { name, words: hostWords, class: c, range, readCode: frame.readCode, cwds, key };
     if (runs) record.shows = { name: runs.name, words: runs.words };
-    this.results.leaves.set(JSON.stringify([record.range, key]), record);
+    this.results.leaves[index] = record;
+    this.results.leafIndex.set(id, index);
 
     if (name === "cd" || name === "chdir" || name === "pushd") return { ok: enter(cwds, cdTarget(name, words)), fail: cwds };
     if (name === "popd") return unknown;
@@ -1024,8 +1039,36 @@ class Walker {
   }
 
   /**
-   * Records what a simple command does by its command data, whatever its
-   * verdict: one effect per effect of its class, and a possible run effect
+   * Records a call of a function at the call's place: the leaves of its
+   * body, with the call's range and cwds, their effects and unknowns, and
+   * its background statements. The body was walked with unknown cwds: a
+   * relative target resolves against the call's cwds.
+   *
+   * @param func The function's body, as its definition walked it.
+   * @param node The call's node.
+   * @param frame The frame of the source that holds the call.
+   * @param cwds The directories the call may run in.
+   */
+  private functionCall(func: FunctionBody, node: Node, frame: Frame, cwds: Cwds) {
+    const range = this.range(node, frame);
+    const index = func.leaves.map((leaf) => {
+      const id = JSON.stringify([range, leaf.key]);
+      const i = this.results.leafIndex.get(id) ?? this.results.leaves.length;
+      this.results.leaves[i] = { ...leaf, range, readCode: frame.readCode, cwds };
+      this.results.leafIndex.set(id, i);
+      return i;
+    });
+    const leaf = (i: number | undefined) => (i === undefined ? {} : { leaf: index[i]! });
+    for (const { path, dir, leaf: i, ...e } of func.effects) {
+      this.effect({ ...e, range, ...leaf(i) }, path !== undefined ? { path } : dir !== undefined ? { dir } : undefined, cwds, frame);
+    }
+    for (const u of func.unknowns) this.addUnknown(u.code, node, frame, u.detail, u.subject, u.leaf === undefined ? undefined : index[u.leaf]);
+    if (!func.readOnly) this.taint = true;
+  }
+
+  /**
+   * Records what a simple command does by its command data, known or not:
+   * one effect per effect of its class, and a possible run effect
    * when a config file of its `runs` items may make it load code. A file
    * target that starts with a literal `~` names a directory `~`. Marks
    * the command's files as changed (`taint`) when it writes, runs code or
@@ -1038,11 +1081,11 @@ class Walker {
    * @param ownWords The class is of the command's own words, not of the host
    *                 words left after `find -exec` actions: a target that the
    *                 actions' words would hide is not known.
-   * @param fields The range of the command, and `userAllowed` when a session allow remembers it.
+   * @param fields The range of the command and its index in the leaves.
    * @param frame The frame of the source that holds the command.
    * @param cwds The directories the command may run in.
    */
-  private leafEffects(name: string, words: readonly Word[], c: LeafClass, ownWords: boolean, fields: Pick<Effect, "range" | "userAllowed">, frame: Frame, cwds: Cwds) {
+  private leafEffects(name: string, words: readonly Word[], c: LeafClass, ownWords: boolean, fields: Pick<Effect, "range" | "leaf">, frame: Frame, cwds: Cwds) {
     const paths: string[] = [];
     for (const e of c.effects) {
       const base: Omit<Effect, "path" | "dir"> = {
@@ -1064,7 +1107,7 @@ class Walker {
       this.effect(base, path === undefined ? undefined : { path }, cwds, frame);
       if (path !== undefined && e.kind === "write" && e.mode !== "delete") paths.push(path);
     }
-    if (c.runs.length > 0 && !fields.userAllowed && (this.taint || cwds === undefined || cwds.some((d) => this.options.runsCode?.(c.runs, words, d) ?? true))) {
+    if (c.runs.length > 0 && (this.taint || cwds === undefined || cwds.some((d) => this.options.runsCode?.(c.runs, words, d) ?? true))) {
       this.effect({ kind: "run", via: "rule", command: name, ...fields, possible: true }, undefined, cwds, frame);
       this.taint = true;
     }
@@ -1081,14 +1124,14 @@ class Walker {
    *
    * @param runs The command that may be python, with the node of each word:
    *             the command itself, or the command that `uv run` runs.
-   * @param fields The range of the command, and `userAllowed` when a session allow remembers it.
+   * @param fields The range of the command and its index in the leaves.
    * @param frame The frame of the source that holds the command.
    * @param cwds The directories the command may run in.
    * @param stdin The command's stdin from a heredoc or herestring.
    */
   private pythonEffects(
     runs: { name: string; words: readonly Word[]; nodes: readonly Node[] },
-    fields: Pick<Effect, "range" | "userAllowed">,
+    fields: Pick<Effect, "range" | "leaf">,
     frame: Frame,
     cwds: Cwds,
     stdin: Stdin | undefined,
@@ -1107,35 +1150,22 @@ class Walker {
   }
 
   /**
-   * Judges a classified simple command: refuses a fixed deny form, and a
-   * call that its data do not know and no session allow remembers. A call
-   * that is not known marks the command's files as changed (`taint`): a prompt
-   * runs it all.
+   * Records an unknown for a classified simple command that its data do not
+   * know. A call that is not known marks the command's files as changed
+   * (`taint`): it may do anything.
    *
    * @param name The command name.
    * @param words The words that the class is of.
    * @param c The command's class.
-   * @param remembered A session allow remembers the command.
    * @param node The command's node.
    * @param frame The frame of the source that holds the command.
-   * @param text The command as written, the subject of a refusal.
-   *
-   * @returns Whether the walk refuses no part of the command itself.
+   * @param text The command as written, the subject of the unknown.
+   * @param leaf The command's index in the leaves.
    */
-  private verdict(name: string, words: readonly Word[], c: LeafClass, remembered: boolean, node: Node, frame: Frame, text: string): boolean {
-    if (c.deny === "every") {
-      if (frame.readCode) this.refuse("ask", node, frame, "a deny check matches code it runs", text);
-      else this.refuse("deny", node, frame, `${name} hides what it does from the check`, text);
-      return false;
-    }
-    if (c.deny === "some") {
-      this.refuse(frame.readCode ? "ask" : "may-ask", node, frame, `${name} may hide what it does from the check, in some reading of its words`, text);
-      return false;
-    }
-    if (c.known || remembered) return true;
+  private unknownCall(name: string, words: readonly Word[], c: LeafClass, node: Node, frame: Frame, text: string, leaf: number) {
+    if (c.known) return;
     this.taint = true;
-    this.refuse(this.dynamicReason(name, words) ? "dynamic" : "no-allow", node, frame, undefined, text);
-    return false;
+    this.addUnknown(this.dynamicReason(name, words) ? "dynamic" : "unknown-command", node, frame, undefined, text, leaf);
   }
 
   /**
@@ -1206,7 +1236,7 @@ class Walker {
   private nested(src: string, place: Place, frame: Frame, node: Node, scope: Scope, cwds: Cwds, readFiles: boolean, stdin?: Stdin): Exit {
     const parsed = parse(this.options.parser, src);
     if (!parsed.ok) {
-      this.refuse("unparsed", node, frame, parsed.cause.detail);
+      this.addUnknown("unparsed", node, frame, parsed.unknown.detail);
       return { ok: undefined, fail: undefined };
     }
     try {
@@ -1220,7 +1250,7 @@ class Walker {
   /**
    * The code a command reads, from every directory it may run in. Undefined
    * when the reader declines in some directory or finds no command: zero
-   * commands would approve with nothing checked.
+   * commands would show nothing unknown with nothing read.
    */
   private readCode(reader: Reader, words: readonly Word[], cwds: Cwds): { src: string; dir: string | undefined }[] | undefined {
     const given = words.map((w) => (isStatic(w) ? { text: openedPath(w), knowledge: w.knowledge } : w));
