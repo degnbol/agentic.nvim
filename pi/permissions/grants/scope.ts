@@ -128,6 +128,20 @@ export function scopeMatches(scope: Scope, path: string): boolean {
 }
 
 /**
+ * Whether a read of a whole directory can reach a path of a scope: the
+ * literal root of one of its forms is at or below the directory. A grep of
+ * `~` reaches `~/.ssh` and `~/.ssh/*`, not `/**\/*token*`.
+ *
+ * @param scope The scope.
+ * @param dir An absolute normalised directory.
+ *
+ * @returns True when a form's root is at or below the directory.
+ */
+export function scopeBelow(scope: Scope, dir: string): boolean {
+  return scope.forms.some((form) => isAtOrBelow(form.root, dir));
+}
+
+/**
  * Whether a scope contains a path: one of its forms matches the path, and
  * each segment of the path below that form's root that starts with `.`
  * matches a pattern segment that starts with `.`. For example, `/r/.github`

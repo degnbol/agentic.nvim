@@ -889,8 +889,8 @@ Of the reads of pi's tools and shell commands, the policy sees only those
 of the `read`, `grep`, `find` and `ls` tools, of commands whose command
 data give a `read` effect (bundled: `cat`, `head`, `tail`, `bat`, `less`,
 `wc`), and of input redirects. The reads of other commands are not
-checked. A directory read is matched as a read of the directory, not of
-the files below it.
+checked. The target of a directory read is the directory; how a `paths`
+rule matches it is in the `paths` row below.
 
 The policy is a list of rules (an example: |agentic-permissions-config|).
 A rule's `effect` is a kind, which covers all its modes, or a kind and a
@@ -909,8 +909,14 @@ or more of `paths`, `scope` and `facts`, which must all hold:
               covers `~/.ssh/id_rsa`), and its `*` and `**` match names
               that start with `.`. In an `allow`, as in a grant, a name
               that starts with `.` below the path's literal part must be
-              named. An entry that does not resolve (`root` outside a
-              repository, a variable that is not set) matches nothing.
+              named. An `ask` or `deny` also matches a directory target
+              (the directory of a `grep`, `find` or `ls` call, a plan
+              store directory) when the literal part of one of its
+              paths is at or below that directory: a `deny` of `~/.ssh`
+              stops a `grep` of `~`, but `/**/*token*`, whose literal
+              part is `/`, does not. An entry that does not resolve
+              (`root` outside a repository, a variable that is not set)
+              matches nothing.
     `scope`   Every listed scope holds the target in each form (as
               written, resolved, and for a delete the link itself):
               `granted` (|agentic-permissions-grant|), `tmp` (below
@@ -935,7 +941,9 @@ A delete needs a tracked file with no unstaged change.
 
 The user's rules (|agentic-permissions-config|) come before the default
 rules, and the first rule that matches an effect decides it. An effect
-whose target is not known matches only a rule with no target. The default
+whose target is not known matches only a rule with no target, or, for an
+effect on a plan store, a rule whose target is only the `store` scope.
+The default
 rules: >json
     [
       { "effect": "read", "verdict": "allow" },

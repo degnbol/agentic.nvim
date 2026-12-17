@@ -79,7 +79,7 @@ test("every listed scope must hold; store holds by the effect's flag", async () 
   const store: PolicyRule[] = [{ effect: "write", target: { scope: ["store"] }, verdict: allow }];
   assert.deepEqual(await first(store, { kind: "write", mode: "modify", dir: "/s", store: true }), ["allow", false]);
   assert.deepEqual(await first(store, { kind: "write", mode: "modify", dir: "/s" }), ["none", false]);
-  assert.deepEqual(await first(store, { kind: "write", mode: "modify", store: true }), ["none", false]);
+  assert.deepEqual(await first(store, { kind: "write", mode: "modify", store: true }), ["allow", false]);
 });
 
 test("hosts match a host and its subdomains", async () => {
@@ -95,7 +95,7 @@ test("hosts match a host and its subdomains", async () => {
   assert.equal((await first(rules, { kind: "read", path: "/example.com" }))[0], "none");
 });
 
-test("paths match the target as written or resolved, globs included; a dir target by its own path", async () => {
+test("paths match the target as written or resolved, globs included; a dir target also by the paths below it", async () => {
   const rules: PolicyRule[] = [
     { effect: "read", target: { paths: ["secrets"] }, verdict: deny },
     { effect: "read", target: { paths: ["/**/*token*"] }, verdict: deny },
@@ -107,7 +107,13 @@ test("paths match the target as written or resolved, globs included; a dir targe
   assert.equal((await first(rules, { kind: "read", path: "/home/u/.gh-token" }))[0], "deny");
   assert.equal((await first(rules, { kind: "read", path: join(dir, "other") }))[0], "none");
   assert.equal((await first(rules, { kind: "read", dir: join(dir, "secrets") }))[0], "deny");
-  assert.equal((await first(rules, { kind: "read", dir: dir }))[0], "none");
+  // A directory read reaches the paths below it: a deny of a path below the directory holds it.
+  assert.equal((await first(rules, { kind: "read", dir: dir }))[0], "deny");
+  assert.equal((await first(rules, { kind: "read", dir: join(dir, "other") }))[0], "none");
+  // A glob rooted above the directory does not.
+  assert.equal((await first([rules[1]!], { kind: "read", dir: "/home/u" }))[0], "none");
+  // An allow of a path below the directory does not allow the directory.
+  assert.equal((await first([{ effect: "read", target: { paths: ["secrets"] }, verdict: allow }], { kind: "read", dir: dir }))[0], "none");
   assert.equal((await first([{ effect: "read", target: { paths: ["$NO_SUCH_VAR_X/a"] }, verdict: deny }], { kind: "read", path: "/a" }))[0], "none");
 });
 

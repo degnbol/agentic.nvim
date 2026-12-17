@@ -12,7 +12,7 @@
 import { posix } from "node:path";
 import Type, { type Static } from "typebox";
 import { TARGET_SCOPES, type TargetFacts, type TargetScope } from "./facts.ts";
-import { compileScope, resolvePath, resolveScopeInput, type Scope, scopeContains, scopeMatches } from "./grants/scope.ts";
+import { compileScope, resolvePath, resolveScopeInput, type Scope, scopeBelow, scopeContains, scopeMatches } from "./grants/scope.ts";
 import { EFFECT_KINDS, type EffectKind, NET_MODES, type NetMode, WRITE_MODES, type WriteMode } from "./rules/schema.ts";
 
 const EFFECTS = [...EFFECT_KINDS, ...WRITE_MODES.map((m) => `write/${m}`), ...NET_MODES.map((m) => `net/${m}`)];
@@ -145,18 +145,21 @@ const hostMatches = (hosts: readonly string[], host: string) => hosts.some((h) =
  * with `.` must be named by the pattern (`scopeContains`): a rule that
  * allows `root` does not allow `.git/hooks`. An ask or deny reaches every
  * path below a literal directory, and its globs match `.` names
- * (`scopeMatches`).
+ * (`scopeMatches`). An ask or deny also holds a directory target that
+ * contains a path of the rule (`scopeBelow`): a read of the directory can
+ * read that path.
  *
  * @param paths The rule's compiled path scopes.
  * @param target An absolute path.
  * @param allows The rule's verdict is allow.
+ * @param dir The target is a directory whose whole tree the effect reaches.
  *
  * @returns True when a scope holds the normalised or the resolved form.
  */
-function pathMatches(paths: readonly Scope[], target: string, allows: boolean): boolean {
+function pathMatches(paths: readonly Scope[], target: string, allows: boolean, dir: boolean): boolean {
   const forms = [posix.normalize(target), resolvePath(target)].filter((p) => p !== undefined);
-  const holds = allows ? scopeContains : scopeMatches;
-  return paths.some((scope) => forms.some((form) => holds(scope, form)));
+  if (allows) return paths.some((scope) => forms.some((form) => scopeContains(scope, form)));
+  return paths.some((scope) => forms.some((form) => scopeMatches(scope, form) || (dir && scopeBelow(scope, form))));
 }
 
 /**
@@ -180,9 +183,10 @@ export async function policyVerdict(effect: PolicyEffect, facts: () => Promise<T
       if (effect.host !== undefined && hostMatches(t.hosts, effect.host)) return rule;
       continue;
     }
-    if (target === undefined) continue;
-    if (paths && !pathMatches(paths, target, rule.verdict === "allow")) continue;
     const needs = t.facts !== undefined || (t.scope ?? []).some((s) => s !== "store");
+    // With no target, only the effect's own `store` flag can hold.
+    if (target === undefined && (paths || needs)) continue;
+    if (paths && target !== undefined && !pathMatches(paths, target, rule.verdict === "allow", effect.path === undefined)) continue;
     const got = needs ? await facts() : undefined;
     if (needs && got === undefined) continue;
     const scopes = new Set<TargetScope>(got?.scopes ?? []);

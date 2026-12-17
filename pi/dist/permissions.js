@@ -11332,6 +11332,9 @@ function compileScope(pattern, display) {
 function scopeMatches(scope, path2) {
   return scope.forms.some((form) => patternMatches(form.pattern, path2, true));
 }
+function scopeBelow(scope, dir) {
+  return scope.forms.some((form) => isAtOrBelow(form.root, dir));
+}
 function scopeContains(scope, path2) {
   return scope.forms.some(
     (form) => patternMatches(form.pattern, path2) && segments(path2.slice(form.root.length)).filter((seg) => seg.startsWith(".")).every((seg) => scope.dotSegments.some((named) => posix.matchesGlob(seg, named)))
@@ -11706,10 +11709,10 @@ function effectMatches(spec, effect) {
   return kind === effect.kind && (mode === void 0 || mode === effect.mode);
 }
 var hostMatches = (hosts, host) => hosts.some((h) => host === h || host.endsWith(`.${h}`));
-function pathMatches(paths, target, allows) {
+function pathMatches(paths, target, allows, dir) {
   const forms = [posix3.normalize(target), resolvePath(target)].filter((p) => p !== void 0);
-  const holds = allows ? scopeContains : scopeMatches;
-  return paths.some((scope) => forms.some((form) => holds(scope, form)));
+  if (allows) return paths.some((scope) => forms.some((form) => scopeContains(scope, form)));
+  return paths.some((scope) => forms.some((form) => scopeMatches(scope, form) || dir && scopeBelow(scope, form)));
 }
 async function policyVerdict(effect, facts, policy) {
   const target = effect.path ?? effect.dir;
@@ -11721,9 +11724,9 @@ async function policyVerdict(effect, facts, policy) {
       if (effect.host !== void 0 && hostMatches(t.hosts, effect.host)) return rule;
       continue;
     }
-    if (target === void 0) continue;
-    if (paths && !pathMatches(paths, target, rule.verdict === "allow")) continue;
     const needs = t.facts !== void 0 || (t.scope ?? []).some((s) => s !== "store");
+    if (target === void 0 && (paths || needs)) continue;
+    if (paths && target !== void 0 && !pathMatches(paths, target, rule.verdict === "allow", effect.path === void 0)) continue;
     const got = needs ? await facts() : void 0;
     if (needs && got === void 0) continue;
     const scopes = new Set(got?.scopes ?? []);
