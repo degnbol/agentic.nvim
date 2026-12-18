@@ -79,6 +79,8 @@ export type Effect = {
   readCode?: true;
   /** A write of an in-place editor (`sed -i`). */
   inPlace?: true;
+  /** A write of the command's input (`tee`). */
+  fromInput?: true;
   /** The command's data name a target that is not known before it runs. */
   unknownTarget?: true;
 };
@@ -1092,6 +1094,7 @@ class Walker {
         ...fields,
         ...(e.possible ? { possible: true as const } : {}),
         ...(e.inPlace ? { inPlace: true as const } : {}),
+        ...(e.fromInput ? { fromInput: true as const } : {}),
         ...(e.unknownTarget || (!ownWords && e.target) ? { unknownTarget: true as const } : {}),
       };
       const value = ownWords ? e.target?.value : undefined;

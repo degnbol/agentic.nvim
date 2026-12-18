@@ -520,7 +520,8 @@ function itemEffects(item, certain, ctx) {
     kind: item.kind,
     ...item.mode ? { mode: item.mode } : {},
     ...certain ? {} : { possible: true },
-    ...item.inPlace ? { inPlace: true } : {}
+    ...item.inPlace ? { inPlace: true } : {},
+    ...item.fromInput ? { fromInput: true } : {}
   };
   if (!item.targets) return [base];
   const targets = effectTargets({ ...item, targets: item.targets }, ctx);
@@ -6853,7 +6854,8 @@ var commands_default = {
         mode: "truncate",
         targets: {
           positionals: "1.."
-        }
+        },
+        fromInput: true
       },
       {
         when: {
@@ -6866,7 +6868,8 @@ var commands_default = {
         mode: "append",
         targets: {
           positionals: "1.."
-        }
+        },
+        fromInput: true
       }
     ]
   }
@@ -15440,6 +15443,11 @@ var EffectItem = build_default.Object(
     opaque: build_default.Optional(Strings("Target globs that hide the real target (`#1`, `%output{f}`): the effect has no target. Checked before `not_files`.")),
     inPlace: build_default.Optional(
       build_default.Literal(true, { description: "A write of an in-place editor (`sed -i`), which the steer check sends to the edit tool. Only a write takes it." })
+    ),
+    fromInput: build_default.Optional(
+      build_default.Literal(true, {
+        description: "A write of the command's input (`tee`): the text comes from the agent, as with a redirect, so the steer check sends it to the edit tool. Only a write takes it."
+      })
     )
   },
   { additionalProperties: false, description: "What a call does." }
@@ -15511,6 +15519,7 @@ function effectDefects(item, at) {
   if (item.kind !== "write" && item.kind !== "net" && item.mode !== void 0) defects.push(`${at}: a ${item.kind} effect takes no mode`);
   if ((item.kind === "run" || item.kind === "sys") && item.targets) defects.push(`${at}: a ${item.kind} effect takes no targets`);
   if (item.inPlace && item.kind !== "write") defects.push(`${at}: only a write takes inPlace`);
+  if (item.fromInput && item.kind !== "write") defects.push(`${at}: only a write takes fromInput`);
   return defects;
 }
 function entryDefects(name2, entry) {
@@ -23144,6 +23153,7 @@ var Walker = class _Walker {
         ...fields,
         ...e.possible ? { possible: true } : {},
         ...e.inPlace ? { inPlace: true } : {},
+        ...e.fromInput ? { fromInput: true } : {},
         ...e.unknownTarget || !ownWords && e.target ? { unknownTarget: true } : {}
       };
       const value = ownWords ? e.target?.value : void 0;

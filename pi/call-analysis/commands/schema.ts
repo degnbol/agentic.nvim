@@ -170,6 +170,11 @@ const EffectItem = Type.Object(
     inPlace: Type.Optional(
       Type.Literal(true, { description: "A write of an in-place editor (`sed -i`), which the steer check sends to the edit tool. Only a write takes it." }),
     ),
+    fromInput: Type.Optional(
+      Type.Literal(true, {
+        description: "A write of the command's input (`tee`): the text comes from the agent, as with a redirect, so the steer check sends it to the edit tool. Only a write takes it.",
+      }),
+    ),
   },
   { additionalProperties: false, description: "What a call does." },
 );

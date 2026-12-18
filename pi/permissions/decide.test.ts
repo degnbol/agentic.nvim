@@ -26,7 +26,7 @@ const bundled = {
     arity: { "*": { booleans: ["-r", "-f"] } },
   },
   sed: { effects: [{ when: { positionals: ["bad"] }, kind: "sys" }] },
-  tee: { effects: [{ kind: "write", mode: "truncate", targets: { positionals: "1.." } }] },
+  tee: { effects: [{ kind: "write", mode: "truncate", targets: { positionals: "1.." }, fromInput: true }] },
   ed: { calls: [], effects: [{ kind: "write", mode: "truncate", targets: { positionals: "1.." } }] },
   black: { effects: [FORMAT] },
   cargo: { effects: [{ when: { positionals: ["fmt"] }, kind: "write", mode: "format" }] },

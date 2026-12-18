@@ -6323,7 +6323,8 @@
         "mode": "truncate",
         "targets": {
           "positionals": "1.."
-        }
+        },
+        "fromInput": true
       },
       {
         "when": {
@@ -6336,7 +6337,8 @@
         "mode": "append",
         "targets": {
           "positionals": "1.."
-        }
+        },
+        "fromInput": true
       }
     ]
   }

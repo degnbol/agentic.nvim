@@ -34,9 +34,8 @@ function isExempt(path: string, env: SteerEnv): boolean {
   return real === undefined || !env.fs.isFile(real) || isBelowAny(real, env.tmpRoots);
 }
 
-/** The writes that the steer check judges: a redirect's, inline python's, `tee`'s and an in-place editor's. */
-const isJudged = (effect: Effect) =>
-  effect.via === "redirect" || effect.via === "python" || effect.inPlace === true || (effect.via === "rule" && effect.command === "tee");
+/** The writes that the steer check judges: a redirect's, inline python's, a write of a command's input (`tee`) and an in-place editor's. */
+const isJudged = (effect: Effect) => effect.via === "redirect" || effect.via === "python" || effect.inPlace === true || effect.fromInput === true;
 
 /**
  * The claim key of an effect that the steer check rejects, or undefined when

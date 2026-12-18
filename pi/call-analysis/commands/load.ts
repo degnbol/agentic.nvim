@@ -49,6 +49,7 @@ function effectDefects(item: EffectItem, at: string): string[] {
   if (item.kind !== "write" && item.kind !== "net" && item.mode !== undefined) defects.push(`${at}: a ${item.kind} effect takes no mode`);
   if ((item.kind === "run" || item.kind === "sys") && item.targets) defects.push(`${at}: a ${item.kind} effect takes no targets`);
   if (item.inPlace && item.kind !== "write") defects.push(`${at}: only a write takes inPlace`);
+  if (item.fromInput && item.kind !== "write") defects.push(`${at}: only a write takes fromInput`);
   return defects;
 }
 

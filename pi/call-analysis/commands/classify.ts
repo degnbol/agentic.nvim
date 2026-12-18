@@ -13,6 +13,8 @@ export type LeafEffect = {
   possible?: true;
   /** A write of an in-place editor. */
   inPlace?: true;
+  /** A write of the command's input (`tee`). */
+  fromInput?: true;
   /** The item names targets, but they are not known before the command runs. */
   unknownTarget?: true;
 };
@@ -99,6 +101,7 @@ function itemEffects(item: EffectItem, certain: boolean, ctx: LeafContext): Leaf
     ...(item.mode ? { mode: item.mode } : {}),
     ...(certain ? {} : { possible: true as const }),
     ...(item.inPlace ? { inPlace: true as const } : {}),
+    ...(item.fromInput ? { fromInput: true as const } : {}),
   };
   if (!item.targets) return [base];
   const targets = effectTargets({ ...item, targets: item.targets }, ctx);

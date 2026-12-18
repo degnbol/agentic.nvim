@@ -90,8 +90,9 @@ verdict → prompt. A check that throws leaves the call undecided with an
 shell call (`Analyser.userErrors`). An `ask` cause keeps it undecided
 with no classifier verdict; a `may-ask` cause goes to the classifier
 verdict. The steer
-(`steer.ts`) rejects a shell call with a redirect, `tee`, inline python
-or in-place editor write of mode truncate or modify on an existing file
+(`steer.ts`) rejects a shell call with a redirect, inline python, or a
+command data write marked `fromInput` (`tee`) or `inPlace` (`sed -i`), of
+mode truncate or modify on an existing file
 while pi's `edit` tool is active. Its claim keys are custom entries
 of type `STEER_CLAIM` (`index.ts`), written and read by `lib/claims.ts`;
 `index.ts` passes the keys that calls of other assistant messages claimed,
