@@ -7516,14 +7516,14 @@ function topicTriggers(file, base) {
   if (typeof data !== "object" || data === null || Array.isArray(data) || !Object.keys(data).length)
     fail(file, "is not a mapping of match lists");
   for (const key of Object.keys(data)) if (!KINDS.includes(key)) fail(file, `unknown key ${key}`);
-  const actions = Object.fromEntries(EVENTS.map((e) => [e, "hint"]));
+  const actions = parseActions(file, {});
   return parseMatchLists(file, data, base).map((entry) => ({
     file,
     topic: true,
     ...entry,
     actions,
     scratch: false,
-    fits: false
+    injectable: false
   }));
 }
 function readFrontmatter(file) {
@@ -7550,7 +7550,7 @@ function fileTriggers(file, fileLimit, base) {
     ...skill === void 0 ? {} : { skill },
     ...entry,
     ...keys,
-    fits: body.length <= fileLimit
+    injectable: skill === void 0 && body.length <= fileLimit
   }));
 }
 function sidecarTriggers(file, fileLimit) {
@@ -7561,7 +7561,7 @@ function sidecarTriggers(file, fileLimit) {
   const patterns = stem === "" ? ["**"] : [stem, `.${stem}`, `${stem}.*`, `.${stem}.*`];
   return patterns.map((pattern) => {
     const resolved = join2(dirname2(file), pattern);
-    return { file, topic: false, kind: "path", pattern, resolved, exclude: false, regex: triggerRegex("path", resolved), ...keys, fits: body.length <= fileLimit };
+    return { file, topic: false, kind: "path", pattern, resolved, exclude: false, regex: triggerRegex("path", resolved), ...keys, scratch: true, injectable: body.length <= fileLimit };
   });
 }
 function isTriggerFileName(name) {
@@ -7697,7 +7697,7 @@ function guidanceFilesOf(path) {
   }
   for (; ; ) {
     files.push(join3(dir, DIR_GUIDANCE));
-    if (existsSync2(join3(dir, ".git")) || dir === homedir() || dirname4(dir) === dir) break;
+    if (existsSync2(join3(dir, ".git")) || dir === canonical(homedir()) || dirname4(dir) === dir) break;
     dir = dirname4(dir);
   }
   return files.filter(isFile);
@@ -7722,7 +7722,11 @@ function matchEvent(table, event) {
       return { event: "command", cwd, target: matchCommands(table, event.command) };
     case "read":
     case "search":
-      return { event: event.type, cwd, target: matchPath(table, event.path).filter((t) => t.file !== event.path) };
+      return {
+        event: event.type === "search" && isDirectory(event.path) ? "search" : "read",
+        cwd,
+        target: matchPath(table, event.path).filter((t) => t.file !== event.path)
+      };
   }
   const byPath = matchPath(table, event.path);
   const pathFiles = new Set(byPath.map((t) => t.file));
@@ -7744,7 +7748,7 @@ function selectTriggers(matched, event, state) {
     if (state.stale.has(t.file)) out.stale.push(t);
     else if (action === "required" && (t.scratch || path === void 0 || !isUnderTmp(path))) out.required.push(t);
     else if (state.seen.has(t.file)) continue;
-    else if (action === "inject" && t.fits) out.injected.push(t);
+    else if (action === "inject" && t.injectable) out.injected.push(t);
     else out.hints.push(t);
   }
   return out;
@@ -7777,9 +7781,25 @@ ${await guidanceText(t.file, opts)}`;
   }
   return kind === "required" ? `${pointerLine(t)} Read it before this call.` : hintText(t);
 }
+var EVENT_FIELDS = {
+  prompt: ["text"],
+  command: ["command"],
+  read: ["path"],
+  search: ["path"],
+  edit: ["path", "text"],
+  write: ["path", "text"]
+};
+function checkEvent(event) {
+  const e = event ?? {};
+  const fields = typeof e.type === "string" ? EVENT_FIELDS[e.type] : void 0;
+  if (fields === void 0) throw new Error(`event type ${JSON.stringify(e.type)} is not one of ${Object.keys(EVENT_FIELDS).join(", ")}`);
+  for (const field of ["cwd", ...fields]) if (typeof e[field] !== "string") throw new Error(`the ${e.type} event has no string ${field}`);
+  return e;
+}
 async function run(input) {
-  const cwd = canonical(input.event.cwd);
-  const event = { ...input.event, cwd };
+  const checked = checkEvent(input.event);
+  const cwd = canonical(checked.cwd);
+  const event = { ...checked, cwd };
   if ("path" in event) event.path = canonical(resolve(cwd, event.path));
   const home = canonical(homedir2());
   const claudeSkills = join4(process.env.CLAUDE_CONFIG_DIR ?? join4(home, ".claude"), "skills");
@@ -7801,8 +7821,8 @@ async function run(input) {
   const selected = selectTriggers(matchEvent(table, event), event, state);
   const kinds = [
     ["hint", selected.hints, () => false],
-    ["hint", selected.injected, (t) => t.skill === void 0],
-    ["required", selected.required, (t) => t.fits && t.skill === void 0],
+    ["hint", selected.injected, () => true],
+    ["required", selected.required, (t) => t.injectable],
     ["stale", selected.stale, () => false]
   ];
   const out = [];

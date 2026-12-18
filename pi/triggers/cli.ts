@@ -78,18 +78,46 @@ async function text(t: Trigger, kind: Output["kind"], inject: boolean, opts: Exp
   return kind === "required" ? `${pointerLine(t)} Read it before this call.` : hintText(t);
 }
 
+const EVENT_FIELDS: Record<string, string[]> = {
+  prompt: ["text"],
+  command: ["command"],
+  read: ["path"],
+  search: ["path"],
+  edit: ["path", "text"],
+  write: ["path", "text"],
+};
+
+/**
+ * Returns `event` when it has a known type, a string `cwd` and the string
+ * fields of its type.
+ *
+ * @param event The event of an input.
+ *
+ * @throws {Error} Naming the type or the field that is wrong.
+ */
+function checkEvent(event: unknown): TriggerEvent {
+  const e = (event ?? {}) as Record<string, unknown>;
+  const fields = typeof e.type === "string" ? EVENT_FIELDS[e.type] : undefined;
+  if (fields === undefined) throw new Error(`event type ${JSON.stringify(e.type)} is not one of ${Object.keys(EVENT_FIELDS).join(", ")}`);
+  for (const field of ["cwd", ...fields]) if (typeof e[field] !== "string") throw new Error(`the ${e.type} event has no string ${field}`);
+  return e as unknown as TriggerEvent;
+}
+
 /**
  * Returns the files that the agent gets for the event of `input`: hints,
  * injected files (as hints with the file's text), then required and stale
- * files. A required file whose body fits gets its text, but a skill does not.
+ * files. An injectable required file gets its text.
+ *
+ * @throws {Error} On an event not of the form of {@link TriggerEvent}.
  *
  * @param input The event and the state of the agent.
  *
  * @throws {Error} On a trigger file with a frontmatter not of the form.
  */
 export async function run(input: Input): Promise<Output[]> {
-  const cwd = canonical(input.event.cwd);
-  const event = { ...input.event, cwd } as TriggerEvent;
+  const checked = checkEvent(input.event);
+  const cwd = canonical(checked.cwd);
+  const event = { ...checked, cwd };
   if ("path" in event) event.path = canonical(resolve(cwd, event.path));
   const home = canonical(homedir());
   const claudeSkills = join(process.env.CLAUDE_CONFIG_DIR ?? join(home, ".claude"), "skills");
@@ -110,8 +138,8 @@ export async function run(input: Input): Promise<Output[]> {
   const selected = selectTriggers(matchEvent(table, event), event, state);
   const kinds = [
     ["hint", selected.hints, () => false],
-    ["hint", selected.injected, (t: Trigger) => t.skill === undefined],
-    ["required", selected.required, (t: Trigger) => t.fits && t.skill === undefined],
+    ["hint", selected.injected, () => true],
+    ["required", selected.required, (t: Trigger) => t.injectable],
     ["stale", selected.stale, () => false],
   ] as const;
   const out: Output[] = [];

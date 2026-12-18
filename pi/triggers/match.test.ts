@@ -60,7 +60,7 @@ describe("loadTable", () => {
   test("triggers.yaml gives topic triggers", () => {
     const t = matchText(docsTable, "prompt", "alphatool")[0];
     assert.equal(t.topic, true);
-    assert.equal(t.scratch || t.fits || t.skill !== undefined, false);
+    assert.equal(t.scratch || t.injectable || t.skill !== undefined, false);
     assert.ok(Object.values(t.actions).every((a) => a === "hint"));
   });
   test("a markdown file gives no topic triggers", () => assert.equal(matchCommands(docsTable, "alphacmd")[0].topic, false));
@@ -69,6 +69,7 @@ describe("loadTable", () => {
 describe("loadTable with two roots", async () => {
   const table = await loadTable([{ dir: docs }, { dir: skills }], LIMIT);
   test("the triggers of both roots", () => assert.equal(table.length, 13));
+  test("a SKILL.md is not injectable", () => assert.equal(matchText(table, "prompt", "skillword")[0].injectable, false));
   test("SKILL.md is read, with its skill name", () => {
     assert.deepEqual(files(matchText(table, "prompt", "skillword")), [skill]);
     assert.equal(matchText(table, "prompt", "skillword")[0].skill, "sname");
@@ -287,9 +288,9 @@ describe("actions and scratch", () => {
     assert.deepEqual(t.actions, { cwd: "none", prompt: "hint", search: "hint", read: "inject", edit: "inject", create: "required", rewrite: "hint", command: "hint" });
     assert.equal(t.scratch, true);
   });
-  test("fits: the body within the file limit", async () => {
-    assert.equal((await first("keys-4", "inject: [read]", "12345", 5)).fits, true);
-    assert.equal((await first("keys-5", "inject: [read]", "12345", 4)).fits, false);
+  test("injectable: the body within the file limit", async () => {
+    assert.equal((await first("keys-4", "inject: [read]", "12345", 5)).injectable, true);
+    assert.equal((await first("keys-5", "inject: [read]", "12345", 4)).injectable, false);
   });
 });
 
@@ -319,9 +320,9 @@ describe("sidecarTriggers", () => {
   });
   test("without frontmatter: hint for every event", () => assert.ok(Object.values(sidecarTriggers(dirFile, LIMIT)[0].actions).every((a) => a === "hint")));
   test("the actions of the frontmatter", () => assert.equal(sidecarTriggers(stemFile, LIMIT)[0].actions.edit, "required"));
-  test("fits", () => {
-    assert.equal(sidecarTriggers(dirFile, 13)[0].fits, true);
-    assert.equal(sidecarTriggers(dirFile, 12)[0].fits, false);
+  test("injectable", () => {
+    assert.equal(sidecarTriggers(dirFile, 13)[0].injectable, true);
+    assert.equal(sidecarTriggers(dirFile, 12)[0].injectable, false);
   });
   test("a match list fails", () => assert.throws(() => sidecarTriggers(write(".bad.agents.md", "---\npath: [x]\n---\n"), LIMIT), /has a match list/));
   test("a key of the old form fails", () =>

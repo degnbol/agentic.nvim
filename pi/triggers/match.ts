@@ -76,10 +76,11 @@ export interface Trigger {
   /** Whether `required` holds for paths under /tmp too. */
   scratch: boolean;
   /**
-   * Whether the body is at most `injection.fileLimit` characters: `inject`
-   * and `required` give its text, else a pointer to the file.
+   * Whether `inject` and `required` give the file's text, else a pointer to
+   * it: the body is at most `injection.fileLimit` characters, and the file is
+   * no `SKILL.md` (a skill is loaded, not injected).
    */
-  fits: boolean;
+  injectable: boolean;
   /**
    * For `prompt` and `content`, matches the entry between non-word
    * characters, case-insensitive unless it has an uppercase letter. For
@@ -268,14 +269,14 @@ function topicTriggers(file: string, base: string | undefined): Trigger[] {
   if (typeof data !== "object" || data === null || Array.isArray(data) || !Object.keys(data).length)
     fail(file, "is not a mapping of match lists");
   for (const key of Object.keys(data)) if (!(KINDS as readonly string[]).includes(key)) fail(file, `unknown key ${key}`);
-  const actions = Object.fromEntries(EVENTS.map((e) => [e, "hint"])) as Record<EventName, Action>;
+  const actions = parseActions(file, {});
   return parseMatchLists(file, data as Record<string, unknown>, base).map((entry) => ({
     file,
     topic: true,
     ...entry,
     actions,
     scratch: false,
-    fits: false,
+    injectable: false,
   }));
 }
 
@@ -325,7 +326,7 @@ function fileTriggers(file: string, fileLimit: number, base: string | undefined)
     ...(skill === undefined ? {} : { skill }),
     ...entry,
     ...keys,
-    fits: body.length <= fileLimit,
+    injectable: skill === undefined && body.length <= fileLimit,
   }));
 }
 
@@ -334,7 +335,9 @@ function fileTriggers(file: string, fileLimit: number, base: string | undefined)
  * {@link isGuidanceFile}), whose name gives its targets: `.agents.md` its
  * directory tree, `.<s>.agents.md` the files beside it whose name, without
  * one leading dot, is `s` or starts with `s.`. Its frontmatter, which is
- * optional, gives its actions and `scratch`, and has no match list.
+ * optional, gives its actions, and has no match list. `required` holds under
+ * /tmp too: the file names its targets, not a kind of file that a scratch
+ * copy shares.
  *
  * @param file The canonical path of the guidance file.
  * @param fileLimit The size limit of an injected body, in characters.
@@ -350,7 +353,7 @@ export function sidecarTriggers(file: string, fileLimit: number): Trigger[] {
   const patterns = stem === "" ? ["**"] : [stem, `.${stem}`, `${stem}.*`, `.${stem}.*`];
   return patterns.map((pattern) => {
     const resolved = join(dirname(file), pattern);
-    return { file, topic: false, kind: "path", pattern, resolved, exclude: false, regex: triggerRegex("path", resolved), ...keys, fits: body.length <= fileLimit };
+    return { file, topic: false, kind: "path", pattern, resolved, exclude: false, regex: triggerRegex("path", resolved), ...keys, scratch: true, injectable: body.length <= fileLimit };
   });
 }
 

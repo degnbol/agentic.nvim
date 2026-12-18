@@ -54,7 +54,7 @@ describe("inject", () => {
     await stub.emit("input", { text: "use injword", source: "interactive", streamingBehavior: "steer" });
     assert.equal(stub.sent.length, 1);
     assert.match(stub.sent[0].content, /^Doc: .*inj\.md \(matched prompt "injword"\)\.\nInject body\n@part\.md\n\n==> .*@part\.md \(.*\) <==\nPart text$/);
-    assert.deepEqual(stub.sent[0].details, { files: [inj] });
+    assert.deepEqual(stub.sent[0].details, { files: [inj], injected: [inj] });
   });
   test("body and inclusions within totalLimit", async () => {
     const stub = load({ injection: { fileLimit: 25, totalLimit: 25 } });
@@ -65,6 +65,17 @@ describe("inject", () => {
     const stub = load({ injection: { fileLimit: 5 } });
     await stub.emit("tool_call", { toolName: "read", toolCallId: "r", input: { path: "x.inj" } });
     assert.equal(stub.sent[0].content, `Doc: ${inj} (matched path "*.inj").`);
+  });
+  test("an injected text counts as a read: a required edit after it passes", async () => {
+    const dir = join(root, "both");
+    mkdirSync(join(dir, ".agents", "docs"), { recursive: true });
+    writeFileSync(join(dir, ".agents", "docs", "both.md"), `---\npath: ['*.both2']\ninject: [read]\n${EDITS}\n---\nBoth body\n`);
+    const stub = stubPi(dir, {});
+    triggers(stub.pi);
+    await stub.emit("tool_call", { toolName: "read", toolCallId: "r", input: { path: "x.both2" } });
+    assert.match(stub.sent[0].content, /\nBoth body$/);
+    stub.assistantMessage("c1");
+    assert.equal(await gate(stub, edit("c1", "x.both2")), undefined);
   });
   test("an event that the inject list does not name gives the pointer", async () => {
     const stub = load();
@@ -132,7 +143,7 @@ describe("content", () => {
   test("an edit's new text hints", async () => {
     const stub = load();
     await stub.emit("tool_call", editText("e1", "a", "import libword"));
-    assert.deepEqual(stub.sent[0]?.details, { files: [lib] });
+    assert.deepEqual(stub.sent[0]?.details, { files: [lib], injected: [] });
   });
   test("an edit's old text does not", async () => {
     const stub = load();
@@ -168,7 +179,7 @@ describe("skill directories", () => {
     const stub = load({}, [loaded]);
     await stub.emit("input", { text: "loadedword unloadedword", source: "interactive", streamingBehavior: "steer" });
     assert.equal(stub.sent.length, 1);
-    assert.deepEqual(stub.sent[0].details, { files: [join(skills, "loaded", "references", "r.md")] });
+    assert.deepEqual(stub.sent[0].details, { files: [join(skills, "loaded", "references", "r.md")], injected: [] });
   });
   test("a required SKILL.md blocks an edit with its command and path", async () => {
     const stub = load({}, [loaded]);
@@ -190,7 +201,7 @@ describe("doc directories", () => {
     mkdirSync(join(proj, "deep", "er"), { recursive: true });
     triggers(stub.pi);
     await stub.emit("input", { text: "use injword", source: "interactive", streamingBehavior: "steer" });
-    assert.deepEqual(stub.sent[0].details, { files: [inj] });
+    assert.deepEqual(stub.sent[0].details, { files: [inj], injected: [inj] });
   });
   test("a bad frontmatter is reported once", async () => {
     const bad = join(root, "bad");
@@ -233,7 +244,7 @@ describe("guidance files beside their targets", () => {
   test("a search of a directory hints its own guidance file", async () => {
     const { call, sent } = loadSmall();
     await call("grep", "g1", at("guided"));
-    assert.deepEqual(sent[0].details, { files: [dirFile] });
+    assert.deepEqual(sent[0].details, { files: [dirFile], injected: [] });
   });
   test("the first edit is blocked with the text, the retry in a later message passes", async () => {
     const { call, assistantMessage } = loadSmall();

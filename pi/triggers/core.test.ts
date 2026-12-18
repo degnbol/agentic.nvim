@@ -133,6 +133,7 @@ describe("matchEvent", () => {
     assert.equal(matched.event, "search");
     assert.ok(files(matched.target).includes(gateway));
   });
+  test("a search of a file is a read", () => assert.equal(matchEvent(table, { type: "search", cwd: "/", path: gateway }).event, "read"));
 });
 
 describe("selectTriggers", () => {
@@ -217,6 +218,13 @@ describe("guidance files beside their targets", () => {
     files(selectTriggers(matchEvent(triggersOf(event.path), event), event, { seen: new Set(), read: new Set(), stale: new Set() }).required);
   test("a create in a directory with .agents.md is blocked", () => assert.deepEqual(select(write(join(base, "new.md"))), [join(base, ".agents.md")]));
   test("an edit of the guidance file is not blocked by it", () => assert.deepEqual(select(edit(join(base, ".agents.md"))), []));
+  test("under /tmp, a guidance file still blocks", () => {
+    const tmp = realpathSync(mkdtempSync("/tmp/triggers-core-"));
+    after(() => rmSync(tmp, { recursive: true }));
+    mkdirSync(join(tmp, ".git"));
+    writeFileSync(join(tmp, ".agents.md"), `---\n${EDITS}\n---\nTmp guidance\n`);
+    assert.deepEqual(select(edit(join(tmp, "x.md"))), [join(tmp, ".agents.md")]);
+  });
 });
 
 describe("hintText", () => {

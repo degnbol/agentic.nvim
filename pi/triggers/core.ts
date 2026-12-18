@@ -26,9 +26,9 @@ import {
 /**
  * An event that triggers can match. `cwd` and `path` are canonical absolute
  * paths. `prompt`: the text that the user typed. `command`: a shell call.
- * `read`: a read of the file or directory `path`; `search`: a search in the
- * directory `path`. `edit` and `write`: a change of the file `path`, with
- * `text` the new text that it writes there.
+ * `read`: a read of the file or directory `path`; `search`: a search (grep,
+ * find, ls) of the file or directory `path`. `edit` and `write`: a change of
+ * the file `path`, with `text` the new text that it writes there.
  */
 export type TriggerEvent =
   | { type: "prompt"; cwd: string; text: string }
@@ -38,7 +38,11 @@ export type TriggerEvent =
 
 /** The triggers of an event: of its cwd, and of its target (prompt text, path, new text or command). */
 export interface Matched {
-  /** The event name of the target matches: a write is a `create` of a path that does not exist, else a `rewrite`. */
+  /**
+   * The event name of the target matches: a write is a `create` of a path
+   * that does not exist, else a `rewrite`; a search of a path that is not a
+   * directory is a `read`, as it shows the file's text.
+   */
   event: EventName;
   cwd: Trigger[];
   target: Trigger[];
@@ -110,7 +114,7 @@ export function guidanceFilesOf(path: string): string[] {
   }
   for (;;) {
     files.push(join(dir, DIR_GUIDANCE));
-    if (existsSync(join(dir, ".git")) || dir === homedir() || dirname(dir) === dir) break;
+    if (existsSync(join(dir, ".git")) || dir === canonical(homedir()) || dirname(dir) === dir) break;
     dir = dirname(dir);
   }
   return files.filter(isFile);
@@ -178,7 +182,11 @@ export function matchEvent(table: Trigger[], event: TriggerEvent): Matched {
       return { event: "command", cwd, target: matchCommands(table, event.command) };
     case "read":
     case "search":
-      return { event: event.type, cwd, target: matchPath(table, event.path).filter((t) => t.file !== event.path) };
+      return {
+        event: event.type === "search" && isDirectory(event.path) ? "search" : "read",
+        cwd,
+        target: matchPath(table, event.path).filter((t) => t.file !== event.path),
+      };
   }
   const byPath = matchPath(table, event.path);
   const pathFiles = new Set(byPath.map((t) => t.file));
@@ -205,7 +213,7 @@ export function matchEvent(table: Trigger[], event: TriggerEvent): Matched {
  *          is stale. `required`: the rest with the action `required`, unless
  *          the event's path is under /tmp and the file has no `scratch`.
  *          Then of the rest whose file is not seen: `injected`, those with
- *          the action `inject` whose body fits; `hints`, the others.
+ *          the action `inject` that are injectable; `hints`, the others.
  */
 export function selectTriggers(matched: Matched, event: TriggerEvent, state: { seen: Set<string>; read: Set<string>; stale: Set<string> }): Selected {
   const path = "path" in event ? event.path : undefined;
@@ -219,7 +227,7 @@ export function selectTriggers(matched: Matched, event: TriggerEvent, state: { s
     if (state.stale.has(t.file)) out.stale.push(t);
     else if (action === "required" && (t.scratch || path === undefined || !isUnderTmp(path))) out.required.push(t);
     else if (state.seen.has(t.file)) continue;
-    else if (action === "inject" && t.fits) out.injected.push(t);
+    else if (action === "inject" && t.injectable) out.injected.push(t);
     else out.hints.push(t);
   }
   return out;

@@ -1,8 +1,8 @@
 // The pi adapter of triggers (pi/triggers/core.ts): acts on each file whose
 // triggers match the cwd, the typed prompt, a tool's path, the new text of an
 // edit or write, or the commands of a bash call, by the file's action for the
-// event: a pointer once per session (hint), the file's text once per session
-// (inject), or a block of the call until the agent has read the file
+// event: a pointer once per session (hint), the file's text once per session,
+// which counts as a read (inject), or a block of the call until the agent has read the file
 // (required), with the file's text in the block of the first call. Trigger
 // files are the markdown files and topic files under the doc directories
 // (docRoots), the directories of the skills that pi loaded, and the guidance
@@ -10,7 +10,6 @@
 // directory. Frontmatter form:
 // ~/dotfiles/agents/skills/learn/references/editing-sidecars.md.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { statSync } from "node:fs";
 import { dirname } from "node:path";
 import { readPaths } from "../../lib/claims.ts";
 import type { ExpandOptions } from "../../lib/expand.ts";
@@ -34,7 +33,7 @@ import { loadTable, matchedText, sidecarTriggers, type Trigger } from "../../tri
 
 const CUSTOM_TYPE = "trigger";
 const CLAIM_TYPE = "trigger-claim";
-/** The tools that search a directory, or read a file. */
+/** The tools that search a file or directory. */
 const SEARCH_TOOLS = new Set(["grep", "find", "ls"]);
 
 /** Returns the text that names the file of `t`: for a skill, its command and path; else its hint. */
@@ -58,9 +57,8 @@ function newText(input: { content?: unknown; edits?: unknown }): string {
 
 /**
  * Returns the trigger event of a tool call, or undefined for a tool that
- * triggers do not match: `command` for bash, `read` for read and for a
- * search tool on a file, `search` for a search tool on a directory, `edit`,
- * `write`.
+ * triggers do not match: `command` for bash, `read`, `search` for grep, find
+ * and ls, `edit`, `write`.
  *
  * @param toolName The tool's name.
  * @param input The tool's input.
@@ -71,27 +69,34 @@ function toolEvent(toolName: string, input: { path?: unknown; command?: unknown;
   if (toolName !== "read" && toolName !== "edit" && toolName !== "write" && !SEARCH_TOOLS.has(toolName)) return undefined;
   const path = canonical(toolPath(typeof input.path === "string" ? input.path : "", cwd));
   if (toolName === "edit" || toolName === "write") return { type: toolName, cwd, path, text: newText(input) };
-  const isDir = SEARCH_TOOLS.has(toolName) && (statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false);
-  return { type: isDir ? "search" : "read", cwd, path };
+  return { type: SEARCH_TOOLS.has(toolName) ? "search" : "read", cwd, path };
 }
 
-/** Returns the files that the trigger messages in the active context of the session point to. */
-function hintedFiles(ctx: ExtensionContext): Set<string> {
-  const hinted = new Set<string>();
+/**
+ * Returns the files that the trigger messages in the active context of the
+ * session name (`hinted`), and of those the files whose text they hold
+ * (`injected`).
+ */
+function messageFiles(ctx: ExtensionContext): { hinted: Set<string>; injected: Set<string> } {
+  const out = { hinted: new Set<string>(), injected: new Set<string>() };
   for (const entry of ctx.sessionManager.buildContextEntries()) {
-    if (entry.type === "custom_message" && entry.customType === CUSTOM_TYPE)
-      for (const file of (entry.details as { files?: string[] } | undefined)?.files ?? []) hinted.add(file);
+    if (entry.type !== "custom_message" || entry.customType !== CUSTOM_TYPE) continue;
+    const details = entry.details as { files?: string[]; injected?: string[] } | undefined;
+    for (const file of details?.files ?? []) out.hinted.add(file);
+    for (const file of details?.injected ?? []) out.injected.add(file);
   }
-  return hinted;
+  return out;
 }
 
 export default function (pi: ExtensionAPI) {
   /** Files hinted in this runtime, which the session entries may not hold yet. */
   const sent = new Set<string>();
+  /** Of `sent`, the files whose text was sent. */
+  const sentInjected = new Set<string>();
   /** Hints of a prompt typed while idle, to send at the start of the next agent run. */
   let held: Selected | undefined;
-  /** Whether the user was told that triggers are off. */
-  let reported = false;
+  /** The errors that the user was told of. */
+  const reported = new Set<string>();
 
   /**
    * The expansion options of the settings, without their problem. Without
@@ -122,8 +127,9 @@ export default function (pi: ExtensionAPI) {
       const sidecars = path === undefined ? [] : guidanceFilesOf(path).flatMap((file) => sidecarTriggers(file, fileLimit));
       return [...(await loadTable([...docRoots(cwd), ...skillDirs], fileLimit)), ...sidecars];
     } catch (err) {
-      if (!reported) ctx.ui.notify(`Triggers are off: ${(err as Error).message}`, "error");
-      reported = true;
+      const { message } = err as Error;
+      if (!reported.has(message)) ctx.ui.notify(`Triggers are off: ${message}`, "error");
+      reported.add(message);
       return undefined;
     }
   }
@@ -132,15 +138,17 @@ export default function (pi: ExtensionAPI) {
    * Returns what the agent gets for `event` (see {@link selectTriggers}), or
    * undefined when the trigger table does not load. The agent has seen the
    * files that the session hinted or claimed, and read the files whose text
-   * the active context holds.
+   * the active context holds, from a read or a trigger message.
    */
   async function select(ctx: ExtensionContext, event: TriggerEvent): Promise<Selected | undefined> {
     const triggers = await table(ctx, "path" in event ? event.path : undefined);
     if (!triggers) return undefined;
     const matched = matchEvent(triggers, event);
     const claimed = [...matched.cwd, ...matched.target].filter((t) => guidanceClaimed(ctx, CLAIM_TYPE, t.file)).map((t) => t.file);
-    const seen = new Set([...hintedFiles(ctx), ...sent, ...claimed]);
-    return selectTriggers(matched, event, { seen, read: readPaths(ctx), stale: new Set() });
+    const { hinted, injected } = messageFiles(ctx);
+    const seen = new Set([...hinted, ...sent, ...claimed]);
+    const read = new Set([...readPaths(ctx), ...injected, ...sentInjected]);
+    return selectTriggers(matched, event, { seen, read, stale: new Set() });
   }
 
   /**
@@ -152,6 +160,7 @@ export default function (pi: ExtensionAPI) {
     const triggers = [...hints, ...injected];
     if (!triggers.length) return undefined;
     for (const t of triggers) sent.add(t.file);
+    for (const t of injected) sentInjected.add(t.file);
     const texts = await Promise.all([
       ...hints.map(async (t) => triggerText(t)),
       ...injected.map(async (t) => `${triggerText(t)}\n${await guidanceText(t.file, currentOptions())}`),
@@ -160,13 +169,17 @@ export default function (pi: ExtensionAPI) {
       customType: CUSTOM_TYPE,
       content: texts.join("\n"),
       display: true,
-      details: { files: triggers.map((t) => t.file) },
+      details: { files: triggers.map((t) => t.file), injected: injected.map((t) => t.file) },
     };
   }
 
   // A branch change or compaction rebuilds the context the session entries describe.
-  pi.on("session_tree", async () => sent.clear());
-  pi.on("session_compact", async () => sent.clear());
+  const clearSent = async () => {
+    sent.clear();
+    sentInjected.clear();
+  };
+  pi.on("session_tree", clearSent);
+  pi.on("session_compact", clearSent);
 
   pi.on("input", async (event, ctx) => {
     if (event.source === "extension") return;
@@ -195,7 +208,7 @@ export default function (pi: ExtensionAPI) {
       pi,
       ctx,
       event.toolCallId,
-      selected.required.map((t) => ({ file: t.file, header: triggerText(t), inject: t.fits && t.skill === undefined })),
+      selected.required.map((t) => ({ file: t.file, header: triggerText(t), inject: t.injectable })),
       { ...currentOptions(), claimType: CLAIM_TYPE },
     );
     const message = await hintMessage(selected);
