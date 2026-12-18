@@ -4,8 +4,14 @@ This directory is a pi package: extensions that work in any pi process,
 with or without Neovim. Each one's header comment in `extensions/<name>/index.ts` (`ledger.ts` for `ledger`) says what it does.
 agentic.nvim loads `ledger` in every pi process it starts.
 
+The permission decision (`dist/permissions.js`) is not in the manifest:
+agentic.nvim starts pi with it. For the same decision in pi's own TUI, load
+it as an extension (`pi --extension <path>/dist/permissions.js`). See
+`:help agentic-permissions-auto`.
+
 | Extension | Adds | Settings |
 |---|---|---|
+| `agents` | The `list_agents` and `send_message` tools: a directory of the live pi agents of this user, and notes between them | |
 | `cache-miss` | A warning when a response misses the prompt cache | |
 | `claude-skills` | The project skills in `.claude/skills/` of the working directory and its parents up to the git root, as pi does for `.agents/skills/` | |
 | `commit` | The `commit` tool: `git commit` of the session's own changes of each file, one commit per repository, with `Plan-Change` trailers | |

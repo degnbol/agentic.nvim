@@ -125,11 +125,21 @@ function allBelow(forms: readonly string[], dir: string): boolean {
 export type FactName = Exclude<keyof TargetFacts, "scopes">;
 
 /**
- * The facts of one target, each read when it is first asked for: the scopes
- * and `written_earlier` from the path, `exists` and `directory` from the
- * disk, `ignored` from `git check-ignore`, and `tracked`, `dirty` and
- * `recoverable` from git's index and diff of the file.
+ * The cost of reading each fact, by where `targetFacts` reads it: 0 the
+ * path, 1 the disk (`lstat`), 2 `git check-ignore`, 3 git's index and diff
+ * of the file. A reader that needs several facts reads the cheap ones first.
  */
+export const FACT_COST: Readonly<Record<FactName, number>> = {
+  written_earlier: 0,
+  exists: 1,
+  directory: 1,
+  ignored: 2,
+  tracked: 3,
+  dirty: 3,
+  recoverable: 3,
+};
+
+/** The facts of one target, each read when it is first asked for (`FACT_COST`). The scopes come from the path and the git root of the session's directory. */
 export type FactSource = {
   scopes: () => ReadonlySet<TargetScope>;
   fact: (name: FactName) => Promise<boolean | undefined>;
@@ -170,14 +180,18 @@ export function targetFacts(target: EffectTarget, written: ReadonlySet<string>, 
     if (allBelow(forms, homedir())) scopes.add("home");
     return scopes;
   };
-  const disk = () => {
+  let disk: { exists: boolean; directory: boolean } | undefined;
+  const diskOf = () => {
+    if (disk) return disk;
     const st = lstatSync(acted, { throwIfNoEntry: false });
-    return { exists: st !== undefined, directory: st?.isDirectory() ?? false };
+    disk = { exists: st !== undefined, directory: st?.isDirectory() ?? false };
+    return disk;
   };
   let ignored: Promise<boolean | undefined> | undefined;
   const ignoredOf = () => {
+    if (ignored) return ignored;
     const root = gitRoot(posix.dirname(acted));
-    ignored ??= root ? isIgnored(root, acted) : Promise.resolve(false);
+    ignored = root ? isIgnored(root, acted) : Promise.resolve(false);
     return ignored;
   };
   let git: Promise<Pick<TargetFacts, "tracked" | "dirty" | "recoverable">> | undefined;
@@ -209,7 +223,7 @@ export function targetFacts(target: EffectTarget, written: ReadonlySet<string>, 
           return written_earlier;
         case "exists":
         case "directory":
-          return disk()[name];
+          return diskOf()[name];
         case "ignored":
           return ignoredOf();
         default:

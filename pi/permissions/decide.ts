@@ -13,7 +13,7 @@ import {
 import type { FileRecord } from "../lib/ledger.ts";
 import { type AutoModeResult, autoModeVerdict, type FlagCounts, type Safeguard } from "./automode.ts";
 import { type Cause, cause, causeOf, type Range, type Verdict } from "./cause.ts";
-import { type EffectTarget, type FactSource, type FactsEnv, targetFacts } from "./facts.ts";
+import { type EffectTarget, type FactsEnv, targetFacts } from "./facts.ts";
 import { changedSnapshot, guardRefusal, type Snapshot } from "./grants/check.ts";
 import type { Scope } from "./grants/scope.ts";
 import { compilePolicy, mayDeny, type Policy, type PolicyEffect, type PolicyRule, policyVerdict } from "./policy.ts";
@@ -169,8 +169,8 @@ function judgement(effect: CallEffect, rule: PolicyRule | undefined): Judgement 
   return { verdict, effect, cause: cause(verdict, { ...at, detail }) };
 }
 
-/** An effect as the policy sees it, with the facts of its target. */
-type Judgeable = { effect: CallEffect; policyEffect: PolicyEffect; facts: FactSource | undefined };
+/** An effect as the policy sees it, and its judgement, made when first asked for. */
+type PolicyInput = { policyEffect: PolicyEffect; judgement: () => Promise<Judgement> };
 
 /**
  * The effects as the policy sees them. A target that is relative (the
@@ -178,13 +178,14 @@ type Judgeable = { effect: CallEffect; policyEffect: PolicyEffect; facts: FactSo
  * `written_earlier` sees the writes before it. No fact is read here.
  *
  * @param effects The effects, in the order the call makes them.
+ * @param policy The policy.
  * @param env The session values that the facts of a target depend on.
  *
  * @returns One per effect, in order.
  */
-function judgeable(effects: readonly CallEffect[], env: FactsEnv): Judgeable[] {
+function policyInputs(effects: readonly CallEffect[], policy: Policy, env: FactsEnv): PolicyInput[] {
   const written = new Set<string>();
-  const out: Judgeable[] = [];
+  const inputs: PolicyInput[] = [];
   for (const effect of effects) {
     const absolute = (p: string | undefined) => (p?.startsWith("/") ? p : undefined);
     const path = absolute(effect.path);
@@ -203,34 +204,25 @@ function judgeable(effects: readonly CallEffect[], env: FactsEnv): Judgeable[] {
       ...(dir ? { dir } : {}),
       ...(effect.store ? { store: true } : {}),
     };
-    out.push({ effect, policyEffect, facts });
+    let judged: Promise<Judgement> | undefined;
+    inputs.push({ policyEffect, judgement: () => (judged ??= policyVerdict(policyEffect, facts, policy).then((rule) => judgement(effect, rule))) });
     if (path && effect.kind === "write" && effect.mode !== "delete") written.add(path);
   }
-  return out;
+  return inputs;
 }
 
 /**
- * Judges effects by the policy, each once: an effect judged earlier keeps
- * its judgement.
+ * The judgements of effects, made one after another: a target's git reads
+ * do not run at once with another's.
  *
- * @param effects The effects.
- * @param policy The policy.
- * @param memo The judgements made so far, by effect.
- * @param which The effects to judge.
+ * @param inputs The effects.
  *
- * @returns The judgements of the effects that `which` takes, in order.
+ * @returns The judgements, in order.
  */
-async function judge(effects: readonly Judgeable[], policy: Policy, memo: Map<Judgeable, Judgement>, which: (j: Judgeable) => boolean = () => true): Promise<Judgement[]> {
-  const out: Judgement[] = [];
-  for (const j of effects.filter(which)) {
-    let judged = memo.get(j);
-    if (!judged) {
-      judged = judgement(j.effect, await policyVerdict(j.policyEffect, j.facts, policy));
-      memo.set(j, judged);
-    }
-    out.push(judged);
-  }
-  return out;
+async function judgeAll(inputs: readonly PolicyInput[]): Promise<Judgement[]> {
+  const judgements: Judgement[] = [];
+  for (const input of inputs) judgements.push(await input.judgement());
+  return judgements;
 }
 
 /**
@@ -238,7 +230,9 @@ async function judge(effects: readonly Judgeable[], policy: Policy, memo: Map<Ju
  * decides wins:
  * 1. A deny rejects: a fixed deny check on a part of a shell command, or a
  *    policy deny of a certain effect. Only the effects that a deny rule
- *    names are judged before the cache: a cached call reads no other fact.
+ *    names are judged before the cache: a cached call reads no other fact,
+ *    and a failed read of another effect's facts does not stop a steer or
+ *    a cached answer.
  * 2. A shell command that rewrites an existing file while the edit tool is
  *    active is rejected once per claim key (`steerRejection`).
  * 3. A cached answer for the call's key.
@@ -286,16 +280,15 @@ export async function decide(toolName: string, input: Record<string, unknown>, s
     }
     const env: FactsEnv = { cwd: ctx.cwd, scopes: [...state.scopes.values()], tmpRoots: ctx.tmpRoots, records: ctx.records ?? [] };
     const policy = compilePolicy(ctx.options.policy, ctx.cwd);
-    const items = judgeable(effects, env);
-    const memo = new Map<Judgeable, Judgement>();
-    const denyable = await judge(items, policy, memo, (j) => mayDeny(j.policyEffect, policy));
+    const inputs = policyInputs(effects, policy, env);
+    const denyable = await judgeAll(inputs.filter((i) => mayDeny(i.policyEffect, policy)));
     const denied = [...(denies ?? []).flatMap((d) => (d.cause.code === "deny" ? [d.cause] : [])), ...denyable.flatMap((j) => (j.verdict === "deny" ? [j.cause!] : []))];
     if (denied.length > 0) return done({ allow: false, causes: distinct(denied) });
     const steer = analysis && ctx.steer && steerRejection(analysis, ctx.steer);
     if (steer) return { ...done({ allow: false, causes: [steer.cause] }), claims: steer.claims };
     const cached = state.cache.get(key);
     if (cached !== undefined) return done({ allow: cached, causes: [cause(cached ? "session-allow" : "session-reject")] });
-    verdict = checkVerdict(call, toolName, await judge(items, policy, memo), analysis, refused ?? [], state);
+    verdict = checkVerdict(call, toolName, await judgeAll(inputs), analysis, refused ?? [], state);
   } catch (error) {
     return done(undecided([failed(error)]));
   }

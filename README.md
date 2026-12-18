@@ -11,7 +11,7 @@ An AI chat interface in Neovim for the [pi](https://pi.dev) coding agent.
 - `:w` of the input sends the prompt. `<CR><CR>`, `<CR>{motion}` and visual `<CR>` send part of it
 - Prompts queue during a usage limit and send when it lifts
 - A bell and badge when a chat needs you and you are not looking at it
-- Panels below the chat: todos, code, files, diagnostics, and the files the agent changed
+- Panels below the chat: agents, todos, code, files, diagnostics, and the files the agent changed
 
 ### Rendering
 
@@ -26,7 +26,7 @@ An AI chat interface in Neovim for the [pi](https://pi.dev) coding agent.
 - Your policy maps effects on targets (tracked, dirty, granted, path globs, hosts) to allow, ask or deny
 - `/grant` a directory to allow writes that git can undo
 - Claude Code's auto mode classifier decides what the policy leaves open
-- Works in pi's own TUI too: the decision is a pi extension
+- The decision is a pi extension, so pi's own TUI can load it too (see `pi/README.md`)
 
 ### Web
 

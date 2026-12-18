@@ -1,10 +1,11 @@
 /**
  * JSON text with the keys of every object sorted, so equal values give equal
- * text whatever the order their keys were set in. Otherwise as
- * `JSON.stringify`: a property whose value is undefined or a function is
- * left out, and such an array item is `null`.
+ * text whatever the order their keys were set in. For plain JSON data (no
+ * `toJSON`, `Map` or class instance) otherwise as `JSON.stringify`: a
+ * property whose value is undefined or a function is left out, and such an
+ * array item is `null`.
  *
- * @param value A value that `JSON.stringify` takes.
+ * @param value Plain JSON data.
  *
  * @returns The text; `null` for a value that has no JSON form.
  */

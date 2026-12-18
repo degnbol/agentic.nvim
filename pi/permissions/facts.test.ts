@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import type { FileRecord } from "../lib/ledger.ts";
 import { ledgerCalls } from "../test/ledger-fixture.ts";
-import { type EffectTarget, type FactName, type FactsEnv, type TargetFacts, targetFacts } from "./facts.ts";
+import { type EffectTarget, FACT_COST, type FactName, type FactsEnv, type TargetFacts, targetFacts } from "./facts.ts";
 import { compileScope } from "./grants/scope.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "facts-")));
@@ -45,7 +45,7 @@ const env = (over: Partial<FactsEnv> = {}): FactsEnv => ({
   ...over,
 });
 
-const NAMES: FactName[] = ["exists", "directory", "tracked", "dirty", "recoverable", "ignored", "written_earlier"];
+const NAMES = Object.keys(FACT_COST) as FactName[];
 
 /** Every fact of a target, the unknown ones left out. */
 async function facts(target: EffectTarget, over: Partial<FactsEnv> = {}, written: string[] = []): Promise<TargetFacts> {

@@ -11,7 +11,7 @@
  */
 import { posix } from "node:path";
 import Type, { type Static } from "typebox";
-import { type FactName, type FactSource, TARGET_SCOPES, type TargetScope } from "./facts.ts";
+import { FACT_COST, type FactName, type FactSource, TARGET_SCOPES, type TargetScope } from "./facts.ts";
 import { compileScope, resolvePath, resolveScopeInput, type Scope, scopeBelow, scopeContains, scopeMatches } from "./grants/scope.ts";
 import { EFFECT_KINDS, type EffectKind, NET_MODES, type NetMode, WRITE_MODES, type WriteMode } from "../call-analysis/index.ts";
 
@@ -188,10 +188,12 @@ export async function policyVerdict(effect: PolicyEffect, facts: FactSource | un
     if (target === undefined && (paths || needs)) continue;
     if (paths && target !== undefined && !pathMatches(paths, target, rule.verdict === "allow", effect.path === undefined)) continue;
     if (needs && facts === undefined) continue;
+    // The path facts cost nothing; the scopes read the disk, as do the other facts.
+    if (!(await factsHold(t.facts, facts, (cost) => cost === 0))) continue;
     const scopes = new Set<TargetScope>(t.scope?.some((s) => s !== "store") ? facts?.scopes() : []);
     if (effect.store) scopes.add("store");
     if (!(t.scope ?? []).every((s) => scopes.has(s))) continue;
-    if (await factsHold(t.facts, facts)) return rule;
+    if (await factsHold(t.facts, facts, (cost) => cost > 0)) return rule;
   }
   return undefined;
 }
@@ -209,20 +211,18 @@ export function mayDeny(effect: PolicyEffect, policy: Policy): boolean {
   return policy.some(({ rule }) => rule.verdict === "deny" && effectMatches(rule.effect, effect));
 }
 
-/** The order in which facts are read: the path, the disk, then git. */
-const FACT_COST: Record<FactName, number> = { written_earlier: 0, exists: 1, directory: 1, ignored: 2, tracked: 3, dirty: 3, recoverable: 3 };
-
 /**
- * Whether a target has every fact a rule names, read cheapest first, up to
- * the first that differs.
+ * Whether a target has every fact a rule names whose cost `costs` takes,
+ * read cheapest first, up to the first that differs.
  *
  * @param wanted The rule's facts.
  * @param facts The target's facts.
+ * @param costs Which costs (`FACT_COST`) to check.
  *
- * @returns True when every fact has the wanted value.
+ * @returns True when every such fact has the wanted value.
  */
-async function factsHold(wanted: Partial<Record<FactName, boolean>> | undefined, facts: FactSource | undefined): Promise<boolean> {
-  const entries = Object.entries(wanted ?? {}) as [FactName, boolean][];
+async function factsHold(wanted: Partial<Record<FactName, boolean>> | undefined, facts: FactSource | undefined, costs: (cost: number) => boolean): Promise<boolean> {
+  const entries = (Object.entries(wanted ?? {}) as [FactName, boolean][]).filter(([name]) => costs(FACT_COST[name]));
   for (const [name, value] of entries.sort(([a], [b]) => FACT_COST[a] - FACT_COST[b])) {
     if ((await facts?.fact(name)) !== value) return false;
   }

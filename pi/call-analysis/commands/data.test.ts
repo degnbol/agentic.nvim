@@ -194,6 +194,8 @@ test("in-place editors modify their files in either flavour (GNU, BSD); their ot
   ]);
   const inPlace = (src: string) => classify(leafOf(src), commands).effects.every((e) => e.inPlace === true);
   assert.deepEqual([inPlace("sed -i s/a/b/ f"), inPlace("perl -pi -e s/a/b/ f"), inPlace("tee a")], [true, true, false]);
+  const fromInput = (src: string) => classify(leafOf(src), commands).effects.every((e) => e.fromInput === true);
+  assert.deepEqual([fromInput("tee a"), fromInput("tee -a a"), fromInput("sed -i s/a/b/ f")], [true, true, false]);
 });
 
 test("env and the system tools know only the forms that change nothing", () => {

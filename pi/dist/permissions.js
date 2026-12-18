@@ -26581,6 +26581,15 @@ function allBelow(forms, dir) {
   const roots = [posix5.normalize(dir), resolvePath(dir)].filter((r) => r !== void 0);
   return forms.every((f) => roots.some((r) => isAtOrBelow(f, r)));
 }
+var FACT_COST = {
+  written_earlier: 0,
+  exists: 1,
+  directory: 1,
+  ignored: 2,
+  tracked: 3,
+  dirty: 3,
+  recoverable: 3
+};
 function targetFacts(target, written, env) {
   const raw = "path" in target ? target.path : target.dir;
   const literal2 = posix5.normalize(raw);
@@ -26603,14 +26612,18 @@ function targetFacts(target, written, env) {
     if (allBelow(forms, homedir5())) scopes.add("home");
     return scopes;
   };
-  const disk = () => {
+  let disk;
+  const diskOf = () => {
+    if (disk) return disk;
     const st = lstatSync4(acted, { throwIfNoEntry: false });
-    return { exists: st !== void 0, directory: st?.isDirectory() ?? false };
+    disk = { exists: st !== void 0, directory: st?.isDirectory() ?? false };
+    return disk;
   };
   let ignored;
   const ignoredOf = () => {
+    if (ignored) return ignored;
     const root = gitRoot(posix5.dirname(acted));
-    ignored ??= root ? isIgnored(root, acted) : Promise.resolve(false);
+    ignored = root ? isIgnored(root, acted) : Promise.resolve(false);
     return ignored;
   };
   let git2;
@@ -26641,7 +26654,7 @@ function targetFacts(target, written, env) {
           return written_earlier;
         case "exists":
         case "directory":
-          return disk()[name2];
+          return diskOf()[name2];
         case "ignored":
           return ignoredOf();
         default:
@@ -26743,19 +26756,19 @@ async function policyVerdict(effect, facts, policy) {
     if (target === void 0 && (paths || needs)) continue;
     if (paths && target !== void 0 && !pathMatches(paths, target, rule.verdict === "allow", effect.path === void 0)) continue;
     if (needs && facts === void 0) continue;
+    if (!await factsHold(t.facts, facts, (cost) => cost === 0)) continue;
     const scopes = new Set(t.scope?.some((s) => s !== "store") ? facts?.scopes() : []);
     if (effect.store) scopes.add("store");
     if (!(t.scope ?? []).every((s) => scopes.has(s))) continue;
-    if (await factsHold(t.facts, facts)) return rule;
+    if (await factsHold(t.facts, facts, (cost) => cost > 0)) return rule;
   }
   return void 0;
 }
 function mayDeny(effect, policy) {
   return policy.some(({ rule }) => rule.verdict === "deny" && effectMatches(rule.effect, effect));
 }
-var FACT_COST = { written_earlier: 0, exists: 1, directory: 1, ignored: 2, tracked: 3, dirty: 3, recoverable: 3 };
-async function factsHold(wanted, facts) {
-  const entries = Object.entries(wanted ?? {});
+async function factsHold(wanted, facts, costs) {
+  const entries = Object.entries(wanted ?? {}).filter(([name2]) => costs(FACT_COST[name2]));
   for (const [name2, value] of entries.sort(([a], [b]) => FACT_COST[a] - FACT_COST[b])) {
     if (await facts?.fact(name2) !== value) return false;
   }
@@ -26951,9 +26964,9 @@ function judgement(effect, rule) {
   const verdict = effect.readCode ? "ask" : effect.possible ? "may-ask" : rule.verdict;
   return { verdict, effect, cause: cause(verdict, { ...at, detail }) };
 }
-function judgeable(effects, env) {
+function policyInputs(effects, policy, env) {
   const written = /* @__PURE__ */ new Set();
-  const out2 = [];
+  const inputs = [];
   for (const effect of effects) {
     const absolute = (p) => p?.startsWith("/") ? p : void 0;
     const path2 = absolute(effect.path);
@@ -26968,22 +26981,16 @@ function judgeable(effects, env) {
       ...dir ? { dir } : {},
       ...effect.store ? { store: true } : {}
     };
-    out2.push({ effect, policyEffect, facts });
+    let judged;
+    inputs.push({ policyEffect, judgement: () => judged ??= policyVerdict(policyEffect, facts, policy).then((rule) => judgement(effect, rule)) });
     if (path2 && effect.kind === "write" && effect.mode !== "delete") written.add(path2);
   }
-  return out2;
+  return inputs;
 }
-async function judge(effects, policy, memo, which = () => true) {
-  const out2 = [];
-  for (const j of effects.filter(which)) {
-    let judged = memo.get(j);
-    if (!judged) {
-      judged = judgement(j.effect, await policyVerdict(j.policyEffect, j.facts, policy));
-      memo.set(j, judged);
-    }
-    out2.push(judged);
-  }
-  return out2;
+async function judgeAll(inputs) {
+  const judgements = [];
+  for (const input of inputs) judgements.push(await input.judgement());
+  return judgements;
 }
 async function decide(toolName, input, state, ctx) {
   let key = `call\0${toolName}\0${canonicalJson(input)}`;
@@ -27010,16 +27017,15 @@ ${analyser.userErrors.join("\n")}`);
     }
     const env = { cwd: ctx.cwd, scopes: [...state.scopes.values()], tmpRoots: ctx.tmpRoots, records: ctx.records ?? [] };
     const policy = compilePolicy(ctx.options.policy, ctx.cwd);
-    const items = judgeable(effects, env);
-    const memo = /* @__PURE__ */ new Map();
-    const denyable = await judge(items, policy, memo, (j) => mayDeny(j.policyEffect, policy));
+    const inputs = policyInputs(effects, policy, env);
+    const denyable = await judgeAll(inputs.filter((i2) => mayDeny(i2.policyEffect, policy)));
     const denied = [...(denies ?? []).flatMap((d) => d.cause.code === "deny" ? [d.cause] : []), ...denyable.flatMap((j) => j.verdict === "deny" ? [j.cause] : [])];
     if (denied.length > 0) return done({ allow: false, causes: distinct(denied) });
     const steer = analysis && ctx.steer && steerRejection(analysis, ctx.steer);
     if (steer) return { ...done({ allow: false, causes: [steer.cause] }), claims: steer.claims };
     const cached = state.cache.get(key);
     if (cached !== void 0) return done({ allow: cached, causes: [cause(cached ? "session-allow" : "session-reject")] });
-    verdict = checkVerdict(call, toolName, await judge(items, policy, memo), analysis, refused ?? [], state);
+    verdict = checkVerdict(call, toolName, await judgeAll(inputs), analysis, refused ?? [], state);
   } catch (error) {
     return done(undecided([failed(error)]));
   }

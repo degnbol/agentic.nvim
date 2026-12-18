@@ -1,4 +1,4 @@
-*agentic.txt*    Claude-focused AI chat for Neovim via ACP
+*agentic.txt*    AI chat for Neovim with the pi coding agent
 
 Author: Carlos Algms (upstream), Christian Madsen (fork)
 Licence: MIT
@@ -1006,9 +1006,10 @@ The policy gives each effect of a call a verdict
 - A policy `deny` matches an effect the call surely has, or a shell
   command holds `rm -f` or `find -delete` in every reading. `deny`
 - A shell command replaces or changes the content of an existing file
-  while the edit tool is active: a redirect (`>`), `tee`, an in-place
-  editor (`sed -i`, `perl -i`), or inline python (`python3 -c`,
-  `python3 - <<EOF`) that writes a file. The call is
+  while the edit tool is active: a redirect (`>`), a write of the
+  command's input (`tee`, command data `fromInput`), an in-place editor
+  (`sed -i`, `perl -i`, command data `inPlace`), or inline python
+  (`python3 -c`, `python3 - <<EOF`) that writes a file. The call is
   rejected with a request to use the edit tool, once per file, and once
   for all in-place editors, which can have many operands. A retry runs
   through the checks below. Appends, deletes, new files and `tmp` paths
