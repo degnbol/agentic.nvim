@@ -249,7 +249,6 @@ async function run(c: Case): Promise<{ outcome: Outcome; verdict: Verdict } | un
       return analyserOf({ zsh: parser, python }, () => ({ commands, userErrors: [] }), { shellPath: "/bin/zsh" });
     },
     tmpRoots,
-    protectedPaths: [],
     safeguard: setup.safeguard,
   };
   const cached = setup.cache?.[luaKey(c, c.command !== undefined ? { command: c.command } : raw) ?? ""];

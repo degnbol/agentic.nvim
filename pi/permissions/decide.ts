@@ -14,7 +14,7 @@ import type { FileRecord } from "../lib/ledger.ts";
 import { type AutoModeResult, autoModeVerdict, type FlagCounts, type Safeguard } from "./automode.ts";
 import { type Cause, cause, causeOf, type Range, type Verdict } from "./cause.ts";
 import { type EffectTarget, type FactsEnv, type TargetFacts, targetFacts } from "./facts.ts";
-import { changedSnapshot, guardRefusal, isProtectedPath, type Snapshot } from "./grants/check.ts";
+import { changedSnapshot, guardRefusal, type Snapshot } from "./grants/check.ts";
 import type { Scope } from "./grants/scope.ts";
 import { compilePolicy, type Policy, type PolicyEffect, type PolicyRule, policyVerdict } from "./policy.ts";
 import { type SteerEnv, steerRejection } from "./steer.ts";
@@ -47,8 +47,6 @@ export type DecideContext = {
   loadAnalyser: () => Promise<Analyser>;
   /** The temp roots, in literal and resolved form. */
   tmpRoots: readonly string[];
-  /** Paths that no write may change and no cached answer covers, with what is below them. */
-  protectedPaths: readonly string[];
   /** The file records of the session's active branch. Undefined means none. */
   records?: readonly FileRecord[];
   /** Claude Code's auto mode verdict on the call. */
@@ -232,8 +230,7 @@ async function judgeEffects(effects: readonly CallEffect[], policy: Policy, env:
  *    policy deny of a certain effect.
  * 2. A shell command that rewrites an existing file while the edit tool is
  *    active is rejected once per claim key (`steerRejection`).
- * 3. A cached answer for the call's key. A cached allow does not apply to a
- *    call that writes a protected path.
+ * 3. A cached answer for the call's key.
  * 4. A call that nothing describes, and a shell command with a part the
  *    walk refuses, are undecided.
  * 5. A write that fails a fixed guard (`guardRefusal`), or whose named
@@ -378,9 +375,7 @@ function checkVerdict(
   const writes = judged.map((j) => j.effect).filter((e) => e.kind === "write");
   const cached = state.cache.get(key);
   if (cached === false) return { allow: false, causes: [cause("session-reject")] };
-  if (cached && !writes.some((e) => e.path?.startsWith("/") && isProtectedPath(e.path, ctx.protectedPaths))) {
-    return { allow: true, causes: [cause("session-allow")] };
-  }
+  if (cached) return { allow: true, causes: [cause("session-allow")] };
   if (call === undefined) return undecided([cause("unknown-command", { subject: toolName })]);
   // Strictest first: an ask before a may-ask.
   const pending = [...judged.filter((j) => j.verdict === "ask"), ...judged.filter((j) => j.verdict === "may-ask")].map((j) => j.cause!);
@@ -392,10 +387,7 @@ function checkVerdict(
   if (edit && !edit.replacements) return undecided([cause("guard", { subject: edit.path, detail: "the edit has no replacements" }), ...pending]);
   const unnamed = writes.find((e) => e.unknownTarget);
   if (unnamed) return undecided([cause("guard", { ...(unnamed.command ? { subject: unnamed.command } : {}), detail: "a write whose path is not known before it runs" }), ...pending]);
-  const guard = guardRefusal(
-    writes.flatMap((e) => (e.path !== undefined ? [{ path: e.path, delete: e.mode === "delete" }] : [])),
-    { protectedPaths: ctx.protectedPaths },
-  );
+  const guard = guardRefusal(writes.flatMap((e) => (e.path !== undefined ? [{ path: e.path, delete: e.mode === "delete" }] : [])));
   if ("refusal" in guard) return undecided(distinct([guard.refusal, ...pending]));
   if (pending.length > 0) return undecided(distinct(pending));
   return allowed(judged, analysis, state, guard.snapshots);

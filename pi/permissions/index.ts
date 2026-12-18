@@ -227,7 +227,6 @@ export default function (pi: ExtensionAPI) {
         options: { policy, classifier: options.classifier },
         loadAnalyser,
         tmpRoots: roots,
-        protectedPaths: [agentDir, settingsPath],
         records: fileRecords(ctx.sessionManager.getBranch()),
         safeguard,
         bundled: tool !== undefined && isBundled(tool.sourceInfo.path),

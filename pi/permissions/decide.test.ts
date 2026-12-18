@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -48,7 +48,6 @@ const ctx = (over: Partial<DecideContext> = {}): DecideContext => ({
   options: { policy: DEFAULT_POLICY, classifier: true },
   loadAnalyser: async () => analyser(),
   tmpRoots: [],
-  protectedPaths: [],
   ...over,
 });
 
@@ -87,17 +86,15 @@ test("a cached reject wins over the policy", async () => {
   assert.equal(await outcome("read", { path: "other" }, state), "allow policy");
 });
 
-test("a cached allow does not cover a protected path, in any form", async () => {
+test("a cached answer covers a write to any path", async () => {
   mkdirSync(join(dir, "cfg"), { recursive: true });
-  symlinkSync(join(dir, "cfg"), join(dir, "cfg-link"));
   const state = new SessionState();
   state.cache.set(`file\0${join(dir, "cfg/p.json")}`, true);
   state.cache.set(`execute\0echo x > cfg/p.json`, true);
-  const protectedPaths = [join(dir, "cfg-link")];
-  assert.equal(await outcome("write", { path: "cfg/p.json", content: "" }, state, { protectedPaths }), "undecided guard may-ask");
-  assert.equal(await outcome("bash", { command: "echo x > cfg/p.json" }, state, { protectedPaths }), "undecided guard may-ask");
+  assert.equal(await outcome("write", { path: "cfg/p.json", content: "" }, state), "allow session-allow");
+  assert.equal(await outcome("bash", { command: "echo x > cfg/p.json" }, state), "allow session-allow");
   state.cache.set(`file\0${join(dir, "cfg/p.json")}`, false);
-  assert.equal(await outcome("write", { path: "cfg/p.json", content: "" }, state, { protectedPaths }), "reject session-reject");
+  assert.equal(await outcome("write", { path: "cfg/p.json", content: "" }, state), "reject session-reject");
 });
 
 test("a call is allowed when the policy allows every effect; a call with none is pure", async () => {
@@ -205,16 +202,6 @@ test("withoutPrompt rejects an undecided verdict and keeps its causes", () => {
   assert.deepEqual(withoutPrompt({ allow: true, causes }), { allow: true, causes });
 });
 
-test("a cached allow does not cover a refused leaf that writes a protected path", async () => {
-  mkdirSync(join(dir, "guard"), { recursive: true });
-  const state = new SessionState();
-  state.cache.set(`execute\0ed guard/p.json`, true);
-  state.cache.set(`execute\0ed other.json`, true);
-  const protectedPaths = [join(dir, "guard")];
-  assert.equal(await outcome("bash", { command: "ed guard/p.json" }, state, { protectedPaths, ...noClassifier }), "undecided unknown-command may-ask");
-  assert.equal(await outcome("bash", { command: "ed other.json" }, state, { protectedPaths }), "allow session-allow");
-});
-
 test("the effects of pi's command prefix are dropped", async () => {
   const { analysis } = await decide("bash", { command: "cat a" }, new SessionState(), ctx(under({ shellPrefix: "echo x > pre.txt" })));
   assert.deepEqual(
@@ -245,11 +232,10 @@ test("a remembered leaf drops its own unknowns only, and not past a fixed deny",
   );
 });
 
-test("the effects of a remembered leaf skip every policy rule but a deny, and meet the guards", async () => {
+test("the effects of a remembered leaf skip every policy rule but a deny", async () => {
   const state = new SessionState();
   state.remembered.add(leafKey({ name: "ed", words: [{ text: "out.txt", knowledge: "static" }] }));
   assert.equal(await outcome("bash", { command: "ed out.txt" }, state), "allow session-allow");
-  assert.equal(await outcome("bash", { command: "ed out.txt" }, state, { protectedPaths: [dir], ...noClassifier }), "undecided guard");
   assert.equal(await outcome("bash", { command: "ed out.txt" }, state, withPolicy([{ effect: "write", verdict: "deny" }])), "reject deny");
 });
 

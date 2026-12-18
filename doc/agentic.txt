@@ -1005,10 +1005,9 @@ The policy gives each effect of a call a verdict
   (|agentic-permissions-prompt|). `session-reject`, `session-allow`
 - A tool that nothing describes, or a shell command part that the check
   cannot see, is undecided. `unknown-command`, `structure`
-- A write that does not name an absolute path that resolves, a write under
-  pi's agent directory, and a write of a file that changes during the
-  check are undecided, and so is a write whose path is not known before it
-  runs. `guard`
+- A write that does not name an absolute path that resolves, and a write
+  of a file that changes during the check are undecided, and so is a write
+  whose path is not known before it runs. `guard`
 - The policy allows every effect (`policy`), or the call has none
   (`pure`); a command remembered by "Allow always" shows `session-allow`.
 - A policy `ask` matches an effect the call surely has: the call prompts.

@@ -14,7 +14,6 @@ const ctx: DecideContext = {
   options: { policy: DEFAULT_POLICY, classifier: false },
   loadAnalyser: async () => analyserOf({ zsh: parser, python }, () => ({ commands, userErrors: [] }), { shellPath: "/bin/zsh" }),
   tmpRoots: [],
-  protectedPaths: [],
 };
 const allowed = async (state: SessionState, command: string) => (await decide("bash", { command }, state, ctx)).verdict.allow === true;
 

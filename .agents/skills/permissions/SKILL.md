@@ -83,8 +83,7 @@ takes only a deny. The call takes the strictest. User docs:
 ## Check order
 
 `decide`'s docstring is canonical: deny
-(fixed or policy) → steer → session cache (a cached reject wins; a cached
-allow does not cover a write of a protected path) → unknown call and
+(fixed or policy) → steer → session cache (a cached reject wins) → unknown call and
 refusals → fixed guards → the strictest policy verdict → classifier
 verdict → prompt. A check that throws leaves the call undecided with an
 `error` cause and no classifier verdict; so do invalid user command data for a
@@ -141,8 +140,7 @@ unless the pattern names it (`compileScope`). `wideScopeReason` warns.
 
 The fixed guards (`grants/check.ts` `guardRefusal`) hold for every write
 effect with a path, a remembered leaf's too: absolute, resolves (no `..`
-after a link), not protected (pi's agent dir, with the config file,
-`isProtectedPath`), and unchanged between the check and the run
+after a link), and unchanged between the check and the run
 (`changedSnapshot`). Before them, a write whose named target is not
 static (`unknownTarget`) and an edit with no replacements are undecided
 (`guard`).

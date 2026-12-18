@@ -12,13 +12,11 @@ const outside = join(base, "outside");
 mkdirSync(dir);
 mkdirSync(outside);
 writeFileSync(join(dir, "x"), "x\n");
-writeFileSync(join(outside, "secret"), "s\n");
-symlinkSync(join(outside, "secret"), join(dir, "to-secret"));
 writeFileSync(join(dir, "file"), "f\n");
 
 /** The refusal's detail, or `ok`. */
-function check(targets: GuardTarget[], protectedPaths: string[] = []): string {
-  const result = guardRefusal(targets, { protectedPaths });
+function check(targets: GuardTarget[]): string {
+  const result = guardRefusal(targets);
   return "refusal" in result ? result.refusal.detail! : "ok";
 }
 
@@ -29,23 +27,16 @@ test("a write needs an absolute path that resolves", () => {
   assert.equal(check([{ path: `${dir}/../dir/x`, delete: false }]), "the path does not resolve");
 });
 
-test("a protected path refuses in literal or resolved form; a delete of a link to one does not", () => {
-  assert.equal(check([{ path: join(dir, "new"), delete: false }], [dir]), "a protected path");
-  assert.equal(check([{ path: join(dir, "to-secret"), delete: false }], [outside]), "a protected path");
-  assert.equal(check([{ path: join(dir, "to-secret"), delete: true }], [join(outside, "secret")]), "a protected path");
-  assert.equal(check([{ path: join(dir, "to-secret"), delete: true }], [join(outside, "other")]), "ok");
-});
-
 test("a target refuses when its file changes or its path resolves elsewhere after the check", () => {
   const x = join(dir, "x");
-  const before = guardRefusal([{ path: x, delete: false }], { protectedPaths: [] });
+  const before = guardRefusal([{ path: x, delete: false }]);
   assert.ok("snapshots" in before);
   assert.equal(changedSnapshot(before.snapshots), undefined);
   writeFileSync(x, "changed, longer\n");
   assert.equal(changedSnapshot(before.snapshots)?.detail, "the file changed during the check");
   const link = join(dir, "moving");
   symlinkSync(join(dir, "x"), link);
-  const linked = guardRefusal([{ path: link, delete: false }], { protectedPaths: [] });
+  const linked = guardRefusal([{ path: link, delete: false }]);
   assert.ok("snapshots" in linked);
   rmSync(link);
   symlinkSync(join(outside, "secret"), link);
