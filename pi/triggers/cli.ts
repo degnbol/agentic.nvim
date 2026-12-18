@@ -2,9 +2,10 @@
 // Reads one Input as JSON on stdin, and writes one Output as a JSON line per
 // file that the agent gets.
 //
-// Trigger files: the doc directories (docRoots), and the skills directories
-// that Claude Code reads: $CLAUDE_CONFIG_DIR/skills (default ~/.claude/skills)
-// and .claude/skills of the cwd and its ancestors. Relative `paths` entries
+// Trigger files: the doc directories (docRoots), the skills directories that
+// Claude Code reads: $CLAUDE_CONFIG_DIR/skills (default ~/.claude/skills) and
+// .claude/skills of the cwd and its ancestors, and the guidance files beside
+// the event's path (guidanceFilesOf). Relative `path` entries
 // of the user directories resolve against the root of the git work tree of
 // the cwd. A loaded or expanded skill counts as a read of its SKILL.md, a
 // precompact skill as stale. Env AGENT_TRIGGERS_TRUSTED_DIRS (`:`-separated)
@@ -15,8 +16,8 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ExpandOptions } from "../lib/expand.ts";
 import { canonical, expandHome, gitRoot, xdgCacheHome } from "../lib/paths.ts";
-import { ancestorRoots, defaultExpandOptions, docRoots, hintText, matchEvent, pointerLine, selectTriggers, type TriggerEvent } from "./core.ts";
-import { loadTable, matchedText, type Trigger } from "./match.ts";
+import { ancestorRoots, defaultExpandOptions, docRoots, guidanceFilesOf, hintText, matchEvent, pointerLine, selectTriggers, type TriggerEvent } from "./core.ts";
+import { loadTable, matchedText, sidecarTriggers, type Trigger } from "./match.ts";
 
 /** The input of {@link run}. */
 export interface Input {
@@ -36,7 +37,7 @@ export interface Output {
   kind: "hint" | "required" | "stale";
   /** What the agent gets. */
   text: string;
-  /** Whether the file has `inject` and is no skill: a required text holds the file's text. */
+  /** Whether `text` holds the file's text. */
   inject: boolean;
   /** For a `SKILL.md`, the skill name. */
   skill?: string;
@@ -52,15 +53,16 @@ function options(): ExpandOptions {
 /**
  * Returns the text that the agent gets for `t`. For a skill: its name, a
  * request to load it when required, or for `stale` to load it again. For a
- * doc file: its pointer line, followed by its guidance text when it has
- * `inject` and is required or has no `require`. Else for a required file, its pointer line and a request to
- * read it before the edit. For another file, its hint.
+ * doc file with `inject`: its pointer line, followed by its guidance text.
+ * Else for a required file, its pointer line and a request to read it before
+ * the call. For another file, its hint.
  *
  * @param t The trigger.
  * @param kind How the agent gets the file of `t`.
+ * @param inject Whether the agent gets the file's text.
  * @param opts The expansion options of the guidance text.
  */
-async function text(t: Trigger, kind: Output["kind"], opts: ExpandOptions): Promise<string> {
+async function text(t: Trigger, kind: Output["kind"], inject: boolean, opts: ExpandOptions): Promise<string> {
   const match = matchedText(t);
   if (t.skill !== undefined) {
     if (kind === "stale")
@@ -68,17 +70,18 @@ async function text(t: Trigger, kind: Output["kind"], opts: ExpandOptions): Prom
     if (kind === "required") return `Load /${t.skill} skill first (${match}).`;
     return `Skill /${t.skill} (${match}).`;
   }
-  if (t.inject && (kind === "required" || !t.require)) {
+  if (inject) {
     // Imported here: its dependencies load only for an injected text.
     const { guidanceText } = await import("../lib/guidance-text.ts");
     return `${pointerLine(t)}\n${await guidanceText(t.file, opts)}`;
   }
-  return kind === "required" ? `${pointerLine(t)} Read it before this edit.` : hintText(t);
+  return kind === "required" ? `${pointerLine(t)} Read it before this call.` : hintText(t);
 }
 
 /**
- * Returns the files that the agent gets for the event of `input`, hints
- * first, then required and stale files.
+ * Returns the files that the agent gets for the event of `input`: hints,
+ * injected files (as hints with the file's text), then required and stale
+ * files. A required file whose body fits gets its text, but a skill does not.
  *
  * @param input The event and the state of the agent.
  *
@@ -87,13 +90,14 @@ async function text(t: Trigger, kind: Output["kind"], opts: ExpandOptions): Prom
 export async function run(input: Input): Promise<Output[]> {
   const cwd = canonical(input.event.cwd);
   const event = { ...input.event, cwd } as TriggerEvent;
-  if (event.type === "tool" && event.path !== undefined) event.path = canonical(resolve(cwd, event.path));
+  if ("path" in event) event.path = canonical(resolve(cwd, event.path));
   const home = canonical(homedir());
   const claudeSkills = join(process.env.CLAUDE_CONFIG_DIR ?? join(home, ".claude"), "skills");
   const opts = options();
   const roots = [...docRoots(cwd), { dir: claudeSkills, base: gitRoot(cwd) }, ...ancestorRoots(cwd, join(".claude", "skills"))];
   const cache = { dir: join(xdgCacheHome(), "agent-triggers"), onError: (err: Error) => process.stderr.write(`The trigger cache is not written: ${err.message}\n`) };
-  const table = await loadTable(roots, opts.fileLimit, cache);
+  const sidecars = "path" in event ? guidanceFilesOf(event.path).flatMap((file) => sidecarTriggers(file, opts.fileLimit)) : [];
+  const table = [...(await loadTable(roots, opts.fileLimit, cache)), ...sidecars];
   const skillFiles = (states: string[]) => {
     const names = new Set(input.skills.filter((s) => states.includes(s.state)).map((s) => s.name));
     return table.filter((t) => t.skill !== undefined && names.has(t.skill)).map((t) => t.file);
@@ -105,14 +109,17 @@ export async function run(input: Input): Promise<Output[]> {
   };
   const selected = selectTriggers(matchEvent(table, event), event, state);
   const kinds = [
-    ["hint", selected.hints],
-    ["required", selected.required],
-    ["stale", selected.stale],
+    ["hint", selected.hints, () => false],
+    ["hint", selected.injected, (t: Trigger) => t.skill === undefined],
+    ["required", selected.required, (t: Trigger) => t.fits && t.skill === undefined],
+    ["stale", selected.stale, () => false],
   ] as const;
   const out: Output[] = [];
-  for (const [kind, triggers] of kinds) {
-    for (const t of triggers)
-      out.push({ file: t.file, kind, text: await text(t, kind, opts), inject: t.inject && t.skill === undefined, ...(t.skill === undefined ? {} : { skill: t.skill }) });
+  for (const [kind, triggers, injects] of kinds) {
+    for (const t of triggers) {
+      const inject = injects(t);
+      out.push({ file: t.file, kind, text: await text(t, kind, inject, opts), inject, ...(t.skill === undefined ? {} : { skill: t.skill }) });
+    }
   }
   return out;
 }

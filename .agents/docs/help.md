@@ -1,7 +1,6 @@
 ---
-triggers:
-  paths: ["doc/*.txt"]
-require: edit
+path: ["doc/*.txt"]
+required: [edit, create, rewrite]
 ---
 
 # Help files

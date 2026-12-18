@@ -1,7 +1,6 @@
 ---
-triggers:
-  paths: ["lua/**/*.lua"]
-require: edit
+path: ["lua/**/*.lua"]
+required: [edit, create, rewrite]
 ---
 
 # Provider-specific code

@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSyn
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { loadTable, matchCommands, matchCwd, matchPath, matchText, type Trigger } from "./match.ts";
+import { loadTable, matchCommands, matchCwd, matchPath, matchText, sidecarTriggers, type Trigger } from "./match.ts";
 
 const LIMIT = 5000;
 const root = realpathSync(mkdtempSync(join(tmpdir(), "triggers-match-")));
@@ -23,10 +23,9 @@ const alpha = join(docs, "alpha", "triggers.yaml");
 const usage = join(docs, "alpha", "usage.md");
 writeFileSync(alpha, `prompt: [alphatool, "c++", ".typ", ALPHA]\n`);
 writeFileSync(usage, `---
-triggers:
-  paths: ["${projPattern}", "*.alpha", "${root}/single/*.md"]
-  commands: [alphacmd]
-require: edit
+path: ["${projPattern}", "*.alpha", "${root}/single/*.md"]
+command: [alphacmd]
+required: [edit, create, rewrite]
 ---
 Usage notes.
 `);
@@ -38,11 +37,10 @@ const skills = join(root, "skills");
 const skill = join(skills, "s", "SKILL.md");
 const guide = join(skills, "s", "references", "guide.md");
 mkdirSync(join(skills, "s", "references"), { recursive: true });
-writeFileSync(skill, "---\nname: sname\ntriggers:\n  prompt: [skillword]\n---\nSkill.\n");
+writeFileSync(skill, "---\nname: sname\nprompt: [skillword]\n---\nSkill.\n");
 writeFileSync(join(skills, "s", "references", "other.md"), "---\nname: other\n---\nNo trigger keys.\n");
 writeFileSync(guide, `---
-triggers:
-  paths: ["!*.skip.gg", "*.gg", "${root}/gam/**", "!${root}/gam/no/**"]
+path: ["!*.skip.gg", "*.gg", "${root}/gam/**", "!${root}/gam/no/**"]
 ---
 Guide.
 `);
@@ -54,13 +52,16 @@ const docsTable = await loadTable([{ dir: docs }], LIMIT);
 
 describe("loadTable", () => {
   test("a trigger per entry", () => assert.equal(docsTable.length, 8));
-  test("require on the content file", () =>
-    assert.ok(docsTable.some((t) => t.file === usage && t.kind === "paths" && t.pattern === "*.alpha" && t.require)));
+  test("the actions of the content file", () => {
+    const t = docsTable.find((t) => t.file === usage && t.kind === "path" && t.pattern === "*.alpha");
+    assert.deepEqual(t?.actions, { cwd: "hint", prompt: "hint", search: "hint", read: "hint", edit: "required", create: "required", rewrite: "required", command: "hint" });
+  });
   test("a file without frontmatter has no triggers", () => assert.ok(!docsTable.some((t) => t.file.startsWith(join(docs, "beta")))));
   test("triggers.yaml gives topic triggers", () => {
     const t = matchText(docsTable, "prompt", "alphatool")[0];
     assert.equal(t.topic, true);
-    assert.equal(t.require || t.inject || t.scratch || t.skill !== undefined, false);
+    assert.equal(t.scratch || t.fits || t.skill !== undefined, false);
+    assert.ok(Object.values(t.actions).every((a) => a === "hint"));
   });
   test("a markdown file gives no topic triggers", () => assert.equal(matchCommands(docsTable, "alphacmd")[0].topic, false));
 });
@@ -79,11 +80,11 @@ describe("loadTable with two roots", async () => {
     assert.equal((await loadTable([{ dir: docs }, { dir: join(root, "docs-link") }, { dir: docs }], LIMIT)).length, 8));
 });
 
-describe("loadTable with editing sidecars", async () => {
+describe("loadTable with guidance files beside their targets", async () => {
   const sidecars = join(root, "sidecars");
   mkdirSync(sidecars);
-  for (const name of ["EDITING.md", "x.editing.md"]) writeFileSync(join(sidecars, name), "---\ntriggers:\n  prompt: [sidecarword]\n---\nLocal.\n");
-  test("an editing sidecar is not a trigger file", async () => assert.deepEqual(await loadTable([{ dir: sidecars }], LIMIT), []));
+  for (const name of [".agents.md", ".x.agents.md"]) writeFileSync(join(sidecars, name), "---\nprompt: [sidecarword]\n---\nLocal.\n");
+  test("a guidance file is not a trigger file", async () => assert.deepEqual(await loadTable([{ dir: sidecars }], LIMIT), []));
 });
 
 describe("loadTable through symlinks", async () => {
@@ -97,7 +98,7 @@ describe("loadTable through symlinks", async () => {
   test("files are canonical", () => assert.ok(table.every((t) => t.file.startsWith(join(docs, "alpha")))));
 });
 
-describe("paths exclusions", async () => {
+describe("path exclusions", async () => {
   const table = await loadTable([{ dir: skills }], LIMIT);
   const p = (path: string) => files(matchPath(table, path));
   test("included", () => assert.deepEqual(p("/elsewhere/x.gg"), [guide]));
@@ -123,7 +124,7 @@ describe("matchText prompt", () => {
 });
 
 describe("matchText content", async () => {
-  const { dir, file } = frontmatterFile("content", "triggers:\n  content: [pymol]\n  prompt: [promptonly]");
+  const { dir, file } = frontmatterFile("content", "content: [pymol]\nprompt: [promptonly]");
   const table = await loadTable([{ dir }], LIMIT);
   const c = (text: string) => files(matchText(table, "content", text));
   test("an import", () => assert.deepEqual(c("import pymol\n"), [file]));
@@ -145,10 +146,10 @@ describe("matchPath", () => {
   test("unrelated", () => assert.deepEqual(p("/elsewhere/file.txt"), []));
 });
 
-describe("paths through a symlinked directory", async () => {
+describe("path through a symlinked directory", async () => {
   const dir = join(root, "via-link");
   mkdirSync(join(dir, "t"), { recursive: true });
-  writeFileSync(join(dir, "t", "r.md"), `---\ntriggers:\n  paths: ["${root}/link/**", "${root}/link/sub/new.txt"]\n---\n`);
+  writeFileSync(join(dir, "t", "r.md"), `---\npath: ["${root}/link/**", "${root}/link/sub/new.txt"]\n---\n`);
   const table = await loadTable([{ dir }], LIMIT);
   test("a ** pattern matches the canonical target", () => assert.equal(matchPath(table, join(proj, "sub", "file.txt")).length, 1));
   test("a pattern without wildcard matches the canonical target", () =>
@@ -187,19 +188,20 @@ function frontmatterFile(name: string, frontmatter: string, body = "body\n"): { 
 
 describe("frontmatter errors", () => {
   const cases = [
-    "triggers:\n  prompt: []",
-    "triggers:\n  prompt: neovim",
-    "triggers:\n  files: [x]",
-    'triggers:\n  prompt: ["!x"]',
-    'triggers:\n  content: ["!x"]',
-    'triggers:\n  commands: ["!x"]',
-    'triggers:\n  paths: ["!*.x"]',
-    "require: edit",
-    'trigers:\n  prompt: [x]\ninject: maybe',
-    'require: always\ntriggers:\n  paths: ["*.x"]',
-    'scratch: yes please\ntriggers:\n  paths: ["*.x"]',
-    "triggers:\n  prompt: [1]",
-    "triggers: [",
+    "prompt: []",
+    "prompt: neovim",
+    'prompt: ["!x"]',
+    'content: ["!x"]',
+    'command: ["!x"]',
+    'path: ["!*.x"]',
+    "required: [edit]",
+    "prompt: [x]\ninject: maybe",
+    'required: always\npath: ["*.x"]',
+    'scratch: yes please\npath: ["*.x"]',
+    "prompt: [1]",
+    "prompt: [",
+    "prompt: [x]\nhint: []",
+    "prompt: [x]\nhint: [write]",
   ];
   cases.forEach((frontmatter, i) => {
     test(`error names the file: ${JSON.stringify(frontmatter)}`, async () => {
@@ -211,13 +213,21 @@ describe("frontmatter errors", () => {
     const dir = join(root, "bad-open");
     mkdirSync(join(dir, "t"), { recursive: true });
     const file = join(dir, "t", "README.md");
-    writeFileSync(file, "---\ntriggers:\n  prompt: [x]\nbody\n");
+    writeFileSync(file, "---\nprompt: [x]\nbody\n");
     await assert.rejects(loadTable([{ dir }], LIMIT), (err: Error) => err.message.includes(file));
   });
-  test("words is an unknown kind", async () => {
-    const { dir } = frontmatterFile("bad-words", "triggers:\n  words: [x]");
-    await assert.rejects(loadTable([{ dir }], LIMIT), /unknown trigger kind words/);
-  });
+  const reason = (name: string, frontmatter: string, pattern: RegExp) =>
+    test(`${name}: ${JSON.stringify(frontmatter)}`, async () => {
+      const { dir } = frontmatterFile(`bad-${name.replaceAll(" ", "-")}`, frontmatter);
+      await assert.rejects(loadTable([{ dir }], LIMIT), pattern);
+    });
+  reason("triggers names the match lists", "triggers:\n  prompt: [x]", /triggers is replaced by the top-level match lists path, prompt, content and command$/);
+  reason("require names required", 'path: ["*.x"]\nrequire: edit', /require: edit is replaced by required: \[edit, create, rewrite\]$/);
+  reason("inject: true names the list", "prompt: [x]\ninject: true", /inject: true is replaced by a list of events, such as inject: \[read\]$/);
+  reason("an event in two lists", 'path: ["*.x"]\nhint: [read, edit]\nnone: [edit]', /edit is in both hint and none$/);
+  reason("required on cwd", 'path: ["*.x"]\nrequired: [cwd]', /required names cwd or prompt/);
+  reason("required on prompt", "prompt: [x]\nrequired: [prompt]", /required names cwd or prompt/);
+  reason("no match list", "required: [edit]", /has no match list/);
 });
 
 /** Writes `text` to `<dir>/t/triggers.yaml` under the test root, and returns `dir` and the file. */
@@ -238,6 +248,8 @@ describe("triggers.yaml errors", () => {
     "prompt: [x]\ninject: true",
     "prompt: [x]\nscratch: true",
     "triggers:\n  prompt: [x]",
+    "paths: [x]",
+    "prompt: [x]\nrequired: [edit]",
     "prompt: [",
   ];
   cases.forEach((text, i) => {
@@ -249,7 +261,7 @@ describe("triggers.yaml errors", () => {
 });
 
 describe("triggers.yaml relative paths entries", () => {
-  const { dir } = topicFile("topic-rel", 'paths: ["services/**", "*.x"]\n');
+  const { dir } = topicFile("topic-rel", 'path: ["services/**", "*.x"]\n');
   test("resolve against the base", async () =>
     assert.deepEqual((await loadTable([{ dir, base: "/base" }], LIMIT)).map((t) => t.resolved), ["/base/services/**", "*.x"]));
   test("are left out without a base", async () => assert.deepEqual((await loadTable([{ dir }], LIMIT)).map((t) => t.pattern), ["*.x"]));
@@ -259,29 +271,61 @@ describe("frontmatter of other readers", () => {
   const count = async (name: string, frontmatter: string) => (await loadTable([{ dir: frontmatterFile(name, frontmatter).dir }], LIMIT)).length;
   test("no trigger keys", async () => assert.equal(await count("foreign-1", "name: x\ndescription: y"), 0));
   test("empty", async () => assert.equal(await count("foreign-2", ""), 0));
-  test("other keys beside the trigger keys", async () => assert.equal(await count("foreign-3", "name: x\ntriggers:\n  prompt: [w]"), 1));
+  test("other keys beside the trigger keys", async () => assert.equal(await count("foreign-3", "name: x\nprompt: [w]"), 1));
 });
 
-describe("inject and scratch", () => {
+describe("actions and scratch", () => {
   const first = async (name: string, keys: string, body = "body", limit = LIMIT) =>
-    (await loadTable([{ dir: frontmatterFile(name, `triggers:\n  prompt: [x]\n${keys}`, body).dir }], limit))[0];
-  test("absent", async () => {
+    (await loadTable([{ dir: frontmatterFile(name, `prompt: [x]\n${keys}`, body).dir }], limit))[0];
+  test("absent: hint for every event", async () => {
     const t = await first("keys-1", "");
-    assert.equal(t.inject, false);
+    assert.ok(Object.values(t.actions).every((a) => a === "hint"));
     assert.equal(t.scratch, false);
   });
-  test("set", async () => {
-    const t = await first("keys-2", "inject: true\nscratch: true");
-    assert.equal(t.inject, true);
+  test("set: the listed events, hint for the rest", async () => {
+    const t = await first("keys-2", "inject: [read, edit]\nnone: [cwd]\nrequired: [create]\nscratch: true");
+    assert.deepEqual(t.actions, { cwd: "none", prompt: "hint", search: "hint", read: "inject", edit: "inject", create: "required", rewrite: "hint", command: "hint" });
     assert.equal(t.scratch, true);
   });
-  test("inject not a boolean", async () =>
-    assert.rejects(first("keys-3", "inject: yes please"), /inject is not true or false/));
-  test("body longer than the file limit", async () => {
-    assert.ok(await first("keys-4", "inject: true", "12345", 5));
-    await assert.rejects(first("keys-5", "inject: true", "12345", 4), /body is 5 chars/);
+  test("fits: the body within the file limit", async () => {
+    assert.equal((await first("keys-4", "inject: [read]", "12345", 5)).fits, true);
+    assert.equal((await first("keys-5", "inject: [read]", "12345", 4)).fits, false);
   });
-  test("long body without inject", async () => assert.ok(await first("keys-6", "", "12345", 4)));
+});
+
+describe("sidecarTriggers", () => {
+  const dir = join(root, "beside");
+  mkdirSync(join(dir, "sub"), { recursive: true });
+  const write = (name: string, text: string) => {
+    writeFileSync(join(dir, name), text);
+    return join(dir, name);
+  };
+  const dirFile = write(".agents.md", "Dir guidance\n");
+  const stemFile = write(".foo.agents.md", "---\nrequired: [edit, create, rewrite]\n---\nFoo guidance\n");
+  const dotFile = write(".zshrc.agents.md", "Zshrc guidance\n");
+  const covers = (file: string, name: string) => matchPath(sidecarTriggers(file, LIMIT), join(dir, name)).length === 1;
+  test(".agents.md covers its directory and the tree under it", () => {
+    assert.ok(covers(dirFile, ""));
+    assert.ok(covers(dirFile, "sub/x.ts"));
+    assert.ok(!matchPath(sidecarTriggers(dirFile, LIMIT), join(root, "other.ts")).length);
+  });
+  test(".foo.agents.md covers foo and the names that start with foo.", () => {
+    for (const name of ["foo", ".foo", "foo.ts", "foo.test.ts", ".foo.rc"]) assert.ok(covers(stemFile, name), name);
+    for (const name of ["food.ts", "bar.ts", "sub/foo.ts"]) assert.ok(!covers(stemFile, name), name);
+  });
+  test(".zshrc.agents.md covers zshrc and .zshrc", () => {
+    assert.ok(covers(dotFile, "zshrc"));
+    assert.ok(covers(dotFile, ".zshrc"));
+  });
+  test("without frontmatter: hint for every event", () => assert.ok(Object.values(sidecarTriggers(dirFile, LIMIT)[0].actions).every((a) => a === "hint")));
+  test("the actions of the frontmatter", () => assert.equal(sidecarTriggers(stemFile, LIMIT)[0].actions.edit, "required"));
+  test("fits", () => {
+    assert.equal(sidecarTriggers(dirFile, 13)[0].fits, true);
+    assert.equal(sidecarTriggers(dirFile, 12)[0].fits, false);
+  });
+  test("a match list fails", () => assert.throws(() => sidecarTriggers(write(".bad.agents.md", "---\npath: [x]\n---\n"), LIMIT), /has a match list/));
+  test("a key of the old form fails", () =>
+    assert.throws(() => sidecarTriggers(write(".old.agents.md", "---\nrequire: edit\n---\n"), LIMIT), /require: edit is replaced/));
 });
 
 describe("relative paths entries", async () => {
@@ -291,7 +335,7 @@ describe("relative paths entries", async () => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, "r.md"),
-    '---\ntriggers:\n  paths: ["services/gateway/**", "./pyproject.toml", "pyproject.toml", "!./services/gateway/skip/**", "/abs/x/**", "**/y/*.md"]\n---\n',
+    '---\npath: ["services/gateway/**", "./pyproject.toml", "pyproject.toml", "!./services/gateway/skip/**", "/abs/x/**", "**/y/*.md"]\n---\n',
   );
   const table = await loadTable([{ dir, base }], LIMIT);
   const resolved = Object.fromEntries(table.map((t) => [t.pattern, t.resolved]));

@@ -1,33 +1,59 @@
 // The provider-agnostic part of triggers: where trigger files are found, which
 // triggers an event matches, and which of them the agent gets. An adapter of
 // a provider turns its events into TriggerEvent, keeps the session state, and
-// delivers the result. Frontmatter form: agents/docs/EDITING.md in the
-// dotfiles repo.
-import { existsSync } from "node:fs";
+// delivers the result. Frontmatter form:
+// ~/dotfiles/agents/skills/learn/references/editing-sidecars.md.
+import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { ExpandOptions } from "../lib/expand.ts";
 import { canonical, gitRoot, isUnder, isUnderTmp } from "../lib/paths.ts";
 import { DEFAULT_LIMITS } from "../lib/settings.ts";
 import { topicHint } from "./listing.ts";
-import { matchCommands, matchCwd, matchedText, matchPath, matchText, type Root, type Trigger } from "./match.ts";
+import {
+  DIR_GUIDANCE,
+  type EventName,
+  isGuidanceFile,
+  matchCommands,
+  matchCwd,
+  matchedText,
+  matchPath,
+  matchText,
+  type Root,
+  type Trigger,
+} from "./match.ts";
 
 /**
  * An event that triggers can match. `cwd` and `path` are canonical absolute
- * paths. A `tool` event has a `path` (a file tool's target), or a `command`
- * (a shell call), or neither. `edit` tells whether it changes `path`, and
- * `text` is the new text that it writes there.
+ * paths. `prompt`: the text that the user typed. `command`: a shell call.
+ * `read`: a read of the file or directory `path`; `search`: a search in the
+ * directory `path`. `edit` and `write`: a change of the file `path`, with
+ * `text` the new text that it writes there.
  */
 export type TriggerEvent =
-  | { type: "start"; cwd: string }
   | { type: "prompt"; cwd: string; text: string }
-  | { type: "tool"; cwd: string; path?: string; command?: string; edit: false }
-  | { type: "tool"; cwd: string; path: string; text: string; edit: true };
+  | { type: "command"; cwd: string; command: string }
+  | { type: "read" | "search"; cwd: string; path: string }
+  | { type: "edit" | "write"; cwd: string; path: string; text: string };
 
 /** The triggers of an event: of its cwd, and of its target (prompt text, path, new text or command). */
 export interface Matched {
+  /** The event name of the target matches: a write is a `create` of a path that does not exist, else a `rewrite`. */
+  event: EventName;
   cwd: Trigger[];
   target: Trigger[];
+}
+
+/** What the agent gets for an event, each a list of triggers, at most one per file. */
+export interface Selected {
+  /** A pointer to the file, or for a topic a listing of its directory. */
+  hints: Trigger[];
+  /** The file's text. */
+  injected: Trigger[];
+  /** A block of the call until the agent has read the file. */
+  required: Trigger[];
+  /** A reminder of a skill that the agent loaded before a compaction. */
+  stale: Trigger[];
 }
 
 /**
@@ -47,6 +73,47 @@ export function ancestorRoots(cwd: string, sub: string): Required<Root>[] {
     if (existsSync(join(at, sub))) roots.push({ dir: canonical(join(at, sub)), base: at });
     if (at === stop || dirname(at) === at) return roots;
   }
+}
+
+/** Whether `path` is a directory, after symlinks. */
+function isDirectory(path: string): boolean {
+  return statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+}
+
+/** Whether `path` is a regular file, after symlinks. */
+function isFile(path: string): boolean {
+  return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+}
+
+/**
+ * Returns the guidance files beside their targets that cover `path` (see
+ * {@link sidecarTriggers}) and exist. For a file: `.<s>.agents.md` beside it,
+ * for each `s` that its name, without one leading dot, is or starts with
+ * followed by a dot, the longest `s` first. Then `.agents.md` of each
+ * directory from the path's own (the path itself for a directory) up to the
+ * nearest one with a `.git` entry, the home directory or `/`.
+ *
+ * @param path A canonical absolute path, which need not exist.
+ *
+ * @returns Canonical paths, in that order. None when `path` is itself a
+ *          guidance file.
+ */
+export function guidanceFilesOf(path: string): string[] {
+  const name = basename(path);
+  if (isGuidanceFile(name)) return [];
+  const files: string[] = [];
+  let dir = path;
+  if (!isDirectory(path)) {
+    dir = dirname(path);
+    const parts = name.replace(/^\./, "").split(".");
+    for (let n = parts.length; n > 0; n--) files.push(join(dir, `.${parts.slice(0, n).join(".")}${DIR_GUIDANCE}`));
+  }
+  for (;;) {
+    files.push(join(dir, DIR_GUIDANCE));
+    if (existsSync(join(dir, ".git")) || dir === homedir() || dirname(dir) === dir) break;
+    dir = dirname(dir);
+  }
+  return files.filter(isFile);
 }
 
 /**
@@ -95,58 +162,65 @@ export function defaultExpandOptions(): ExpandOptions {
  * @param table The triggers.
  * @param event The event.
  *
- * @returns `cwd`: the `paths` triggers of the cwd (see {@link matchCwd}). `target`:
- *          the `prompt` triggers of a prompt, the `commands` triggers of a
- *          command, or the `paths` triggers of a path, without those of the
- *          file at the path itself unless the event edits it. For an edit,
- *          also the `content` triggers of `text`, after the
- *          `paths` triggers and one per file.
+ * @returns `event`: see {@link Matched.event}. `cwd`: the `path` triggers of
+ *          the cwd (see {@link matchCwd}). `target`: the `prompt` triggers of
+ *          a prompt, the `command` triggers of a command, or the `path`
+ *          triggers of a path, without those of the file at the path itself
+ *          for a read or search. For an edit or write, also the `content`
+ *          triggers of `text`, after the `path` triggers and one per file.
  */
 export function matchEvent(table: Trigger[], event: TriggerEvent): Matched {
   const cwd = matchCwd(table, event.cwd);
-  if (event.type === "prompt") return { cwd, target: matchText(table, "prompt", event.text) };
-  if (event.type !== "tool") return { cwd, target: [] };
-  if (!event.edit) {
-    if (event.command !== undefined) return { cwd, target: matchCommands(table, event.command) };
-    const { path } = event;
-    return { cwd, target: path === undefined ? [] : matchPath(table, path).filter((t) => t.file !== path) };
+  switch (event.type) {
+    case "prompt":
+      return { event: "prompt", cwd, target: matchText(table, "prompt", event.text) };
+    case "command":
+      return { event: "command", cwd, target: matchCommands(table, event.command) };
+    case "read":
+    case "search":
+      return { event: event.type, cwd, target: matchPath(table, event.path).filter((t) => t.file !== event.path) };
   }
   const byPath = matchPath(table, event.path);
   const pathFiles = new Set(byPath.map((t) => t.file));
-  return { cwd, target: [...byPath, ...matchText(table, "content", event.text).filter((t) => !pathFiles.has(t.file))] };
+  return {
+    event: event.type === "edit" ? "edit" : existsSync(event.path) ? "rewrite" : "create",
+    cwd,
+    target: [...byPath, ...matchText(table, "content", event.text).filter((t) => !pathFiles.has(t.file))],
+  };
 }
 
 /**
  * Sorts the matched triggers of an event into what the agent gets, at most
- * one trigger per file.
+ * one trigger per file. The action of a trigger is that of its file for the
+ * event of `matched`, for a target trigger, else for `cwd`. A trigger whose
+ * action is `none` is left out, and the next trigger of its file decides.
  *
- * @param matched The cwd and target triggers of `event`.
+ * @param matched The triggers of `event` (see {@link matchEvent}).
  * @param event The event.
  * @param state The canonical files that the agent was pointed to (`seen`),
  *              has the text of (`read`), or had the text of before a
  *              compaction (`stale`).
  *
- * @returns `required`: target triggers of an edit, with `require`, whose file
- *          is neither read nor stale, unless the path is under /tmp and the
- *          file has no `scratch`. `stale`: other matched triggers whose file
- *          is stale and not read. `hints`: the rest whose file is not seen,
- *          read or stale. A cwd trigger is never required.
+ * @returns Of the triggers whose file is not read: `stale`, those whose file
+ *          is stale. `required`: the rest with the action `required`, unless
+ *          the event's path is under /tmp and the file has no `scratch`.
+ *          Then of the rest whose file is not seen: `injected`, those with
+ *          the action `inject` whose body fits; `hints`, the others.
  */
-export function selectTriggers(
-  matched: Matched,
-  event: TriggerEvent,
-  state: { seen: Set<string>; read: Set<string>; stale: Set<string> },
-): { hints: Trigger[]; required: Trigger[]; stale: Trigger[] } {
-  const path = event.type === "tool" && event.edit ? event.path : undefined;
-  const out = { hints: [] as Trigger[], required: [] as Trigger[], stale: [] as Trigger[] };
+export function selectTriggers(matched: Matched, event: TriggerEvent, state: { seen: Set<string>; read: Set<string>; stale: Set<string> }): Selected {
+  const path = "path" in event ? event.path : undefined;
+  const out: Selected = { hints: [], injected: [], required: [], stale: [] };
   const done = new Set<string>();
   const targets = new Set(matched.target);
   for (const t of [...matched.target, ...matched.cwd]) {
-    if (done.has(t.file) || state.read.has(t.file)) continue;
+    const action = t.actions[targets.has(t) ? matched.event : "cwd"];
+    if (action === "none" || done.has(t.file) || state.read.has(t.file)) continue;
     done.add(t.file);
     if (state.stale.has(t.file)) out.stale.push(t);
-    else if (path !== undefined && targets.has(t) && t.require && (t.scratch || !isUnderTmp(path))) out.required.push(t);
-    else if (!state.seen.has(t.file)) out.hints.push(t);
+    else if (action === "required" && (t.scratch || path === undefined || !isUnderTmp(path))) out.required.push(t);
+    else if (state.seen.has(t.file)) continue;
+    else if (action === "inject" && t.fits) out.injected.push(t);
+    else out.hints.push(t);
   }
   return out;
 }

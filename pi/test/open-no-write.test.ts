@@ -75,8 +75,8 @@ test("opening a session leaves its file unchanged", { timeout: 60000 }, async ()
   const docs = join(cwd, ".agents", "docs");
   mkdirSync(agentDir);
   mkdirSync(docs, { recursive: true });
-  // A doc file that the cwd triggers, so triggers has a hint at session start.
-  writeFileSync(join(docs, "project.md"), `---\ntriggers:\n  paths: ["${cwd}/**"]\n---\nA doc.\n`);
+  // A doc file that the cwd matches, so that a trigger hint at session start would write.
+  writeFileSync(join(docs, "project.md"), `---\npath: ["${cwd}/**"]\n---\nA doc.\n`);
   const sessionDir = join(tmp, "sessions");
   const session = SessionManager.create(cwd, sessionDir);
   // As pi starts a new session. pi appends a thinking level to an opened

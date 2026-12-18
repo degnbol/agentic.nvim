@@ -19,8 +19,7 @@ const files: Record<string, string> = {
   "a.md": "# A title\n",
   "a/x.md": "# X\n",
   "data.txt": "# Not markdown\n",
-  "EDITING.md": "# Editing\n",
-  "x.editing.md": "# Sidecar\n",
+  ".agents.md": "# Guidance\n",
   ".hidden.md": "# Hidden\n",
   ".git/y.md": "# In hidden dir\n",
   "sub/triggers.yaml": "prompt: [subword]\n",
@@ -39,7 +38,7 @@ after(() => rmSync(root, { recursive: true }));
 
 /** Returns a `prompt` topic trigger of `<dir>/triggers.yaml` with the entry `word`. */
 const trigger = (dir: string, word: string) =>
-  ({ file: join(dir, "triggers.yaml"), topic: true, kind: "prompt", pattern: word, resolved: word, exclude: false, require: false, scratch: false, inject: false, regex: /x/ }) satisfies Trigger;
+  ({ file: join(dir, "triggers.yaml"), topic: true, kind: "prompt", pattern: word, resolved: word, exclude: false, actions: {} as Trigger["actions"], scratch: false, fits: false, regex: /x/ }) satisfies Trigger;
 
 test("a topic hint lists the topic files in C order, with the title of each markdown file", () => {
   assert.equal(

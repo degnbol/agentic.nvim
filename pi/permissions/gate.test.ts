@@ -88,7 +88,7 @@ describe("gateBlock", () => {
     t.after(() => rmSync(root, { recursive: true }));
     process.env.HOME = root;
     mkdirSync(join(root, ".agents", "docs"), { recursive: true });
-    writeFileSync(join(root, ".agents", "docs", "req.md"), "---\ntriggers:\n  paths: ['*.req']\nrequire: edit\ninject: true\n---\nRequired guidance\n");
+    writeFileSync(join(root, ".agents", "docs", "req.md"), "---\npath: ['*.req']\nrequired: [edit, create, rewrite]\n---\nRequired guidance\n");
     const stub = stubPi(root);
     registerGate(stub.pi, () => ({ block: true, reason: "first" }));
     triggers(stub.pi);

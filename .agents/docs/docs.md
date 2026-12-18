@@ -1,7 +1,6 @@
 ---
-triggers:
-  paths: ["./README.md"]
-require: edit
+path: ["./README.md"]
+required: [edit, create, rewrite]
 ---
 # Plugin documentation style
 

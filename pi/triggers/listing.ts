@@ -4,20 +4,20 @@ import { readFileSync } from "node:fs";
 import { dirname, relative } from "node:path";
 import { walkDir } from "../lib/dir-walk.ts";
 import { markdownTitle } from "../lib/markdown-lines.ts";
-import { isEditingSidecar, matchedText, TOPIC_FILE, type Trigger } from "./match.ts";
+import { matchedText, TOPIC_FILE, type Trigger } from "./match.ts";
 
 /**
  * Returns the hint of the topic trigger `t`: the line
  * `Docs: <dir>/ (matched <label> "<entry>").` (see {@link matchedText}), then a line `- <path>` per
  * file under the topic directory, with `: <title>` for a `.md` file with a
- * title (see {@link markdownTitle}). Files sorted by path. Topic files,
- * editing sidecars and hidden names left out.
+ * title (see {@link markdownTitle}). Files sorted by path. Topic files and
+ * hidden names left out.
  *
  * @param t A trigger of a topic file.
  */
 export function topicHint(t: Trigger): string {
   const dir = dirname(t.file);
-  const { files } = walkDir(dir, (name) => name !== TOPIC_FILE && !isEditingSidecar(name));
+  const { files } = walkDir(dir, (name) => name !== TOPIC_FILE);
   const entries = files.map((file) => {
     const title = file.endsWith(".md") ? markdownTitle(readFileSync(file, "utf8")) : undefined;
     return `- ${relative(dir, file)}${title === undefined ? "" : `: ${title}`}`;

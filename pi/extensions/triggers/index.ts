@@ -1,13 +1,16 @@
-// The pi adapter of triggers (pi/triggers/core.ts): points the agent once per
-// session to each file whose triggers match the cwd, the typed prompt, a
-// tool's path, the new text of an edit or write, or the commands of a bash
-// call, and blocks an edit or write that a `require: edit` file matches by
-// path or new text until the agent has read that file. Trigger files are the
-// markdown files and topic files under the doc directories (docRoots) and the
-// directories of the skills that pi loaded. A topic's hint lists its
-// directory. A file with `inject: true` sends its text and inclusions instead of the pointer: in the
-// block of the first edit with `require: edit`, else in its hints.
+// The pi adapter of triggers (pi/triggers/core.ts): acts on each file whose
+// triggers match the cwd, the typed prompt, a tool's path, the new text of an
+// edit or write, or the commands of a bash call, by the file's action for the
+// event: a pointer once per session (hint), the file's text once per session
+// (inject), or a block of the call until the agent has read the file
+// (required), with the file's text in the block of the first call. Trigger
+// files are the markdown files and topic files under the doc directories
+// (docRoots), the directories of the skills that pi loaded, and the guidance
+// files beside a tool's path (guidanceFilesOf). A topic's hint lists its
+// directory. Frontmatter form:
+// ~/dotfiles/agents/skills/learn/references/editing-sidecars.md.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { statSync } from "node:fs";
 import { dirname } from "node:path";
 import { readPaths } from "../../lib/claims.ts";
 import type { ExpandOptions } from "../../lib/expand.ts";
@@ -16,12 +19,23 @@ import { guidanceText } from "../../lib/guidance-text.ts";
 import { canonical, toolPath } from "../../lib/paths.ts";
 import { expandOptions } from "../../lib/settings.ts";
 import { registerGate } from "../../permissions/gate.ts";
-import { defaultExpandOptions, docRoots, hintText, matchEvent, skillBase, selectTriggers, type TriggerEvent } from "../../triggers/core.ts";
-import { loadTable, matchedText, type Trigger } from "../../triggers/match.ts";
+import {
+  defaultExpandOptions,
+  docRoots,
+  guidanceFilesOf,
+  hintText,
+  matchEvent,
+  type Selected,
+  skillBase,
+  selectTriggers,
+  type TriggerEvent,
+} from "../../triggers/core.ts";
+import { loadTable, matchedText, sidecarTriggers, type Trigger } from "../../triggers/match.ts";
 
 const CUSTOM_TYPE = "trigger";
 const CLAIM_TYPE = "trigger-claim";
-const PATH_TOOLS = new Set(["read", "edit", "write", "grep", "find", "ls"]);
+/** The tools that search a directory, or read a file. */
+const SEARCH_TOOLS = new Set(["grep", "find", "ls"]);
 
 /** Returns the text that names the file of `t`: for a skill, its command and path; else its hint. */
 function triggerText(t: Trigger): string {
@@ -42,6 +56,25 @@ function newText(input: { content?: unknown; edits?: unknown }): string {
   return input.edits.flatMap((e) => (typeof e?.newText === "string" ? [e.newText] : [])).join("\n");
 }
 
+/**
+ * Returns the trigger event of a tool call, or undefined for a tool that
+ * triggers do not match: `command` for bash, `read` for read and for a
+ * search tool on a file, `search` for a search tool on a directory, `edit`,
+ * `write`.
+ *
+ * @param toolName The tool's name.
+ * @param input The tool's input.
+ * @param cwd The canonical cwd of the call.
+ */
+function toolEvent(toolName: string, input: { path?: unknown; command?: unknown; content?: unknown; edits?: unknown }, cwd: string): TriggerEvent | undefined {
+  if (toolName === "bash") return typeof input.command === "string" ? { type: "command", cwd, command: input.command } : undefined;
+  if (toolName !== "read" && toolName !== "edit" && toolName !== "write" && !SEARCH_TOOLS.has(toolName)) return undefined;
+  const path = canonical(toolPath(typeof input.path === "string" ? input.path : "", cwd));
+  if (toolName === "edit" || toolName === "write") return { type: toolName, cwd, path, text: newText(input) };
+  const isDir = SEARCH_TOOLS.has(toolName) && (statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false);
+  return { type: isDir ? "search" : "read", cwd, path };
+}
+
 /** Returns the files that the trigger messages in the active context of the session point to. */
 function hintedFiles(ctx: ExtensionContext): Set<string> {
   const hinted = new Set<string>();
@@ -56,7 +89,7 @@ export default function (pi: ExtensionAPI) {
   /** Files hinted in this runtime, which the session entries may not hold yet. */
   const sent = new Set<string>();
   /** Hints of a prompt typed while idle, to send at the start of the next agent run. */
-  let held: Trigger[] = [];
+  let held: Selected | undefined;
   /** Whether the user was told that triggers are off. */
   let reported = false;
 
@@ -73,19 +106,21 @@ export default function (pi: ExtensionAPI) {
   }
 
   /**
-   * The trigger table of the doc directories of the cwd and of the skills
-   * that pi loaded, or undefined (reported to the user once) on a bad
-   * frontmatter.
+   * The trigger table of the doc directories of the cwd, of the skills that
+   * pi loaded, and of the guidance files beside `path`, or undefined
+   * (reported to the user once) on a bad frontmatter.
    */
-  async function table(ctx: ExtensionContext): Promise<Trigger[] | undefined> {
+  async function table(ctx: ExtensionContext, path: string | undefined): Promise<Trigger[] | undefined> {
     try {
       const cwd = canonical(ctx.cwd);
+      const { fileLimit } = currentOptions();
       const skillDirs = pi.getCommands().flatMap((c) => {
         if (c.source !== "skill") return [];
         const dir = canonical(dirname(c.sourceInfo.path));
         return [{ dir, base: skillBase(cwd, dir) }];
       });
-      return await loadTable([...docRoots(cwd), ...skillDirs], currentOptions().fileLimit);
+      const sidecars = path === undefined ? [] : guidanceFilesOf(path).flatMap((file) => sidecarTriggers(file, fileLimit));
+      return [...(await loadTable([...docRoots(cwd), ...skillDirs], fileLimit)), ...sidecars];
     } catch (err) {
       if (!reported) ctx.ui.notify(`Triggers are off: ${(err as Error).message}`, "error");
       reported = true;
@@ -99,8 +134,8 @@ export default function (pi: ExtensionAPI) {
    * files that the session hinted or claimed, and read the files whose text
    * the active context holds.
    */
-  async function select(ctx: ExtensionContext, event: TriggerEvent) {
-    const triggers = await table(ctx);
+  async function select(ctx: ExtensionContext, event: TriggerEvent): Promise<Selected | undefined> {
+    const triggers = await table(ctx, "path" in event ? event.path : undefined);
     if (!triggers) return undefined;
     const matched = matchEvent(triggers, event);
     const claimed = [...matched.cwd, ...matched.target].filter((t) => guidanceClaimed(ctx, CLAIM_TYPE, t.file)).map((t) => t.file);
@@ -109,15 +144,18 @@ export default function (pi: ExtensionAPI) {
   }
 
   /**
-   * Returns a trigger message for `triggers` and adds their files to `sent`.
-   * A trigger with `inject` and without `require` gets its header line and
-   * guidance text, any other its header line.
+   * Returns a trigger message for the hints and injected files of `selected`,
+   * or undefined when it has none, and adds their files to `sent`. A hint
+   * gets its header line, an injected file its header line and guidance text.
    */
-  async function hintMessage(triggers: Trigger[]) {
+  async function hintMessage({ hints, injected }: Pick<Selected, "hints" | "injected">) {
+    const triggers = [...hints, ...injected];
+    if (!triggers.length) return undefined;
     for (const t of triggers) sent.add(t.file);
-    const texts = await Promise.all(
-      triggers.map(async (t) => (t.inject && !t.require ? `${triggerText(t)}\n${await guidanceText(t.file, currentOptions())}` : triggerText(t))),
-    );
+    const texts = await Promise.all([
+      ...hints.map(async (t) => triggerText(t)),
+      ...injected.map(async (t) => `${triggerText(t)}\n${await guidanceText(t.file, currentOptions())}`),
+    ]);
     return {
       customType: CUSTOM_TYPE,
       content: texts.join("\n"),
@@ -130,53 +168,38 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_tree", async () => sent.clear());
   pi.on("session_compact", async () => sent.clear());
 
-  pi.on("session_start", async (_event, ctx) => {
-    const hints = (await select(ctx, { type: "start", cwd: canonical(ctx.cwd) }))?.hints ?? [];
-    // nextTurn holds the hint until the next prompt, so opening a session
-    // writes nothing to its file; an idle sendMessage appends at once.
-    if (hints.length) pi.sendMessage(await hintMessage(hints), { deliverAs: "nextTurn" });
-  });
-
   pi.on("input", async (event, ctx) => {
     if (event.source === "extension") return;
-    const hints = (await select(ctx, { type: "prompt", cwd: canonical(ctx.cwd), text: event.text }))?.hints ?? [];
-    if (!hints.length) return;
-    if (event.streamingBehavior) pi.sendMessage(await hintMessage(hints), { deliverAs: event.streamingBehavior });
-    else held = hints;
+    const selected = await select(ctx, { type: "prompt", cwd: canonical(ctx.cwd), text: event.text });
+    if (!selected) return;
+    if (!event.streamingBehavior) held = selected;
+    else {
+      const message = await hintMessage(selected);
+      if (message) pi.sendMessage(message, { deliverAs: event.streamingBehavior });
+    }
   });
 
   pi.on("before_agent_start", async () => {
-    if (!held.length) return;
+    if (!held) return;
     const message = await hintMessage(held);
-    held = [];
-    return { message };
+    held = undefined;
+    if (message) return { message };
   });
 
   registerGate(pi, async (event, ctx) => {
-    const input = event.input as { path?: unknown; command?: unknown; content?: unknown; edits?: unknown };
-    const cwd = canonical(ctx.cwd);
-    let triggerEvent: TriggerEvent;
-    if (event.toolName === "bash" && typeof input.command === "string") {
-      triggerEvent = { type: "tool", cwd, command: input.command, edit: false };
-    } else if (PATH_TOOLS.has(event.toolName)) {
-      const path = canonical(toolPath(typeof input.path === "string" ? input.path : "", ctx.cwd));
-      triggerEvent =
-        event.toolName === "edit" || event.toolName === "write"
-          ? { type: "tool", cwd, path, text: newText(input), edit: true }
-          : { type: "tool", cwd, path, edit: false };
-    } else {
-      return;
-    }
+    const triggerEvent = toolEvent(event.toolName, event.input as Record<string, unknown>, canonical(ctx.cwd));
+    if (!triggerEvent) return;
     const selected = await select(ctx, triggerEvent);
     if (!selected) return;
     const { reason } = await requireGuidance(
       pi,
       ctx,
       event.toolCallId,
-      selected.required.map((t) => ({ file: t.file, header: triggerText(t), inject: t.inject })),
+      selected.required.map((t) => ({ file: t.file, header: triggerText(t), inject: t.fits && t.skill === undefined })),
       { ...currentOptions(), claimType: CLAIM_TYPE },
     );
-    if (selected.hints.length) pi.sendMessage(await hintMessage(selected.hints), { deliverAs: "steer" });
+    const message = await hintMessage(selected);
+    if (message) pi.sendMessage(message, { deliverAs: "steer" });
     if (reason !== undefined) return { block: true, reason };
   });
 }

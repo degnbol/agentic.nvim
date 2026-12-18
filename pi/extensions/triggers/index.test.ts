@@ -17,17 +17,18 @@ const docs = join(proj, ".agents", "docs");
 mkdirSync(join(docs, "t"), { recursive: true });
 after(() => rmSync(root, { recursive: true }));
 
+const EDITS = "required: [edit, create, rewrite]";
 const inj = join(docs, "t", "inj.md");
 const req = join(docs, "t", "req.md");
 const ptr = join(docs, "t", "ptr.md");
-writeFileSync(inj, "---\ntriggers:\n  prompt: [injword]\n  paths: ['*.inj']\ninject: true\n---\nInject body\n@part.md\n");
+writeFileSync(inj, "---\nprompt: [injword]\npath: ['*.inj']\ninject: [prompt, read]\n---\nInject body\n@part.md\n");
 writeFileSync(join(docs, "t", "part.md"), "Part text\n");
-writeFileSync(req, "---\ntriggers:\n  paths: ['*.req', '*.both']\nrequire: edit\ninject: true\n---\nRequired guidance\n");
-writeFileSync(ptr, "---\ntriggers:\n  paths: ['*.both']\nrequire: edit\n---\nPointer doc\n");
+writeFileSync(req, `---\npath: ['*.req', '*.both']\n${EDITS}\n---\nRequired guidance\n`);
+writeFileSync(ptr, `---\npath: ['*.both']\n${EDITS}\n---\n${"Pointer doc ".repeat(500)}\n`);
 const lib = join(docs, "t", "lib.md");
 const guard = join(docs, "t", "guard.md");
-writeFileSync(lib, "---\ntriggers:\n  content: [libword]\n---\nLib doc\n");
-writeFileSync(guard, "---\ntriggers:\n  content: [guardword]\nrequire: edit\n---\nGuard doc\n");
+writeFileSync(lib, "---\ncontent: [libword]\n---\nLib doc\n");
+writeFileSync(guard, `---\ncontent: [guardword]\n${EDITS}\n---\nGuard doc\n`);
 const topic = join(docs, "topic");
 mkdirSync(topic);
 writeFileSync(join(topic, "triggers.yaml"), "prompt: [topicword]\n");
@@ -47,7 +48,7 @@ const edit = (id: string, path: string) => ({ toolName: "edit", toolCallId: id, 
 /** Returns the block of the gates on a tool call, before the not-run line of the `tool_call` handler. */
 const gate = (stub: ReturnType<typeof load>, event: object) => gateBlock(stub.pi.events, event as ToolCallEvent, stub.ctx) as Promise<Block | undefined>;
 
-describe("inject without require", () => {
+describe("inject", () => {
   test("the hint holds the doc text and its inclusions", async () => {
     const stub = load();
     await stub.emit("input", { text: "use injword", source: "interactive", streamingBehavior: "steer" });
@@ -60,9 +61,19 @@ describe("inject without require", () => {
     await stub.emit("tool_call", { toolName: "read", toolCallId: "r", input: { path: "x.inj" } });
     assert.match(stub.sent[0].content, /\nPart\n\[truncated:/);
   });
+  test("a body over fileLimit gives the pointer", async () => {
+    const stub = load({ injection: { fileLimit: 5 } });
+    await stub.emit("tool_call", { toolName: "read", toolCallId: "r", input: { path: "x.inj" } });
+    assert.equal(stub.sent[0].content, `Doc: ${inj} (matched path "*.inj").`);
+  });
+  test("an event that the inject list does not name gives the pointer", async () => {
+    const stub = load();
+    await stub.emit("tool_call", edit("e", "x.inj"));
+    assert.equal(stub.sent[0].content, `Doc: ${inj} (matched path "*.inj").`);
+  });
 });
 
-describe("inject with require", () => {
+describe("required", () => {
   test("the first edit is blocked with the doc text, the retry passes", async () => {
     const stub = load();
     stub.assistantMessage("c1", "c2");
@@ -74,7 +85,7 @@ describe("inject with require", () => {
     stub.assistantMessage("c3");
     assert.equal(await gate(stub, edit("c3", "y.req")), undefined);
   });
-  test("injected texts first, then pointers", async () => {
+  test("texts first, then the pointers of bodies over fileLimit", async () => {
     const stub = load();
     stub.assistantMessage("c1");
     const { reason } = (await gate(stub, edit("c1", "z.both"))) as Block;
@@ -128,20 +139,20 @@ describe("content", () => {
     await stub.emit("tool_call", editText("e1", "import libword", "a"));
     assert.equal(stub.sent.length, 0);
   });
-  test("require blocks a write whose content matches", async () => {
+  test("required blocks a write whose content matches", async () => {
     const stub = load();
     stub.assistantMessage("w1");
     const { reason } = (await gate(stub, write("w1", "guardword"))) as Block;
-    assert.equal(reason, `Doc: ${guard} (matched content "guardword"). Read it.\n\n${NEXT_STEP}`);
+    assert.match(reason, /^Doc: .*guard\.md \(matched content "guardword"\)\.\nGuard doc\n\nChange the edit [^\n]*$/);
   });
-  test("words is reported as an unknown kind", async () => {
+  test("a frontmatter of the old form is reported with the new form", async () => {
     const old = join(root, "old");
     mkdirSync(join(old, ".agents", "docs"), { recursive: true });
-    writeFileSync(join(old, ".agents", "docs", "x.md"), "---\ntriggers:\n  words: [x]\n---\n");
+    writeFileSync(join(old, ".agents", "docs", "x.md"), "---\ntriggers:\n  prompt: [x]\n---\n");
     const stub = stubPi(old, {});
     triggers(stub.pi);
     await stub.emit("input", { text: "x", source: "interactive", streamingBehavior: "steer" });
-    assert.match(stub.notes[0], /^Triggers are off: .*x\.md: unknown trigger kind words$/);
+    assert.match(stub.notes[0], /^Triggers are off: .*x\.md: triggers is replaced by the top-level match lists/);
   });
 });
 
@@ -149,8 +160,8 @@ describe("skill directories", () => {
   const skills = join(root, "skills");
   for (const name of ["loaded", "unloaded"]) {
     mkdirSync(join(skills, name, "references"), { recursive: true });
-    writeFileSync(join(skills, name, "SKILL.md"), `---\nname: ${name}\ndescription: d\ntriggers:\n  paths: ['*.${name}']\nrequire: edit\n---\n`);
-    writeFileSync(join(skills, name, "references", "r.md"), `---\ntriggers:\n  prompt: [${name}word]\n---\nRef\n`);
+    writeFileSync(join(skills, name, "SKILL.md"), `---\nname: ${name}\ndescription: d\npath: ['*.${name}']\n${EDITS}\n---\n`);
+    writeFileSync(join(skills, name, "references", "r.md"), `---\nprompt: [${name}word]\n---\nRef\n`);
   }
   const loaded = join(skills, "loaded", "SKILL.md");
   test("the references of a loaded skill only", async () => {
@@ -159,7 +170,7 @@ describe("skill directories", () => {
     assert.equal(stub.sent.length, 1);
     assert.deepEqual(stub.sent[0].details, { files: [join(skills, "loaded", "references", "r.md")] });
   });
-  test("a SKILL.md with require blocks an edit with its command and path", async () => {
+  test("a required SKILL.md blocks an edit with its command and path", async () => {
     const stub = load({}, [loaded]);
     stub.assistantMessage("c1");
     const { reason } = (await gate(stub, edit("c1", "x.loaded"))) as Block;
@@ -184,7 +195,7 @@ describe("doc directories", () => {
   test("a bad frontmatter is reported once", async () => {
     const bad = join(root, "bad");
     mkdirSync(join(bad, ".agents", "docs"), { recursive: true });
-    writeFileSync(join(bad, ".agents", "docs", "x.md"), "---\ntriggers: [\n---\n");
+    writeFileSync(join(bad, ".agents", "docs", "x.md"), "---\nprompt: [\n---\n");
     const stub = stubPi(bad, {});
     triggers(stub.pi);
     const prompt = () => stub.emit("input", { text: "x", source: "interactive", streamingBehavior: "steer" });
@@ -193,5 +204,89 @@ describe("doc directories", () => {
     assert.equal(stub.sent.length, 0);
     assert.equal(stub.notes.length, 1);
     assert.match(stub.notes[0], /^Triggers are off: .*x\.md/);
+  });
+});
+
+describe("guidance files beside their targets", () => {
+  const at = (...parts: string[]) => join(proj, ...parts);
+  for (const dir of ["guided/pi", "multi", "big"]) mkdirSync(at(dir), { recursive: true });
+  const dirFile = at("guided", ".agents.md");
+  writeFileSync(dirFile, `---\n${EDITS}\n---\nDir guidance\n`);
+  writeFileSync(at("multi", ".x.agents.md"), `---\n${EDITS}\n---\nFile guidance\n`);
+  writeFileSync(at("multi", ".agents.md"), `---\n${EDITS}\n---\nMulti guidance\n`);
+  writeFileSync(at("big", ".agents.md"), `---\n${EDITS}\n---\n${"x".repeat(51)}\n`);
+  /** Returns a stub pi with `injection.fileLimit` 50, and the block of the gates on a call of `toolName` on `path`. */
+  function loadSmall() {
+    const stub = load({ injection: { fileLimit: 50, totalLimit: 100 } });
+    const call = (toolName: string, id: string, path: string) => gate(stub, { type: "tool_call", toolName, toolCallId: id, input: { path, edits: [], content: "" } });
+    return { ...stub, call };
+  }
+  const pointer = (file: string) => `Doc: ${file} (matched path "**"). Read it.\n\n${NEXT_STEP}`;
+
+  test("a read of a target hints the guidance file; after its read, the edit passes", async () => {
+    const { call, sent, readCall } = loadSmall();
+    assert.equal(await call("read", "r1", at("guided", "pi", "pi.md")), undefined);
+    assert.equal(sent[0].content, `Doc: ${dirFile} (matched path "**").`);
+    readCall("r2", dirFile);
+    assert.equal(await call("edit", "c1", at("guided", "pi", "pi.md")), undefined);
+  });
+  test("a search of a directory hints its own guidance file", async () => {
+    const { call, sent } = loadSmall();
+    await call("grep", "g1", at("guided"));
+    assert.deepEqual(sent[0].details, { files: [dirFile] });
+  });
+  test("the first edit is blocked with the text, the retry in a later message passes", async () => {
+    const { call, assistantMessage } = loadSmall();
+    assistantMessage("c1");
+    assert.deepEqual(await call("edit", "c1", at("guided", "pi", "pi.md")), {
+      block: true,
+      reason: `Doc: ${dirFile} (matched path "**").\nDir guidance\n\n${NEXT_STEP}`,
+    });
+    assistantMessage("c2");
+    assert.equal(await call("edit", "c2", at("guided", "pi", "pi.md")), undefined);
+  });
+  test("a write of a new file gets the guidance files of its directories", async () => {
+    const { call, assistantMessage } = loadSmall();
+    assistantMessage("c1");
+    assert.match((await call("write", "c1", "guided/pi/new/n.md"))?.reason ?? "", /^Doc: .*guided\/\.agents\.md .*\nDir guidance\n\nChange the edit [^\n]*$/);
+  });
+  test("an edit of a guidance file gets nothing from it", async () => {
+    const { call, sent } = loadSmall();
+    assert.equal(await call("edit", "e1", dirFile), undefined);
+    assert.equal(sent.length, 0);
+  });
+  test("a body over injection.fileLimit gives a pointer until it is read", async () => {
+    const { call, assistantMessage, readCall } = loadSmall();
+    const file = at("big", ".agents.md");
+    assistantMessage("c1");
+    assert.deepEqual(await call("edit", "c1", at("big", "x.md")), { block: true, reason: pointer(file) });
+    assistantMessage("c2");
+    assert.deepEqual(await call("edit", "c2", at("big", "x.md")), { block: true, reason: pointer(file) });
+    readCall("r1", file);
+    assert.equal(await call("edit", "c3", at("big", "x.md")), undefined);
+  });
+  test("several guidance files in one block, the stem file first", async () => {
+    const { call, assistantMessage } = loadSmall();
+    assistantMessage("c1");
+    const { reason } = (await call("edit", "c1", at("multi", "x.md"))) as Block;
+    assert.equal(
+      reason,
+      [`Doc: ${at("multi", ".x.agents.md")} (matched path "x.*").\nFile guidance`, `Doc: ${at("multi", ".agents.md")} (matched path "**").\nMulti guidance`, NEXT_STEP].join(
+        "\n\n",
+      ),
+    );
+  });
+  test("a compaction that drops the claim gives the text again", async () => {
+    const { call, assistantMessage, entries } = loadSmall();
+    assistantMessage("c1");
+    await call("edit", "c1", at("guided", "pi", "pi.md"));
+    entries.length = 0;
+    assistantMessage("c2");
+    assert.match((await call("edit", "c2", at("guided", "pi", "pi.md")))?.reason ?? "", /Dir guidance/);
+  });
+  test("a required doc and a guidance file give one block", async () => {
+    const { call, assistantMessage } = loadSmall();
+    assistantMessage("c1");
+    assert.match((await call("edit", "c1", at("guided", "y.req")))?.reason ?? "", /^Doc: .*req\.md .*\nRequired guidance\n\nDoc: .*guided\/\.agents\.md .*\nDir guidance\n\nChange the edit [^\n]*$/);
   });
 });

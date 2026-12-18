@@ -20,8 +20,7 @@ it as an extension (`pi --extension <path>/dist/permissions.js`). See
 | `inject` | The `@path` and !`cmd` inclusions of a markdown file, on a read of it, and a block on edits that add a `@path` that includes nothing or too much | `injection.trustedDirs`, `injection.fileLimit`, `injection.totalLimit` |
 | `ledger` | A `file-access` session entry per applied `edit` and `write` call and per file a `bash` call changed, with snapshot commits on `refs/agentic/*`: the lines a session wrote, for `commit` and the permission grants. A `file-access-unknown` entry per `bash` call whose changes are not all known | |
 | `lsp` | The `lsp` tool, over the servers of `$XDG_CONFIG_HOME/lsp/servers.json`, one server per project root found from its `rootMarkers` | |
-| `sidecars` | The text of a file's editing sidecars, in a block on its first edit or write | `injection.*` |
-| `triggers` | Pointers to the docs and skills whose frontmatter triggers match, a listing of the files of each docs topic whose `triggers.yaml` matches, and a block on edits until a required one is read. Docs are in `~/.agents/docs` and in `.agents/docs` of the working directory and its parents up to the git root | `injection.*` |
+| `triggers` | For each doc, skill and guidance file that an event matches: a pointer, its text, or a block of the call until it is read, as its frontmatter sets per event. A docs topic whose `triggers.yaml` matches gets a listing of its files. Docs are in `~/.agents/docs` and in `.agents/docs` of the working directory and its parents up to the git root. Guidance files (`.agents.md`, `.<name>.agents.md`) are beside their targets | `injection.*` |
 | `usage-info` | The `usage_info` tool: the available models, this session's context use, and the last-seen Anthropic plan windows and LiteLLM key limits | |
 | `web` | The `web_fetch` and `web_search` tools | `web.contactEmail`, `web.zoteroDir`, `web.convertTimeout`, `web.loginSites`, `web.loginBrowsers` |
 

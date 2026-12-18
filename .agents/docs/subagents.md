@@ -1,7 +1,6 @@
 ---
-triggers:
-  paths: ["lua/agentic/pi/pi_agents.lua", "lua/agentic/ui/agents_panel.lua"]
-require: edit
+path: ["lua/agentic/pi/pi_agents.lua", "lua/agentic/ui/agents_panel.lua"]
+required: [edit, create, rewrite]
 ---
 
 # Subagents

@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { docRoots, hintText, matchEvent, pointerLine, selectTriggers, skillBase, type TriggerEvent } from "./core.ts";
-import { loadTable, matchText, type Trigger } from "./match.ts";
+import { docRoots, guidanceFilesOf, hintText, matchEvent, pointerLine, selectTriggers, skillBase, type TriggerEvent } from "./core.ts";
+import { loadTable, matchText, sidecarTriggers, type Trigger } from "./match.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "triggers-core-")));
 after(() => rmSync(root, { recursive: true }));
@@ -58,28 +58,40 @@ const required = join(projectDocs, "required.md");
 const scratch = join(projectDocs, "scratch.md");
 const repoDoc = join(projectDocs, "repo.md");
 const lib = join(projectDocs, "lib.md");
+const injected = join(projectDocs, "injected.md");
+const big = join(projectDocs, "big.md");
+const quiet = join(projectDocs, "quiet.md");
+const quietCwd = join(root, "quiet-cwd");
+const creates = join(projectDocs, "creates.md");
+const EDITS = "required: [edit, create, rewrite]";
 // A user doc with a relative pattern: it resolves against the work tree of the cwd.
 const anySrc = join(homeDocs, "any-src.md");
-writeFileSync(anySrc, '---\ntriggers:\n  paths: ["src/**"]\n---\n');
-writeFileSync(gateway, '---\ntriggers:\n  paths: ["services/gateway/**"]\n---\n');
-writeFileSync(pyproject, '---\ntriggers:\n  paths: ["./pyproject.toml"]\n---\n');
-writeFileSync(anyPyproject, '---\ntriggers:\n  paths: ["pyproject.toml"]\n---\n');
-writeFileSync(required, '---\ntriggers:\n  paths: ["*.req"]\n  prompt: [reqword]\n  content: [reqlib]\nrequire: edit\n---\n');
-writeFileSync(lib, "---\ntriggers:\n  content: [libx]\nrequire: edit\n---\n");
-writeFileSync(scratch, '---\ntriggers:\n  paths: ["*.scr"]\nrequire: edit\nscratch: true\n---\n');
-// A require doc that the cwd matches, as a ~ or / pattern does.
-writeFileSync(repoDoc, `---\ntriggers:\n  paths: ["${repo}/**"]\nrequire: edit\n---\n`);
+writeFileSync(anySrc, '---\npath: ["src/**"]\n---\n');
+writeFileSync(gateway, '---\npath: ["services/gateway/**"]\n---\n');
+writeFileSync(pyproject, '---\npath: ["./pyproject.toml"]\n---\n');
+writeFileSync(anyPyproject, '---\npath: ["pyproject.toml"]\n---\n');
+writeFileSync(required, `---\npath: ["*.req"]\nprompt: [reqword]\ncontent: [reqlib]\n${EDITS}\n---\n`);
+writeFileSync(lib, `---\ncontent: [libx]\n${EDITS}\n---\n`);
+writeFileSync(scratch, `---\npath: ["*.scr"]\n${EDITS}\nscratch: true\n---\n`);
+writeFileSync(injected, '---\npath: ["*.inj"]\ninject: [read]\n---\nInjected\n');
+writeFileSync(big, `---\npath: ["*.big"]\ninject: [read]\n---\n${"x".repeat(LIMIT + 1)}\n`);
+writeFileSync(quiet, `---\npath: ["*.quiet", "${quietCwd}"]\nnone: [read]\n---\n`);
+writeFileSync(creates, '---\npath: ["*.new"]\nrequired: [create]\n---\n');
+// A required doc that the cwd matches, as a ~ or / pattern does.
+writeFileSync(repoDoc, `---\npath: ["${repo}/**"]\n${EDITS}\n---\n`);
 const topic = join(homeDocs, "topic");
 mkdirSync(topic);
 writeFileSync(join(topic, "triggers.yaml"), "prompt: [topicword]\n");
 writeFileSync(join(topic, "a.md"), "# A\n");
 const table = await loadTable(docRoots(sub), LIMIT);
 const files = (triggers: Trigger[]) => triggers.map((t) => t.file);
-const tool = (path: string): TriggerEvent => ({ type: "tool", cwd: "/", path, edit: false });
-const write = (path: string, text = ""): TriggerEvent => ({ type: "tool", cwd: "/", path, text, edit: true });
+type PathEvent = Extract<TriggerEvent, { path: string }>;
+const read = (path: string): PathEvent => ({ type: "read", cwd: "/", path });
+const edit = (path: string, text = "", cwd = "/"): PathEvent => ({ type: "edit", cwd, path, text });
+const write = (path: string, text = ""): PathEvent => ({ type: "write", cwd: "/", path, text });
 
-describe("relative paths of a project doc", () => {
-  const target = (path: string) => files(matchEvent(table, tool(path)).target);
+describe("relative path of a project doc", () => {
+  const target = (path: string) => files(matchEvent(table, read(path)).target);
   test("services/gateway/** under the directory holding .agents", () => assert.ok(target(join(sub, "main.py")).includes(gateway)));
   test("services/gateway/** not elsewhere", () => assert.ok(!target(join(root, "services", "gateway", "main.py")).includes(gateway)));
   test("./pyproject.toml the root file only", () => {
@@ -89,10 +101,9 @@ describe("relative paths of a project doc", () => {
   test("pyproject.toml any file of that name", () => assert.ok(target(join(sub, "pyproject.toml")).includes(anyPyproject)));
 });
 
-describe("relative paths of a user doc", () => {
-  test("src/** under the root of the work tree of the cwd", () =>
-    assert.ok(files(matchEvent(table, tool(join(repo, "src", "a.py"))).target).includes(anySrc)));
-  test("not elsewhere", () => assert.ok(!files(matchEvent(table, tool(join(outer, "src", "a.py"))).target).includes(anySrc)));
+describe("relative path of a user doc", () => {
+  test("src/** under the root of the work tree of the cwd", () => assert.ok(files(matchEvent(table, read(join(repo, "src", "a.py"))).target).includes(anySrc)));
+  test("not elsewhere", () => assert.ok(!files(matchEvent(table, read(join(outer, "src", "a.py"))).target).includes(anySrc)));
   test("outside a work tree, not at all", async () => {
     const outside = await loadTable(docRoots(join(outer, "x")), LIMIT);
     assert.ok(!outside.some((t) => t.file === anySrc));
@@ -105,17 +116,22 @@ describe("matchEvent", () => {
     assert.deepEqual(files(matched.cwd), [gateway, repoDoc]);
     assert.deepEqual(files(matched.target), [required]);
   });
-  test("a start has no target", () => assert.deepEqual(matchEvent(table, { type: "start", cwd: sub }).target, []));
-  test("a tool without path or command has no target", () =>
-    assert.deepEqual(matchEvent(table, { type: "tool", cwd: "/", edit: false }).target, []));
-  test("a relative pattern matches the cwd", () => assert.deepEqual(files(matchEvent(table, { type: "start", cwd: sub }).cwd), [gateway, repoDoc]));
-  test("a read of the target file itself skips its triggers", () => assert.deepEqual(files(matchEvent(table, tool(repoDoc)).target), []));
-  test("an edit of the target file itself keeps them", () => assert.deepEqual(files(matchEvent(table, write(repoDoc)).target), [repoDoc]));
-  test("an edit's text matches content", () => assert.deepEqual(files(matchEvent(table, write(join(root, "a.py"), "import libx")).target), [lib]));
+  test("a read of the target file itself skips its triggers", () => assert.deepEqual(files(matchEvent(table, read(repoDoc)).target), []));
+  test("an edit of the target file itself keeps them", () => assert.deepEqual(files(matchEvent(table, edit(repoDoc)).target), [repoDoc]));
+  test("an edit's text matches content", () => assert.deepEqual(files(matchEvent(table, edit(join(root, "a.py"), "import libx")).target), [lib]));
   test("path and content of one file: path first, once", () => {
-    const { target } = matchEvent(table, write(join(root, "a.req"), "reqlib libx"));
+    const { target } = matchEvent(table, edit(join(root, "a.req"), "reqlib libx"));
     assert.deepEqual(files(target), [required, lib]);
-    assert.equal(target[0].kind, "paths");
+    assert.equal(target[0].kind, "path");
+  });
+  test("a write of a new path is a create, of an existing one a rewrite", () => {
+    assert.equal(matchEvent(table, write(join(root, "new.txt"))).event, "create");
+    assert.equal(matchEvent(table, write(gateway)).event, "rewrite");
+  });
+  test("a search matches the directory", () => {
+    const matched = matchEvent(table, { type: "search", cwd: "/", path: sub });
+    assert.equal(matched.event, "search");
+    assert.ok(files(matched.target).includes(gateway));
   });
 });
 
@@ -123,27 +139,84 @@ describe("selectTriggers", () => {
   const none = { seen: new Set<string>(), read: new Set<string>(), stale: new Set<string>() };
   const select = (event: TriggerEvent, state = none) => {
     const out = selectTriggers(matchEvent(table, event), event, state);
-    return { hints: files(out.hints), required: files(out.required), stale: files(out.stale) };
+    return { hints: files(out.hints), injected: files(out.injected), required: files(out.required), stale: files(out.stale) };
   };
-  const edit = (path: string, cwd = "/"): TriggerEvent => ({ type: "tool", cwd, path, text: "", edit: true });
-  test("an edit of a require path is required", () => assert.deepEqual(select(edit(join(root, "a.req"))).required, [required]));
-  test("a read of a require path is a hint", () => assert.deepEqual(select(tool(join(root, "a.req"))), { hints: [required], required: [], stale: [] }));
-  test("a read file passes", () =>
-    assert.deepEqual(select(edit(join(root, "a.req")), { ...none, read: new Set([required]) }), { hints: [], required: [], stale: [] }));
+  const empty = { hints: [], injected: [], required: [], stale: [] };
+  test("an edit of a required path is required", () => assert.deepEqual(select(edit(join(root, "a.req"))).required, [required]));
+  test("a read of a required path is a hint", () => assert.deepEqual(select(read(join(root, "a.req"))), { ...empty, hints: [required] }));
+  test("a read file passes", () => assert.deepEqual(select(edit(join(root, "a.req")), { ...none, read: new Set([required]) }), empty));
   test("a seen file is still required, and not hinted again", () => {
     assert.deepEqual(select(edit(join(root, "a.req")), { ...none, seen: new Set([required]) }).required, [required]);
-    assert.deepEqual(select(tool(join(root, "a.req")), { ...none, seen: new Set([required]) }).hints, []);
+    assert.deepEqual(select(read(join(root, "a.req")), { ...none, seen: new Set([required]) }).hints, []);
   });
   test("a stale file passes with a reminder", () =>
-    assert.deepEqual(select(edit(join(root, "a.req")), { ...none, stale: new Set([required]) }), { hints: [], required: [], stale: [required] }));
-  test("under /tmp, require does not hold", () => assert.deepEqual(select(edit("/private/tmp/a.req")), { hints: [required], required: [], stale: [] }));
-  test("an edit whose text matches content is required", () => assert.deepEqual(select(write(join(root, "a.py"), "libx")).required, [lib]));
-  test("under /tmp, a content match only hints", () => assert.deepEqual(select(write("/private/tmp/a.py", "libx")).hints, [lib]));
-  test("under /tmp, require holds for scratch", () => assert.deepEqual(select(edit("/private/tmp/a.scr")).required, [scratch]));
-  test("a cwd match only hints, and never blocks an edit its paths do not match", () => {
-    assert.deepEqual(select(edit(join(root, "other.txt"), sub)), { hints: [gateway, repoDoc], required: [], stale: [] });
-    assert.deepEqual(select(edit(join(repo, "x.txt"), sub)).required, [repoDoc]);
+    assert.deepEqual(select(edit(join(root, "a.req")), { ...none, stale: new Set([required]) }), { ...empty, stale: [required] }));
+  test("under /tmp, required does not hold", () => assert.deepEqual(select(edit("/private/tmp/a.req")), { ...empty, hints: [required] }));
+  test("an edit whose text matches content is required", () => assert.deepEqual(select(edit(join(root, "a.py"), "libx")).required, [lib]));
+  test("under /tmp, a content match only hints", () => assert.deepEqual(select(edit("/private/tmp/a.py", "libx")).hints, [lib]));
+  test("under /tmp, required holds for scratch", () => assert.deepEqual(select(edit("/private/tmp/a.scr")).required, [scratch]));
+  test("a cwd match only hints, and never blocks an edit its path does not match", () => {
+    assert.deepEqual(select(edit(join(root, "other.txt"), "", sub)), { ...empty, hints: [gateway, repoDoc] });
+    assert.deepEqual(select(edit(join(repo, "x.txt"), "", sub)).required, [repoDoc]);
   });
+  test("the action of the event: required on create only", () => {
+    assert.deepEqual(select(write(join(root, "a.new"))).required, [creates]);
+    writeFileSync(join(root, "b.new"), "");
+    assert.deepEqual(select(write(join(root, "b.new"))), { ...empty, hints: [creates] });
+  });
+  test("inject gives the text when the body fits, else a hint", () => {
+    assert.deepEqual(select(read(join(root, "a.inj"))), { ...empty, injected: [injected] });
+    assert.deepEqual(select(read(join(root, "a.big"))), { ...empty, hints: [big] });
+  });
+  test("none leaves the file out, and its cwd match still hints", () => {
+    assert.deepEqual(select(read(join(root, "a.quiet"))), empty);
+    assert.deepEqual(select({ type: "read", cwd: quietCwd, path: join(root, "a.quiet") }), { ...empty, hints: [quiet] });
+  });
+});
+
+describe("guidanceFilesOf", () => {
+  const base = join(root, "guided");
+  const at = (...parts: string[]) => join(base, ...parts);
+  for (const dir of [".git", "sub", "deep/er", "inner/.git", "dir"]) mkdirSync(at(dir), { recursive: true });
+  for (const name of [".agents.md", ".foo.agents.md", ".zshrc.agents.md", ".foo.test.agents.md", "deep/.agents.md", "dir/.agents.md", ".dir.agents.md"])
+    writeFileSync(at(name), "");
+  const cases: [string, string, string[]][] = [
+    ["a file: its stem files, the longest first, then the directory files", "foo.test.ts", [".foo.test.agents.md", ".foo.agents.md", ".agents.md"]],
+    ["a file without stem files: the directory files", "bar.md", [".agents.md"]],
+    ["a dotfile: the name without its dot", ".zshrc", [".zshrc.agents.md", ".agents.md"]],
+    ["a file named as the stem", "zshrc", [".zshrc.agents.md", ".agents.md"]],
+    ["a new file in a subdirectory: the files of its ancestors", "sub/new.md", [".agents.md"]],
+    ["the nearest directory first", "deep/er/x.md", ["deep/.agents.md", ".agents.md"]],
+    ["a directory: its own file, and no stem files", "dir", ["dir/.agents.md", ".agents.md"]],
+    ["the walk stops at the git root", "inner/x.md", []],
+    ["a stem file has none", ".foo.agents.md", []],
+    ["a directory file has none", ".agents.md", []],
+  ];
+  for (const [name, target, expected] of cases)
+    test(name, () =>
+      assert.deepEqual(
+        guidanceFilesOf(at(target)),
+        expected.map((p) => at(p)),
+      ),
+    );
+  test("outside a work tree, the walk stops at the home directory", () => {
+    const outside = join(root, "home", "notes");
+    mkdirSync(outside);
+    writeFileSync(join(home, ".agents.md"), "");
+    writeFileSync(join(root, ".agents.md"), "");
+    assert.deepEqual(guidanceFilesOf(join(outside, "a.md")), [join(home, ".agents.md")]);
+  });
+});
+
+describe("guidance files beside their targets", () => {
+  const base = join(root, "beside");
+  mkdirSync(join(base, ".git"), { recursive: true });
+  writeFileSync(join(base, ".agents.md"), `---\n${EDITS}\n---\nDir guidance\n`);
+  const triggersOf = (path: string) => [...table, ...guidanceFilesOf(path).flatMap((f) => sidecarTriggers(f, LIMIT))];
+  const select = (event: PathEvent) =>
+    files(selectTriggers(matchEvent(triggersOf(event.path), event), event, { seen: new Set(), read: new Set(), stale: new Set() }).required);
+  test("a create in a directory with .agents.md is blocked", () => assert.deepEqual(select(write(join(base, "new.md"))), [join(base, ".agents.md")]));
+  test("an edit of the guidance file is not blocked by it", () => assert.deepEqual(select(edit(join(base, ".agents.md"))), []));
 });
 
 describe("hintText", () => {

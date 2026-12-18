@@ -7347,9 +7347,9 @@ import { homedir as homedir2 } from "node:os";
 import { join as join4, resolve } from "node:path";
 
 // ../pi/triggers/core.ts
-import { existsSync as existsSync2 } from "node:fs";
+import { existsSync as existsSync2, statSync as statSync3 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname as dirname4, join as join3 } from "node:path";
+import { basename as basename2, dirname as dirname4, join as join3 } from "node:path";
 
 // ../pi/lib/settings.ts
 var DEFAULT_LIMITS = { fileLimit: 5e3, totalLimit: 8e3 };
@@ -7420,8 +7420,13 @@ async function writeAtomic(file, data, mode = 438) {
 }
 
 // ../pi/triggers/match.ts
-var LABELS = { prompt: "prompt", content: "content", paths: "path", commands: "command" };
-var KINDS = Object.keys(LABELS);
+var KINDS = ["prompt", "content", "path", "command"];
+var EVENTS = ["cwd", "prompt", "search", "read", "edit", "create", "rewrite", "command"];
+var ACTIONS = ["hint", "inject", "required", "none"];
+var DIR_GUIDANCE = ".agents.md";
+function isGuidanceFile(name) {
+  return name.startsWith(".") && name.endsWith(DIR_GUIDANCE);
+}
 var NON_WORD = "[^A-Za-z0-9_]";
 function globRegex(glob) {
   const segment = (part) => part.split(/([*?])/).map((p) => p === "*" ? "[^/]*" : p === "?" ? "[^/]" : RegExp.escape(p)).join("");
@@ -7439,12 +7444,16 @@ function isRelative(glob) {
   return glob.startsWith("./") || /\/./.test(glob) && !/^(\/|~\/|\*\*)/.test(glob);
 }
 function triggerRegex(kind, resolved) {
-  if (kind === "paths") return globRegex(resolved);
+  if (kind === "path") return globRegex(resolved);
   if (kind === "prompt" || kind === "content")
     return new RegExp(`(^|${NON_WORD})${RegExp.escape(resolved)}(${NON_WORD}|$)`, new RegExp("\\p{Lu}", "u").test(resolved) ? "u" : "iu");
   return new RegExp(RegExp.escape(resolved));
 }
-var KEYS = ["triggers", "require", "inject", "scratch"];
+var KEYS = [...KINDS, ...ACTIONS, "scratch", "triggers", "require"];
+var OLD_KEYS = {
+  triggers: "triggers is replaced by the top-level match lists path, prompt, content and command",
+  require: "require: edit is replaced by required: [edit, create, rewrite]"
+};
 var TOPIC_FILE = "triggers.yaml";
 function fail(file, msg) {
   throw new Error(`${file}: ${msg}`);
@@ -7456,20 +7465,19 @@ function parseYaml(file, text2) {
     return fail(file, err.message.split("\n")[0]);
   }
 }
-function parseTriggers(file, triggers, base) {
-  if (typeof triggers !== "object" || triggers === null || Array.isArray(triggers) || !Object.keys(triggers).length)
-    fail(file, "triggers is not a mapping of trigger lists");
+function parseMatchLists(file, lists, base) {
   const out = [];
-  for (const [kind, value] of Object.entries(triggers)) {
-    if (!KINDS.includes(kind)) fail(file, `unknown trigger kind ${kind}`);
+  for (const kind of KINDS) {
+    const value = lists[kind];
+    if (value === void 0) continue;
     if (!Array.isArray(value) || !value.length || !value.every((v) => typeof v === "string"))
-      fail(file, `triggers.${kind} is not a non-empty list of strings`);
+      fail(file, `${kind} is not a non-empty list of strings`);
     const entries = value.map((pattern) => ({ pattern, exclude: pattern.startsWith("!") }));
-    if (kind !== "paths" && entries.some((e) => e.exclude)) fail(file, `triggers.${kind} has a ! entry`);
-    if (entries.every((e) => e.exclude)) fail(file, "triggers.paths has only ! entries");
+    if (kind !== "path" && entries.some((e) => e.exclude)) fail(file, `${kind} has a ! entry`);
+    if (entries.every((e) => e.exclude)) fail(file, "path has only ! entries");
     for (const { pattern, exclude } of entries) {
       let resolved = pattern;
-      if (kind === "paths") {
+      if (kind === "path") {
         const glob = exclude ? pattern.slice(1) : pattern;
         if (isRelative(glob) && base === void 0) continue;
         resolved = canonicalGlob(isRelative(glob) ? join2(base, glob) : glob);
@@ -7479,50 +7487,85 @@ function parseTriggers(file, triggers, base) {
   }
   return out;
 }
+function parseActions(file, fm) {
+  const actions = Object.fromEntries(EVENTS.map((e) => [e, "hint"]));
+  const listed = /* @__PURE__ */ new Map();
+  for (const action of ACTIONS) {
+    const value = fm[action];
+    if (value === void 0) continue;
+    if (!Array.isArray(value) || !value.length || !value.every((v) => EVENTS.includes(v)))
+      fail(file, `${action} is not a non-empty list of events (${EVENTS.join(", ")})`);
+    for (const event of value) {
+      const other = listed.get(event);
+      if (other !== void 0) fail(file, `${event} is in both ${other} and ${action}`);
+      listed.set(event, action);
+      actions[event] = action;
+    }
+  }
+  if (actions.cwd === "required" || actions.prompt === "required") fail(file, "required names cwd or prompt, which have no call to block");
+  return actions;
+}
+function fileKeys(file, fm) {
+  for (const [key, msg] of Object.entries(OLD_KEYS)) if (key in fm) fail(file, msg);
+  if (typeof fm.inject === "boolean") fail(file, "inject: true is replaced by a list of events, such as inject: [read]");
+  if (fm.scratch !== void 0 && typeof fm.scratch !== "boolean") fail(file, "scratch is not true or false");
+  return { actions: parseActions(file, fm), scratch: fm.scratch === true };
+}
 function topicTriggers(file, base) {
-  return parseTriggers(file, parseYaml(file, readFileSync(file, "utf8")), base).map((entry) => ({
+  const data = parseYaml(file, readFileSync(file, "utf8"));
+  if (typeof data !== "object" || data === null || Array.isArray(data) || !Object.keys(data).length)
+    fail(file, "is not a mapping of match lists");
+  for (const key of Object.keys(data)) if (!KINDS.includes(key)) fail(file, `unknown key ${key}`);
+  const actions = Object.fromEntries(EVENTS.map((e) => [e, "hint"]));
+  return parseMatchLists(file, data, base).map((entry) => ({
     file,
     topic: true,
     ...entry,
-    require: false,
+    actions,
     scratch: false,
-    inject: false
+    fits: false
   }));
 }
-function fileTriggers(file, fileLimit, base) {
+function readFrontmatter(file) {
   let split;
   try {
     split = splitFrontmatter(readFileSync(file, "utf8"));
   } catch (err) {
     return fail(file, err.message);
   }
-  const { frontmatter: text2, body } = split;
-  if (text2 === void 0) return [];
-  const data = parseYaml(file, text2);
-  if (typeof data !== "object" || data === null || Array.isArray(data)) return [];
-  const fm = data;
-  if (!KEYS.some((k) => k in fm)) return [];
-  if (fm.require !== void 0 && fm.require !== "edit") fail(file, "require is not edit");
-  if (fm.inject !== void 0 && typeof fm.inject !== "boolean") fail(file, "inject is not true or false");
-  if (fm.scratch !== void 0 && typeof fm.scratch !== "boolean") fail(file, "scratch is not true or false");
-  const inject = fm.inject === true;
-  if (inject && body.length > fileLimit) fail(file, `body is ${body.length} chars, more than injection.fileLimit (${fileLimit})`);
+  const { frontmatter, body } = split;
+  if (frontmatter === void 0) return { body };
+  const data = parseYaml(file, frontmatter);
+  return typeof data === "object" && data !== null && !Array.isArray(data) ? { fm: data, body } : { body };
+}
+function fileTriggers(file, fileLimit, base) {
+  const { fm, body } = readFrontmatter(file);
+  if (fm === void 0 || !KEYS.some((k) => k in fm)) return [];
+  const keys = fileKeys(file, fm);
+  if (!KINDS.some((k) => k in fm)) fail(file, `has no match list (${KINDS.join(", ")})`);
   const skill = basename(file) === "SKILL.md" ? typeof fm.name === "string" ? fm.name : basename(dirname2(file)) : void 0;
-  return parseTriggers(file, fm.triggers, base).map((entry) => ({
+  return parseMatchLists(file, fm, base).map((entry) => ({
     file,
     topic: false,
     ...skill === void 0 ? {} : { skill },
     ...entry,
-    require: fm.require === "edit",
-    scratch: fm.scratch === true,
-    inject
+    ...keys,
+    fits: body.length <= fileLimit
   }));
 }
-function isEditingSidecar(name) {
-  return name === "EDITING.md" || name.endsWith(".editing.md");
+function sidecarTriggers(file, fileLimit) {
+  const { fm = {}, body } = readFrontmatter(file);
+  if (KINDS.some((k) => k in fm)) fail(file, "has a match list: the name of a guidance file beside its target gives its targets");
+  const keys = fileKeys(file, fm);
+  const stem = basename(file).slice(1, -DIR_GUIDANCE.length);
+  const patterns = stem === "" ? ["**"] : [stem, `.${stem}`, `${stem}.*`, `.${stem}.*`];
+  return patterns.map((pattern) => {
+    const resolved = join2(dirname2(file), pattern);
+    return { file, topic: false, kind: "path", pattern, resolved, exclude: false, regex: triggerRegex("path", resolved), ...keys, fits: body.length <= fileLimit };
+  });
 }
 function isTriggerFileName(name) {
-  return name === TOPIC_FILE || name.endsWith(".md") && !isEditingSidecar(name);
+  return name === TOPIC_FILE || name.endsWith(".md");
 }
 var memory = /* @__PURE__ */ new Map();
 function readCache(file) {
@@ -7579,13 +7622,13 @@ function matchText(table, kind, text2) {
   return firstPerFile(table, kind, (t) => t.regex.test(text2));
 }
 function matchedText(t) {
-  return `matched ${LABELS[t.kind]} "${t.pattern}"`;
+  return `matched ${t.kind} "${t.pattern}"`;
 }
 function matchPath(table, path) {
-  return firstPerFile(table, "paths", (t) => t.regex.test(t.resolved.includes("/") ? path : basename(path)));
+  return firstPerFile(table, "path", (t) => t.regex.test(t.resolved.includes("/") ? path : basename(path)));
 }
 function matchCwd(table, dir) {
-  return firstPerFile(table, "paths", (t) => t.resolved.startsWith("/") && t.regex.test(dir));
+  return firstPerFile(table, "path", (t) => t.resolved.startsWith("/") && t.regex.test(dir));
 }
 function stripLiterals(command) {
   const heredoc = /(^|[^<])<<-?["']?([A-Za-z_][A-Za-z0-9_]*)["']?/;
@@ -7613,13 +7656,13 @@ function runsCommand(segment, name) {
 }
 function matchCommands(table, command) {
   const segments = splitPipeline(stripLiterals(command));
-  return firstPerFile(table, "commands", (t) => segments.some((s) => runsCommand(s, t.regex)));
+  return firstPerFile(table, "command", (t) => segments.some((s) => runsCommand(s, t.regex)));
 }
 
 // ../pi/triggers/listing.ts
 function topicHint(t) {
   const dir = dirname3(t.file);
-  const { files } = walkDir(dir, (name) => name !== TOPIC_FILE && !isEditingSidecar(name));
+  const { files } = walkDir(dir, (name) => name !== TOPIC_FILE);
   const entries = files.map((file) => {
     const title = file.endsWith(".md") ? markdownTitle(readFileSync2(file, "utf8")) : void 0;
     return `- ${relative(dir, file)}${title === void 0 ? "" : `: ${title}`}`;
@@ -7636,6 +7679,29 @@ function ancestorRoots(cwd, sub) {
     if (at === stop || dirname4(at) === at) return roots;
   }
 }
+function isDirectory(path) {
+  return statSync3(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+}
+function isFile(path) {
+  return statSync3(path, { throwIfNoEntry: false })?.isFile() ?? false;
+}
+function guidanceFilesOf(path) {
+  const name = basename2(path);
+  if (isGuidanceFile(name)) return [];
+  const files = [];
+  let dir = path;
+  if (!isDirectory(path)) {
+    dir = dirname4(path);
+    const parts = name.replace(/^\./, "").split(".");
+    for (let n = parts.length; n > 0; n--) files.push(join3(dir, `.${parts.slice(0, n).join(".")}${DIR_GUIDANCE}`));
+  }
+  for (; ; ) {
+    files.push(join3(dir, DIR_GUIDANCE));
+    if (existsSync2(join3(dir, ".git")) || dir === homedir() || dirname4(dir) === dir) break;
+    dir = dirname4(dir);
+  }
+  return files.filter(isFile);
+}
 function docRoots(cwd) {
   const user = join3(homedir(), ".agents", "docs");
   const roots = [
@@ -7649,28 +7715,37 @@ function defaultExpandOptions() {
 }
 function matchEvent(table, event) {
   const cwd = matchCwd(table, event.cwd);
-  if (event.type === "prompt") return { cwd, target: matchText(table, "prompt", event.text) };
-  if (event.type !== "tool") return { cwd, target: [] };
-  if (!event.edit) {
-    if (event.command !== void 0) return { cwd, target: matchCommands(table, event.command) };
-    const { path } = event;
-    return { cwd, target: path === void 0 ? [] : matchPath(table, path).filter((t) => t.file !== path) };
+  switch (event.type) {
+    case "prompt":
+      return { event: "prompt", cwd, target: matchText(table, "prompt", event.text) };
+    case "command":
+      return { event: "command", cwd, target: matchCommands(table, event.command) };
+    case "read":
+    case "search":
+      return { event: event.type, cwd, target: matchPath(table, event.path).filter((t) => t.file !== event.path) };
   }
   const byPath = matchPath(table, event.path);
   const pathFiles = new Set(byPath.map((t) => t.file));
-  return { cwd, target: [...byPath, ...matchText(table, "content", event.text).filter((t) => !pathFiles.has(t.file))] };
+  return {
+    event: event.type === "edit" ? "edit" : existsSync2(event.path) ? "rewrite" : "create",
+    cwd,
+    target: [...byPath, ...matchText(table, "content", event.text).filter((t) => !pathFiles.has(t.file))]
+  };
 }
 function selectTriggers(matched, event, state) {
-  const path = event.type === "tool" && event.edit ? event.path : void 0;
-  const out = { hints: [], required: [], stale: [] };
+  const path = "path" in event ? event.path : void 0;
+  const out = { hints: [], injected: [], required: [], stale: [] };
   const done = /* @__PURE__ */ new Set();
   const targets = new Set(matched.target);
   for (const t of [...matched.target, ...matched.cwd]) {
-    if (done.has(t.file) || state.read.has(t.file)) continue;
+    const action = t.actions[targets.has(t) ? matched.event : "cwd"];
+    if (action === "none" || done.has(t.file) || state.read.has(t.file)) continue;
     done.add(t.file);
     if (state.stale.has(t.file)) out.stale.push(t);
-    else if (path !== void 0 && targets.has(t) && t.require && (t.scratch || !isUnderTmp(path))) out.required.push(t);
-    else if (!state.seen.has(t.file)) out.hints.push(t);
+    else if (action === "required" && (t.scratch || path === void 0 || !isUnderTmp(path))) out.required.push(t);
+    else if (state.seen.has(t.file)) continue;
+    else if (action === "inject" && t.fits) out.injected.push(t);
+    else out.hints.push(t);
   }
   return out;
 }
@@ -7687,7 +7762,7 @@ function options() {
   const defaults = defaultExpandOptions();
   return dirs === void 0 ? defaults : { ...defaults, trustedDirs: dirs.split(":").filter(Boolean).map((d) => canonical(expandHome(d))) };
 }
-async function text(t, kind, opts) {
+async function text(t, kind, inject, opts) {
   const match = matchedText(t);
   if (t.skill !== void 0) {
     if (kind === "stale")
@@ -7695,24 +7770,25 @@ async function text(t, kind, opts) {
     if (kind === "required") return `Load /${t.skill} skill first (${match}).`;
     return `Skill /${t.skill} (${match}).`;
   }
-  if (t.inject && (kind === "required" || !t.require)) {
+  if (inject) {
     const { guidanceText } = await import("./triggers-chunks/guidance-text-Y4V3ZPLH.js");
     return `${pointerLine(t)}
 ${await guidanceText(t.file, opts)}`;
   }
-  return kind === "required" ? `${pointerLine(t)} Read it before this edit.` : hintText(t);
+  return kind === "required" ? `${pointerLine(t)} Read it before this call.` : hintText(t);
 }
 async function run(input) {
   const cwd = canonical(input.event.cwd);
   const event = { ...input.event, cwd };
-  if (event.type === "tool" && event.path !== void 0) event.path = canonical(resolve(cwd, event.path));
+  if ("path" in event) event.path = canonical(resolve(cwd, event.path));
   const home = canonical(homedir2());
   const claudeSkills = join4(process.env.CLAUDE_CONFIG_DIR ?? join4(home, ".claude"), "skills");
   const opts = options();
   const roots = [...docRoots(cwd), { dir: claudeSkills, base: gitRoot(cwd) }, ...ancestorRoots(cwd, join4(".claude", "skills"))];
   const cache = { dir: join4(xdgCacheHome(), "agent-triggers"), onError: (err) => process.stderr.write(`The trigger cache is not written: ${err.message}
 `) };
-  const table = await loadTable(roots, opts.fileLimit, cache);
+  const sidecars = "path" in event ? guidanceFilesOf(event.path).flatMap((file) => sidecarTriggers(file, opts.fileLimit)) : [];
+  const table = [...await loadTable(roots, opts.fileLimit, cache), ...sidecars];
   const skillFiles = (states) => {
     const names = new Set(input.skills.filter((s) => states.includes(s.state)).map((s) => s.name));
     return table.filter((t) => t.skill !== void 0 && names.has(t.skill)).map((t) => t.file);
@@ -7724,14 +7800,17 @@ async function run(input) {
   };
   const selected = selectTriggers(matchEvent(table, event), event, state);
   const kinds = [
-    ["hint", selected.hints],
-    ["required", selected.required],
-    ["stale", selected.stale]
+    ["hint", selected.hints, () => false],
+    ["hint", selected.injected, (t) => t.skill === void 0],
+    ["required", selected.required, (t) => t.fits && t.skill === void 0],
+    ["stale", selected.stale, () => false]
   ];
   const out = [];
-  for (const [kind, triggers] of kinds) {
-    for (const t of triggers)
-      out.push({ file: t.file, kind, text: await text(t, kind, opts), inject: t.inject && t.skill === void 0, ...t.skill === void 0 ? {} : { skill: t.skill } });
+  for (const [kind, triggers, injects] of kinds) {
+    for (const t of triggers) {
+      const inject = injects(t);
+      out.push({ file: t.file, kind, text: await text(t, kind, inject, opts), inject, ...t.skill === void 0 ? {} : { skill: t.skill } });
+    }
   }
   return out;
 }
