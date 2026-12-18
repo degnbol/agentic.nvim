@@ -38,7 +38,18 @@ provide.
 4. **Move the frontmatter reference into this repo**, e.g.
    `pi/triggers/README.md`, and point the three comments at it. The dotfiles
    reference then points here: dependents point at sources.
+5. **Block a commit that adds a dependency outside the repo.** A check, run
+   by a pre-commit hook and by `make check`, rejects added lines that name a
+   path in a specific user's home: `~/dotfiles`, `/home/<user>`,
+   `/Users/<user>`, and a file below `$XDG_CONFIG_HOME` or `~/.config` that
+   this repo does not make. An allowlist holds the paths the repo documents as
+   user config (`$XDG_CONFIG_HOME/lsp/servers.json` once 1-3 are done), and
+   test data. The repo has no commit hook now; a `core.hooksPath` directory in
+   the repo, set by a `make` target, keeps the hook tracked.
 
 ## Open questions
 1. Exporter as a standalone `nvim -l` script, or a Lua module with a user
    command, so that it runs in the user's live Neovim config?
+2. How the check of 5 finds a reference: a pattern over added lines, which
+   also matches prose in `notes/`, or a parse of comments and string literals
+   in Lua and TypeScript only?
