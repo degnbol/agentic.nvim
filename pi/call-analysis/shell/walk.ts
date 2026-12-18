@@ -23,6 +23,7 @@ import type { Code, ReadFile, Reader } from "./readers/types.ts";
 import { classifyRedirect } from "./redirect.ts";
 import { heredocText, type RedirectedParts, redirectedParts } from "./redirected.ts";
 import { deliver, type Env, isSafeLiteral, type Leaf, unquotedText, type Word } from "./words.ts";
+import { canonicalJson } from "../../lib/canonical-json.ts";
 
 /**
  * Nesting depth of code that a command runs: `-c` bodies, wrapped commands,
@@ -241,11 +242,6 @@ const isStatic = (w: Word) => w.knowledge === "static";
 /** Whether an effect may change files: a write, code that runs, a change of the system. */
 const changes = (e: { kind: EffectKind }) => e.kind === "write" || e.kind === "run" || e.kind === "sys";
 
-/** JSON with object keys sorted, so equal effects give equal text. */
-function stableKey(value: object): string {
-  return JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
-}
-
 /**
  * The target of a net effect: a URL with a host gives the URL and its host;
  * another value is a host, with a path or port after it dropped
@@ -385,7 +381,7 @@ class Walker {
       value === undefined ? [undefined] : value.startsWith("/") ? [posix.normalize(value)] : cwds === undefined ? [value] : cwds.map((d) => posix.join(d, value));
     for (const v of values) {
       const effect: Effect = { ...fields, ...(v === undefined ? {} : { [key!]: v }), ...(frame?.readCode ? { readCode: true as const } : {}) };
-      this.results.effects.set(stableKey(effect), effect);
+      this.results.effects.set(canonicalJson(effect), effect);
     }
   }
 

@@ -13289,8 +13289,8 @@ function FromKeys(properties, keys) {
 function FromType14(type, indexer) {
   const indexable = ToIndexable(type);
   const indexableKeys = ToIndexableKeys(indexer);
-  const omitted = FromKeys(indexable, indexableKeys);
-  const result = _Object_(omitted);
+  const omitted2 = FromKeys(indexable, indexableKeys);
+  const result = _Object_(omitted2);
   return result;
 }
 
@@ -22349,6 +22349,17 @@ function heredocText(hr, src) {
   return { text: src.slice(body2.startIndex, end.startIndex), dynamic: body2.namedChildCount > 0 };
 }
 
+// ../pi/lib/canonical-json.ts
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map((v) => omitted(v) ? "null" : canonicalJson(v)).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value).filter(([, v]) => !omitted(v)).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+var omitted = (v) => v === void 0 || typeof v === "function" || typeof v === "symbol";
+
 // ../pi/call-analysis/shell/walk.ts
 var NESTED_MAX_DEPTH = 3;
 var FOR_UNROLL_CAP = 64;
@@ -22382,9 +22393,6 @@ function newScope(env, forBudget = FOR_UNROLL_CAP) {
 }
 var isStatic3 = (w) => w.knowledge === "static";
 var changes = (e) => e.kind === "write" || e.kind === "run" || e.kind === "sys";
-function stableKey(value) {
-  return JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)));
-}
 function netTarget(value) {
   const url = URL.canParse(value) ? new URL(value) : void 0;
   if (url && url.hostname !== "") return { url: url.href, host: url.hostname };
@@ -22482,7 +22490,7 @@ var Walker = class _Walker {
     const values = value === void 0 ? [void 0] : value.startsWith("/") ? [posix3.normalize(value)] : cwds === void 0 ? [value] : cwds.map((d) => posix3.join(d, value));
     for (const v of values) {
       const effect = { ...fields, ...v === void 0 ? {} : { [key]: v }, ...frame?.readCode ? { readCode: true } : {} };
-      this.results.effects.set(stableKey(effect), effect);
+      this.results.effects.set(canonicalJson(effect), effect);
     }
   }
   /**

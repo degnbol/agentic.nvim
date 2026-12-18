@@ -18,6 +18,7 @@ import { changedSnapshot, guardRefusal, type Snapshot } from "./grants/check.ts"
 import type { Scope } from "./grants/scope.ts";
 import { compilePolicy, type Policy, type PolicyEffect, type PolicyRule, policyVerdict } from "./policy.ts";
 import { type SteerEnv, steerRejection } from "./steer.ts";
+import { canonicalJson } from "../lib/canonical-json.ts";
 
 /** The user's permission options that the decision reads. */
 export type DecideOptions = {
@@ -76,16 +77,6 @@ export type Decision = {
   claims?: string[];
 };
 
-/** JSON with object keys sorted, so equal values give equal text. */
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-  if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stableJson(v)}`).join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
-}
-
 /**
  * The key of a call's cached answers: the command of a shell call, the file of
  * a call whose one effect writes it, else the exact call.
@@ -100,7 +91,7 @@ export function callKey(toolName: string, call: ToolEffects | undefined, input: 
   if (call?.command !== undefined) return `execute\0${call.command}`;
   const only = call?.effects.length === 1 ? call.effects[0]! : undefined;
   if (only?.kind === "write" && only.path !== undefined) return `file\0${only.path}`;
-  return `call\0${toolName}\0${stableJson(input)}`;
+  return `call\0${toolName}\0${canonicalJson(input)}`;
 }
 
 /** An effect as the decision judges it: from a tool's effects or a shell command's analysis. */
@@ -251,7 +242,7 @@ async function judgeEffects(effects: readonly CallEffect[], policy: Policy, env:
  * @returns The decision.
  */
 export async function decide(toolName: string, input: Record<string, unknown>, state: DecideState, ctx: DecideContext): Promise<Decision> {
-  let key = `call\0${toolName}\0${stableJson(input)}`;
+  let key = `call\0${toolName}\0${canonicalJson(input)}`;
   let analysis: Analysis | undefined;
   let denies: Deny[] | undefined;
   let refused: Cause[] | undefined;
