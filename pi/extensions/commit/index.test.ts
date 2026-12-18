@@ -30,7 +30,7 @@ function repo(files: Record<string, string>): string {
   return root;
 }
 
-/** A session of the commit tool, with pi's edit and write tools recorded by the ledger. */
+/** A session of the commit tool, with pi's edit, write and bash tools recorded by the ledger. */
 function session(cwd: string) {
   const manager = SessionManager.create(cwd, sessionDir);
   manager.appendMessage(user("go"));
@@ -47,6 +47,8 @@ function session(cwd: string) {
     edit: calls.edit,
     /** Runs a write of `path` (relative to `cwd`). */
     write: calls.write,
+    /** Runs a bash command in `cwd`. */
+    bash: calls.bash,
     /** Runs a call and leaves its result to `finish`, as in a batch whose turn has not ended. */
     ran: calls.ran,
     /** Emits the start of a call of any tool without running it. */
@@ -91,6 +93,18 @@ describe("commit", () => {
     assert.match(text, /Changes left in the work tree.*a\.txt/);
     // b.txt stays staged; a.txt is not staged in reverse.
     assert.equal(git(root, "diff", "--cached", "--name-only"), "b.txt");
+  });
+
+  test("an in-place bash edit after another writer's change commits only its line; after the session's edit, the file commits whole", async () => {
+    const root = repo({ "a.txt": "a\nb\nc\n", "b.txt": "a\nb\nc\n" });
+    const s = session(root);
+    put(root, "a.txt", "USER\nb\nc\n");
+    await s.bash("perl -pi -e 's/c/C/' a.txt");
+    await s.edit("b.txt", "a\n", "");
+    await s.bash("perl -pi -e 's/b/B/' b.txt");
+    await s.commit({ message: "x" });
+    assert.equal(show(root, "HEAD:a.txt"), "a\nb\nC");
+    assert.equal(show(root, "HEAD:b.txt"), "B\nc");
   });
 
   test("an edit of a CRLF file commits with the file's line ends", async () => {
@@ -388,7 +402,7 @@ describe("commit", () => {
     const before = head(root);
     await assert.rejects(
       s.commit({ message: "C", only: ["c.txt"] }),
-      /No edit or write calls of yours under these only paths \(relative paths resolve against [^)]+\)[\s\S]*c\.txt/,
+      /No changes of your calls under these only paths \(relative paths resolve against [^)]+\)[\s\S]*c\.txt/,
     );
     assert.equal(head(root), before);
   });

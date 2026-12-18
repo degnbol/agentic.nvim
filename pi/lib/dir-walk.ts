@@ -1,4 +1,4 @@
-import { readdirSync, realpathSync, statSync } from "node:fs";
+import { type Dirent, lstatSync, readdirSync, realpathSync, type Stats, statSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -28,4 +28,41 @@ export function walkDir(dir: string, keep: (name: string) => boolean): { dirs: s
     }
   }
   return { dirs, files: files.sort() };
+}
+
+/**
+ * Returns the lstat of every entry under `dir`, hidden names included.
+ * Symlinks are not followed.
+ *
+ * @param dir The directory to walk.
+ * @param cap The most entries, and the most milliseconds, the walk may take.
+ * @param skip The names of directories whose entries are left out.
+ *
+ * @returns Each path, joined from `dir` and the names under it, to its
+ *          stats. `dir` itself is left out. Empty when `dir` does not exist.
+ *          Undefined over the cap, or when a directory cannot be read.
+ */
+export function statTree(dir: string, cap: { entries: number; ms: number }, skip: ReadonlySet<string> = new Set()): Map<string, Stats> | undefined {
+  const deadline = performance.now() + cap.ms;
+  const stats = new Map<string, Stats>();
+  const dirs = [dir];
+  for (let i = 0; i < dirs.length; i++) {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dirs[i], { withFileTypes: true });
+    } catch (error) {
+      // A directory removed during the walk has no entries.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      return undefined;
+    }
+    for (const entry of entries) {
+      const path = join(dirs[i], entry.name);
+      const stat = lstatSync(path, { throwIfNoEntry: false });
+      if (stat === undefined) continue;
+      stats.set(path, stat);
+      if (stat.isDirectory() && !skip.has(entry.name)) dirs.push(path);
+      if (stats.size > cap.entries || performance.now() > deadline) return undefined;
+    }
+  }
+  return stats;
 }

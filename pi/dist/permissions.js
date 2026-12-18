@@ -23593,7 +23593,7 @@ function withoutPrefix(analysis, offset) {
 
 // ../pi/lib/paths.ts
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync as readFileSync2, realpathSync as realpathSync2, statSync as statSync3 } from "node:fs";
+import { existsSync, lstatSync as lstatSync2, readFileSync as readFileSync2, realpathSync as realpathSync2, statSync as statSync3 } from "node:fs";
 import { basename as basename2, dirname, join as join2, resolve as resolve2 } from "node:path";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile);
@@ -23655,7 +23655,8 @@ import { execFile as execFile2 } from "node:child_process";
 var REMOVED = `0 ${"0".repeat(40)}`;
 function run3(root, args2, options = {}) {
   return new Promise((done, fail) => {
-    const child = execFile2("git", args2, { cwd: root, env: { ...process.env, GIT_LITERAL_PATHSPECS: "1", ...options.env }, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+    const env = { ...process.env, GIT_LITERAL_PATHSPECS: "1", ...options.env };
+    const child = execFile2("git", args2, { cwd: root, env, maxBuffer: 64 * 1024 * 1024, timeout: options.timeout }, (error, stdout, stderr) => {
       if (error !== null && typeof error.code !== "number") fail(error);
       else done({ code: error === null ? 0 : error.code, stdout, stderr });
     });
@@ -23709,7 +23710,7 @@ async function gitTry(root, args2, input) {
   const result = await run3(root, args2, { input });
   return result.code === 0 ? result.stdout.trim() : void 0;
 }
-var commitsOf = (records, path2, tool) => records.flatMap((r) => r.path === path2 && r.commit !== void 0 && (tool === void 0 || r.tool === tool) ? [r.commit] : []);
+var commitsOf = (records, path2, keep = () => true) => records.flatMap((r) => r.path === path2 && r.commit !== void 0 && keep(r) ? [r.commit] : []);
 async function ownedLines(records, root, path2, text) {
   const commits = commitsOf(records, path2);
   if (!commits.length) return /* @__PURE__ */ new Set();
@@ -23772,7 +23773,7 @@ import { join as join4 } from "node:path";
 import { posix as posix6 } from "node:path";
 
 // ../pi/permissions/facts.ts
-import { lstatSync as lstatSync3, readFileSync as readFileSync3 } from "node:fs";
+import { lstatSync as lstatSync4, readFileSync as readFileSync3 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
 import { posix as posix5 } from "node:path";
 
@@ -23823,7 +23824,7 @@ function unrecoverableReason(kind, s, parts2 = []) {
 }
 
 // ../pi/permissions/grants/scope.ts
-import { lstatSync as lstatSync2, realpathSync as realpathSync3 } from "node:fs";
+import { lstatSync as lstatSync3, realpathSync as realpathSync3 } from "node:fs";
 import { homedir as homedir4, tmpdir } from "node:os";
 import { posix as posix4 } from "node:path";
 
@@ -26390,7 +26391,7 @@ function resolvePath(path2) {
     const real = realpath(dir);
     if (real) return posix4.join(real, ...tail);
     try {
-      if (lstatSync2(dir, { throwIfNoEntry: false })) return void 0;
+      if (lstatSync3(dir, { throwIfNoEntry: false })) return void 0;
     } catch {
       return void 0;
     }
@@ -26510,7 +26511,7 @@ function changeKind(mode, replacements) {
   return replacements ? "edit" : "write";
 }
 async function fileState(target, tmp, records, edits) {
-  const st = lstatSync3(target, { throwIfNoEntry: false });
+  const st = lstatSync4(target, { throwIfNoEntry: false });
   const exists = st !== void 0;
   const root = gitRoot(posix5.dirname(target));
   const tracked = root ? await isTracked(root, target) : false;
@@ -26555,14 +26556,14 @@ async function targetFacts(target, written, env) {
   const root = gitRoot(posix5.dirname(acted));
   const ignored = root ? await isIgnored(root, acted) : false;
   if ("dir" in target) {
-    const st = lstatSync3(acted, { throwIfNoEntry: false });
+    const st = lstatSync4(acted, { throwIfNoEntry: false });
     return { exists: st !== void 0, directory: st?.isDirectory() ?? false, ignored, written_earlier, scopes };
   }
   let checked;
   try {
     checked = await fileState(acted, tmp, env.records, target.replacements);
   } catch {
-    const st = lstatSync3(acted, { throwIfNoEntry: false });
+    const st = lstatSync4(acted, { throwIfNoEntry: false });
     return { exists: st !== void 0, directory: st?.isDirectory() ?? false, ignored, written_earlier, scopes };
   }
   const { state, parts: parts2 } = checked;
@@ -26779,12 +26780,7 @@ function autoModeVerdict(safeguard, counts) {
 
 // ../pi/permissions/grants/check.ts
 import { posix as posix7 } from "node:path";
-function isProtectedPath(path2, protectedPaths) {
-  const roots = protectedPaths.flatMap((r) => [posix7.normalize(r), resolvePath(r)]).filter((r) => r !== void 0);
-  const forms = [posix7.normalize(path2), resolvePath(path2)].filter((p) => p !== void 0);
-  return forms.some((p) => roots.some((r) => isAtOrBelow(p, r)));
-}
-function guardRefusal(targets, env) {
+function guardRefusal(targets) {
   const snapshots = [];
   for (const t of targets) {
     const refuse = (detail) => ({ refusal: cause("guard", { subject: t.path, detail }) });
@@ -26793,7 +26789,6 @@ function guardRefusal(targets, env) {
     const real = resolvePath(t.path);
     const target = real === void 0 ? void 0 : changeTarget(t.delete, path2, real);
     if (real === void 0 || target === void 0) return refuse("the path does not resolve");
-    if ([path2, real, target].some((p) => isProtectedPath(p, env.protectedPaths))) return refuse("a protected path");
     snapshots.push({ delete: t.delete, path: path2, real, target, version: fileVersion(target, { follow: false }) });
   }
   return { snapshots };
@@ -26985,9 +26980,7 @@ function checkVerdict(call, toolName, judged, key, analysis, refused, state, ctx
   const writes = judged.map((j) => j.effect).filter((e) => e.kind === "write");
   const cached = state.cache.get(key);
   if (cached === false) return { allow: false, causes: [cause("session-reject")] };
-  if (cached && !writes.some((e) => e.path?.startsWith("/") && isProtectedPath(e.path, ctx.protectedPaths))) {
-    return { allow: true, causes: [cause("session-allow")] };
-  }
+  if (cached) return { allow: true, causes: [cause("session-allow")] };
   if (call === void 0) return undecided([cause("unknown-command", { subject: toolName })]);
   const pending = [...judged.filter((j) => j.verdict === "ask"), ...judged.filter((j) => j.verdict === "may-ask")].map((j) => j.cause);
   if (refused.length > 0) return undecided(distinct([...refused, ...pending]));
@@ -26995,10 +26988,7 @@ function checkVerdict(call, toolName, judged, key, analysis, refused, state, ctx
   if (edit && !edit.replacements) return undecided([cause("guard", { subject: edit.path, detail: "the edit has no replacements" }), ...pending]);
   const unnamed = writes.find((e) => e.unknownTarget);
   if (unnamed) return undecided([cause("guard", { ...unnamed.command ? { subject: unnamed.command } : {}, detail: "a write whose path is not known before it runs" }), ...pending]);
-  const guard = guardRefusal(
-    writes.flatMap((e) => e.path !== void 0 ? [{ path: e.path, delete: e.mode === "delete" }] : []),
-    { protectedPaths: ctx.protectedPaths }
-  );
+  const guard = guardRefusal(writes.flatMap((e) => e.path !== void 0 ? [{ path: e.path, delete: e.mode === "delete" }] : []));
   if ("refusal" in guard) return undecided(distinct([guard.refusal, ...pending]));
   if (pending.length > 0) return undecided(distinct(pending));
   return allowed(judged, analysis, state, guard.snapshots);
@@ -27251,7 +27241,6 @@ function index_default(pi) {
         options: { policy, classifier: options.classifier },
         loadAnalyser,
         tmpRoots: roots,
-        protectedPaths: [agentDir, settingsPath],
         records: fileRecords(ctx.sessionManager.getBranch()),
         safeguard,
         bundled: tool !== void 0 && isBundled(tool.sourceInfo.path),

@@ -75,13 +75,17 @@ test("a tracked dirty file is not recoverable by a write, delete or edit of the 
   assert.equal((await edit("1\n")).recoverable, true);
 });
 
-test("an edit of unstaged lines that the session's records own is recoverable", async () => {
+test("an edit of unstaged lines that the session's records own is recoverable, also lines its bash call wrote", async () => {
   const path = join(repo, "owned.md");
   const records: FileRecord[] = [];
-  await ledgerCalls(repo, "facts", (_type, data) => records.push(data as FileRecord)).edit(path, "2\n", "claude\nclaude 2\n");
-  const edit = { path, mode: "modify" as const, replacements: [{ oldText: "claude\n", newText: "next\n" }] };
-  assert.equal((await facts(edit)).recoverable, false);
-  assert.equal((await facts(edit, { records })).recoverable, true);
+  const calls = ledgerCalls(repo, "facts", (type, data) => type === "file-access" && records.push(data as FileRecord));
+  await calls.edit(path, "2\n", "claude\nclaude 2\n");
+  await calls.bash("perl -pi -e 's/^3$/sed/' owned.md");
+  for (const oldText of ["claude\n", "sed\n"]) {
+    const edit = { path, mode: "modify" as const, replacements: [{ oldText, newText: "next\n" }] };
+    assert.equal((await facts(edit)).recoverable, false, oldText);
+    assert.equal((await facts(edit, { records })).recoverable, true, oldText);
+  }
 });
 
 test("untracked and ignored files", async () => {

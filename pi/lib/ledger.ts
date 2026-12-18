@@ -1,21 +1,27 @@
 // The file-access ledger: one `file-access` session entry per applied edit
-// or write call, and a chain of snapshot commits per session and git work
-// tree that holds the file states those calls left. git blame over the chain
-// gives the lines a session wrote and the lines it removed. The texts of the
-// calls on the chain tell whether the sessions were the only writers of a
-// file since HEAD (`soleWriter`).
+// or write call and per file a bash call was seen to change, a
+// `file-access-unknown` entry per bash call whose changes are not all known,
+// and a chain of snapshot commits per session and git work tree that holds
+// the file states those calls left. git blame over the chain gives the lines
+// a session wrote and the lines it removed. The texts of the calls on the
+// chain tell whether the sessions were the only writers of a file since HEAD
+// (`soleWriter`).
 //
 // The chain of a session and work tree is the ref `refs/agentic/<session
 // id>-<work tree id>`. Every snapshot holds the text as pi's edit matches it
 // (`editableText`: no BOM, LF), so CRLF and BOM files stay attributable. The
 // chain starts with a normalisation commit of HEAD's text, whose parent is
 // HEAD. Per call, a commit of the text before the call follows when another
-// writer changed the file, then the call's commit. When HEAD moved off the
-// chain, the next commit is a merge of the tip and a normalisation commit of
-// the new HEAD.
+// writer changed the file, then the call's commit. A bash call's commit
+// counts as an edit's: its text before is the one seen before the call. A
+// write, and a bash call that created the file, take over the whole file.
+// When HEAD moved off the chain, the next commit is a merge of the tip and a
+// normalisation commit of the new HEAD.
 import { createHash } from "node:crypto";
 import { relative } from "node:path";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { UnknownCode } from "../call-analysis/index.ts";
+import type { FileScope } from "./file-changes.ts";
 import { editableText } from "./edits.ts";
 import { blameCommits, removers, textLines } from "./git-blame.ts";
 import { run, SNAPSHOT_IDENTITY, snapshotCommit } from "./git-commit.ts";
@@ -25,28 +31,81 @@ import { reverseText } from "./patch.ts";
 /** The custom entry type of a {@link FileRecord}. */
 export const FILE_ACCESS_ENTRY = "file-access";
 
-/** The data of a {@link FILE_ACCESS_ENTRY} entry: one applied edit or write call. */
+/** The data of a {@link FILE_ACCESS_ENTRY} entry: one applied edit or write call, or one file that a bash call changed. */
 export interface FileRecord {
   toolCallId: string;
-  tool: "edit" | "write";
+  tool: "edit" | "write" | "bash";
   /** The canonical absolute path of the file. */
   path: string;
-  /** `create` for a write of a file that did not exist. */
-  op: "create" | "edit";
-  source: "tool";
+  /** `create` for a file that did not exist before the call, `delete` for a file a bash call removed. */
+  op: "create" | "edit" | "delete";
+  /** `tool`: the call's input names the change; `observed`: the file was seen to change during a bash call. */
+  source: "tool" | "observed";
   /** The call's snapshot commit; none outside a git work tree, for an ignored file, or when no snapshot was made. */
   commit?: string;
+  /** For a bash call: the SHA-1 blob object name of the file's content before the call, when it was read. */
+  beforeHash?: string;
+  /** For a bash call: the SHA-1 blob object name of the file's content after the call, when it was read. */
+  afterHash?: string;
+  /** For a bash call: the calls that ran at the same time, whose changes cannot be told apart from it. */
+  siblings?: string[];
 }
 
-/** An applied call's change of a file: an edit's patch, or a write's content. */
-export type FileChange = { tool: "edit"; patch: string } | { tool: "write"; content: string };
+/** The custom entry type of an {@link UnknownRecord}. */
+export const FILE_UNKNOWN_ENTRY = "file-access-unknown";
+
+/** One reason why the changes of a bash call are not all known. */
+export interface UnknownItem {
+  /**
+   * An analysis `UnknownCode`; `run`, `sys` or `net-send` for an effect
+   * whose files are not known; `possible` for a write the command may make;
+   * `no-target`, `relative` or `special-file` for a write whose file is not
+   * known or not a file; `concurrent` for a file that an edit or write call
+   * that ran at the same time changed; `failed` when the check failed.
+   */
+  code: UnknownCode | "run" | "sys" | "net-send" | "possible" | "no-target" | "relative" | "special-file" | "concurrent" | "failed";
+  /** The command part, path or error message. */
+  subject?: string;
+}
+
+/** The data of a {@link FILE_UNKNOWN_ENTRY} entry: a bash call whose file records may be incomplete. */
+export interface UnknownRecord {
+  toolCallId: string;
+  items: UnknownItem[];
+  /** What was checked for changes. */
+  checked: FileScope;
+  /** The roots and folders that were not checked in full: too many files, too slow, or git failed. */
+  capped: string[];
+  /** The changed files that got no record, as there were too many: their count per directory. */
+  unrecorded: Record<string, number>;
+}
+
+/** An applied call's change of a file: an edit's patch, a write's content, or the texts around a bash call. */
+export type FileChange =
+  | { tool: "edit"; patch: string }
+  | { tool: "write"; content: string }
+  | {
+      tool: "bash";
+      op: FileRecord["op"];
+      /** The content before; undefined when it was not read or there was no file. */
+      before?: string;
+      /** The content after; undefined when it was not read or there is no file. */
+      after?: string;
+    };
 
 /** The editable texts of a file around one call, as {@link appendSnapshot} takes them. */
 export interface Snapshot {
-  after: string;
-  /** Undefined for a write. */
+  /** Undefined for a deletion. */
+  after?: string;
+  /** Undefined for a call that takes over the whole file. */
   before?: string;
 }
+
+/**
+ * Whether a record's call takes over the whole file: a write, or a bash call
+ * that created the file. The text before such a call does not count.
+ */
+const takesOver = (record: FileRecord) => record.tool === "write" || (record.tool === "bash" && record.op === "create");
 
 /**
  * Returns the snapshots of calls that changed one file, one after the other,
@@ -55,18 +114,26 @@ export interface Snapshot {
  * the call before it.
  *
  * @param last The editable text of the file after the last call; undefined when it is not known.
- * @param changes The calls' changes, in the order they ran.
+ * @param changes The calls' changes, in the order they ran. A bash call's
+ *                change holds its own texts.
  *
  * @returns The snapshot of each call; undefined when its texts are not known:
- *          for an edit whose patch does not undo, and for an edit before such
- *          an edit or before a write.
+ *          for an edit whose patch does not undo, for a bash call whose
+ *          texts before or after were not read, and for an edit before such
+ *          a call or before a write.
  */
 export function turnSnapshots(last: string | undefined, changes: readonly FileChange[]): (Snapshot | undefined)[] {
   const snapshots: (Snapshot | undefined)[] = changes.map(() => undefined);
   let after = last;
   for (let k = changes.length - 1; k >= 0; k--) {
     const change = changes[k];
-    if (change.tool === "write") {
+    if (change.tool === "bash") {
+      const before = change.before === undefined ? undefined : editableText(change.before);
+      const now = change.after === undefined ? undefined : editableText(change.after);
+      const known = { create: now !== undefined, edit: before !== undefined && now !== undefined, delete: before !== undefined }[change.op];
+      if (known) snapshots[k] = change.op === "create" ? { after: now } : { after: now, before };
+      after = before;
+    } else if (change.tool === "write") {
       snapshots[k] = { after: editableText(change.content) };
       after = undefined;
     } else if (after !== undefined) {
@@ -149,16 +216,16 @@ async function normalText(root: string, commit: string | undefined, path: string
  * @param root The root of the work tree.
  * @param ref The chain ref.
  * @param path The path relative to `root`.
- * @param after The editable text after the call.
+ * @param after The editable text after the call; undefined when the call deleted the file.
  * @param before The editable text before the call: another writer's change
  *               is recorded when it differs from the chain. Undefined for a
- *               write, which takes over the whole file.
+ *               call that takes over the whole file.
  *
  * @returns The call's commit.
  *
  * @throws {Error} When git fails or the ref moved meanwhile.
  */
-export async function appendSnapshot(root: string, ref: string, path: string, after: string, before?: string): Promise<string> {
+export async function appendSnapshot(root: string, ref: string, path: string, after: string | undefined, before?: string): Promise<string> {
   const tip = await gitTry(root, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]);
   const head = await gitTry(root, ["rev-parse", "-q", "--verify", "HEAD^{commit}"]);
   const normalise = async () => snapshotCommit(root, head === undefined ? [] : [head], path, await normalText(root, head, path));
@@ -196,9 +263,20 @@ export async function pruneChains(root: string, maxAgeMs: number): Promise<void>
   if (old.length) await gitTry(root, ["update-ref", "--stdin"], `${old.join("\n")}\n`);
 }
 
-/** The snapshot commits of the records of a path, in record order. */
-const commitsOf = (records: readonly FileRecord[], path: string, tool?: FileRecord["tool"]) =>
-  records.flatMap((r) => (r.path === path && r.commit !== undefined && (tool === undefined || r.tool === tool) ? [r.commit] : []));
+/**
+ * Returns the unknown records of a session branch.
+ *
+ * @param branch The entries of the branch.
+ *
+ * @returns The records, in entry order.
+ */
+export function unknownRecords(branch: readonly SessionEntry[]): UnknownRecord[] {
+  return branch.flatMap((entry) => (entry.type === "custom" && entry.customType === FILE_UNKNOWN_ENTRY ? [entry.data as UnknownRecord] : []));
+}
+
+/** The snapshot commits of the records of a path that `keep` accepts, in record order. */
+const commitsOf = (records: readonly FileRecord[], path: string, keep: (record: FileRecord) => boolean = () => true) =>
+  records.flatMap((r) => (r.path === path && r.commit !== undefined && keep(r) ? [r.commit] : []));
 
 /**
  * Returns the lines of a file's text that the calls of records wrote and
@@ -229,7 +307,8 @@ export async function ownedLines(records: readonly FileRecord[], root: string, p
  * the current HEAD's text, each later edit from the text that the call
  * before it left, and the file must now hold the text that the last call
  * left, except where calls of the other ledgers account for the difference.
- * A write can start from any text.
+ * A bash call's commit counts as an edit's; a call that takes over the whole
+ * file can start from any text.
  *
  * @param records The file records of the session whose chain is read.
  * @param ledgers The file records of each session whose calls count, which
@@ -257,7 +336,7 @@ export async function soleWriter(records: readonly FileRecord[], ledgers: readon
   const own = new Set(mine.map((r) => r.commit));
   for (const r of ledgers.flat().filter((other) => other.path === path && other.commit !== undefined && !own.has(other.commit))) {
     const after = await normalText(root, r.commit, rel);
-    if (r.tool === "write") writes.push(after);
+    if (takesOver(r)) writes.push(after);
     else {
       const before = await normalText(root, `${r.commit}^1`, rel);
       edits.set(before, [...(edits.get(before) ?? []), after]);
@@ -277,7 +356,7 @@ export async function soleWriter(records: readonly FileRecord[], ledgers: readon
   };
   let prior = await normalText(root, head, rel);
   for (const call of calls) {
-    if (call.tool === "edit" && !reaches(prior, await normalText(root, `${call.commit}^1`, rel))) return false;
+    if (!takesOver(call) && !reaches(prior, await normalText(root, `${call.commit}^1`, rel))) return false;
     prior = await normalText(root, call.commit, rel);
   }
   return reaches(prior, text);
@@ -334,6 +413,7 @@ async function chainLinks(root: string, tip: string): Promise<Link[]> {
 async function linkRemovals(root: string, link: Link, rel: string, edits: ReadonlySet<string>): Promise<{ lines: number[]; text: string }> {
   const text = await normalText(root, link.head, rel);
   if (text === undefined) return { lines: [], text: "" };
+  // git hash-object follows the repository's object format (SHA-1 or SHA-256); blobId gives SHA-1 only.
   const want = (await gitOk(root, ["hash-object", "--no-filters", "--stdin"], text)).trim();
   const blobs = (await gitOk(root, ["cat-file", "--batch-check=%(objectname)"], link.commits.map((c) => `${c}:${rel}\n`).join(""))).split("\n");
   // Removals count from the first commit of the link that holds HEAD's version.
@@ -344,9 +424,10 @@ async function linkRemovals(root: string, link: Link, rel: string, edits: Readon
 }
 
 /**
- * Returns the lines of HEAD's version of a file that edit calls of records
- * removed. A removal counts when the snapshot after the last one that holds
- * the line is an edit call's commit. Removals made before HEAD moved count
+ * Returns the lines of HEAD's version of a file that edit and bash calls of
+ * records removed. A removal counts when the snapshot after the last one
+ * that holds the line is the commit of such a call that does not take over
+ * the whole file. Removals made before HEAD moved count
  * at the lines that the old and the current HEAD hold unchanged.
  *
  * @param records The file records of one session.
@@ -359,7 +440,7 @@ async function linkRemovals(root: string, link: Link, rel: string, edits: Readon
  */
 export async function removedLines(records: readonly FileRecord[], root: string, path: string): Promise<Set<number>> {
   const commits = commitsOf(records, path);
-  const edits = new Set(commitsOf(records, path, "edit"));
+  const edits = new Set(commitsOf(records, path, (r) => !takesOver(r)));
   if (!edits.size) return new Set();
   const rel = relative(root, path);
   const head = await gitTry(root, ["rev-parse", "-q", "--verify", "HEAD^{commit}"]);

@@ -3,6 +3,7 @@
 // operations that prepare the blobs, and snapshot commits that no branch
 // holds. Pathspecs are literal.
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +21,8 @@ interface RunOptions {
   env?: Record<string, string>;
   /** The data written to git's stdin. */
   input?: string | Buffer;
+  /** The milliseconds after which git is killed, which rejects the run. */
+  timeout?: number;
 }
 
 /** The `--index-info` entry that removes a path. */
@@ -34,11 +37,12 @@ const REMOVED = `0 ${"0".repeat(40)}`;
  *
  * @returns The exit code and output.
  *
- * @throws {Error} When git cannot run or exceeds the output limit.
+ * @throws {Error} When git cannot run, exceeds the output limit or the timeout.
  */
 export function run(root: string, args: string[], options: RunOptions = {}): Promise<Run> {
   return new Promise((done, fail) => {
-    const child = execFile("git", args, { cwd: root, env: { ...process.env, GIT_LITERAL_PATHSPECS: "1", ...options.env }, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+    const env = { ...process.env, GIT_LITERAL_PATHSPECS: "1", ...options.env };
+    const child = execFile("git", args, { cwd: root, env, maxBuffer: 64 * 1024 * 1024, timeout: options.timeout }, (error, stdout, stderr) => {
       if (error !== null && typeof error.code !== "number") fail(error);
       else done({ code: error === null ? 0 : (error.code as number), stdout, stderr });
     });
@@ -151,6 +155,19 @@ export async function treeBlob(root: string, commit: string | undefined, path: s
  */
 export function writeBlob(root: string, path: string | undefined, content: string | Buffer): Promise<string> {
   return gitOut(root, ["hash-object", "-w", "--stdin", path === undefined ? "--no-filters" : `--path=${path}`], { input: content });
+}
+
+/**
+ * Returns the object name git gives a blob of a content, computed in this
+ * process: no git runs and no object is written.
+ *
+ * @param content The content, as `hash-object --no-filters` takes it.
+ *
+ * @returns The SHA-1 object name.
+ */
+export function blobId(content: string | Buffer): string {
+  const bytes = Buffer.from(content);
+  return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 }
 
 /** The author and committer of snapshot commits. */

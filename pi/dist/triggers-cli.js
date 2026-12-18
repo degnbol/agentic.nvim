@@ -9,7 +9,7 @@ import {
   isUnderTmp,
   splitFrontmatter,
   xdgCacheHome
-} from "./triggers-chunks/chunk-3DG67W6Q.js";
+} from "./triggers-chunks/chunk-43CAMUVY.js";
 
 // ../pi/node_modules/yaml/dist/nodes/identity.js
 var require_identity = __commonJS({
@@ -7359,7 +7359,7 @@ import { readFileSync as readFileSync2 } from "node:fs";
 import { dirname as dirname3, relative } from "node:path";
 
 // ../pi/lib/dir-walk.ts
-import { readdirSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 function walkDir(dir, keep) {
   const dirs = [dir];
@@ -7696,7 +7696,7 @@ async function text(t, kind, opts) {
     return `Skill /${t.skill} (${match}).`;
   }
   if (t.inject && (kind === "required" || !t.require)) {
-    const { guidanceText } = await import("./triggers-chunks/guidance-text-MKQ25P5G.js");
+    const { guidanceText } = await import("./triggers-chunks/guidance-text-IAR2FDNF.js");
     return `${pointerLine(t)}
 ${await guidanceText(t.file, opts)}`;
   }

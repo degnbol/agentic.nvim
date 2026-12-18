@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, type Stats, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -32,6 +32,26 @@ export function canonical(path: string): string {
     head = dirname(head);
   }
   return join(realpathSync(head), ...tail);
+}
+
+/**
+ * Returns the lstat of a path.
+ *
+ * @param path A path.
+ *
+ * @returns Undefined when nothing is there: the path or a directory above it
+ *          is missing, or a component above it is not a directory.
+ *
+ * @throws For another error, such as no permission.
+ */
+export function lstatOrNone(path: string): Stats | undefined {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+    throw error;
+  }
 }
 
 /**

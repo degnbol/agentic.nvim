@@ -155,6 +155,22 @@ describe("ledger", () => {
     assert.deepEqual(turnSnapshots("x\n", [edit("a\n", "b\n"), edit("b\n", "c\n")]), [undefined, undefined]);
   });
 
+  test("in a turn, a bash call's texts give its snapshot and the text after the call before it", () => {
+    const edit = (from: string, to: string) => ({ tool: "edit" as const, patch: formatPatch(structuredPatch("f", "f", from, to)) });
+    const bash = (op: "create" | "edit" | "delete", before?: string, after?: string) => ({ tool: "bash" as const, op, before, after });
+    assert.deepEqual(turnSnapshots(undefined, [edit("a\n", "b\n"), bash("edit", "b\r\n", "c\n"), bash("delete", "c\n")]), [
+      { after: "b\n", before: "a\n" },
+      { after: "c\n", before: "b\n" },
+      { after: undefined, before: "c\n" },
+    ]);
+    assert.deepEqual(turnSnapshots("y\n", [edit("a\n", "b\n"), bash("edit", undefined, "x\n"), bash("create", undefined, "y\n"), bash("edit", "y\n")]), [
+      undefined,
+      undefined,
+      { after: "y\n" },
+      undefined,
+    ]);
+  });
+
   test("an edit whose patch does not reverse on the file gives a record without a snapshot", async () => {
     const root = repo({ "a.txt": "a\nb\n" });
     const s = session(root);

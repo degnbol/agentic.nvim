@@ -1,5 +1,5 @@
 // The `commit` tool: commits the lines that this session and the agents it
-// spawned wrote and removed with `edit` and `write` calls, one commit per
+// spawned wrote and removed with `edit`, `write` and `bash` calls, one commit per
 // git work tree. The lines come from the sessions' file-access ledger
 // (`lib/ledger.ts`), so the changes of other writers and the shared index
 // stay out.
@@ -28,11 +28,11 @@ export interface CommitEntry {
 }
 
 const DESCRIPTION =
-  "git commit for the files you and the agents you spawned changed with edit and write: it commits only the lines you wrote and " +
+  "git commit for the files you and the agents you spawned changed with edit, write and bash: it commits only the lines you wrote and " +
   "removed in each file, so other writers' changes of the same file and the shared index stay out. One " +
   "commit per git repository, in the work tree of each file; git hooks run. As in git: `message` is the commit message, " +
   "`only` limits the commit to these paths, `include` adds these paths as they are in the work tree (deletions included, " +
-  "for changes made another way, such as bash), `amend` replaces HEAD (only the last commit this session made with this tool, " +
+  "for changes that no call of yours was seen to make), `amend` replaces HEAD (only the last commit this session made with this tool, " +
   "and not one on a remote branch; without `message` it keeps the message), `trailer` adds trailers. A `Plan-Change: <plan>/<change id>` " +
   "trailer names a plan change the commit finishes; a plan whose changes are all done is completed. The result lists the commits, " +
   "the files left out and why, and the changes of the named plans that no trailer names and whose paths the commit touches.";
@@ -328,7 +328,7 @@ export default function (pi: ExtensionAPI) {
       if (unowned.length)
         throw new Error(
           [
-            `No edit or write calls of yours under these only paths (relative paths resolve against ${ctx.cwd}); to commit them as they are, name them in include:`,
+            `No changes of your calls under these only paths (relative paths resolve against ${ctx.cwd}); to commit them as they are, name them in include:`,
             ...unowned.map((path) => `- ${path}`),
           ].join("\n"),
         );
@@ -387,7 +387,7 @@ export default function (pi: ExtensionAPI) {
           const differing = tree.files.filter((file) => file.differs).map((file) => file.rel);
           if (differing.length)
             lines.push(
-              `Changes left in the work tree, made by bash commands, formatters or other writers, not by your edit and write calls (to commit a file as it is, amend with it in include): ${differing.join(", ")}`,
+              `Changes left in the work tree, made by other writers, not by your calls (to commit a file as it is, amend with it in include): ${differing.join(", ")}`,
             );
         } catch (error) {
           failure = `No commit in ${tree.root}: ${(error as Error).message}`;
@@ -398,7 +398,7 @@ export default function (pi: ExtensionAPI) {
       if (leftOut.length) lines.push("Left out:", ...leftOut.map((line) => `- ${line}`));
       if (failure !== undefined) throw new Error([...lines, failure].join("\n"));
       if (!targets.length)
-        throw new Error([params.amend ? "Nothing to amend: no commit of this session and no changed file." : "Nothing to commit: no file changed by your edit and write calls, and no include.", ...lines].join("\n"));
+        throw new Error([params.amend ? "Nothing to amend: no commit of this session and no changed file." : "Nothing to commit: no file changed by your calls, and no include.", ...lines].join("\n"));
       lines.push(...(await planLines(ctx.cwd, keys, committed, pi.getFlag(REMOVE_COMPLETED_FLAG) === true)));
       return { content: [{ type: "text", text: lines.join("\n") }], details: { commits: recorded.commits } };
     },
