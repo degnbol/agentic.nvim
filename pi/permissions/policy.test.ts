@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import type { TargetFacts } from "./facts.ts";
-import { compilePolicy, type PolicyEffect, type PolicyRule, policyVerdict } from "./policy.ts";
+import type { FactSource, TargetFacts } from "./facts.ts";
+import { compilePolicy, mayDeny, type PolicyEffect, type PolicyRule, policyVerdict } from "./policy.ts";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "policy-")));
 after(() => rmSync(dir, { recursive: true }));
@@ -19,14 +19,17 @@ const facts = (over: Partial<TargetFacts> = {}): TargetFacts => ({ written_earli
  */
 async function first(rules: PolicyRule[], effect: PolicyEffect, given: TargetFacts | undefined = facts()): Promise<[string, boolean]> {
   let read = false;
-  const rule = await policyVerdict(
-    effect,
-    async () => {
+  const source: FactSource | undefined = given && {
+    scopes: () => {
       read = true;
-      return given;
+      return given.scopes;
     },
-    compilePolicy(rules, dir),
-  );
+    fact: async (name) => {
+      read = true;
+      return given[name];
+    },
+  };
+  const rule = await policyVerdict(effect, source, compilePolicy(rules, dir));
   return [rule?.verdict ?? "none", read];
 }
 
@@ -121,6 +124,26 @@ test("an allow by path does not reach a dot segment that its pattern does not na
   const rules: PolicyRule[] = [{ effect: "write", target: { paths: ["."] }, verdict: allow }];
   assert.equal((await first(rules, { kind: "write", mode: "modify", path: join(dir, "a") }))[0], "allow");
   assert.equal((await first(rules, { kind: "write", mode: "modify", path: join(dir, ".git/hooks/x") }))[0], "none");
+});
+
+test("only an effect that a deny rule names may be denied", () => {
+  const policy = compilePolicy([{ effect: "read", target: { paths: ["/a"] }, verdict: deny }, { effect: "write", verdict: ask }], dir);
+  assert.equal(mayDeny({ kind: "read", path: "/b" }, policy), true);
+  assert.equal(mayDeny({ kind: "write", mode: "modify", path: "/a" }, policy), false);
+});
+
+test("facts are read cheapest first, up to the first that differs", async () => {
+  const asked: string[] = [];
+  const source: FactSource = {
+    scopes: () => new Set(),
+    fact: async (name) => {
+      asked.push(name);
+      return name === "directory";
+    },
+  };
+  const rule: PolicyRule = { effect: "write", target: { facts: { tracked: false, directory: false, written_earlier: false } }, verdict: allow };
+  assert.equal(await policyVerdict({ kind: "write", mode: "modify", path: "/x" }, source, compilePolicy([rule], dir)), undefined);
+  assert.deepEqual(asked, ["written_earlier", "directory"]);
 });
 
 test("a rule with paths alone reads no facts", async () => {

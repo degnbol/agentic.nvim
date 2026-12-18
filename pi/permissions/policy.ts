@@ -11,7 +11,7 @@
  */
 import { posix } from "node:path";
 import Type, { type Static } from "typebox";
-import { TARGET_SCOPES, type TargetFacts, type TargetScope } from "./facts.ts";
+import { type FactName, type FactSource, TARGET_SCOPES, type TargetScope } from "./facts.ts";
 import { compileScope, resolvePath, resolveScopeInput, type Scope, scopeBelow, scopeContains, scopeMatches } from "./grants/scope.ts";
 import { EFFECT_KINDS, type EffectKind, NET_MODES, type NetMode, WRITE_MODES, type WriteMode } from "../call-analysis/index.ts";
 
@@ -166,14 +166,14 @@ function pathMatches(paths: readonly Scope[], target: string, allows: boolean, d
  * The first rule of a policy that matches an effect.
  *
  * @param effect The effect.
- * @param facts Gives the facts of the effect's target; called only when a
- *              candidate rule tests facts or scopes. Resolves to undefined
- *              when the target has no facts.
+ * @param facts The facts of the effect's target, or undefined when it has
+ *              none. A fact is asked for only when the rules before it did
+ *              not decide, the cheap ones first (`FACT_COST`).
  * @param policy The policy.
  *
  * @returns The rule, or undefined when none matches.
  */
-export async function policyVerdict(effect: PolicyEffect, facts: () => Promise<TargetFacts | undefined>, policy: Policy): Promise<PolicyRule | undefined> {
+export async function policyVerdict(effect: PolicyEffect, facts: FactSource | undefined, policy: Policy): Promise<PolicyRule | undefined> {
   const target = effect.path ?? effect.dir;
   for (const { rule, paths } of policy) {
     if (!effectMatches(rule.effect, effect)) continue;
@@ -187,13 +187,44 @@ export async function policyVerdict(effect: PolicyEffect, facts: () => Promise<T
     // With no target, only the effect's own `store` flag can hold.
     if (target === undefined && (paths || needs)) continue;
     if (paths && target !== undefined && !pathMatches(paths, target, rule.verdict === "allow", effect.path === undefined)) continue;
-    const got = needs ? await facts() : undefined;
-    if (needs && got === undefined) continue;
-    const scopes = new Set<TargetScope>(got?.scopes ?? []);
+    if (needs && facts === undefined) continue;
+    const scopes = new Set<TargetScope>(t.scope?.some((s) => s !== "store") ? facts?.scopes() : []);
     if (effect.store) scopes.add("store");
     if (!(t.scope ?? []).every((s) => scopes.has(s))) continue;
-    const factsHold = Object.entries(t.facts ?? {}).every(([name, value]) => got?.[name as keyof TargetFacts] === value);
-    if (factsHold) return rule;
+    if (await factsHold(t.facts, facts)) return rule;
   }
   return undefined;
+}
+
+/**
+ * Whether a deny rule of the policy names the effect's kind and mode: only
+ * then can `policyVerdict` deny it.
+ *
+ * @param effect The effect.
+ * @param policy The policy.
+ *
+ * @returns True when a deny rule names the effect.
+ */
+export function mayDeny(effect: PolicyEffect, policy: Policy): boolean {
+  return policy.some(({ rule }) => rule.verdict === "deny" && effectMatches(rule.effect, effect));
+}
+
+/** The order in which facts are read: the path, the disk, then git. */
+const FACT_COST: Record<FactName, number> = { written_earlier: 0, exists: 1, directory: 1, ignored: 2, tracked: 3, dirty: 3, recoverable: 3 };
+
+/**
+ * Whether a target has every fact a rule names, read cheapest first, up to
+ * the first that differs.
+ *
+ * @param wanted The rule's facts.
+ * @param facts The target's facts.
+ *
+ * @returns True when every fact has the wanted value.
+ */
+async function factsHold(wanted: Partial<Record<FactName, boolean>> | undefined, facts: FactSource | undefined): Promise<boolean> {
+  const entries = Object.entries(wanted ?? {}) as [FactName, boolean][];
+  for (const [name, value] of entries.sort(([a], [b]) => FACT_COST[a] - FACT_COST[b])) {
+    if ((await facts?.fact(name)) !== value) return false;
+  }
+  return true;
 }

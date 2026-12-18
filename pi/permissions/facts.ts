@@ -121,58 +121,100 @@ function allBelow(forms: readonly string[], dir: string): boolean {
   return forms.every((f) => roots.some((r) => isAtOrBelow(f, r)));
 }
 
+/** The name of a fact other than the scopes. */
+export type FactName = Exclude<keyof TargetFacts, "scopes">;
+
 /**
- * The facts of an effect's target.
+ * The facts of one target, each read when it is first asked for: the scopes
+ * and `written_earlier` from the path, `exists` and `directory` from the
+ * disk, `ignored` from `git check-ignore`, and `tracked`, `dirty` and
+ * `recoverable` from git's index and diff of the file.
+ */
+export type FactSource = {
+  scopes: () => ReadonlySet<TargetScope>;
+  fact: (name: FactName) => Promise<boolean | undefined>;
+};
+
+/**
+ * The facts of an effect's target. Nothing is read before a fact is asked
+ * for, and each read runs once.
  *
  * @param target The target, with an absolute path or directory.
  * @param written The normalised paths that earlier writes of the same call write.
  * @param env The grants, temp roots, records and cwd.
  *
- * @returns The facts. A path that does not resolve (a `..` segment, a broken
- *          link) has no fact but `written_earlier` and no scope.
+ * @returns The source of the facts. A path that does not resolve (a `..`
+ *          segment, a broken link) has no fact but `written_earlier` and no
+ *          scope.
  */
-export async function targetFacts(target: EffectTarget, written: ReadonlySet<string>, env: FactsEnv): Promise<TargetFacts> {
+export function targetFacts(target: EffectTarget, written: ReadonlySet<string>, env: FactsEnv): FactSource {
   const raw = "path" in target ? target.path : target.dir;
   const literal = posix.normalize(raw);
   const written_earlier = written.has(literal);
   // Resolved from the path as written: `..` after a link lands elsewhere than the normalised text says.
   const real = resolvePath(raw);
   const acted = real === undefined ? undefined : changeTarget(target.mode === "delete", literal, real);
-  if (real === undefined || acted === undefined) return { written_earlier, scopes: new Set() };
+  if (real === undefined || acted === undefined) {
+    return { scopes: () => new Set(), fact: async (name) => (name === "written_earlier" ? written_earlier : undefined) };
+  }
   const forms = [literal, real, acted];
-  const scopes = new Set<TargetScope>();
-  if (forms.every((p) => env.scopes.some((s) => scopeContains(s, p)))) scopes.add("granted");
   const tmp = forms.every((p) => isBelowAny(p, env.tmpRoots));
-  if (tmp) scopes.add("tmp");
-  const project = gitRoot(env.cwd);
-  if (project !== undefined && allBelow(forms, project)) scopes.add("project");
-  if (allBelow(forms, homedir())) scopes.add("home");
-
-  const root = gitRoot(posix.dirname(acted));
-  const ignored = root ? await isIgnored(root, acted) : false;
-  if ("dir" in target) {
+  let scopes: Set<TargetScope> | undefined;
+  const scopesOf = () => {
+    if (scopes) return scopes;
+    scopes = new Set();
+    if (forms.every((p) => env.scopes.some((s) => scopeContains(s, p)))) scopes.add("granted");
+    if (tmp) scopes.add("tmp");
+    const project = gitRoot(env.cwd);
+    if (project !== undefined && allBelow(forms, project)) scopes.add("project");
+    if (allBelow(forms, homedir())) scopes.add("home");
+    return scopes;
+  };
+  const disk = () => {
     const st = lstatSync(acted, { throwIfNoEntry: false });
-    return { exists: st !== undefined, directory: st?.isDirectory() ?? false, ignored, written_earlier, scopes };
-  }
-  let checked: Awaited<ReturnType<typeof fileState>>;
-  try {
-    checked = await fileState(acted, tmp, env.records, target.replacements);
-  } catch {
-    // The text of an edit's file cannot be read: only the facts of the disk are known.
-    const st = lstatSync(acted, { throwIfNoEntry: false });
-    return { exists: st !== undefined, directory: st?.isDirectory() ?? false, ignored, written_earlier, scopes };
-  }
-  const { state, parts } = checked;
-  const known = !state.gitUnknown;
-  const recoverable =
-    known && target.mode !== undefined ? unrecoverableReason(changeKind(target.mode, target.replacements), state, parts) === undefined : undefined;
+    return { exists: st !== undefined, directory: st?.isDirectory() ?? false };
+  };
+  let ignored: Promise<boolean | undefined> | undefined;
+  const ignoredOf = () => {
+    const root = gitRoot(posix.dirname(acted));
+    ignored ??= root ? isIgnored(root, acted) : Promise.resolve(false);
+    return ignored;
+  };
+  let git: Promise<Pick<TargetFacts, "tracked" | "dirty" | "recoverable">> | undefined;
+  const gitOf = () => {
+    git ??= (async () => {
+      if ("dir" in target) return {};
+      let checked: Awaited<ReturnType<typeof fileState>>;
+      try {
+        checked = await fileState(acted, tmp, env.records, target.replacements);
+      } catch {
+        // The text of an edit's file cannot be read: git's facts are not known.
+        return {};
+      }
+      const { state, parts } = checked;
+      if (state.gitUnknown) return {};
+      return {
+        tracked: state.tracked,
+        dirty: state.tracked && state.hunks.length > 0,
+        ...(target.mode === undefined ? {} : { recoverable: unrecoverableReason(changeKind(target.mode, target.replacements), state, parts) === undefined }),
+      };
+    })();
+    return git;
+  };
   return {
-    exists: state.exists,
-    directory: state.isDirectory,
-    ...(known ? { tracked: state.tracked, dirty: state.tracked && state.hunks.length > 0 } : {}),
-    ...(recoverable === undefined ? {} : { recoverable }),
-    ...(ignored === undefined ? {} : { ignored }),
-    written_earlier,
-    scopes,
+    scopes: scopesOf,
+    fact: async (name) => {
+      switch (name) {
+        case "written_earlier":
+          return written_earlier;
+        case "exists":
+        case "directory":
+          return disk()[name];
+        case "ignored":
+          return ignoredOf();
+        default:
+          return (await gitOf())[name];
+      }
+    },
   };
 }

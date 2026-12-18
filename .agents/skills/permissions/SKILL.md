@@ -66,8 +66,10 @@ tool is bundled (`isBundled`: its `sourceInfo.path` is under the plugin's
 `policy.ts`: rule shape, `DEFAULT_POLICY`, `policyVerdict` (first match
 wins; a target that is not known matches only a targetless rule).
 `config.ts` puts the user's `policy` before `DEFAULT_POLICY`. `facts.ts`
-`targetFacts` gives the facts and scopes, read only when a candidate rule
-tests them; a fact git cannot tell is undefined and matches no rule. What
+`targetFacts` gives the facts and scopes, each read when a candidate rule
+first tests it, cheapest first (`FACT_COST`); a fact git cannot tell is
+undefined and matches no rule. Before the cache, `decide` judges only
+the effects a deny rule names (`mayDeny`). What
 a grant allows is the policy's: the default allows a granted
 `recoverable` write (`unrecoverableReason`; an edit may overwrite an
 unstaged hunk whose every line the session owns, `ownedLines` over the
