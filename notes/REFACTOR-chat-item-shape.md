@@ -17,7 +17,7 @@ Depends: FEAT-inline-tool-body.md
 - `lua/agentic/ui/fence_rows.lua` — strips `-fold`/`-foldnext`
 - `lua/agentic/ui/permission_highlight.lua` — reads the block's `command_offset`, not the command fence
 - `lua/agentic/config_default.lua` — the fold docs at `tool_call_display`; `doc/agentic.txt` (`zo`/`za`, "fold closes")
-- `.claude/rules/session-isolation.md` — the `_rebuild_folds_after_insert` exception
+- `.agents/docs/session-isolation.md` — the `_rebuild_folds_after_insert` exception
 - `CLAUDE.md` § Chat-buffer rendering and folding; skills `rendering` (§ Region layout, § Fence info-strings, § Body folding), `follow` (§ Write path), `session-lifecycle`
 - `notes/REFACTOR-collapsed-region-layout.md`, `notes/FEAT-gutter-identity.md` (§ Foldable prose regions builds on `folds.scm`)
 

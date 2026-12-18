@@ -7,7 +7,7 @@ Priority: P3
 - `lua/agentic/acp/agent_models.lua` — legacy `AgentModels:show_model_selector`
 - `lua/agentic/utils/model_order.lua` (new), `lua/agentic/utils/model_order.test.lua` (new)
 - `lua/agentic/agent_config_options.test.lua`, `lua/agentic/acp/agent_models.test.lua`
-- `.claude/rules/tests.md`, skills: `lua-class`
+- `.agents/docs/tests.md`, skills: `lua-class`
 - Provider source (read-only): claude-agent-acp `dist/session-model.js`
   (`buildModelConfigOption` keeps the SDK's order; duplicate display names
   fall back to labels such as `Opus 4.6 (claude-opus-4-6)`, near line 512)

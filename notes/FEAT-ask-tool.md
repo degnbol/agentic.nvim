@@ -11,7 +11,7 @@ Depends:
 - `lua/agentic/ui/chat_widget.lua` — `jump_prompt`, `_setup_keymaps`
 - `lua/agentic/completion/lsp_server.lua` — `/` and `@` completion
 - `lua/agentic/utils/prompt_blocks.lua`, `lua/agentic/session_manager.lua` (`_drain_queue`) — prompt dispatch and the queue
-- `.claude/rules/session-isolation.md` — per-session store and panel buffer
+- `.agents/docs/session-isolation.md` — per-session store and panel buffer
 - `lua/agentic/ui/tool_call_layout.lua`, `tool_call_renderer.lua` — tool call blocks
 - `queries/agentic/*.scm` — the markdown parse of the chat
 - `lua/agentic/config_default.lua` — `keymaps.agent`

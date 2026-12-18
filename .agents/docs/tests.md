@@ -1,5 +1,7 @@
 ---
-paths: "**/*.test.lua,tests/**"
+triggers:
+  paths: ["**/*.test.lua", "tests/**"]
+require: edit
 ---
 
 # Tests

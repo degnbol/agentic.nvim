@@ -1,5 +1,7 @@
 ---
-paths: "lua/**/*.lua"
+triggers:
+  paths: ["lua/**/*.lua"]
+require: edit
 ---
 
 # Provider-specific code

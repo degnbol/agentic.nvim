@@ -12,7 +12,7 @@ Status: draft
 - `lua/agentic/config_default.lua` — `windows.activity` and its class
   annotation
 - `doc/agentic.txt` § `agentic-file-activity`
-- `.claude/rules/session-isolation.md`
+- `.agents/docs/session-isolation.md`
 - Tests: `utils/git_files.test.lua`, `ui/file_activity.test.lua`,
   `session_manager.test.lua`
 

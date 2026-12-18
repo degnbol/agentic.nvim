@@ -16,7 +16,7 @@ Depends: plan-store:diff-line-numbers
 - `lua/agentic/ui/permission_manager.lua`, `permission_float.lua` (zindex)
 - `lua/agentic/session_registry.lua` — `SessionRegistry.current()`
 - `lua/agentic/config_default.lua` — `tool_call_display`, `keymaps`, `windows.agents.auto_open`
-- `.claude/rules/session-isolation.md`
+- `.agents/docs/session-isolation.md`
 - `:h nvim_open_win` (`bufpos`, `split`), `:h nvim_open_tabpage()`, `:h :pbuffer`, `:h setloclist()`, `:h 'operatorfunc'`, `:h g@`
 - Skills: `rendering`, `follow`, `session-lifecycle`
 

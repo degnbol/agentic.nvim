@@ -8,7 +8,7 @@ local SessionRegistry = require("agentic.session_registry")
 local Theme = require("agentic.theme")
 
 --- Extmarks are buffer-scoped, so a module-level namespace is fine even though
---- one FileActivity exists per session (see `.claude/rules/session-isolation.md`).
+--- one FileActivity exists per session (see `.agents/docs/session-isolation.md`).
 local NS_ACTIVITY = vim.api.nvim_create_namespace("agentic_file_activity")
 
 --- @alias agentic.ui.FileActivity.OpClass "create"|"edit"|"delete"|"read"

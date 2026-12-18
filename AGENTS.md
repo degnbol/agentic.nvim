@@ -27,7 +27,7 @@ TUI path.
 ## Session isolation
 
 Session isolation rules (no module-level shared state, buffer-local keymaps,
-`vim.b`/`vim.w` scoping, namespace lifecycle) live in `.claude/rules/session-isolation.md`.
+`vim.b`/`vim.w` scoping, namespace lifecycle) live in `.agents/docs/session-isolation.md`.
 
 ## Validation
 ```bash
@@ -124,4 +124,4 @@ any work in `lua/agentic/pi/` or `agent_client.lua`.
 
 ## Testing
 
-Test framework, file locations, and how to run tests are in `.claude/rules/tests.md`.
+Test framework, file locations, and how to run tests are in `.agents/docs/tests.md`.

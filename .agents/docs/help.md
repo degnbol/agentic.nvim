@@ -1,5 +1,7 @@
 ---
-paths: "doc/*.txt"
+triggers:
+  paths: ["doc/*.txt"]
+require: edit
 ---
 
 # Help files
