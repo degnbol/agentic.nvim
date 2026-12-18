@@ -70,6 +70,15 @@ function isUnderTmp(path) {
 function isUnder(path, dir) {
   return path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
 }
+async function isIgnored(root, path) {
+  try {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
+    await execFileAsync("git", ["-C", root, "check-ignore", "-q", "--", path], { env });
+    return true;
+  } catch (error) {
+    return error.code === 1 ? false : void 0;
+  }
+}
 function xdgCacheHome() {
   return process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
 }
@@ -93,6 +102,7 @@ export {
   gitRoot,
   isUnderTmp,
   isUnder,
+  isIgnored,
   xdgCacheHome,
   splitFrontmatter
 };

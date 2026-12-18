@@ -6,15 +6,13 @@
 // path (`@src/x.md`) is relative to the git root; `@./x.md` is relative to
 // the file.
 import { spawn } from "node:child_process";
-import * as fs from "node:fs";
 import { readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, extname, relative, resolve } from "node:path";
+import { dirname, extname, resolve } from "node:path";
 import GithubSlugger from "github-slugger";
-import git from "isomorphic-git";
 import type { Heading } from "mdast";
 import { toString as nodeText } from "mdast-util-to-string";
 import { findTokens, parse, type Token, walk } from "./markdown-paths.ts";
-import { expandHome, gitRoot, isUnder } from "./paths.ts";
+import { expandHome, gitRoot, isIgnored, isUnder } from "./paths.ts";
 
 
 /** The part of a file that a path token includes. */
@@ -127,9 +125,9 @@ export function resolveInclusion(token: Token, fileDir: string): Inclusion | und
 /**
  * Whether `targetRealPath` is in the include scope of `tokenFile`: under the
  * git root of `tokenFile` (outside a work tree, its directory) or under
- * one of `trustedDirs`, not inside a `.git` directory, and not ignored by the
- * `.gitignore` files and `.git/info/exclude` of its work tree. The global
- * `core.excludesFile` is not read.
+ * one of `trustedDirs`, not inside a `.git` directory, and not ignored by git
+ * (`git check-ignore`: the `.gitignore` files, `.git/info/exclude` and
+ * `core.excludesFile`).
  *
  * @param tokenFile The real path of the file that holds the token.
  * @param targetRealPath The real path of the included file.
@@ -141,7 +139,7 @@ export async function inScope(tokenFile: string, targetRealPath: string, trusted
   const root = gitRoot(fileDir) ?? fileDir;
   if (![root, ...trustedDirs].some((dir) => isUnder(targetRealPath, dir))) return false;
   const targetRoot = gitRoot(dirname(targetRealPath));
-  return targetRoot === undefined || !(await git.isIgnored({ fs, dir: targetRoot, filepath: relative(targetRoot, targetRealPath) }));
+  return targetRoot === undefined || (await isIgnored(targetRoot, targetRealPath)) !== true;
 }
 
 /**

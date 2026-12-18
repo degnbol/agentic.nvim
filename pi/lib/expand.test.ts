@@ -100,10 +100,14 @@ describe("inScope", () => {
   const nestedIgnored = put(join(repo, "scope", "deep", "x.log"), "x");
   put(join(repo, ".git", "info", "exclude"), "excluded.md\n");
   const excluded = put(join(repo, "scope", "excluded.md"), "x");
+  const excludesFile = put(join(root, "global-ignore"), "global.md\n");
+  execFileSync("git", ["-C", repo, "config", "core.excludesFile", excludesFile]);
+  const globallyIgnored = put(join(repo, "scope", "global.md"), "x");
   test("same repo", async () => assert.ok(await inScope(file, sibling, [docs])));
   test("git-ignored", async () => assert.ok(!(await inScope(file, ignored, [docs]))));
   test("ignored by a nested .gitignore", async () => assert.ok(!(await inScope(file, nestedIgnored, [docs]))));
   test("excluded by .git/info/exclude", async () => assert.ok(!(await inScope(file, excluded, [docs]))));
+  test("ignored by core.excludesFile", async () => assert.ok(!(await inScope(file, globallyIgnored, [docs]))));
   test("git internals", async () => assert.ok(!(await inScope(file, join(repo, ".git", "config"), [docs]))));
   test("another repo", async () => assert.ok(!(await inScope(file, foreign, [docs]))));
   test("home directory", async () => assert.ok(!(await inScope(file, join(homedir(), ".ssh", "id_ed25519"), [docs]))));
