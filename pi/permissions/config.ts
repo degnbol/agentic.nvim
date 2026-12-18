@@ -2,7 +2,7 @@
  * The user's permission config, `<pi agent dir>/agentic/permissions.json`:
  * `policy` (see `policy.ts`), whose rules come before the default rules, and
  * `options`. The user's command data are a file of the call analysis beside
- * it (`commandsPath`). There is no project config: a cloned repository cannot
+ * it (`commandsPath` in `lib/analyser.ts`). There is no project config: a cloned repository cannot
  * add rules or data.
  */
 import { readFileSync } from "node:fs";
@@ -67,17 +67,6 @@ export type Config = {
  */
 export function configPath(agentDir: string): string {
   return join(agentDir, "agentic", "permissions.json");
-}
-
-/**
- * The path of the user's command data file.
- *
- * @param agentDir pi's agent directory.
- *
- * @returns The absolute path.
- */
-export function commandsPath(agentDir: string): string {
-  return join(agentDir, "agentic", "commands.json");
 }
 
 /** The parsed JSON of a file, or undefined when it does not exist. */

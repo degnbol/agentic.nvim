@@ -27,14 +27,15 @@ import {
   getAgentDir,
   type ToolCallEvent,
 } from "@earendil-works/pi-coding-agent";
-import { type Analyser, createAnalyser, nodeFileAccess } from "../call-analysis/index.ts";
+import { nodeFileAccess } from "../call-analysis/index.ts";
+import { settingsAnalyser } from "../lib/analyser.ts";
 import { claim, claimedOutside } from "../lib/claims.ts";
 import { fileRecords } from "../lib/ledger.ts";
 import { deepFreeze } from "../lib/object.ts";
 import { TARGET_CHANNEL, type TargetQuery } from "../lib/target.ts";
 import type { Safeguard } from "./automode.ts";
 import { type Cause, cause, type Verdict } from "./cause.ts";
-import { type Config, commandsPath, configPath, loadConfig } from "./config.ts";
+import { type Config, configPath, loadConfig } from "./config.ts";
 import { type Decision, decide, withoutPrompt } from "./decide.ts";
 import { isUnder, sameFile } from "../lib/paths.ts";
 import { blockedReason, gateBlock } from "./gate.ts";
@@ -54,9 +55,6 @@ export const LABELS = {
 
 /** The custom entry type of the keys that steer rejections claim. */
 export const STEER_CLAIM = "agentic-permission-steer";
-
-/** The directory of `web-tree-sitter.wasm`, `zsh.wasm` and `grammars/`: `pi/dist/`, from the source and from the bundle in it. */
-const WASM_DIR = fileURLToPath(new URL("../dist/", import.meta.url));
 
 /** The plugin's `pi/` directory, symlinks resolved: from the source and from the bundle in `pi/dist/`. */
 const PI_DIR = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
@@ -169,22 +167,7 @@ export default function (pi: ExtensionAPI) {
   const approved = new Map<string, { toolName: string; copy: unknown; live: Record<string, unknown> }>();
 
   const config = (): Config => loadConfig(settingsPath);
-  /** The analysis under pi's shell settings when it was created; a failed load is tried again at the next call. */
-  let analyser: { settings: string; promise: Promise<Analyser> } | undefined;
-  /** The analysis under pi's current shell settings. */
-  const loadAnalyser = (): Promise<Analyser> => {
-    const { shellPath, shellCommandPrefix } = pi.getSettings();
-    const settings = JSON.stringify([shellPath, shellCommandPrefix]);
-    if (analyser?.settings !== settings) {
-      const promise = createAnalyser({ distDir: WASM_DIR, userCommandsPath: commandsPath(agentDir), shellPath, shellPrefix: shellCommandPrefix });
-      const created = { settings, promise };
-      analyser = created;
-      promise.catch(() => {
-        if (analyser === created) analyser = undefined;
-      });
-    }
-    return analyser.promise;
-  };
+  const loadAnalyser = settingsAnalyser(pi);
 
   pi.on("session_start", (_event, ctx) => {
     state = new SessionState();

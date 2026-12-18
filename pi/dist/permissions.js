@@ -8,10 +8,10 @@ var __export = (target, all) => {
 // ../pi/permissions/index.ts
 import { realpathSync as realpathSync4 } from "node:fs";
 import { isAbsolute as isAbsolute3 } from "node:path";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import {
-  getAgentDir
+  getAgentDir as getAgentDir2
 } from "@earendil-works/pi-coding-agent";
 
 // ../pi/call-analysis/index.ts
@@ -23591,15 +23591,40 @@ function withoutPrefix(analysis, offset) {
   };
 }
 
+// ../pi/lib/analyser.ts
+import { join as join2 } from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
+var WASM_DIR = fileURLToPath2(new URL("../dist/", import.meta.url));
+function commandsPath(agentDir) {
+  return join2(agentDir, "agentic", "commands.json");
+}
+function settingsAnalyser(pi) {
+  const userCommandsPath = commandsPath(getAgentDir());
+  let loaded;
+  return () => {
+    const { shellPath, shellCommandPrefix } = pi.getSettings();
+    const settings2 = JSON.stringify([shellPath, shellCommandPrefix]);
+    if (loaded?.settings !== settings2) {
+      const created = { settings: settings2, promise: createAnalyser({ distDir: WASM_DIR, userCommandsPath, shellPath, shellPrefix: shellCommandPrefix }) };
+      loaded = created;
+      created.promise.catch(() => {
+        if (loaded === created) loaded = void 0;
+      });
+    }
+    return loaded.promise;
+  };
+}
+
 // ../pi/lib/paths.ts
 import { execFile } from "node:child_process";
 import { existsSync, lstatSync as lstatSync2, readFileSync as readFileSync2, realpathSync as realpathSync2, statSync as statSync3 } from "node:fs";
-import { basename as basename2, dirname, join as join2, resolve as resolve2 } from "node:path";
+import { basename as basename2, dirname, join as join3, resolve as resolve2 } from "node:path";
 import { promisify } from "node:util";
 var execFileAsync = promisify(execFile);
 function gitRoot(dir) {
   for (let at = dir; ; at = dirname(at)) {
-    if (existsSync(join2(at, ".git"))) return at;
+    if (existsSync(join3(at, ".git"))) return at;
     if (dirname(at) === at) return void 0;
   }
 }
@@ -23767,7 +23792,7 @@ function causeOf(unknown) {
 
 // ../pi/permissions/config.ts
 import { readFileSync as readFileSync4 } from "node:fs";
-import { join as join4 } from "node:path";
+import { join as join5 } from "node:path";
 
 // ../pi/permissions/policy.ts
 import { posix as posix6 } from "node:path";
@@ -26461,7 +26486,7 @@ function changeTarget(isDelete, path2, real) {
 
 // ../pi/permissions/util/git.ts
 import { execFile as execFile3 } from "node:child_process";
-import { isAbsolute as isAbsolute2, join as join3 } from "node:path";
+import { isAbsolute as isAbsolute2, join as join4 } from "node:path";
 import { promisify as promisify2 } from "node:util";
 var execFileAsync2 = promisify2(execFile3);
 function git(args2, options = {}) {
@@ -26473,11 +26498,11 @@ async function trackedPaths(gitRoot2) {
   try {
     let cache3 = caches.get(gitRoot2);
     const indexPath = cache3?.indexPath ?? (await git(["-C", gitRoot2, "rev-parse", "--git-path", "index"])).stdout.trim();
-    const absoluteIndex = isAbsolute2(indexPath) ? indexPath : join3(gitRoot2, indexPath);
+    const absoluteIndex = isAbsolute2(indexPath) ? indexPath : join4(gitRoot2, indexPath);
     const indexKey = fileVersion(absoluteIndex);
     if (cache3?.indexKey === indexKey) return cache3.tracked;
     const { stdout } = await git(["-C", gitRoot2, "ls-files", "-z", "--full-name"], { maxBuffer: 1 << 28 });
-    const tracked = new Set(stdout.split("\0").filter(Boolean).map((entry) => join3(gitRoot2, entry)));
+    const tracked = new Set(stdout.split("\0").filter(Boolean).map((entry) => join4(gitRoot2, entry)));
     cache3 = { indexPath: absoluteIndex, indexKey, tracked };
     caches.set(gitRoot2, cache3);
     return tracked;
@@ -26709,10 +26734,7 @@ var DEFAULT_OPTIONS = {
   classifier: true
 };
 function configPath(agentDir) {
-  return join4(agentDir, "agentic", "permissions.json");
-}
-function commandsPath(agentDir) {
-  return join4(agentDir, "agentic", "commands.json");
+  return join5(agentDir, "agentic", "permissions.json");
 }
 function readJson(path2) {
   let text;
@@ -27147,8 +27169,7 @@ var LABELS = {
   reject_always: "Reject always"
 };
 var STEER_CLAIM = "agentic-permission-steer";
-var WASM_DIR = fileURLToPath2(new URL("../dist/", import.meta.url));
-var PI_DIR = realpathSync4(fileURLToPath2(new URL("../", import.meta.url)));
+var PI_DIR = realpathSync4(fileURLToPath3(new URL("../", import.meta.url)));
 function isBundled(sourcePath) {
   if (!isAbsolute3(sourcePath)) return false;
   try {
@@ -27184,27 +27205,14 @@ function steerEnv(pi, ctx, toolCallId, tmpRoots2) {
   return { ...editTool, tmpRoots: tmpRoots2, fs: nodeFileAccess, claimed: claimedOutside(ctx, STEER_CLAIM, toolCallId) };
 }
 function index_default(pi) {
-  const agentDir = getAgentDir();
+  const agentDir = getAgentDir2();
   const settingsPath = configPath(agentDir);
   const roots = tmpRoots();
   let state = new SessionState();
   const safeguards = /* @__PURE__ */ new Map();
   const approved = /* @__PURE__ */ new Map();
   const config = () => loadConfig(settingsPath);
-  let analyser;
-  const loadAnalyser = () => {
-    const { shellPath, shellCommandPrefix } = pi.getSettings();
-    const settings2 = JSON.stringify([shellPath, shellCommandPrefix]);
-    if (analyser?.settings !== settings2) {
-      const promise = createAnalyser({ distDir: WASM_DIR, userCommandsPath: commandsPath(agentDir), shellPath, shellPrefix: shellCommandPrefix });
-      const created = { settings: settings2, promise };
-      analyser = created;
-      promise.catch(() => {
-        if (analyser === created) analyser = void 0;
-      });
-    }
-    return analyser.promise;
-  };
+  const loadAnalyser = settingsAnalyser(pi);
   pi.on("session_start", (_event, ctx) => {
     state = new SessionState();
     safeguards.clear();
