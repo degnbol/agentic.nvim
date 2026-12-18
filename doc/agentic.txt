@@ -93,6 +93,20 @@ Install via nvim-treesitter
 or `:TSInstall zsh`, or compile a parser manually with
 `tree-sitter generate` and a C compiler.
 
+Code-fence and diff language labels are resolved through Neovim's
+filetype-to-parser mappings (|vim.treesitter.language.get_lang()|). A
+filetype whose parser has another name (`sh` and `bash`, `cs` and
+`c_sharp`) is labelled correctly only once that mapping is registered.
+nvim-treesitter registers the mappings when it installs a parser; without
+it, register them with |vim.treesitter.language.register()|.
+
+MATH RENDERING                                     *agentic-requirements-math*
+
+When the `image` module of snacks.nvim (https://github.com/folke/snacks.nvim)
+is installed and enabled, chat buffers attach to it, and LaTeX math (`$…$`,
+`$$…$$`) is shown inline as images. snacks' `image` documentation gives its
+own requirements (a terminal with graphics, ImageMagick, LaTeX).
+
 ==============================================================================
 3. SETUP                                                       *agentic-setup*
 
