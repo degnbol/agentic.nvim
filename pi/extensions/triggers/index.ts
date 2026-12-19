@@ -1,29 +1,34 @@
 // The pi adapter of triggers (pi/triggers/core.ts): acts on each file whose
 // triggers match the cwd, the typed prompt, a tool's path, the new text of an
-// edit or write, or the commands of a bash call, by the file's action for the
-// event: a pointer once per session (hint), the file's text once per session,
+// edit or write, or the commands of a bash call and the files that its call
+// analysis reads and writes, by the file's action for the event: a pointer once per session (hint), the file's text once per session,
 // which counts as a read (inject), or a block of the call until the agent has read the file
 // (required), with the file's text in the block of the first call. Trigger
 // files are the markdown files and topic files under the doc directories
 // (docRoots), the directories of the skills that pi loaded, and the guidance
-// files beside a tool's path (guidanceFilesOf). A topic's hint lists its
+// files beside each path of a call (guidanceFilesOf). A topic's hint lists its
 // directory. Frontmatter form:
 // ~/dotfiles/agents/skills/learn/references/editing-sidecars.md.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { dirname } from "node:path";
+import { dirname, isAbsolute } from "node:path";
+import type { Analysis } from "../../call-analysis/index.ts";
+import { toolEffects } from "../../call-analysis/tools.ts";
+import { settingsAnalyser } from "../../lib/analyser.ts";
 import { readPaths } from "../../lib/claims.ts";
 import type { ExpandOptions } from "../../lib/expand.ts";
 import { guidanceClaimed, requireGuidance } from "../../lib/guidance.ts";
 import { guidanceText } from "../../lib/guidance-text.ts";
-import { canonical, toolPath } from "../../lib/paths.ts";
+import { canonical } from "../../lib/paths.ts";
 import { expandOptions } from "../../lib/settings.ts";
 import { registerGate } from "../../permissions/gate.ts";
 import {
   defaultExpandOptions,
   docRoots,
+  fileEvent,
   guidanceFilesOf,
   hintText,
   matchEvent,
+  mergeSelected,
   type Selected,
   skillBase,
   selectTriggers,
@@ -33,8 +38,6 @@ import { loadTable, matchedText, sidecarTriggers, type Trigger } from "../../tri
 
 const CUSTOM_TYPE = "trigger";
 const CLAIM_TYPE = "trigger-claim";
-/** The tools that search a file or directory. */
-const SEARCH_TOOLS = new Set(["grep", "find", "ls"]);
 
 /** Returns the text that names the file of `t`: for a skill, its command and path; else its hint. */
 function triggerText(t: Trigger): string {
@@ -56,22 +59,33 @@ function newText(input: { content?: unknown; edits?: unknown }): string {
 }
 
 /**
- * Returns the trigger event of a tool call, or undefined for a tool that
- * triggers do not match: `command` for bash, `read`, `search` for grep, find
- * and ls, `edit`, `write`.
+ * Returns the file events of a shell command: one per effect of its call
+ * analysis with an absolute target (see {@link fileEvent}), without new
+ * text. An effect is possible when its command data do not make it certain,
+ * when it is in code that another command reads, or when its command may run
+ * in more than one directory.
  *
- * @param toolName The tool's name.
- * @param input The tool's input.
+ * @param analyse Analyses the command (`Analyser.analyse`).
+ * @param command The command.
  * @param cwd The canonical cwd of the call.
+ *
+ * @returns The events; none when the analysis throws.
  */
-function toolEvent(toolName: string, input: { path?: unknown; command?: unknown; content?: unknown; edits?: unknown }, cwd: string): TriggerEvent | undefined {
-  if (toolName === "bash") return typeof input.command === "string" ? { type: "command", cwd, command: input.command } : undefined;
-  if (toolName !== "read" && toolName !== "edit" && toolName !== "write" && !SEARCH_TOOLS.has(toolName)) return undefined;
-  const path = canonical(toolPath(typeof input.path === "string" ? input.path : "", cwd));
-  if (toolName === "edit" || toolName === "write") return { type: toolName, cwd, path, text: newText(input) };
-  return { type: SEARCH_TOOLS.has(toolName) ? "search" : "read", cwd, path };
+function commandFileEvents(analyse: (src: string, cwd: string) => Analysis, command: string, cwd: string): TriggerEvent[] {
+  let analysis: Analysis;
+  try {
+    analysis = analyse(command, cwd);
+  } catch {
+    return [];
+  }
+  return analysis.effects.flatMap((e) => {
+    const target = e.path ?? e.dir;
+    if (target === undefined || !isAbsolute(target)) return [];
+    const cwds = e.leaf === undefined ? undefined : analysis.leaves[e.leaf]?.cwds;
+    const possible = e.possible === true || e.readCode === true || (cwds?.length ?? 0) > 1;
+    return fileEvent(cwd, e, "", possible) ?? [];
+  });
 }
-
 /**
  * Returns the files that the trigger messages in the active context of the
  * session name (`hinted`), and of those the files whose text they hold
@@ -89,6 +103,7 @@ function messageFiles(ctx: ExtensionContext): { hinted: Set<string>; injected: S
 }
 
 export default function (pi: ExtensionAPI) {
+  const loadAnalyser = settingsAnalyser(pi);
   /** Files hinted in this runtime, which the session entries may not hold yet. */
   const sent = new Set<string>();
   /** Of `sent`, the files whose text was sent. */
@@ -111,11 +126,31 @@ export default function (pi: ExtensionAPI) {
   }
 
   /**
+   * Returns the trigger events of a tool call: for bash, its `command` event,
+   * then the file events of its call analysis (none when the analyser does
+   * not load); for pi's tools that take a path, the file event of the path
+   * with the new text of an edit or write; none for another tool.
+   *
+   * @param toolName The tool's name.
+   * @param input The tool's input.
+   * @param cwd The canonical cwd of the call.
+   */
+  async function toolEvents(toolName: string, input: Record<string, unknown>, cwd: string): Promise<TriggerEvent[]> {
+    if (toolName === "bash") {
+      if (typeof input.command !== "string") return [];
+      const command: TriggerEvent = { type: "command", cwd, command: input.command };
+      const analyser = await loadAnalyser().catch(() => undefined);
+      return [command, ...(analyser ? commandFileEvents((src, at) => analyser.analyse(src, at), input.command, cwd) : [])];
+    }
+    return (toolEffects(toolName, input, cwd)?.effects ?? []).flatMap((e) => fileEvent(cwd, e, newText(input)) ?? []);
+  }
+
+  /**
    * The trigger table of the doc directories of the cwd, of the skills that
-   * pi loaded, and of the guidance files beside `path`, or undefined
+   * pi loaded, and of the guidance files beside each of `paths`, or undefined
    * (reported to the user once) on a bad frontmatter.
    */
-  async function table(ctx: ExtensionContext, path: string | undefined): Promise<Trigger[] | undefined> {
+  async function table(ctx: ExtensionContext, paths: string[]): Promise<Trigger[] | undefined> {
     try {
       const cwd = canonical(ctx.cwd);
       const { fileLimit } = currentOptions();
@@ -124,7 +159,7 @@ export default function (pi: ExtensionAPI) {
         const dir = canonical(dirname(c.sourceInfo.path));
         return [{ dir, base: skillBase(cwd, dir) }];
       });
-      const sidecars = path === undefined ? [] : guidanceFilesOf(path).flatMap((file) => sidecarTriggers(file, fileLimit));
+      const sidecars = [...new Set(paths.flatMap(guidanceFilesOf))].flatMap((file) => sidecarTriggers(file, fileLimit));
       return [...(await loadTable([...docRoots(cwd), ...skillDirs], fileLimit)), ...sidecars];
     } catch (err) {
       const { message } = err as Error;
@@ -135,20 +170,25 @@ export default function (pi: ExtensionAPI) {
   }
 
   /**
-   * Returns what the agent gets for `event` (see {@link selectTriggers}), or
-   * undefined when the trigger table does not load. The agent has seen the
-   * files that the session hinted or claimed, and read the files whose text
-   * the active context holds, from a read or a trigger message.
+   * Returns what the agent gets for the events of one call, merged (see
+   * {@link selectTriggers} and {@link mergeSelected}), or undefined when the
+   * trigger table does not load. The agent has seen the files that the
+   * session hinted or claimed, and read the files whose text the active
+   * context holds, from a read or a trigger message.
    */
-  async function select(ctx: ExtensionContext, event: TriggerEvent): Promise<Selected | undefined> {
-    const triggers = await table(ctx, "path" in event ? event.path : undefined);
+  async function select(ctx: ExtensionContext, events: TriggerEvent[]): Promise<ReturnType<typeof mergeSelected> | undefined> {
+    const paths = events.flatMap((e) => (e.type === "file" ? [e.path] : []));
+    const triggers = await table(ctx, paths);
     if (!triggers) return undefined;
-    const matched = matchEvent(triggers, event);
-    const claimed = [...matched.cwd, ...matched.target].filter((t) => guidanceClaimed(ctx, CLAIM_TYPE, t.file)).map((t) => t.file);
     const { hinted, injected } = messageFiles(ctx);
-    const seen = new Set([...hinted, ...sent, ...claimed]);
     const read = new Set([...readPaths(ctx), ...injected, ...sentInjected]);
-    return selectTriggers(matched, event, { seen, read, stale: new Set() });
+    const parts = events.map((event) => {
+      const matched = matchEvent(triggers, event);
+      const claimed = [...matched.cwd, ...matched.target].filter((t) => guidanceClaimed(ctx, CLAIM_TYPE, t.file)).map((t) => t.file);
+      const seen = new Set([...hinted, ...sent, ...claimed]);
+      return { selected: selectTriggers(matched, event, { seen, read, stale: new Set() }), ...(event.type === "file" ? { target: event.path } : {}) };
+    });
+    return mergeSelected(parts);
   }
 
   /**
@@ -183,7 +223,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("input", async (event, ctx) => {
     if (event.source === "extension") return;
-    const selected = await select(ctx, { type: "prompt", cwd: canonical(ctx.cwd), text: event.text });
+    const selected = await select(ctx, [{ type: "prompt", cwd: canonical(ctx.cwd), text: event.text }]);
     if (!selected) return;
     if (!event.streamingBehavior) held = selected;
     else {
@@ -200,15 +240,20 @@ export default function (pi: ExtensionAPI) {
   });
 
   registerGate(pi, async (event, ctx) => {
-    const triggerEvent = toolEvent(event.toolName, event.input as Record<string, unknown>, canonical(ctx.cwd));
-    if (!triggerEvent) return;
-    const selected = await select(ctx, triggerEvent);
+    const events = await toolEvents(event.toolName, event.input as Record<string, unknown>, canonical(ctx.cwd));
+    if (!events.length) return;
+    const selected = await select(ctx, events);
     if (!selected) return;
+    // A shell call's targets are not in its input as a path, so its block names them.
+    const header = (t: Trigger) => {
+      const targets = event.toolName === "bash" ? selected.targets.get(t.file) : undefined;
+      return targets ? `${triggerText(t)} Applies to ${targets.join(", ")}.` : triggerText(t);
+    };
     const { reason } = await requireGuidance(
       pi,
       ctx,
       event.toolCallId,
-      selected.required.map((t) => ({ file: t.file, header: triggerText(t), inject: t.injectable })),
+      selected.required.map((t) => ({ file: t.file, header: header(t), inject: t.injectable })),
       { ...currentOptions(), claimType: CLAIM_TYPE },
     );
     const message = await hintMessage(selected);

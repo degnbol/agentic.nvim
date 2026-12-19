@@ -16,13 +16,36 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ExpandOptions } from "../lib/expand.ts";
 import { canonical, expandHome, gitRoot, xdgCacheHome } from "../lib/paths.ts";
-import { ancestorRoots, defaultExpandOptions, docRoots, guidanceFilesOf, hintText, matchEvent, pointerLine, selectTriggers, type TriggerEvent } from "./core.ts";
+import {
+  ancestorRoots,
+  defaultExpandOptions,
+  docRoots,
+  type FileEffect,
+  fileEvent,
+  guidanceFilesOf,
+  hintText,
+  matchEvent,
+  pointerLine,
+  selectTriggers,
+  type TriggerEvent,
+} from "./core.ts";
 import { loadTable, matchedText, sidecarTriggers, type Trigger } from "./match.ts";
+
+/**
+ * An event of the hook. `read`: a read of the file `path`; `search`: a search
+ * (grep, glob) of the file or directory `path`; `edit` and `write`: a change
+ * of the file `path`, with `text` the new text; `delete`: a delete of the
+ * file `path`.
+ */
+export type WireEvent =
+  | Extract<TriggerEvent, { type: "prompt" | "command" }>
+  | { type: "read" | "search" | "delete"; cwd: string; path: string }
+  | { type: "edit" | "write"; cwd: string; path: string; text: string };
 
 /** The input of {@link run}. */
 export interface Input {
   /** The event, its paths absolute or relative to its cwd. */
-  event: TriggerEvent;
+  event: WireEvent;
   /** The files that the agent was pointed to. */
   seen: string[];
   /** The files that the agent read. */
@@ -85,7 +108,28 @@ const EVENT_FIELDS: Record<string, string[]> = {
   search: ["path"],
   edit: ["path", "text"],
   write: ["path", "text"],
+  delete: ["path"],
 };
+
+/** What each file event of the hook does to its path. */
+const WIRE_EFFECTS: Record<string, (path: string) => FileEffect> = {
+  read: (path) => ({ kind: "read", path }),
+  search: (dir) => ({ kind: "read", dir }),
+  edit: (path) => ({ kind: "write", mode: "modify", path }),
+  write: (path) => ({ kind: "write", mode: "truncate", path }),
+  delete: (path) => ({ kind: "write", mode: "delete", path }),
+};
+
+/**
+ * Returns the trigger event of a checked hook event, or undefined for a file
+ * access that has none (see {@link fileEvent}).
+ *
+ * @param event The event, its cwd canonical and its path relative to it or absolute.
+ */
+function triggerEvent(event: WireEvent): TriggerEvent | undefined {
+  if (event.type === "prompt" || event.type === "command") return event;
+  return fileEvent(event.cwd, WIRE_EFFECTS[event.type]!(resolve(event.cwd, event.path)), "text" in event ? event.text : "");
+}
 
 /**
  * Returns `event` when it has a known type, a string `cwd` and the string
@@ -95,12 +139,12 @@ const EVENT_FIELDS: Record<string, string[]> = {
  *
  * @throws {Error} Naming the type or the field that is wrong.
  */
-function checkEvent(event: unknown): TriggerEvent {
+function checkEvent(event: unknown): WireEvent {
   const e = (event ?? {}) as Record<string, unknown>;
   const fields = typeof e.type === "string" ? EVENT_FIELDS[e.type] : undefined;
   if (fields === undefined) throw new Error(`event type ${JSON.stringify(e.type)} is not one of ${Object.keys(EVENT_FIELDS).join(", ")}`);
   for (const field of ["cwd", ...fields]) if (typeof e[field] !== "string") throw new Error(`the ${e.type} event has no string ${field}`);
-  return e as unknown as TriggerEvent;
+  return e as unknown as WireEvent;
 }
 
 /**
@@ -108,7 +152,7 @@ function checkEvent(event: unknown): TriggerEvent {
  * injected files (as hints with the file's text), then required and stale
  * files. An injectable required file gets its text.
  *
- * @throws {Error} On an event not of the form of {@link TriggerEvent}.
+ * @throws {Error} On an event not of the form of {@link WireEvent}.
  *
  * @param input The event and the state of the agent.
  *
@@ -117,14 +161,14 @@ function checkEvent(event: unknown): TriggerEvent {
 export async function run(input: Input): Promise<Output[]> {
   const checked = checkEvent(input.event);
   const cwd = canonical(checked.cwd);
-  const event = { ...checked, cwd };
-  if ("path" in event) event.path = canonical(resolve(cwd, event.path));
+  const event = triggerEvent({ ...checked, cwd });
+  if (!event) return [];
   const home = canonical(homedir());
   const claudeSkills = join(process.env.CLAUDE_CONFIG_DIR ?? join(home, ".claude"), "skills");
   const opts = options();
   const roots = [...docRoots(cwd), { dir: claudeSkills, base: gitRoot(cwd) }, ...ancestorRoots(cwd, join(".claude", "skills"))];
   const cache = { dir: join(xdgCacheHome(), "agent-triggers"), onError: (err: Error) => process.stderr.write(`The trigger cache is not written: ${err.message}\n`) };
-  const sidecars = "path" in event ? guidanceFilesOf(event.path).flatMap((file) => sidecarTriggers(file, opts.fileLimit)) : [];
+  const sidecars = event.type === "file" ? guidanceFilesOf(event.path).flatMap((file) => sidecarTriggers(file, opts.fileLimit)) : [];
   const table = [...(await loadTable(roots, opts.fileLimit, cache)), ...sidecars];
   const skillFiles = (states: string[]) => {
     const names = new Set(input.skills.filter((s) => states.includes(s.state)).map((s) => s.name));

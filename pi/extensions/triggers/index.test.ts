@@ -90,7 +90,7 @@ describe("required", () => {
     stub.assistantMessage("c1", "c2");
     const first = (await gate(stub, edit("c1", "y.req"))) as Block;
     assert.equal(first.block, true);
-    assert.match(first.reason, /^Doc: .*req\.md \(matched path "\*\.req"\)\.\nRequired guidance\n\nChange the edit [^\n]*$/);
+    assert.match(first.reason, /^Doc: .*req\.md \(matched path "\*\.req"\)\.\nRequired guidance\n\nChange the call [^\n]*$/);
     const sibling = (await gate(stub, edit("c2", "y.req"))) as Block;
     assert.equal(sibling.reason, `The guidance of \`${req}\` is in the block of a sibling call.\n\n${NEXT_STEP}`);
     stub.assistantMessage("c3");
@@ -100,7 +100,7 @@ describe("required", () => {
     const stub = load();
     stub.assistantMessage("c1");
     const { reason } = (await gate(stub, edit("c1", "z.both"))) as Block;
-    assert.match(reason, /^Doc: .*req\.md .*\nRequired guidance\n\nDoc: .*ptr\.md \(matched path "\*\.both"\)\. Read it\.\n\nChange the edit [^\n]*$/);
+    assert.match(reason, /^Doc: .*req\.md .*\nRequired guidance\n\nDoc: .*ptr\.md \(matched path "\*\.both"\)\. Read it\.\n\nChange the call [^\n]*$/);
   });
   test("a claimed doc counts as hinted", async () => {
     const stub = load();
@@ -154,7 +154,7 @@ describe("content", () => {
     const stub = load();
     stub.assistantMessage("w1");
     const { reason } = (await gate(stub, write("w1", "guardword"))) as Block;
-    assert.match(reason, /^Doc: .*guard\.md \(matched content "guardword"\)\.\nGuard doc\n\nChange the edit [^\n]*$/);
+    assert.match(reason, /^Doc: .*guard\.md \(matched content "guardword"\)\.\nGuard doc\n\nChange the call [^\n]*$/);
   });
   test("a frontmatter of the old form is reported with the new form", async () => {
     const old = join(root, "old");
@@ -259,7 +259,7 @@ describe("guidance files beside their targets", () => {
   test("a write of a new file gets the guidance files of its directories", async () => {
     const { call, assistantMessage } = loadSmall();
     assistantMessage("c1");
-    assert.match((await call("write", "c1", "guided/pi/new/n.md"))?.reason ?? "", /^Doc: .*guided\/\.agents\.md .*\nDir guidance\n\nChange the edit [^\n]*$/);
+    assert.match((await call("write", "c1", "guided/pi/new/n.md"))?.reason ?? "", /^Doc: .*guided\/\.agents\.md .*\nDir guidance\n\nChange the call [^\n]*$/);
   });
   test("an edit of a guidance file gets nothing from it", async () => {
     const { call, sent } = loadSmall();
@@ -298,6 +298,50 @@ describe("guidance files beside their targets", () => {
   test("a required doc and a guidance file give one block", async () => {
     const { call, assistantMessage } = loadSmall();
     assistantMessage("c1");
-    assert.match((await call("edit", "c1", at("guided", "y.req")))?.reason ?? "", /^Doc: .*req\.md .*\nRequired guidance\n\nDoc: .*guided\/\.agents\.md .*\nDir guidance\n\nChange the edit [^\n]*$/);
+    assert.match((await call("edit", "c1", at("guided", "y.req")))?.reason ?? "", /^Doc: .*req\.md .*\nRequired guidance\n\nDoc: .*guided\/\.agents\.md .*\nDir guidance\n\nChange the call [^\n]*$/);
+  });
+});
+
+describe("bash", () => {
+  const at = (...parts: string[]) => join(proj, ...parts);
+  mkdirSync(at("deletes"), { recursive: true });
+  writeFileSync(at("deletes", ".agents.md"), "---\nrequired: [delete]\n---\nDelete guidance\n");
+  writeFileSync(at("deletes", "f"), "");
+  writeFileSync(at("guided", "g.md"), "");
+  /** Returns a stub pi under zsh, and the block of the gates on a bash call of `command`. */
+  function loadZsh() {
+    const stub = load({ shellPath: "/bin/zsh" });
+    const bash = (id: string, command: string) => gate(stub, { type: "tool_call", toolName: "bash", toolCallId: id, input: { command } });
+    return { ...stub, bash };
+  }
+
+  test("cat of a file injects its inject-on-read doc", async () => {
+    const { bash, sent } = loadZsh();
+    assert.equal(await bash("b1", "cat x.inj"), undefined);
+    assert.deepEqual(sent[0].details, { files: [inj], injected: [inj] });
+  });
+  test("sed -i of a guided file is blocked, and the reason names the target", async () => {
+    const { bash, assistantMessage } = loadZsh();
+    assistantMessage("b1");
+    const { reason } = (await bash("b1", "sed -i s/a/b/ guided/g.md")) as Block;
+    assert.match(reason, new RegExp(`^Doc: ${at("guided", ".agents.md")} .* Applies to ${at("guided", "g.md")}\\.\\nDir guidance\\n`));
+  });
+  test("two required targets give one block that names both", async () => {
+    const { bash, assistantMessage } = loadZsh();
+    assistantMessage("b1");
+    const { reason } = (await bash("b1", "tee guided/g.md multi/x.md")) as Block;
+    assert.match(reason, new RegExp(`Applies to ${at("guided", "g.md")}\\.`));
+    assert.match(reason, new RegExp(`Applies to ${at("multi", "x.md")}\\.`));
+  });
+  test("rm is blocked by required: [delete], not by required: [rewrite]", async () => {
+    const { bash, assistantMessage } = loadZsh();
+    assistantMessage("b1", "b2");
+    assert.match(((await bash("b1", "rm deletes/f")) as Block).reason, /Delete guidance/);
+    assert.equal(await bash("b2", "rm guided/g.md"), undefined);
+  });
+  test("a target that is not known gives no file event", async () => {
+    const { bash, sent } = loadZsh();
+    assert.equal(await bash("b1", "cat $X"), undefined);
+    assert.equal(sent.length, 0);
   });
 });

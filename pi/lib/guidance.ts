@@ -16,7 +16,7 @@ export interface Guidance {
 }
 
 /** The last paragraph of a block reason of `requireGuidance`: what the agent does next. */
-export const NEXT_STEP = "Change the edit where it does not comply with this guidance, then send the edit again.";
+export const NEXT_STEP = "Change the call where it does not comply with this guidance, then send it again. A shell call can be split, so that its other parts run.";
 
 /** Returns the claim key of a guidance file. */
 function claimKey(file: string): string {

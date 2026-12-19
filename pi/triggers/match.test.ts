@@ -54,7 +54,7 @@ describe("loadTable", () => {
   test("a trigger per entry", () => assert.equal(docsTable.length, 8));
   test("the actions of the content file", () => {
     const t = docsTable.find((t) => t.file === usage && t.kind === "path" && t.pattern === "*.alpha");
-    assert.deepEqual(t?.actions, { cwd: "hint", prompt: "hint", search: "hint", read: "hint", edit: "required", create: "required", rewrite: "required", command: "hint" });
+    assert.deepEqual(t?.actions, { cwd: "hint", prompt: "hint", search: "hint", read: "hint", edit: "required", create: "required", rewrite: "required", delete: "hint", command: "hint" });
   });
   test("a file without frontmatter has no triggers", () => assert.ok(!docsTable.some((t) => t.file.startsWith(join(docs, "beta")))));
   test("triggers.yaml gives topic triggers", () => {
@@ -284,8 +284,8 @@ describe("actions and scratch", () => {
     assert.equal(t.scratch, false);
   });
   test("set: the listed events, hint for the rest", async () => {
-    const t = await first("keys-2", "inject: [read, edit]\nnone: [cwd]\nrequired: [create]\nscratch: true");
-    assert.deepEqual(t.actions, { cwd: "none", prompt: "hint", search: "hint", read: "inject", edit: "inject", create: "required", rewrite: "hint", command: "hint" });
+    const t = await first("keys-2", "inject: [read, edit]\nnone: [cwd]\nrequired: [create, delete]\nscratch: true");
+    assert.deepEqual(t.actions, { cwd: "none", prompt: "hint", search: "hint", read: "inject", edit: "inject", create: "required", rewrite: "hint", delete: "required", command: "hint" });
     assert.equal(t.scratch, true);
   });
   test("injectable: the body within the file limit", async () => {

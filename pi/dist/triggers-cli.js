@@ -7421,7 +7421,7 @@ async function writeAtomic(file, data, mode = 438) {
 
 // ../pi/triggers/match.ts
 var KINDS = ["prompt", "content", "path", "command"];
-var EVENTS = ["cwd", "prompt", "search", "read", "edit", "create", "rewrite", "command"];
+var EVENTS = ["cwd", "prompt", "search", "read", "edit", "create", "rewrite", "delete", "command"];
 var ACTIONS = ["hint", "inject", "required", "none"];
 var DIR_GUIDANCE = ".agents.md";
 function isGuidanceFile(name) {
@@ -7682,6 +7682,29 @@ function ancestorRoots(cwd, sub) {
 function isDirectory(path) {
   return statSync3(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
 }
+function guidanceEvent(effect) {
+  const path = effect.path ?? effect.dir;
+  if (path === void 0) return void 0;
+  const stat = statSync3(path, { throwIfNoEntry: false });
+  if (effect.kind === "read") return stat?.isDirectory() ? "search" : "read";
+  if (effect.kind !== "write" || stat?.isDirectory()) return void 0;
+  switch (effect.mode) {
+    case "truncate":
+      return stat ? "rewrite" : "create";
+    case "append":
+    case "modify":
+      return stat ? "edit" : "create";
+    case "delete":
+      return "delete";
+  }
+  return void 0;
+}
+function fileEvent(cwd, effect, text2 = "", possible = false) {
+  const target = effect.path ?? effect.dir;
+  const event = guidanceEvent(effect);
+  if (target === void 0 || event === void 0) return void 0;
+  return { type: "file", cwd, event, path: canonical(target), text: text2, ...possible ? { possible: true } : {} };
+}
 function isFile(path) {
   return statSync3(path, { throwIfNoEntry: false })?.isFile() ?? false;
 }
@@ -7720,29 +7743,21 @@ function matchEvent(table, event) {
       return { event: "prompt", cwd, target: matchText(table, "prompt", event.text) };
     case "command":
       return { event: "command", cwd, target: matchCommands(table, event.command) };
-    case "read":
-    case "search":
-      return {
-        event: event.type === "search" && isDirectory(event.path) ? "search" : "read",
-        cwd,
-        target: matchPath(table, event.path).filter((t) => t.file !== event.path)
-      };
   }
   const byPath = matchPath(table, event.path);
+  if (event.event === "read" || event.event === "search") return { event: event.event, cwd, target: byPath.filter((t) => t.file !== event.path) };
   const pathFiles = new Set(byPath.map((t) => t.file));
-  return {
-    event: event.type === "edit" ? "edit" : existsSync2(event.path) ? "rewrite" : "create",
-    cwd,
-    target: [...byPath, ...matchText(table, "content", event.text).filter((t) => !pathFiles.has(t.file))]
-  };
+  return { event: event.event, cwd, target: [...byPath, ...matchText(table, "content", event.text).filter((t) => !pathFiles.has(t.file))] };
 }
 function selectTriggers(matched, event, state) {
-  const path = "path" in event ? event.path : void 0;
+  const path = event.type === "file" ? event.path : void 0;
+  const possible = event.type === "file" && event.possible;
   const out = { hints: [], injected: [], required: [], stale: [] };
   const done = /* @__PURE__ */ new Set();
   const targets = new Set(matched.target);
   for (const t of [...matched.target, ...matched.cwd]) {
-    const action = t.actions[targets.has(t) ? matched.event : "cwd"];
+    const listed = t.actions[targets.has(t) ? matched.event : "cwd"];
+    const action = possible && listed !== "none" ? "hint" : listed;
     if (action === "none" || done.has(t.file) || state.read.has(t.file)) continue;
     done.add(t.file);
     if (state.stale.has(t.file)) out.stale.push(t);
@@ -7787,8 +7802,20 @@ var EVENT_FIELDS = {
   read: ["path"],
   search: ["path"],
   edit: ["path", "text"],
-  write: ["path", "text"]
+  write: ["path", "text"],
+  delete: ["path"]
 };
+var WIRE_EFFECTS = {
+  read: (path) => ({ kind: "read", path }),
+  search: (dir) => ({ kind: "read", dir }),
+  edit: (path) => ({ kind: "write", mode: "modify", path }),
+  write: (path) => ({ kind: "write", mode: "truncate", path }),
+  delete: (path) => ({ kind: "write", mode: "delete", path })
+};
+function triggerEvent(event) {
+  if (event.type === "prompt" || event.type === "command") return event;
+  return fileEvent(event.cwd, WIRE_EFFECTS[event.type](resolve(event.cwd, event.path)), "text" in event ? event.text : "");
+}
 function checkEvent(event) {
   const e = event ?? {};
   const fields = typeof e.type === "string" ? EVENT_FIELDS[e.type] : void 0;
@@ -7799,15 +7826,15 @@ function checkEvent(event) {
 async function run(input) {
   const checked = checkEvent(input.event);
   const cwd = canonical(checked.cwd);
-  const event = { ...checked, cwd };
-  if ("path" in event) event.path = canonical(resolve(cwd, event.path));
+  const event = triggerEvent({ ...checked, cwd });
+  if (!event) return [];
   const home = canonical(homedir2());
   const claudeSkills = join4(process.env.CLAUDE_CONFIG_DIR ?? join4(home, ".claude"), "skills");
   const opts = options();
   const roots = [...docRoots(cwd), { dir: claudeSkills, base: gitRoot(cwd) }, ...ancestorRoots(cwd, join4(".claude", "skills"))];
   const cache = { dir: join4(xdgCacheHome(), "agent-triggers"), onError: (err) => process.stderr.write(`The trigger cache is not written: ${err.message}
 `) };
-  const sidecars = "path" in event ? guidanceFilesOf(event.path).flatMap((file) => sidecarTriggers(file, opts.fileLimit)) : [];
+  const sidecars = event.type === "file" ? guidanceFilesOf(event.path).flatMap((file) => sidecarTriggers(file, opts.fileLimit)) : [];
   const table = [...await loadTable(roots, opts.fileLimit, cache), ...sidecars];
   const skillFiles = (states) => {
     const names = new Set(input.skills.filter((s) => states.includes(s.state)).map((s) => s.name));

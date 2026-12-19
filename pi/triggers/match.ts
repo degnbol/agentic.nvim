@@ -19,7 +19,7 @@ export type Kind = (typeof KINDS)[number];
 export type TextKind = "prompt" | "content";
 
 /** The events that a match comes from. */
-const EVENTS = ["cwd", "prompt", "search", "read", "edit", "create", "rewrite", "command"] as const;
+const EVENTS = ["cwd", "prompt", "search", "read", "edit", "create", "rewrite", "delete", "command"] as const;
 export type EventName = (typeof EVENTS)[number];
 /** The action lists: what the agent gets for a match of an event that the list names. */
 const ACTIONS = ["hint", "inject", "required", "none"] as const;

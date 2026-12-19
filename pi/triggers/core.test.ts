@@ -3,7 +3,21 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { docRoots, guidanceFilesOf, hintText, matchEvent, pointerLine, selectTriggers, skillBase, type TriggerEvent } from "./core.ts";
+import {
+  docRoots,
+  type FileEffect,
+  fileEvent,
+  guidanceEvent,
+  guidanceFilesOf,
+  hintText,
+  matchEvent,
+  mergeSelected,
+  pointerLine,
+  type Selected,
+  selectTriggers,
+  skillBase,
+  type TriggerEvent,
+} from "./core.ts";
 import { loadTable, matchText, sidecarTriggers, type Trigger } from "./match.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "triggers-core-")));
@@ -85,10 +99,37 @@ writeFileSync(join(topic, "triggers.yaml"), "prompt: [topicword]\n");
 writeFileSync(join(topic, "a.md"), "# A\n");
 const table = await loadTable(docRoots(sub), LIMIT);
 const files = (triggers: Trigger[]) => triggers.map((t) => t.file);
-type PathEvent = Extract<TriggerEvent, { path: string }>;
-const read = (path: string): PathEvent => ({ type: "read", cwd: "/", path });
-const edit = (path: string, text = "", cwd = "/"): PathEvent => ({ type: "edit", cwd, path, text });
-const write = (path: string, text = ""): PathEvent => ({ type: "write", cwd: "/", path, text });
+type PathEvent = Extract<TriggerEvent, { type: "file" }>;
+const access = (effect: FileEffect, text = "", cwd = "/") => fileEvent(cwd, effect, text) as PathEvent;
+const read = (path: string) => access({ kind: "read", path });
+const search = (dir: string) => access({ kind: "read", dir });
+const edit = (path: string, text = "", cwd = "/") => access({ kind: "write", mode: "modify", path }, text, cwd);
+const write = (path: string, text = "") => access({ kind: "write", mode: "truncate", path }, text);
+
+describe("guidanceEvent", () => {
+  const missing = join(root, "missing.txt");
+  const cases: [string, FileEffect, string | undefined][] = [
+    ["a read of a file", { kind: "read", path: gateway }, "read"],
+    ["a read of a directory", { kind: "read", path: sub }, "search"],
+    ["a search of a file", { kind: "read", dir: gateway }, "read"],
+    ["a search of a directory", { kind: "read", dir: sub }, "search"],
+    ["a truncate of a file", { kind: "write", mode: "truncate", path: gateway }, "rewrite"],
+    ["a truncate of a new path", { kind: "write", mode: "truncate", path: missing }, "create"],
+    ["a modify of a file", { kind: "write", mode: "modify", path: gateway }, "edit"],
+    ["a modify of a new path", { kind: "write", mode: "modify", path: missing }, "create"],
+    ["an append of a file", { kind: "write", mode: "append", path: gateway }, "edit"],
+    ["an append to a new path", { kind: "write", mode: "append", path: missing }, "create"],
+    ["a delete of a file", { kind: "write", mode: "delete", path: gateway }, "delete"],
+    ["a format", { kind: "write", mode: "format", path: gateway }, undefined],
+    ["a write to a directory", { kind: "write", mode: "truncate", dir: sub }, undefined],
+    ["a delete of a directory", { kind: "write", mode: "delete", path: sub }, undefined],
+    ["a write without target", { kind: "write", mode: "truncate" }, undefined],
+    ["a read without target", { kind: "read" }, undefined],
+    ["a run", { kind: "run", path: gateway }, undefined],
+    ["a net effect", { kind: "net", mode: "get" }, undefined],
+  ];
+  for (const [name, effect, expected] of cases) test(name, () => assert.equal(guidanceEvent(effect), expected));
+});
 
 describe("relative path of a project doc", () => {
   const target = (path: string) => files(matchEvent(table, read(path)).target);
@@ -129,11 +170,10 @@ describe("matchEvent", () => {
     assert.equal(matchEvent(table, write(gateway)).event, "rewrite");
   });
   test("a search matches the directory", () => {
-    const matched = matchEvent(table, { type: "search", cwd: "/", path: sub });
+    const matched = matchEvent(table, search(sub));
     assert.equal(matched.event, "search");
     assert.ok(files(matched.target).includes(gateway));
   });
-  test("a search of a file is a read", () => assert.equal(matchEvent(table, { type: "search", cwd: "/", path: gateway }).event, "read"));
 });
 
 describe("selectTriggers", () => {
@@ -171,7 +211,30 @@ describe("selectTriggers", () => {
   });
   test("none leaves the file out, and its cwd match still hints", () => {
     assert.deepEqual(select(read(join(root, "a.quiet"))), empty);
-    assert.deepEqual(select({ type: "read", cwd: quietCwd, path: join(root, "a.quiet") }), { ...empty, hints: [quiet] });
+    assert.deepEqual(select({ ...read(join(root, "a.quiet")), cwd: quietCwd }), { ...empty, hints: [quiet] });
+  });
+  test("a possible event gives at most a hint", () => {
+    assert.deepEqual(select({ ...edit(join(root, "a.req")), possible: true }), { ...empty, hints: [required] });
+    assert.deepEqual(select({ ...read(join(root, "a.inj")), possible: true }), { ...empty, hints: [injected] });
+  });
+});
+
+describe("mergeSelected", () => {
+  const [a, b, c] = [gateway, pyproject, lib].map((f) => table.find((t) => t.file === f)!);
+  const empty: Selected = { hints: [], injected: [], required: [], stale: [] };
+  const merged = mergeSelected([
+    { selected: { ...empty, hints: [a, b] }, target: "/x" },
+    { selected: { ...empty, required: [a], injected: [c] }, target: "/y" },
+    { selected: { ...empty, hints: [c] } },
+  ]);
+  test("each file once, in its strongest list", () => {
+    assert.deepEqual(files(merged.required), [a.file]);
+    assert.deepEqual(files(merged.injected), [c.file]);
+    assert.deepEqual(files(merged.hints), [b.file]);
+  });
+  test("the targets of each file", () => {
+    assert.deepEqual(merged.targets.get(a.file), ["/x", "/y"]);
+    assert.deepEqual(merged.targets.get(c.file), ["/y"]);
   });
 });
 
