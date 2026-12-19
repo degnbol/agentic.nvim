@@ -628,7 +628,7 @@ describe("declared effects of every leaf", () => {
     assert.deepEqual(files(walk("echo x | tee f /tmp/g")), ["write/truncate rule /w/f", "write/truncate rule /tmp/g"]);
     assert.deepEqual(files(walk("echo x | tee -a f")), ["write/append rule /w/f"]);
     assert.deepEqual(walk("echo x | tee f").unknowns, []);
-    assert.deepEqual(files(walk("sed 's/a/b/' f")), []);
+    assert.deepEqual(files(walk("sed 's/a/b/' f")), ["read rule /w/f"]);
   });
 
   test("a dynamic word of a git subcommand that takes no --output gives no effect", () => {
@@ -673,7 +673,7 @@ describe("declared effects of every leaf", () => {
 
   test("an effect whose when holds in some parse only is possible", () => {
     const a = walk(`sed -n "$\{n}p" f`);
-    assert.deepEqual(files(a), ["write/modify rule ? possible"]);
+    assert.deepEqual(files(a), ["write/modify rule ? possible", "read rule ?"]);
     assert.equal(a.effects[0]!.possible, true);
     assert.equal(walk("sed -i 's/a/b/' $f").effects[0]!.possible, undefined);
   });
