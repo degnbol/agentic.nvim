@@ -401,8 +401,8 @@ test("scriptFileSource gives the script operand of a shell or source", () => {
     ["bash ./run.sh", "./run.sh"],
     ["source ./env.zsh", "./env.zsh"],
     [". d/env.zsh", "d/env.zsh"],
-    // A bare name searches $path.
-    ["source env.zsh", undefined],
+    ["source env.zsh", "env.zsh"],
+    [". -- env.zsh", undefined],
     ["zsh -x run.sh", undefined],
     ["zsh +x run.sh", undefined],
     ["zsh $f", undefined],

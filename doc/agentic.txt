@@ -1082,14 +1082,16 @@ Every Bash command is parsed with the `zsh` grammar, and each simple
 command in it is matched on its own, so `cd /path && git status` matches a
 `git` rule on its `git` part. Commands inside substitutions, loops,
 conditionals, subshells, functions, `find -exec` and wrappers (`timeout`,
-`time`, `stdbuf`, `command`, `xargs`) are matched too. A parse error, a
-dynamic command name or `eval` leaves the command undecided.
+`time`, `stdbuf`, `command`, `xargs`) and `eval` with literal arguments are
+matched too. A parse error, a dynamic command name or another `eval`
+leaves the command undecided.
 
-The commands that a script (`zsh run.sh`, `source ./x.sh`), a makefile
+The commands that a script (`zsh run.sh`, `source x.sh`), a makefile
 (`make lint`) or a justfile (`just lint`) runs are read and matched, from
-every directory the command may be in at that point. Inline python (a
-`-c` argument, or code on stdin from a heredoc or herestring) is read
-for the files it opens to write.
+every directory the command may be in at that point. A `source` or `.`
+file named without a slash is searched as zsh searches it, in the `$path`
+of pi's shell. Inline python (a `-c` argument, or code on stdin from a
+heredoc or herestring) is read for the files it opens to write.
 
 Command data describe what a command does; the policy
 (|agentic-permissions-policy|) decides. An entry is keyed by command name,

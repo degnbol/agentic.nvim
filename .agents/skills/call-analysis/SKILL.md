@@ -20,7 +20,9 @@ parsers from `pi/dist/`, the bundled command data and the user's file
 left out), and gives `analyse(src, cwd)`. It analyses the command as pi
 runs it: after pi's `shellCommandPrefix`, whose parts it drops
 (`withoutPrefix`), and under pi's `shellPath`; another shell than zsh
-gives one `structure` unknown (`shellMismatch`).
+gives one `structure` unknown (`shellMismatch`). A bare `source`/`.`
+operand is searched in `searchPath`, the `$path` of pi's shell
+(`pi/lib/analyser.ts`).
 
 An `Analysis` is facts, no verdict:
 

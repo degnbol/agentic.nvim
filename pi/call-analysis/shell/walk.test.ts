@@ -133,7 +133,7 @@ describe("structure", () => {
 
   test("code-taking builtins and unsafe assignments are refused", () => {
     const cases: [string, string][] = [
-      ['eval "ls"', "code-builtin"],
+      ["eval $x", "code-builtin"],
       ["source", "code-builtin"],
       ["PATH=/evil ls", "structure"],
       ["LANG=C ls", "allow"],
@@ -390,6 +390,77 @@ describe("code a command reads", () => {
     assert.deepEqual(files(run("prettier --check .", { cwd: join(dir, "sub") })), ["run rule ? possible"]);
     assert.deepEqual(files(run("prettier --check .")), ["run rule ? possible"]);
     assert.deepEqual(files(run("touch x; prettier --check .", { cwd: join(dir, "sub") })), [`write/modify rule ${join(dir, "sub/x")}`, "run rule ? possible"]);
+  });
+
+  test("a bare source operand is found in the cwd, then in $path; a bare . operand only in $path", () => {
+    const dir = tmp();
+    const bin = tmp();
+    mkdirSync(join(dir, "sub"));
+    writeFileSync(join(dir, "x.sh"), "echo x > b\n");
+    writeFileSync(join(bin, "lib"), "touch f\n");
+    writeFileSync(join(dir, "sub", "rel"), "touch g\n");
+    const a = run("source x.sh", { cwd: dir });
+    assert.deepEqual([a.unknowns, files(a)], [[], [`write/truncate redirect ${dir}/b`]]);
+    assert.deepEqual(files(run(". lib", { cwd: dir, searchPath: [bin] })), [`write/modify rule ${dir}/f`]);
+    assert.deepEqual(files(run("source lib", { cwd: dir, searchPath: ["sub", bin] })), [`write/modify rule ${dir}/f`]);
+    assert.deepEqual(files(run(". rel", { cwd: dir, searchPath: ["sub"] })), [`write/modify rule ${dir}/g`]);
+  });
+
+  test("a source or . that is not walked is a code-builtin unknown, after which the cwds are unknown", () => {
+    const dir = tmp();
+    const bin = tmp();
+    writeFileSync(join(dir, "x.sh"), "ls\n");
+    writeFileSync(join(bin, "x"), "ls\n");
+    const cases: [string, Partial<WalkOptions>][] = [
+      [". x.sh", { cwd: dir, searchPath: [bin] }],
+      ["source missing.sh", { cwd: dir, searchPath: [bin] }],
+      ["source x", { cwd: undefined, searchPath: [bin] }],
+      ["path+=(/y); . x", { cwd: dir, searchPath: [bin] }],
+      ["PATH=/y . x", { cwd: dir, searchPath: [bin] }],
+      ["PATH=/y eval '. x'", { cwd: dir, searchPath: [bin] }],
+      ["path=(/y) time . x", { cwd: dir, searchPath: [bin] }],
+      ["f() { source ./x.sh; }; f", { cwd: dir, searchPath: [bin] }],
+      ["{ path=(/y); }; . x", { cwd: dir, searchPath: [bin] }],
+    ];
+    for (const [src, options] of cases) {
+      const a = run(`${src}; touch f`, options);
+      assert.ok(
+        a.unknowns.some((u) => u.code === "code-builtin"),
+        src,
+      );
+      assert.deepEqual(files(a), ["write/modify rule f"], src);
+      assert.ok(!a.leaves.some((l) => l.name === "." || l.name === "source"), src);
+    }
+    // The search itself is not the change: `$path` holds after a statement that binds no path.
+    assert.equal(outcome(run("y=1; . x", { cwd: dir, searchPath: [bin] })), "allow");
+    assert.equal(outcome(run("(path=(/y)); . x", { cwd: dir, searchPath: [bin] })), "structure");
+  });
+
+  test("a sourced file searches $path; a script, in another shell, does not", () => {
+    const dir = tmp();
+    const bin = tmp();
+    writeFileSync(join(dir, "a.sh"), ". lib\n");
+    writeFileSync(join(bin, "lib"), "touch f\n");
+    assert.deepEqual(files(run("source a.sh", { cwd: dir, searchPath: [bin] })), [`write/modify rule ${dir}/f`]);
+    assert.equal(outcome(run("zsh a.sh", { cwd: dir, searchPath: [bin] })), "code-builtin");
+  });
+
+  test("eval with static arguments walks their joined text in the current shell", () => {
+    const src = "eval 'echo x > b'";
+    const a = run(src, { cwd: "/w" });
+    assert.deepEqual([a.unknowns, files(a)], [[], ["write/truncate redirect /w/b"]]);
+    const [start, end] = a.effects[0]!.range;
+    assert.equal(Buffer.from(src).subarray(start, end).toString(), "> b");
+    assert.equal(outcome(run("eval ''")), "allow");
+    assert.deepEqual(files(run("eval -- touch a", { cwd: "/w" })), ["write/modify rule /w/a"]);
+    assert.deepEqual(files(run('eval "f() { touch" a\\; "}"; f', { cwd: "/w" })), ["write/modify rule /w/a"]);
+    assert.deepEqual(files(run("eval 'cd sub'; touch f", { cwd: "/w" })), ["write/modify rule f"]);
+    assert.deepEqual(files(run("eval 'ls'; touch f", { cwd: "/w" })), ["write/modify rule /w/f"]);
+    assert.equal(outcome(run("eval $X")), "code-builtin");
+    // eval code reads the command's stdin.
+    assert.deepEqual(files(run("eval python3 <<'EOF'\nopen('a', 'w')\nEOF", { cwd: "/w", user: { python3: {} }, pythonParser })), ["write/truncate python /w/a"]);
+    assert.equal(outcome(run(`zsh -c 'zsh -c "zsh -c \\"eval ls\\""'`)), "code-builtin");
+    assert.equal(outcome(run(`zsh -c 'zsh -c "eval ls"'`)), "allow");
   });
 
   test("an unknown call taints the command: no file is read after it", () => {

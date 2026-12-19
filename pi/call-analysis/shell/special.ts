@@ -766,17 +766,15 @@ export function cdTarget(name: "cd" | "chdir" | "pushd", words: readonly Word[])
  * @param name The command name.
  * @param words The command's arguments.
  *
- * @returns The operand's delivered text. Undefined for any other command, a
- *          missing, not static or option first argument (`-…`, and a shell's
- *          `+…`), and a `source` or `.` operand without a slash (a bare name
- *          searches `$path`).
+ * @returns The operand's delivered text. Undefined for any other command, and
+ *          a missing, not static or option first argument (`-…`, and a
+ *          shell's `+…`).
  */
 export function scriptFileSource(name: string, words: readonly Word[]): string | undefined {
   const isSource = name === "source" || name === ".";
   if (!SHELL_C_COMMANDS.has(name) && !isSource) return undefined;
   const word = words[0];
   if (!word || !isStatic(word) || word.text.startsWith("-") || (!isSource && word.text.startsWith("+"))) return undefined;
-  if (isSource && !word.text.includes("/")) return undefined;
   return word.text;
 }
 

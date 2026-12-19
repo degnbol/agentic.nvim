@@ -67,8 +67,9 @@ every unknown's range is in the command text. A modelling word (xargs's
   `/dev/fd` path.
 - **Command names** — a dynamic name is a `dynamic` unknown. `stripCommandPath` removes
   only a system bin directory (`/usr/bin/git` is `git`).
-- **Code-taking builtins** — `eval`, and `source`/`.` whose file does not
-  resolve, are `code-builtin` unknowns. So are builtins whose arguments are
+- **Code-taking builtins** — `eval` with static arguments is walked in
+  the current scope (`innerSource`), `source`/`.` by their reader. One that
+  is not walked is a `code-builtin` unknown. So are builtins whose arguments are
   evaluated as arithmetic and read a value (`builtinArgsReadValue`), and
   builtins that bind a name `isSafeVarName` rejects (`builtinBindTargets`).
 - **Functions** — a definition with a clean body (no unknown but
@@ -145,6 +146,10 @@ A `Reader` (`READERS`: a shell running a script, `source`/`.`, `make`,
 `just`) turns a leaf into the code it runs, from every directory in its
 `Cwds`; that code is walked with `readCode` set, up to `NESTED_MAX_DEPTH`.
 A reader that declines leaves the leaf to its data.
+
+- **`$path`.** A bare `source`/`.` operand is searched in `WalkOptions.searchPath`
+  while `Scope.pathKnown` holds: nothing before, prefix assignments
+  included, may bind `PATH` or `path`.
 
 - **Which bytes.** A heredoc written earlier in the command wins over the
   disk (`recordWrites`). Once anything that may change files has run (the

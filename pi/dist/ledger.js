@@ -10,9 +10,11 @@ import { existsSync as existsSync3, readFileSync as readFileSync4 } from "node:f
 import { dirname as dirname3, relative as relative3 } from "node:path";
 
 // ../pi/lib/analyser.ts
-import { join } from "node:path";
+import { execFile } from "node:child_process";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { promisify } from "node:util";
+import { getAgentDir, getShellConfig } from "@earendil-works/pi-coding-agent";
 
 // ../pi/call-analysis/index.ts
 import { basename } from "node:path";
@@ -20328,7 +20330,6 @@ function scriptFileSource(name2, words2) {
   if (!SHELL_C_COMMANDS.has(name2) && !isSource) return void 0;
   const word = words2[0];
   if (!word || !isStatic2(word) || word.text.startsWith("-") || !isSource && word.text.startsWith("+")) return void 0;
-  if (isSource && !word.text.includes("/")) return void 0;
   return word.text;
 }
 var PYTHON_NAME = /^python(3(\.\d+)?)?$/;
@@ -21811,13 +21812,27 @@ function run2(cmd, args2, cwd) {
   return { status: result.status, stdout: result.stdout };
 }
 var hasUnreadWord = (words2) => words2.some((w) => w.knowledge !== "static" || w.text.startsWith("-") || w.text.includes("="));
+function searchFile(name2, dirs, cwd, read) {
+  for (const dir of dirs) {
+    if (!dir.startsWith("/") && cwd === void 0) return void 0;
+    const path = posix2.join(dir.startsWith("/") ? dir : posix2.join(cwd, dir), name2);
+    const bytes = read(path);
+    if (bytes === false) return void 0;
+    if (bytes !== void 0) return path;
+  }
+  return void 0;
+}
 function shellReader(name2) {
-  return (words2, cwd, read) => {
+  const isSource = name2 === "source" || name2 === ".";
+  return (words2, cwd, read, _memo, searchPath) => {
     const operand = scriptFileSource(name2, words2);
     if (operand === void 0) return void 0;
-    if (!operand.startsWith("/") && cwd === void 0) return void 0;
-    const path = operand.startsWith("/") ? posix2.normalize(operand) : posix2.join(cwd, operand);
-    if ((name2 === "source" || name2 === ".") && read(`${path}.zwc`) !== void 0) return void 0;
+    let path;
+    if (isSource && !operand.includes("/")) path = searchFile(operand, name2 === "source" ? [".", ...searchPath] : searchPath, cwd, read);
+    else if (operand.startsWith("/")) path = posix2.normalize(operand);
+    else if (cwd !== void 0) path = posix2.join(cwd, operand);
+    if (path === void 0) return void 0;
+    if (isSource && read(`${path}.zwc`) !== void 0) return void 0;
     const text = read(path);
     return typeof text === "string" ? { dir: cwd, commands: [text] } : void 0;
   };
@@ -22390,16 +22405,18 @@ function analyse(src, options) {
       const walker = new Walker(options, shadowed, memo, src);
       const frame = { src, place: { offset: 0, clip: [0, src.length] }, depth: 0, readCode: false, readFiles: true };
       const start3 = options.cwd === void 0 ? void 0 : [posix3.normalize(options.cwd)];
-      walker.sequence(parsed.tree.rootNode, frame, newScope(), start3);
+      walker.sequence(parsed.tree.rootNode, frame, newScope(void 0, FOR_UNROLL_CAP, true), start3);
       if (shadowed.size === n) return walker.analysis();
     }
   } finally {
     parsed.tree.delete();
   }
 }
-function newScope(env, forBudget = FOR_UNROLL_CAP) {
-  return { env: new Map(env), funcs: /* @__PURE__ */ new Map(), forBudget };
+function newScope(env, forBudget = FOR_UNROLL_CAP, pathKnown = false) {
+  return { env: new Map(env), funcs: /* @__PURE__ */ new Map(), forBudget, pathKnown };
 }
+var SEARCH_PATH_PARAMS = /* @__PURE__ */ new Set(["PATH", "path"]);
+var keepsCwds = (exit, start3) => sameCwds(exit.ok, start3) && sameCwds(exit.fail, start3);
 var isStatic3 = (w) => w.knowledge === "static";
 var changes = (e) => e.kind === "write" || e.kind === "run" || e.kind === "sys";
 function netTarget(value) {
@@ -23008,10 +23025,11 @@ var Walker = class _Walker {
     return { words: joinedWords, nodes: joinedNodes };
   }
   /**
-   * Walks a simple command. Code that it runs (a `-c` body, a wrapped command,
-   * code that it reads from a file) is walked in place of the command. Else
-   * the command is judged and recorded as a leaf, after the walk of an action
-   * host's actions.
+   * Walks a simple command. Code that it runs (a `-c` body, `eval` code, a
+   * wrapped command, code that it reads from a file) is walked in place of
+   * the command. A code-taking builtin whose code is not walked is a
+   * `code-builtin` unknown. Else the command is judged and recorded as a
+   * leaf, after the walk of an action host's actions.
    */
   command(node, frame, scope, cwds, stdin = frame.stdin) {
     const unknown = { ok: void 0, fail: void 0 };
@@ -23025,45 +23043,57 @@ var Walker = class _Walker {
     }
     const written = nameWord.text;
     const name2 = stripCommandPath(written);
-    if (!extracted) return DIR_CHANGERS.has(name2) || name2 === "source" || name2 === "." ? unknown : { ok: cwds, fail: cwds };
+    if (!extracted) return DIR_CHANGERS.has(name2) || CODE_TAKING_BUILTINS.has(name2) ? unknown : { ok: cwds, fail: cwds };
     const { words: words2, nodes } = extracted;
     const text = [written, ...words2.map((w) => w.text)].join(" ");
-    const script = scriptFileSource(name2, words2);
     const targets = builtinBindTargets(name2, words2);
-    if (CODE_TAKING_BUILTINS.has(name2) && script === void 0 || builtinArgsReadValue(name2, words2) || targets === void 0 || !targets.every(isSafeVarName) || this.shadowed.has(written)) {
+    if (builtinArgsReadValue(name2, words2) || targets === void 0 || !targets.every(isSafeVarName) || this.shadowed.has(written)) {
       this.addUnknown("code-builtin", node, frame, void 0, text);
-      return name2 === "source" || name2 === "." || name2 === "eval" || DIR_CHANGERS.has(name2) ? unknown : { ok: cwds, fail: cwds };
+      return CODE_TAKING_BUILTINS.has(name2) || DIR_CHANGERS.has(name2) ? unknown : { ok: cwds, fail: cwds };
     }
     const func2 = scope.funcs.get(written);
     if (func2) {
       this.functionCall(func2, node, frame, cwds);
       return { ok: cwds, fail: cwds };
     }
+    const prefixPath = node.children.some((c2) => c2.type === "variable_assignment" && SEARCH_PATH_PARAMS.has(assignedName(c2) ?? ""));
+    const pathKnown = scope.pathKnown && !prefixPath;
     if (frame.depth < NESTED_MAX_DEPTH) {
       const inner2 = this.innerSource(name2, node, words2, nodes, frame);
       if (inner2) {
-        const innerScope = name2 === "time" ? inner2.scope(scope) : newScope();
-        const exit = this.nested(inner2.src, inner2.place, frame, node, innerScope, cwds, frame.readFiles, inner2.wrapped ? stdin : void 0);
+        const sameShell = name2 === "time" || name2 === "eval";
+        const innerScope = sameShell ? { ...inner2.scope(scope), pathKnown } : newScope();
+        const exit = this.nested(inner2.src, inner2.place, frame, node, innerScope, cwds, frame.readFiles, inner2.readsStdin ? stdin : void 0);
+        if (name2 === "eval") {
+          const after = keepsCwds(exit, cwds) ? cwds : void 0;
+          return { ok: after, fail: after };
+        }
         return name2 === "time" ? exit : { ok: cwds, fail: cwds };
       }
     }
-    const leaf = { name: name2, words: words2 };
-    const key = leafKey(leaf);
-    let c = this.options.classify(leaf);
     const reader = this.options.readers?.get(name2);
     if (reader && frame.readFiles && frame.depth < NESTED_MAX_DEPTH) {
-      const bodies = this.readCode(reader, words2, cwds);
+      const bodies = this.readCode(reader, words2, cwds, pathKnown ? this.options.searchPath ?? [] : []);
       if (bodies) {
         const place = { range: this.range(node, frame) };
+        const sourced = CODE_TAKING_BUILTINS.has(name2);
         let after = cwds;
         for (const body2 of bodies) {
           const start3 = body2.dir === void 0 ? void 0 : [body2.dir];
-          const exit = this.nested(body2.src, place, { ...frame, readCode: true }, node, newScope(), start3, true);
-          if (name2 === "source" || name2 === ".") after = sameCwds(exit.ok, start3) && sameCwds(exit.fail, start3) ? after : void 0;
+          const bodyScope = newScope(void 0, FOR_UNROLL_CAP, sourced && pathKnown);
+          const exit = this.nested(body2.src, place, { ...frame, readCode: true }, node, bodyScope, start3, true);
+          if (sourced && !keepsCwds(exit, start3)) after = void 0;
         }
         return { ok: after, fail: after };
       }
     }
+    if (CODE_TAKING_BUILTINS.has(name2)) {
+      this.addUnknown("code-builtin", node, frame, void 0, text);
+      return unknown;
+    }
+    const leaf = { name: name2, words: words2 };
+    const key = leafKey(leaf);
+    let c = this.options.classify(leaf);
     let hostWords = words2;
     if (frame.depth < NESTED_MAX_DEPTH) {
       const actions = hostActions(name2, words2);
@@ -23229,14 +23259,17 @@ var Walker = class _Walker {
     return this.options.classify({ name: name2, words: words2.map((w) => ({ text: w.text, knowledge: "static" })) }).known;
   }
   /**
-   * The code that a shell runs from `-c`, or the command that an exec-wrapper
-   * runs. A single-quoted `-c` body and a wrapped command map to their place
-   * in the source; any other quoting changes the body's text from the source,
-   * so its parts map to the whole command.
+   * The code that a shell runs from `-c`, the code that `eval` runs, or the
+   * command that an exec-wrapper runs. `eval` joins its arguments with single
+   * spaces, as zsh does, after a leading `-` or `--`, and runs them in the
+   * current shell. A single-quoted `-c` body or lone `eval` argument and a
+   * wrapped command map to their place in the source; any other quoting
+   * changes the body's text from the source, so its parts map to the whole
+   * command.
    *
-   * @returns The source, its place, the scope it runs in, and whether it is a
-   *          wrapped command, which reads the command's stdin. Undefined when the
-   *          command runs no such code, the code word is not static, or xargs
+   * @returns The source, its place, the scope it runs in, and whether it reads
+   *          the command's stdin (`eval` code and a wrapped command). Undefined when the
+   *          command runs no such code, a code word is not static, or xargs
    *          replaces a string in the command.
    */
   innerSource(name2, node, words2, nodes, frame) {
@@ -23246,8 +23279,15 @@ var Walker = class _Walker {
       if (!w || !isStatic3(w)) return void 0;
       const n = nodes[i2];
       const place = n.type === "raw_string" ? this.shift(frame, n.startIndex + 1, node) : host;
-      return { src: w.text, place, scope: () => newScope(), wrapped: false };
+      return { src: w.text, place, scope: () => newScope(), readsStdin: false };
     };
+    if (name2 === "eval") {
+      const skip = words2[0] && isStatic3(words2[0]) && (words2[0].text === "-" || words2[0].text === "--") ? 1 : 0;
+      const args2 = words2.slice(skip);
+      if (!args2.every(isStatic3)) return void 0;
+      const place = args2.length === 1 && nodes[skip].type === "raw_string" ? this.shift(frame, nodes[skip].startIndex + 1, node) : host;
+      return { src: args2.map((w) => w.text).join(" "), place, scope: (s) => s, readsStdin: true };
+    }
     const shell = shellCodeIndex(name2, words2);
     if (shell !== void 0) return code(shell);
     const operands = wrapperOperands(name2, words2);
@@ -23258,7 +23298,7 @@ var Walker = class _Walker {
     if (!first) return void 0;
     let src = frame.src.slice(first.startIndex, node.endIndex);
     if (name2 === "xargs") src += ` ${XARGS_STDIN}`;
-    return { src, place: this.shift(frame, first.startIndex, node), scope: (s) => inner(s), wrapped: name2 !== "xargs" };
+    return { src, place: this.shift(frame, first.startIndex, node), scope: (s) => inner(s), readsStdin: name2 !== "xargs" };
   }
   /** The place of a nested source that starts at index `start` of the frame's source, clipped to `node`. */
   shift(frame, start3, node) {
@@ -23289,12 +23329,12 @@ var Walker = class _Walker {
    * when the reader declines in some directory or finds no command: zero
    * commands would show nothing unknown with nothing read.
    */
-  readCode(reader, words2, cwds) {
+  readCode(reader, words2, cwds, searchPath) {
     const given = words2.map((w) => isStatic3(w) ? { text: openedPath(w), knowledge: w.knowledge } : w);
     const read = this.fileReader();
     const bodies = [];
     const take = (cwd) => {
-      const code = reader(given, cwd, read, this.memo);
+      const code = reader(given, cwd, read, this.memo, searchPath);
       if (!code) return false;
       for (const src of code.commands) bodies.push({ src, dir: code.dir });
       return true;
@@ -23316,7 +23356,7 @@ var Walker = class _Walker {
   }
 };
 function inner(scope) {
-  return newScope(scope.env, scope.forBudget);
+  return newScope(scope.env, scope.forBudget, scope.pathKnown);
 }
 function runnableParts(node) {
   return node.namedChildren.flatMap(
@@ -23456,13 +23496,20 @@ function bindings(node, out2, isFunction) {
   if (STATEMENT_CONTAINERS.has(t)) return fields();
   return false;
 }
+function assignedName(assignment) {
+  return assignment.childForFieldName("name")?.text.replace(/\[.*$/s, "");
+}
 function updateEnv(scope, node, shadowed) {
   const env = scope.env;
   if (node.type === "variable_assignment") {
     const nameNode = node.childForFieldName("name");
-    if (!nameNode) return;
+    if (!nameNode) {
+      scope.pathKnown = false;
+      return;
+    }
     const partial = nameNode.type === "subscript" || node.children.some((c) => c.type === "+=");
-    const name2 = nameNode.text.replace(/\[.*$/s, "");
+    const name2 = assignedName(node);
+    if (SEARCH_PATH_PARAMS.has(name2)) scope.pathKnown = false;
     const value = node.childForFieldName("value");
     const word = !partial && value ? deliver(value, /* @__PURE__ */ new Map()) : void 0;
     if (word && isStatic3(word) && isSafeLiteral(word.text)) env.set(name2, word.text);
@@ -23471,8 +23518,10 @@ function updateEnv(scope, node, shadowed) {
   }
   const names = /* @__PURE__ */ new Set();
   const isFunction = (name2) => scope.funcs.has(name2) || (shadowed?.has(name2) ?? false);
-  if (bindings(node, names, isFunction)) for (const n of names) env.delete(n);
+  const listed = bindings(node, names, isFunction);
+  if (listed) for (const n of names) env.delete(n);
   else env.clear();
+  if (!listed || [...SEARCH_PATH_PARAMS].some((n) => names.has(n))) scope.pathKnown = false;
 }
 
 // ../pi/lib/target.ts
@@ -23525,6 +23574,7 @@ function analyserOf(parsers2, commands, shell) {
         classify: (leaf) => classify(leaf, data),
         cwd,
         readers: READERS,
+        ...shell.searchPath ? { searchPath: shell.searchPath } : {},
         runsCode,
         fs: nodeFileAccess,
         pythonParser: parsers2.python
@@ -23559,9 +23609,39 @@ function withoutPrefix(analysis, offset) {
 }
 
 // ../pi/lib/analyser.ts
+var PATH_QUERY_TIMEOUT_MS = 2e3;
 var WASM_DIR = fileURLToPath(new URL("../dist/", import.meta.url));
 function commandsPath(agentDir) {
   return join(agentDir, "agentic", "commands.json");
+}
+function shellEnv() {
+  const binDir = join(getAgentDir(), "bin");
+  const key = Object.keys(process.env).find((k) => k.toLowerCase() === "path") ?? "PATH";
+  const current = process.env[key] ?? "";
+  const updated = current.split(delimiter).includes(binDir) ? current : [binDir, current].filter(Boolean).join(delimiter);
+  return { ...process.env, [key]: updated };
+}
+var SEARCH_PATH_MARK = "agentic-search-path:";
+var SEARCH_PATH_QUERY = `print -rn -- ${SEARCH_PATH_MARK}; for d in "\${path[@]}"; do print -rn -- "$d"$'\\0'; done`;
+function searchPathOf(stdout) {
+  const at = stdout.indexOf(SEARCH_PATH_MARK);
+  if (at < 0) return void 0;
+  const list = stdout.slice(at + SEARCH_PATH_MARK.length);
+  return list === "" ? [] : list.slice(0, -1).split("\0");
+}
+async function shellSearchPath(shellPath) {
+  try {
+    const { shell, args: args2, commandTransport } = getShellConfig(shellPath);
+    if ((commandTransport ?? "argv") !== "argv") return void 0;
+    const { stdout } = await promisify(execFile)(shell, [...args2, SEARCH_PATH_QUERY], {
+      env: shellEnv(),
+      timeout: PATH_QUERY_TIMEOUT_MS,
+      encoding: "utf8"
+    });
+    return searchPathOf(stdout);
+  } catch {
+    return void 0;
+  }
 }
 function settingsAnalyser(pi) {
   const userCommandsPath = commandsPath(getAgentDir());
@@ -23570,7 +23650,10 @@ function settingsAnalyser(pi) {
     const { shellPath, shellCommandPrefix } = pi.getSettings();
     const settings2 = JSON.stringify([shellPath, shellCommandPrefix]);
     if (loaded?.settings !== settings2) {
-      const created = { settings: settings2, promise: createAnalyser({ distDir: WASM_DIR, userCommandsPath, shellPath, shellPrefix: shellCommandPrefix }) };
+      const promise = shellSearchPath(shellPath).then(
+        (searchPath) => createAnalyser({ distDir: WASM_DIR, userCommandsPath, shellPath, shellPrefix: shellCommandPrefix, ...searchPath ? { searchPath } : {} })
+      );
+      const created = { settings: settings2, promise };
       loaded = created;
       created.promise.catch(() => {
         if (loaded === created) loaded = void 0;
@@ -23584,12 +23667,12 @@ function settingsAnalyser(pi) {
 import { basename as basename3, dirname as dirname2, isAbsolute, join as join3, relative } from "node:path";
 
 // ../pi/lib/paths.ts
-import { execFile } from "node:child_process";
+import { execFile as execFile2 } from "node:child_process";
 import { existsSync, lstatSync as lstatSync2, readFileSync as readFileSync2, realpathSync as realpathSync2, statSync as statSync3 } from "node:fs";
 import { homedir as homedir3 } from "node:os";
 import { basename as basename2, dirname, join as join2, resolve } from "node:path";
-import { promisify } from "node:util";
-var execFileAsync = promisify(execFile);
+import { promisify as promisify2 } from "node:util";
+var execFileAsync = promisify2(execFile2);
 function expandHome(path) {
   return path.startsWith("~/") ? homedir3() + path.slice(1) : path;
 }
@@ -23712,7 +23795,7 @@ function editableText(raw) {
 }
 
 // ../pi/lib/file-changes.ts
-import { execFile as execFile3 } from "node:child_process";
+import { execFile as execFile4 } from "node:child_process";
 import { readFileSync as readFileSync3 } from "node:fs";
 import { join as join6, relative as relative2 } from "node:path";
 
@@ -23744,7 +23827,7 @@ function statTree(dir, cap, skip = /* @__PURE__ */ new Set()) {
 }
 
 // ../pi/lib/git-commit.ts
-import { execFile as execFile2 } from "node:child_process";
+import { execFile as execFile3 } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync as existsSync2, lstatSync as lstatSync4, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23753,7 +23836,7 @@ var REMOVED = `0 ${"0".repeat(40)}`;
 function run3(root, args2, options = {}) {
   return new Promise((done, fail) => {
     const env = { ...process.env, GIT_LITERAL_PATHSPECS: "1", ...options.env };
-    const child = execFile2("git", args2, { cwd: root, env, maxBuffer: 64 * 1024 * 1024, timeout: options.timeout }, (error, stdout, stderr) => {
+    const child = execFile3("git", args2, { cwd: root, env, maxBuffer: 64 * 1024 * 1024, timeout: options.timeout }, (error, stdout, stderr) => {
       if (error !== null && typeof error.code !== "number") fail(error);
       else done({ code: error === null ? 0 : error.code, stdout, stderr });
     });
@@ -23865,7 +23948,7 @@ async function gitDiff(root, from, to, pathspecs, ms) {
 }
 function catFile(root, mode, names) {
   return new Promise((done) => {
-    const child = execFile3("git", ["cat-file", mode], { cwd: root, encoding: "buffer", maxBuffer: 64 * 1024 * 1024 }, (error, out2) => done(error === null ? out2 : void 0));
+    const child = execFile4("git", ["cat-file", mode], { cwd: root, encoding: "buffer", maxBuffer: 64 * 1024 * 1024 }, (error, out2) => done(error === null ? out2 : void 0));
     child.stdin?.on("error", () => {
     });
     child.stdin?.end(names.map((name2) => `${name2}

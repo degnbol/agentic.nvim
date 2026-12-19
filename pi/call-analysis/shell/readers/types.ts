@@ -23,7 +23,15 @@ export type ReadFile = (path: string) => string | false | undefined;
  * @param cwd The directory the command runs in, or undefined when not known.
  * @param read The file reader.
  * @param memo A cache that the reader may use for the length of one analysis.
+ * @param searchPath The directories of the shell's `$path` at the command, in
+ *                   order. Empty when not known.
  *
  * @returns The code, or undefined to decline the command.
  */
-export type Reader = (words: readonly Word[], cwd: string | undefined, read: ReadFile, memo: Map<string, unknown>) => Code | undefined;
+export type Reader = (
+  words: readonly Word[],
+  cwd: string | undefined,
+  read: ReadFile,
+  memo: Map<string, unknown>,
+  searchPath: readonly string[],
+) => Code | undefined;

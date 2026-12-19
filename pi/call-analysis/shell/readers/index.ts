@@ -8,7 +8,7 @@ import type { Word } from "../words.ts";
 import { keyPaths } from "./config-keys.ts";
 import { recipeCommands as justCommands } from "./just.ts";
 import { builtinPatterns, type PatternRule, recipeCommands as makeCommands } from "./make.ts";
-import type { Code, Reader } from "./types.ts";
+import type { Code, ReadFile, Reader } from "./types.ts";
 
 /** The largest file that a reader or the `runs` check reads. */
 const MAX_READ_BYTES = 64 * 1024;
@@ -59,17 +59,48 @@ function run(cmd: string, args: string[], cwd?: string): { status: number | null
 const hasUnreadWord = (words: readonly Word[]) => words.some((w) => w.knowledge !== "static" || w.text.startsWith("-") || w.text.includes("="));
 
 /**
+ * The first file of a name in a list of directories, as `read` sees the files.
+ *
+ * @param name The file name, without a slash.
+ * @param dirs The directories in search order. A relative or empty one is
+ *             relative to `cwd`.
+ * @param cwd The absolute directory that relative dirs are relative to, or
+ *            undefined when not known.
+ * @param read The file reader.
+ *
+ * @returns The absolute path of the file. Undefined when no directory holds
+ *          it, or a directory before the one that holds it is relative with
+ *          no cwd or may hold a file of unknown bytes.
+ */
+function searchFile(name: string, dirs: readonly string[], cwd: string | undefined, read: ReadFile): string | undefined {
+  for (const dir of dirs) {
+    if (!dir.startsWith("/") && cwd === undefined) return undefined;
+    const path = posix.join(dir.startsWith("/") ? dir : posix.join(cwd!, dir), name);
+    const bytes = read(path);
+    if (bytes === false) return undefined;
+    if (bytes !== undefined) return path;
+  }
+  return undefined;
+}
+
+/**
  * A reader for a shell that runs a script file, or for `source`/`.`: the
- * file's text as one command, in the command's cwd. A `source`d file with a
+ * file's text as one command, in the command's cwd. A `source`/`.` operand
+ * without a slash is searched as zsh searches it (zshbuiltins(1)): `source`
+ * in the cwd, then in `$path`; `.` only in `$path`. A `source`d file with a
  * sibling `<path>.zwc` declines: zsh runs the compiled file.
  */
 function shellReader(name: string): Reader {
-  return (words, cwd, read) => {
+  const isSource = name === "source" || name === ".";
+  return (words, cwd, read, _memo, searchPath) => {
     const operand = scriptFileSource(name, words);
     if (operand === undefined) return undefined;
-    if (!operand.startsWith("/") && cwd === undefined) return undefined;
-    const path = operand.startsWith("/") ? posix.normalize(operand) : posix.join(cwd!, operand);
-    if ((name === "source" || name === ".") && read(`${path}.zwc`) !== undefined) return undefined;
+    let path: string | undefined;
+    if (isSource && !operand.includes("/")) path = searchFile(operand, name === "source" ? [".", ...searchPath] : searchPath, cwd, read);
+    else if (operand.startsWith("/")) path = posix.normalize(operand);
+    else if (cwd !== undefined) path = posix.join(cwd, operand);
+    if (path === undefined) return undefined;
+    if (isSource && read(`${path}.zwc`) !== undefined) return undefined;
     const text = read(path);
     return typeof text === "string" ? { dir: cwd, commands: [text] } : undefined;
   };

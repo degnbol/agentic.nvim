@@ -13,7 +13,6 @@ import {
   isSafeVarName,
   pythonSource,
   runsWithoutCall,
-  scriptFileSource,
   shellCodeIndex,
   stripCommandPath,
   wrapperOperands,
@@ -137,6 +136,8 @@ export type WalkOptions = {
   cwd: string | undefined;
   /** The reader of each command name that runs code it reads. */
   readers?: ReadonlyMap<string, Reader>;
+  /** The directories of the shell's `$path` where the command starts, in order. Without it, `source` and `.` search no `$path`. */
+  searchPath?: readonly string[];
   /** Whether a command may load code from a config file of `items`, in `cwd`. */
   runsCode?: (items: readonly RunsItem[], words: readonly Word[], cwd: string) => boolean;
   fs: FileAccess;
@@ -182,6 +183,8 @@ type Scope = {
   funcs: Map<string, FunctionBody>;
   /** The number of body walks that literal for-loops in the scope may still unroll into. */
   forBudget: number;
+  /** Whether `$path` is still `WalkOptions.path`: no earlier statement may have bound `PATH` or `path`. */
+  pathKnown: boolean;
 };
 
 /**
@@ -226,7 +229,7 @@ export function analyse(src: string, options: WalkOptions): Analysis {
       const walker = new Walker(options, shadowed, memo, src);
       const frame: Frame = { src, place: { offset: 0, clip: [0, src.length] }, depth: 0, readCode: false, readFiles: true };
       const start: Cwds = options.cwd === undefined ? undefined : [posix.normalize(options.cwd)];
-      walker.sequence(parsed.tree.rootNode, frame, newScope(), start);
+      walker.sequence(parsed.tree.rootNode, frame, newScope(undefined, FOR_UNROLL_CAP, true), start);
       // A later definition can shadow a name that an earlier call used.
       if (shadowed.size === n) return walker.analysis();
     }
@@ -235,9 +238,15 @@ export function analyse(src: string, options: WalkOptions): Analysis {
   }
 }
 
-function newScope(env?: ReadonlyMap<string, string>, forBudget = FOR_UNROLL_CAP): Scope {
-  return { env: new Map(env), funcs: new Map(), forBudget };
+function newScope(env?: ReadonlyMap<string, string>, forBudget = FOR_UNROLL_CAP, pathKnown = false): Scope {
+  return { env: new Map(env), funcs: new Map(), forBudget, pathKnown };
 }
+
+/** The parameters that hold the command search path. zsh ties the scalar `PATH` to the array `path`. */
+const SEARCH_PATH_PARAMS = new Set(["PATH", "path"]);
+
+/** Whether both the success and the failure cwds of `exit` are `start`. */
+const keepsCwds = (exit: Exit, start: Cwds) => sameCwds(exit.ok, start) && sameCwds(exit.fail, start);
 
 const isStatic = (w: Word) => w.knowledge === "static";
 
@@ -931,10 +940,11 @@ class Walker {
   }
 
   /**
-   * Walks a simple command. Code that it runs (a `-c` body, a wrapped command,
-   * code that it reads from a file) is walked in place of the command. Else
-   * the command is judged and recorded as a leaf, after the walk of an action
-   * host's actions.
+   * Walks a simple command. Code that it runs (a `-c` body, `eval` code, a
+   * wrapped command, code that it reads from a file) is walked in place of
+   * the command. A code-taking builtin whose code is not walked is a
+   * `code-builtin` unknown. Else the command is judged and recorded as a
+   * leaf, after the walk of an action host's actions.
    */
   private command(node: Node, frame: Frame, scope: Scope, cwds: Cwds, stdin = frame.stdin): Exit {
     const unknown = { ok: undefined, fail: undefined };
@@ -948,21 +958,19 @@ class Walker {
     }
     const written = nameWord.text;
     const name = stripCommandPath(written);
-    if (!extracted) return DIR_CHANGERS.has(name) || name === "source" || name === "." ? unknown : { ok: cwds, fail: cwds };
+    if (!extracted) return DIR_CHANGERS.has(name) || CODE_TAKING_BUILTINS.has(name) ? unknown : { ok: cwds, fail: cwds };
     const { words, nodes } = extracted;
     const text = [written, ...words.map((w) => w.text)].join(" ");
 
-    const script = scriptFileSource(name, words);
     const targets = builtinBindTargets(name, words);
     if (
-      (CODE_TAKING_BUILTINS.has(name) && script === undefined) ||
       builtinArgsReadValue(name, words) ||
       targets === undefined ||
       !targets.every(isSafeVarName) ||
       this.shadowed.has(written)
     ) {
       this.addUnknown("code-builtin", node, frame, undefined, text);
-      return name === "source" || name === "." || name === "eval" || DIR_CHANGERS.has(name) ? unknown : { ok: cwds, fail: cwds };
+      return CODE_TAKING_BUILTINS.has(name) || DIR_CHANGERS.has(name) ? unknown : { ok: cwds, fail: cwds };
     }
 
     const func = scope.funcs.get(written);
@@ -971,33 +979,50 @@ class Walker {
       return { ok: cwds, fail: cwds };
     }
 
+    const prefixPath = node.children.some((c) => c.type === "variable_assignment" && SEARCH_PATH_PARAMS.has(assignedName(c) ?? ""));
+    const pathKnown = scope.pathKnown && !prefixPath;
+
     if (frame.depth < NESTED_MAX_DEPTH) {
       const inner = this.innerSource(name, node, words, nodes, frame);
       if (inner) {
-        const innerScope = name === "time" ? inner.scope(scope) : newScope();
-        const exit = this.nested(inner.src, inner.place, frame, node, innerScope, cwds, frame.readFiles, inner.wrapped ? stdin : undefined);
+        const sameShell = name === "time" || name === "eval";
+        // A copy that shares the variables and functions: `eval` defines functions for the rest.
+        const innerScope = sameShell ? { ...inner.scope(scope), pathKnown } : newScope();
+        const exit = this.nested(inner.src, inner.place, frame, node, innerScope, cwds, frame.readFiles, inner.readsStdin ? stdin : undefined);
+        if (name === "eval") {
+          const after = keepsCwds(exit, cwds) ? cwds : undefined;
+          return { ok: after, fail: after };
+        }
         return name === "time" ? exit : { ok: cwds, fail: cwds };
       }
+    }
+
+    const reader = this.options.readers?.get(name);
+    if (reader && frame.readFiles && frame.depth < NESTED_MAX_DEPTH) {
+      const bodies = this.readCode(reader, words, cwds, pathKnown ? (this.options.searchPath ?? []) : []);
+      if (bodies) {
+        const place = { range: this.range(node, frame) };
+        const sourced = CODE_TAKING_BUILTINS.has(name);
+        let after: Cwds = cwds;
+        for (const body of bodies) {
+          const start: Cwds = body.dir === undefined ? undefined : [body.dir];
+          // A sourced file runs in the current shell, with its `$path`.
+          const bodyScope = newScope(undefined, FOR_UNROLL_CAP, sourced && pathKnown);
+          const exit = this.nested(body.src, place, { ...frame, readCode: true }, node, bodyScope, start, true);
+          if (sourced && !keepsCwds(exit, start)) after = undefined;
+        }
+        return { ok: after, fail: after };
+      }
+    }
+
+    if (CODE_TAKING_BUILTINS.has(name)) {
+      this.addUnknown("code-builtin", node, frame, undefined, text);
+      return unknown;
     }
 
     const leaf: Leaf = { name, words };
     const key = leafKey(leaf);
     let c = this.options.classify(leaf);
-
-    const reader = this.options.readers?.get(name);
-    if (reader && frame.readFiles && frame.depth < NESTED_MAX_DEPTH) {
-      const bodies = this.readCode(reader, words, cwds);
-      if (bodies) {
-        const place = { range: this.range(node, frame) };
-        let after: Cwds = cwds;
-        for (const body of bodies) {
-          const start: Cwds = body.dir === undefined ? undefined : [body.dir];
-          const exit = this.nested(body.src, place, { ...frame, readCode: true }, node, newScope(), start, true);
-          if (name === "source" || name === ".") after = sameCwds(exit.ok, start) && sameCwds(exit.fail, start) ? after : undefined;
-        }
-        return { ok: after, fail: after };
-      }
-    }
 
     let hostWords = words;
     if (frame.depth < NESTED_MAX_DEPTH) {
@@ -1180,14 +1205,17 @@ class Walker {
   }
 
   /**
-   * The code that a shell runs from `-c`, or the command that an exec-wrapper
-   * runs. A single-quoted `-c` body and a wrapped command map to their place
-   * in the source; any other quoting changes the body's text from the source,
-   * so its parts map to the whole command.
+   * The code that a shell runs from `-c`, the code that `eval` runs, or the
+   * command that an exec-wrapper runs. `eval` joins its arguments with single
+   * spaces, as zsh does, after a leading `-` or `--`, and runs them in the
+   * current shell. A single-quoted `-c` body or lone `eval` argument and a
+   * wrapped command map to their place in the source; any other quoting
+   * changes the body's text from the source, so its parts map to the whole
+   * command.
    *
-   * @returns The source, its place, the scope it runs in, and whether it is a
-   *          wrapped command, which reads the command's stdin. Undefined when the
-   *          command runs no such code, the code word is not static, or xargs
+   * @returns The source, its place, the scope it runs in, and whether it reads
+   *          the command's stdin (`eval` code and a wrapped command). Undefined when the
+   *          command runs no such code, a code word is not static, or xargs
    *          replaces a string in the command.
    */
   private innerSource(
@@ -1196,15 +1224,22 @@ class Walker {
     words: readonly Word[],
     nodes: readonly Node[],
     frame: Frame,
-  ): { src: string; place: Place; scope: (s: Scope) => Scope; wrapped: boolean } | undefined {
+  ): { src: string; place: Place; scope: (s: Scope) => Scope; readsStdin: boolean } | undefined {
     const host = { range: this.range(node, frame) };
     const code = (i: number | undefined) => {
       const w = i === undefined ? undefined : words[i];
       if (!w || !isStatic(w)) return undefined;
       const n = nodes[i!]!;
       const place: Place = n.type === "raw_string" ? this.shift(frame, n.startIndex + 1, node) : host;
-      return { src: w.text, place, scope: () => newScope(), wrapped: false };
+      return { src: w.text, place, scope: () => newScope(), readsStdin: false };
     };
+    if (name === "eval") {
+      const skip = words[0] && isStatic(words[0]) && (words[0].text === "-" || words[0].text === "--") ? 1 : 0;
+      const args = words.slice(skip);
+      if (!args.every(isStatic)) return undefined;
+      const place: Place = args.length === 1 && nodes[skip]!.type === "raw_string" ? this.shift(frame, nodes[skip]!.startIndex + 1, node) : host;
+      return { src: args.map((w) => w.text).join(" "), place, scope: (s) => s, readsStdin: true };
+    }
     const shell = shellCodeIndex(name, words);
     if (shell !== undefined) return code(shell);
     const operands = wrapperOperands(name, words);
@@ -1217,7 +1252,7 @@ class Walker {
     let src = frame.src.slice(first.startIndex, node.endIndex);
     if (name === "xargs") src += ` ${XARGS_STDIN}`;
     // xargs reads its stdin as arguments: the command it runs does not get it.
-    return { src, place: this.shift(frame, first.startIndex, node), scope: (s) => inner(s), wrapped: name !== "xargs" };
+    return { src, place: this.shift(frame, first.startIndex, node), scope: (s) => inner(s), readsStdin: name !== "xargs" };
   }
 
   /** The place of a nested source that starts at index `start` of the frame's source, clipped to `node`. */
@@ -1251,12 +1286,12 @@ class Walker {
    * when the reader declines in some directory or finds no command: zero
    * commands would show nothing unknown with nothing read.
    */
-  private readCode(reader: Reader, words: readonly Word[], cwds: Cwds): { src: string; dir: string | undefined }[] | undefined {
+  private readCode(reader: Reader, words: readonly Word[], cwds: Cwds, searchPath: readonly string[]): { src: string; dir: string | undefined }[] | undefined {
     const given = words.map((w) => (isStatic(w) ? { text: openedPath(w), knowledge: w.knowledge } : w));
     const read = this.fileReader();
     const bodies: { src: string; dir: string | undefined }[] = [];
     const take = (cwd: string | undefined) => {
-      const code: Code | undefined = reader(given, cwd, read, this.memo);
+      const code: Code | undefined = reader(given, cwd, read, this.memo, searchPath);
       if (!code) return false;
       for (const src of code.commands) bodies.push({ src, dir: code.dir });
       return true;
@@ -1281,7 +1316,7 @@ class Walker {
 
 /** A copy of a scope for a block that runs once at its place: the variables go in, the functions do not. */
 function inner(scope: Scope): Scope {
-  return newScope(scope.env, scope.forBudget);
+  return newScope(scope.env, scope.forBudget, scope.pathKnown);
 }
 
 /**
@@ -1485,18 +1520,28 @@ function bindings(node: Node, out: Set<string>, isFunction: (name: string) => bo
   return false;
 }
 
+/** The parameter that an assignment binds, without a subscript (`path[1]=x` binds `path`); undefined when it has no name. */
+function assignedName(assignment: Node): string | undefined {
+  return assignment.childForFieldName("name")?.text.replace(/\[.*$/s, "");
+}
+
 /**
  * Updates a sequence's known variables after one statement. A literal
  * assignment binds its name; any other statement drops the names it may
- * bind, or every name when they cannot be listed.
+ * bind, or every name when they cannot be listed. `$path` is no longer
+ * known once a statement may bind `PATH` or `path`.
  */
 function updateEnv(scope: Scope, node: Node, shadowed?: ReadonlySet<string>) {
   const env = scope.env;
   if (node.type === "variable_assignment") {
     const nameNode = node.childForFieldName("name");
-    if (!nameNode) return;
+    if (!nameNode) {
+      scope.pathKnown = false;
+      return;
+    }
     const partial = nameNode.type === "subscript" || node.children.some((c) => c.type === "+=");
-    const name = nameNode.text.replace(/\[.*$/s, "");
+    const name = assignedName(node)!;
+    if (SEARCH_PATH_PARAMS.has(name)) scope.pathKnown = false;
     const value = node.childForFieldName("value");
     const word = !partial && value ? deliver(value, new Map()) : undefined;
     if (word && isStatic(word) && isSafeLiteral(word.text)) env.set(name, word.text);
@@ -1505,8 +1550,10 @@ function updateEnv(scope: Scope, node: Node, shadowed?: ReadonlySet<string>) {
   }
   const names = new Set<string>();
   const isFunction = (name: string) => scope.funcs.has(name) || (shadowed?.has(name) ?? false);
-  if (bindings(node, names, isFunction)) for (const n of names) env.delete(n);
+  const listed = bindings(node, names, isFunction);
+  if (listed) for (const n of names) env.delete(n);
   else env.clear();
+  if (!listed || [...SEARCH_PATH_PARAMS].some((n) => names.has(n))) scope.pathKnown = false;
 }
 
 export type { Env };

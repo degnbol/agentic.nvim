@@ -65,12 +65,19 @@ export type Analyser = {
  * @param options.userCommandsPath The user's command data, merged over the bundled data.
  * @param options.shellPath pi's `shellPath` setting.
  * @param options.shellPrefix Code pi runs before every shell command, on its own line (pi's `shellCommandPrefix`).
+ * @param options.searchPath The directories of `$path` in pi's shell, in order, where `source` and `.` search. Without it, they search no `$path`.
  *
  * @returns The analyser.
  *
  * @throws When a parser does not load or the bundled command data are not valid.
  */
-export async function createAnalyser(options: { distDir: string; userCommandsPath?: string; shellPath?: string; shellPrefix?: string }): Promise<Analyser> {
+export async function createAnalyser(options: {
+  distDir: string;
+  userCommandsPath?: string;
+  shellPath?: string;
+  shellPrefix?: string;
+  searchPath?: readonly string[];
+}): Promise<Analyser> {
   const [zsh, python] = await Promise.all([loadZsh(options.distDir), loadPython(options.distDir)]);
   const userPath = options.userCommandsPath;
   let version: string | undefined;
@@ -95,14 +102,14 @@ export type LoadedCommands = { commands: Commands; userErrors: readonly string[]
  *
  * @param parsers The zsh parser, and the python parser that finds the files inline python writes.
  * @param commands Gives the current command data at each use.
- * @param shell pi's `shellPath` and `shellCommandPrefix` settings.
+ * @param shell pi's `shellPath` and `shellCommandPrefix` settings, and the `$path` of that shell.
  *
  * @returns The analyser.
  */
 export function analyserOf(
   parsers: { zsh: Parser; python: Parser },
   commands: () => LoadedCommands,
-  shell: { shellPath?: string; shellPrefix?: string },
+  shell: { shellPath?: string; shellPrefix?: string; searchPath?: readonly string[] },
 ): Analyser {
   const shellMismatch = mismatch(shell.shellPath);
   const prefix = shell.shellPrefix ? `${shell.shellPrefix}\n` : "";
@@ -115,6 +122,7 @@ export function analyserOf(
         classify: (leaf) => classify(leaf, data),
         cwd,
         readers: READERS,
+        ...(shell.searchPath ? { searchPath: shell.searchPath } : {}),
         runsCode,
         fs: nodeFileAccess,
         pythonParser: parsers.python,
