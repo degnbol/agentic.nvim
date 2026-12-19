@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -342,6 +342,27 @@ describe("bash", () => {
   test("a target that is not known gives no file event", async () => {
     const { bash, sent } = loadZsh();
     assert.equal(await bash("b1", "cat $X"), undefined);
+    assert.equal(await bash("b2", "cd $D; cat x.inj"), undefined);
     assert.equal(sent.length, 0);
+  });
+  test("a target that cannot be stat'ed does not block", async () => {
+    const locked = at("locked");
+    mkdirSync(locked);
+    chmodSync(locked, 0);
+    after(() => chmodSync(locked, 0o755));
+    const { bash } = loadZsh();
+    assert.equal(await bash("b1", `cat ${join(locked, "f")}`), undefined);
+  });
+  test("a write in code that another command reads only hints", async () => {
+    writeFileSync(at("edit.sh"), "sed -i s/a/b/ guided/g.md\n");
+    const { bash, assistantMessage, sent } = loadZsh();
+    assistantMessage("b1");
+    assert.equal(await bash("b1", "source ./edit.sh"), undefined);
+    assert.deepEqual(sent[0]?.details, { files: [at("guided", ".agents.md")], injected: [] });
+  });
+  test("under /tmp, a doc's required only hints", async () => {
+    const { bash, assistantMessage } = loadZsh();
+    assistantMessage("b1");
+    assert.equal(await bash("b1", "sed -i s/a/b/ /private/tmp/y.req"), undefined);
   });
 });

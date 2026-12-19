@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -106,7 +106,16 @@ const search = (dir: string) => access({ kind: "read", dir });
 const edit = (path: string, text = "", cwd = "/") => access({ kind: "write", mode: "modify", path }, text, cwd);
 const write = (path: string, text = "") => access({ kind: "write", mode: "truncate", path }, text);
 
+// A directory without permissions, so that a stat below it fails with EACCES.
+const locked = join(root, "locked");
+mkdirSync(locked);
+chmodSync(locked, 0);
+const dirLink = join(root, "dir-link");
+symlinkSync(sub, dirLink);
+
 describe("guidanceEvent", () => {
+  // Before the file's after hook removes `root`.
+  after(() => chmodSync(locked, 0o755));
   const missing = join(root, "missing.txt");
   const cases: [string, FileEffect, string | undefined][] = [
     ["a read of a file", { kind: "read", path: gateway }, "read"],
@@ -122,6 +131,10 @@ describe("guidanceEvent", () => {
     ["a delete of a file", { kind: "write", mode: "delete", path: gateway }, "delete"],
     ["a format", { kind: "write", mode: "format", path: gateway }, undefined],
     ["a write to a directory", { kind: "write", mode: "truncate", dir: sub }, undefined],
+    ["a write to a directory that does not exist", { kind: "write", mode: "truncate", dir: missing }, undefined],
+    ["a read of a path that cannot be stat'ed", { kind: "read", path: join(locked, "f") }, "read"],
+    ["a write of a path that cannot be stat'ed", { kind: "write", mode: "truncate", path: join(locked, "f") }, "create"],
+    ["a delete of a symlink to a directory", { kind: "write", mode: "delete", path: dirLink }, "delete"],
     ["a delete of a directory", { kind: "write", mode: "delete", path: sub }, undefined],
     ["a write without target", { kind: "write", mode: "truncate" }, undefined],
     ["a read without target", { kind: "read" }, undefined],
@@ -232,10 +245,16 @@ describe("mergeSelected", () => {
     assert.deepEqual(files(merged.injected), [c.file]);
     assert.deepEqual(files(merged.hints), [b.file]);
   });
-  test("the targets of each file", () => {
-    assert.deepEqual(merged.targets.get(a.file), ["/x", "/y"]);
+  test("the targets of each file: those of the parts that hold it in its merged list", () => {
+    assert.deepEqual(merged.targets.get(a.file), ["/y"]);
+    assert.deepEqual(merged.targets.get(b.file), ["/x"]);
     assert.deepEqual(merged.targets.get(c.file), ["/y"]);
   });
+});
+
+describe("fileEvent", () => {
+  test("a delete keeps a symlink's own path", () => assert.equal((fileEvent("/", { kind: "write", mode: "delete", path: dirLink }) as PathEvent).path, dirLink));
+  test("another access resolves it", () => assert.equal((fileEvent("/", { kind: "read", path: dirLink }) as PathEvent).path, sub));
 });
 
 describe("guidanceFilesOf", () => {

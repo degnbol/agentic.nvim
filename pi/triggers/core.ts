@@ -1,9 +1,9 @@
 // The provider-agnostic part of triggers: where trigger files are found, which
 // triggers an event matches, and which of them the agent gets. An adapter of
 // a provider turns its events into TriggerEvent (a file access through
-// guidanceEvent), keeps the session state, and delivers the result.
+// fileEvent), keeps the session state, and delivers the result.
 // Frontmatter form: ~/dotfiles/agents/skills/learn/references/editing-sidecars.md.
-import { existsSync, statSync } from "node:fs";
+import { existsSync, lstatSync, type Stats, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { EffectKind, NetMode, WriteMode } from "../call-analysis/commands/schema.ts";
@@ -24,7 +24,7 @@ import {
   type Trigger,
 } from "./match.ts";
 
-/** What a call does to one target: the fields that the call analysis's `ToolEffect` and `Effect` share. At most one of `path` and `dir` names it. */
+/** What a call does to one target. At most one of `path` and `dir` names the target. */
 export type FileEffect = { kind: EffectKind; mode?: WriteMode | NetMode; path?: string; dir?: string };
 
 /** The events of a file access. */
@@ -33,9 +33,9 @@ export type FileEventName = Exclude<EventName, "cwd" | "prompt" | "command">;
 /**
  * An event that triggers can match. `cwd` and `path` are canonical absolute
  * paths. `prompt`: the text that the user typed. `command`: a shell call.
- * `file`: an access of `path`, named by {@link guidanceEvent}, with `text`
- * the new text that it writes there (empty when not known); `possible` when
- * the call may not make it.
+ * `file`: the file access `event` of `path`, with `text` the new text that
+ * it writes there, empty when not known. `possible`: the call may not make
+ * the access.
  */
 export type TriggerEvent =
   | { type: "prompt"; cwd: string; text: string }
@@ -88,7 +88,8 @@ function isDirectory(path: string): boolean {
 
 /**
  * Returns the event of a file access. The target is `path`, else `dir`, and
- * its kind comes from the file system, after symlinks.
+ * its kind comes from the file system: after symlinks, but for a delete of
+ * the symlink itself. A target that cannot be read counts as missing.
  *
  * @param effect What the call does to the target.
  *
@@ -97,14 +98,15 @@ function isDirectory(path: string): boolean {
  *          modify of a path that does not exist, else `rewrite` for a
  *          truncate and `edit` for an append or modify; `delete` for a
  *          delete. Undefined for a target that is not known, another kind,
- *          a format, and a write of a directory.
+ *          a format, and a write of a directory or of a `dir` target.
  */
 export function guidanceEvent(effect: FileEffect): FileEventName | undefined {
   const path = effect.path ?? effect.dir;
   if (path === undefined) return undefined;
-  const stat = statSync(path, { throwIfNoEntry: false });
+  const deletes = effect.kind === "write" && effect.mode === "delete";
+  const stat = statOf(path, !deletes);
   if (effect.kind === "read") return stat?.isDirectory() ? "search" : "read";
-  if (effect.kind !== "write" || stat?.isDirectory()) return undefined;
+  if (effect.kind !== "write" || effect.dir !== undefined || stat?.isDirectory()) return undefined;
   switch (effect.mode) {
     case "truncate":
       return stat ? "rewrite" : "create";
@@ -126,13 +128,31 @@ export function guidanceEvent(effect: FileEffect): FileEventName | undefined {
  * @param text The new text that it writes; empty when not known.
  * @param possible The call may not make the access.
  *
- * @returns A `file` event of the canonical target.
+ * @returns A `file` event of the canonical target; for a delete, the
+ *          target's own name in its canonical directory, as a delete
+ *          removes a symlink, not what it points to.
  */
 export function fileEvent(cwd: string, effect: FileEffect, text = "", possible = false): TriggerEvent | undefined {
   const target = effect.path ?? effect.dir;
   const event = guidanceEvent(effect);
   if (target === undefined || event === undefined) return undefined;
-  return { type: "file", cwd, event, path: canonical(target), text, ...(possible ? { possible: true as const } : {}) };
+  const path = event === "delete" ? join(canonical(dirname(target)), basename(target)) : canonical(target);
+  return { type: "file", cwd, event, path, text, ...(possible ? { possible: true as const } : {}) };
+}
+
+/**
+ * Returns the status of `path`, or undefined when it does not exist or
+ * cannot be read (no permission on a directory above it).
+ *
+ * @param path An absolute path.
+ * @param follow Follow a symlink at `path` itself.
+ */
+function statOf(path: string, follow: boolean): Stats | undefined {
+  try {
+    return (follow ? statSync : lstatSync)(path, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
 }
 
 /** Whether `path` is a regular file, after symlinks. */
@@ -221,9 +241,9 @@ export function defaultExpandOptions(): ExpandOptions {
  *          the cwd (see {@link matchCwd}). `target`: the `prompt` triggers of
  *          a prompt, the `command` triggers of a command, or the `path`
  *          triggers of a file access, without those of the file at the path
- *          itself for a read or search. For another file access, also the
- *          `content` triggers of `text`, after the `path` triggers and one
- *          per file.
+ *          itself for a read or search. For a file access that writes, also
+ *          the `content` triggers of `text`, after the `path` triggers and
+ *          one per file.
  */
 export function matchEvent(table: Trigger[], event: TriggerEvent): Matched {
   const cwd = matchCwd(table, event.cwd);
@@ -279,15 +299,16 @@ export function selectTriggers(matched: Matched, event: TriggerEvent, state: { s
 }
 
 /**
- * Merges what the agent gets for the events of one call.
+ * Merges selections of triggers into one.
  *
- * @param parts What the agent gets for each event (see
- *              {@link selectTriggers}), with the path of a file access.
+ * @param parts The selections (see {@link selectTriggers}), each with the
+ *              target path of its event, if it has one.
  *
  * @returns Each file once, in the first list of `required`, `stale`,
  *          `injected` and `hints` that holds it in a part, in part order.
- *          `targets`: the paths of the parts that hold each file, in part
- *          order, each once; no entry for a file of parts without a path.
+ *          `targets`: for each file, the paths of the parts that hold it
+ *          in that same list, in part order, each once; no entry for a file
+ *          of parts without a path.
  */
 export function mergeSelected(parts: { selected: Selected; target?: string }[]): Selected & { targets: Map<string, string[]> } {
   const lists = ["required", "stale", "injected", "hints"] as const;
@@ -302,10 +323,11 @@ export function mergeSelected(parts: { selected: Selected; target?: string }[]):
       }
   for (const { selected, target } of parts) {
     if (target === undefined) continue;
-    for (const t of lists.flatMap((list) => selected[list])) {
-      const paths = out.targets.get(t.file) ?? [];
-      if (!paths.includes(target)) out.targets.set(t.file, [...paths, target]);
-    }
+    for (const list of lists)
+      for (const t of selected[list]) {
+        const paths = out.targets.get(t.file) ?? [];
+        if (out[list].some((m) => m.file === t.file) && !paths.includes(target)) out.targets.set(t.file, [...paths, target]);
+      }
   }
   return out;
 }

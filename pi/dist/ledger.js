@@ -17,7 +17,7 @@ import { promisify } from "node:util";
 import { getAgentDir, getShellConfig } from "@earendil-works/pi-coding-agent";
 
 // ../pi/call-analysis/index.ts
-import { basename } from "node:path";
+import { basename, posix as posix4 } from "node:path";
 
 // ../pi/lib/file-version.ts
 import { lstatSync, statSync } from "node:fs";
@@ -1281,7 +1281,14 @@ var commands_default = {
           "--quiet",
           "--silent",
           "--no-filename",
-          "--with-filename"
+          "--with-filename",
+          "--color",
+          "--colour",
+          "-y",
+          "-U",
+          "-p",
+          "-O",
+          "-S"
         ]
       }
     },
@@ -1335,6 +1342,49 @@ var commands_default = {
         not_files: [
           "-"
         ]
+      },
+      {
+        when: {
+          options: [
+            "r",
+            "R",
+            "recursive"
+          ],
+          unless: [
+            {
+              positionals: [
+                "*",
+                "*"
+              ]
+            },
+            {
+              options: [
+                "e",
+                "f",
+                "regexp",
+                "file"
+              ]
+            }
+          ]
+        },
+        kind: "read"
+      },
+      {
+        when: {
+          options: [
+            "r",
+            "R",
+            "recursive"
+          ],
+          unless: [
+            {
+              positionals: [
+                "*"
+              ]
+            }
+          ]
+        },
+        kind: "read"
       }
     ]
   },
@@ -1401,6 +1451,58 @@ var commands_default = {
         not_files: [
           "-"
         ]
+      },
+      {
+        kind: "read",
+        targets: {
+          options: [
+            "ignore-file"
+          ]
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          unless: [
+            {
+              positionals: [
+                "*",
+                "*"
+              ]
+            },
+            {
+              options: [
+                "e",
+                "f",
+                "regexp",
+                "file",
+                "files"
+              ]
+            }
+          ]
+        },
+        kind: "read"
+      },
+      {
+        when: {
+          options: [
+            "e",
+            "f",
+            "regexp",
+            "file",
+            "files"
+          ],
+          unless: [
+            {
+              positionals: [
+                "*"
+              ]
+            }
+          ]
+        },
+        kind: "read"
       }
     ],
     arity: {
@@ -1441,7 +1543,10 @@ var commands_default = {
           "--colors",
           "--pre",
           "--pre-glob",
-          "--hostname-bin"
+          "--hostname-bin",
+          "-d",
+          "--path-separator",
+          "--ignore-file"
         ],
         booleans: [
           "-i",
@@ -1479,7 +1584,9 @@ var commands_default = {
           "--files-with-matches",
           "--follow",
           "--multiline",
-          "--trim"
+          "--trim",
+          "-p",
+          "--no-config"
         ]
       }
     }
@@ -1603,7 +1710,14 @@ var commands_default = {
           "--exclude",
           "--exclude-from",
           "--ignore-matching-lines",
-          "--label"
+          "--label",
+          "-L",
+          "-F",
+          "-W",
+          "-D",
+          "-S",
+          "--from-file",
+          "--to-file"
         ],
         booleans: [
           "-u",
@@ -1620,7 +1734,16 @@ var commands_default = {
           "--brief",
           "--recursive",
           "--new-file",
-          "--text"
+          "--text",
+          "-p",
+          "-c",
+          "-e",
+          "-n",
+          "-t",
+          "-T",
+          "-d",
+          "-E",
+          "-Z"
         ]
       }
     },
@@ -1633,10 +1756,62 @@ var commands_default = {
         not_files: [
           "-"
         ]
+      },
+      {
+        kind: "read",
+        targets: {
+          options: [
+            "from-file",
+            "to-file"
+          ]
+        },
+        not_files: [
+          "-"
+        ]
       }
     ]
   },
-  cmp: {},
+  cmp: {
+    arity: {
+      "*": {
+        takers: [
+          "-i",
+          "-n",
+          "--ignore-initial",
+          "--bytes"
+        ],
+        booleans: [
+          "-b",
+          "-l",
+          "-s",
+          "--print-bytes",
+          "--verbose",
+          "--quiet",
+          "--silent"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1"
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        kind: "read",
+        targets: {
+          positionals: "2"
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ]
+  },
   comm: {},
   git: {
     arity: {
@@ -2557,6 +2732,14 @@ var commands_default = {
         not_files: [
           "-"
         ]
+      },
+      {
+        when: {
+          options: [
+            "files0-from"
+          ]
+        },
+        kind: "read"
       }
     ],
     arity: {
@@ -2572,7 +2755,8 @@ var commands_default = {
           "--output",
           "--buffer-size",
           "--temporary-directory",
-          "--parallel"
+          "--parallel",
+          "--files0-from"
         ],
         booleans: [
           "-n",
@@ -2682,7 +2866,10 @@ var commands_default = {
           "--stream",
           "--stream-errors",
           "--raw-input",
-          "--tab"
+          "--tab",
+          "--unbuffered",
+          "-f",
+          "--from-file"
         ]
       }
     },
@@ -2692,8 +2879,6 @@ var commands_default = {
           unless: [
             {
               options: [
-                "f",
-                "from-file",
                 "args",
                 "jsonargs",
                 "arg",
@@ -2711,6 +2896,46 @@ var commands_default = {
         not_files: [
           "-"
         ]
+      },
+      {
+        when: {
+          options: [
+            "f",
+            "from-file"
+          ],
+          unless: [
+            {
+              options: [
+                "args",
+                "jsonargs",
+                "arg",
+                "argjson",
+                "rawfile",
+                "slurpfile"
+              ]
+            }
+          ]
+        },
+        kind: "read",
+        targets: {
+          positionals: "1"
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          options: [
+            "args",
+            "jsonargs",
+            "arg",
+            "argjson",
+            "rawfile",
+            "slurpfile"
+          ]
+        },
+        kind: "read"
       }
     ]
   },
@@ -2819,21 +3044,18 @@ var commands_default = {
   },
   base32: {},
   basenc: {},
-  md5: {},
-  md5sum: {
+  md5: {
     arity: {
       "*": {
         takers: [
-          "-a",
-          "--algorithm"
+          "-s"
         ],
         booleans: [
-          "-b",
+          "-p",
+          "-q",
+          "-r",
           "-t",
-          "-c",
-          "--check",
-          "--binary",
-          "--text"
+          "-x"
         ]
       }
     },
@@ -2846,6 +3068,50 @@ var commands_default = {
         not_files: [
           "-"
         ]
+      }
+    ]
+  },
+  md5sum: {
+    arity: {
+      "*": {
+        takers: [],
+        booleans: [
+          "-b",
+          "-t",
+          "-c",
+          "-w",
+          "-z",
+          "--check",
+          "--binary",
+          "--text",
+          "--tag",
+          "--quiet",
+          "--status",
+          "--strict",
+          "--ignore-missing",
+          "--warn",
+          "--zero"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          options: [
+            "c",
+            "check"
+          ]
+        },
+        kind: "read"
       }
     ]
   },
@@ -2860,9 +3126,18 @@ var commands_default = {
           "-b",
           "-t",
           "-c",
+          "-w",
+          "-z",
           "--check",
           "--binary",
-          "--text"
+          "--text",
+          "--tag",
+          "--quiet",
+          "--status",
+          "--strict",
+          "--ignore-missing",
+          "--warn",
+          "--zero"
         ]
       }
     },
@@ -2875,23 +3150,79 @@ var commands_default = {
         not_files: [
           "-"
         ]
+      },
+      {
+        when: {
+          options: [
+            "c",
+            "check"
+          ]
+        },
+        kind: "read"
       }
     ]
   },
   sha256sum: {
     arity: {
       "*": {
-        takers: [
-          "-a",
-          "--algorithm"
-        ],
+        takers: [],
         booleans: [
           "-b",
           "-t",
           "-c",
+          "-w",
+          "-z",
           "--check",
           "--binary",
-          "--text"
+          "--text",
+          "--tag",
+          "--quiet",
+          "--status",
+          "--strict",
+          "--ignore-missing",
+          "--warn",
+          "--zero"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          options: [
+            "c",
+            "check"
+          ]
+        },
+        kind: "read"
+      }
+    ]
+  },
+  cksum: {
+    arity: {
+      "*": {
+        takers: [
+          "-a",
+          "-o",
+          "-l",
+          "--algorithm",
+          "--length"
+        ],
+        booleans: [
+          "--tag",
+          "--untagged",
+          "--raw",
+          "--base64",
+          "-c",
+          "--check"
         ]
       }
     },
@@ -2907,7 +3238,6 @@ var commands_default = {
       }
     ]
   },
-  cksum: {},
   uuidgen: {},
   man: {
     effects: [
@@ -3208,7 +3538,8 @@ var commands_default = {
           "--expression",
           "--file",
           "--line-length",
-          "-I"
+          "-I",
+          "-l"
         ],
         booleans: [
           "-n",
@@ -3410,7 +3741,9 @@ var commands_default = {
           "-f",
           "--file",
           "-e",
-          "--source"
+          "--source",
+          "-E",
+          "--exec"
         ]
       }
     },
@@ -3546,7 +3879,9 @@ var commands_default = {
                 "f",
                 "file",
                 "e",
-                "source"
+                "source",
+                "E",
+                "exec"
               ]
             }
           ]
@@ -3566,7 +3901,9 @@ var commands_default = {
             "f",
             "file",
             "e",
-            "source"
+            "source",
+            "E",
+            "exec"
           ]
         },
         kind: "read",
@@ -6238,7 +6575,33 @@ var commands_default = {
     ]
   },
   paste: {},
-  tac: {},
+  tac: {
+    arity: {
+      "*": {
+        takers: [
+          "-s",
+          "--separator"
+        ],
+        booleans: [
+          "-b",
+          "-r",
+          "--before",
+          "--regex"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ]
+  },
   col: {},
   curl: {
     arity: {
@@ -7050,7 +7413,8 @@ var commands_default = {
           "-f",
           "--expression",
           "--file",
-          "--line-length"
+          "--line-length",
+          "-l"
         ],
         booleans: [
           "-n",
@@ -7175,6 +7539,60 @@ var commands_default = {
           positionals: "1.."
         },
         inPlace: true
+      },
+      {
+        when: {
+          unless: [
+            {
+              options: [
+                "i",
+                "I",
+                "in-place"
+              ]
+            },
+            {
+              options: [
+                "e",
+                "f",
+                "expression",
+                "file"
+              ]
+            }
+          ]
+        },
+        kind: "read",
+        targets: {
+          positionals: "2.."
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          options: [
+            "e",
+            "f",
+            "expression",
+            "file"
+          ],
+          unless: [
+            {
+              options: [
+                "i",
+                "I",
+                "in-place"
+              ]
+            }
+          ]
+        },
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
       }
     ]
   },
@@ -7454,6 +7872,226 @@ var commands_default = {
           positionals: "1.."
         },
         fromInput: true
+      }
+    ]
+  },
+  sha1sum: {
+    arity: {
+      "*": {
+        takers: [],
+        booleans: [
+          "-b",
+          "-t",
+          "-c",
+          "-w",
+          "-z",
+          "--check",
+          "--binary",
+          "--text",
+          "--tag",
+          "--quiet",
+          "--status",
+          "--strict",
+          "--ignore-missing",
+          "--warn",
+          "--zero"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          options: [
+            "c",
+            "check"
+          ]
+        },
+        kind: "read"
+      }
+    ]
+  },
+  sha224sum: {
+    arity: {
+      "*": {
+        takers: [],
+        booleans: [
+          "-b",
+          "-t",
+          "-c",
+          "-w",
+          "-z",
+          "--check",
+          "--binary",
+          "--text",
+          "--tag",
+          "--quiet",
+          "--status",
+          "--strict",
+          "--ignore-missing",
+          "--warn",
+          "--zero"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          options: [
+            "c",
+            "check"
+          ]
+        },
+        kind: "read"
+      }
+    ]
+  },
+  sha384sum: {
+    arity: {
+      "*": {
+        takers: [],
+        booleans: [
+          "-b",
+          "-t",
+          "-c",
+          "-w",
+          "-z",
+          "--check",
+          "--binary",
+          "--text",
+          "--tag",
+          "--quiet",
+          "--status",
+          "--strict",
+          "--ignore-missing",
+          "--warn",
+          "--zero"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          options: [
+            "c",
+            "check"
+          ]
+        },
+        kind: "read"
+      }
+    ]
+  },
+  sha512sum: {
+    arity: {
+      "*": {
+        takers: [],
+        booleans: [
+          "-b",
+          "-t",
+          "-c",
+          "-w",
+          "-z",
+          "--check",
+          "--binary",
+          "--text",
+          "--tag",
+          "--quiet",
+          "--status",
+          "--strict",
+          "--ignore-missing",
+          "--warn",
+          "--zero"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          options: [
+            "c",
+            "check"
+          ]
+        },
+        kind: "read"
+      }
+    ]
+  },
+  b2sum: {
+    arity: {
+      "*": {
+        takers: [],
+        booleans: [
+          "-b",
+          "-t",
+          "-c",
+          "-w",
+          "-z",
+          "--check",
+          "--binary",
+          "--text",
+          "--tag",
+          "--quiet",
+          "--status",
+          "--strict",
+          "--ignore-missing",
+          "--warn",
+          "--zero"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          options: [
+            "c",
+            "check"
+          ]
+        },
+        kind: "read"
       }
     ]
   }
@@ -22978,7 +23616,7 @@ function leafKey(leaf) {
 function analyse(src, options) {
   if (src.trim() === "") return { leaves: [], effects: [], unknowns: [{ code: "unparsed", detail: "an empty command" }] };
   const parsed = parse(options.parser, src);
-  if (!parsed.ok) return { leaves: [], effects: [], unknowns: [parsed.unknown] };
+  if (!parsed.ok) return { leaves: [], effects: [], unknowns: [{ ...parsed.unknown, ...options.cwd === void 0 ? {} : { cwds: [posix3.normalize(options.cwd)] } }] };
   try {
     const shadowed = /* @__PURE__ */ new Set();
     const memo = /* @__PURE__ */ new Map();
@@ -23076,8 +23714,19 @@ var Walker = class _Walker {
     const clip = (i2) => Math.min(Math.max(place.offset + i2, place.clip[0]), place.clip[1]);
     return utf8Range(this.top, clip(node.startIndex), clip(node.endIndex));
   }
-  /** Records an unknown at a node, of the leaf with index `leaf` when given. Equal unknowns are recorded once. */
-  addUnknown(code, node, frame, detail, subject, leaf) {
+  /**
+   * Records an unknown. Equal unknowns, such as those of a node walked
+   * again, are recorded once, with the union of their cwds.
+   *
+   * @param code Why the part is not seen.
+   * @param node The part.
+   * @param frame The frame of the source that holds the part.
+   * @param cwds The directories the part may run in.
+   * @param detail Why, where the code alone does not say.
+   * @param subject The command part that is not seen.
+   * @param leaf The index in the leaves of the simple command that the part is.
+   */
+  addUnknown(code, node, frame, cwds, detail, subject, leaf) {
     const u = {
       code,
       range: this.range(node, frame),
@@ -23085,7 +23734,11 @@ var Walker = class _Walker {
       ...subject ? { subject } : {},
       ...leaf === void 0 ? {} : { leaf }
     };
-    this.results.unknowns.set(JSON.stringify([u.code, u.range, u.detail, u.subject, u.leaf]), u);
+    const key = JSON.stringify([u.code, u.range, u.detail, u.subject, u.leaf]);
+    const seen = this.results.unknowns.get(key);
+    const all = seen === void 0 ? cwds : union(seen.cwds, cwds);
+    if (all !== void 0) u.cwds = [...all];
+    this.results.unknowns.set(key, u);
   }
   /**
    * Records an effect on a file (`path`) or directory (`dir`) from each of
@@ -23150,7 +23803,7 @@ var Walker = class _Walker {
         let exit = this.statement(child, frame, scope, from);
         if (known) {
           exit = { ok: from, fail: from };
-          if ([...this.results.effects].some(([k, e]) => !known.has(k) && changes(e))) this.addUnknown("background", child, frame, "a statement that may change files after the command returns");
+          if ([...this.results.effects].some(([k, e]) => !known.has(k) && changes(e))) this.addUnknown("background", child, frame, from, "a statement that may change files after the command returns");
         }
         if (first || op !== "&&" && op !== "||") [ok, fail] = [exit.ok, exit.fail];
         else if (op === "&&") [ok, fail] = [exit.ok, union(fail, exit.fail)];
@@ -23181,7 +23834,7 @@ var Walker = class _Walker {
    */
   statement(node, frame, scope, cwds, stdin) {
     if (++this.budget.steps > MAX_STEPS) {
-      this.addUnknown("structure", node, frame, "a command too large to check");
+      this.addUnknown("structure", node, frame, cwds, "a command too large to check");
       return { ok: void 0, fail: void 0 };
     }
     const same = { ok: cwds, fail: cwds };
@@ -23235,7 +23888,7 @@ var Walker = class _Walker {
       case "while_statement":
         return this.loop(node, cwds, (start3) => this.whileStatement(node, frame, scope, start3));
       default:
-        this.addUnknown("structure", node, frame, `a ${node.type.replaceAll("_", " ")}`);
+        this.addUnknown("structure", node, frame, cwds, `a ${node.type.replaceAll("_", " ")}`);
         for (const part of runnableParts(node)) {
           if (SUBSHELL_TYPES.has(part.type)) this.sequence(part, frame, inner(scope), void 0);
           else this.statement(part, frame, inner(scope), void 0);
@@ -23342,7 +23995,7 @@ var Walker = class _Walker {
         }
         after = union(after, ...Object.values(this.sequenceOf(body2, frame, inner(scope), after)));
       } else if (child.isNamed && child.type !== "comment") {
-        this.addUnknown("structure", child, frame, "an unknown part of a case statement");
+        this.addUnknown("structure", child, frame, cwds, "an unknown part of a case statement");
       }
     }
     return after;
@@ -23360,7 +24013,7 @@ var Walker = class _Walker {
     const items = node.childrenForFieldName("value").filter((c) => c.isNamed);
     const name2 = variable?.text;
     if (!body2 || name2 === void 0 || !isSafeVarName(name2)) {
-      this.addUnknown("structure", variable ?? node, frame, "a loop variable that may change what runs");
+      this.addUnknown("structure", variable ?? node, frame, cwds, "a loop variable that may change what runs");
       this.substitutions(node, frame, scope, cwds);
       return void 0;
     }
@@ -23386,7 +24039,7 @@ var Walker = class _Walker {
     const condition = node.childrenForFieldName("condition").filter((c) => c.isNamed);
     const body2 = node.childForFieldName("body");
     if (condition.length === 0 || !body2) {
-      this.addUnknown("structure", node, frame, "a loop without a condition or body");
+      this.addUnknown("structure", node, frame, cwds, "a loop without a condition or body");
       this.substitutions(node, frame, scope, cwds);
       return void 0;
     }
@@ -23406,7 +24059,7 @@ var Walker = class _Walker {
   /** Walks an assignment statement: refuses a name that may change what runs, and walks the substitutions of the value. */
   assignment(node, frame, scope, cwds) {
     const name2 = node.childForFieldName("name");
-    if (!name2 || !isSafeVarName(name2.text)) this.addUnknown("structure", node, frame, "an assignment to a variable that may change what runs");
+    if (!name2 || !isSafeVarName(name2.text)) this.addUnknown("structure", node, frame, cwds, "an assignment to a variable that may change what runs");
     const value = node.childForFieldName("value");
     if (value) this.substitutions(value, frame, scope, cwds);
   }
@@ -23435,7 +24088,7 @@ var Walker = class _Walker {
     }
     const names = functionNames(node);
     if (!names || names.some(runsWithoutCall)) {
-      this.addUnknown("structure", node, frame, "a function that zsh calls by its name, or a name that is not a word");
+      this.addUnknown("structure", node, frame, cwds, "a function that zsh calls by its name, or a name that is not a word");
       return { ok: cwds, fail: cwds };
     }
     const scratch = new _Walker(this.options, this.shadowed, this.memo, this.top, this.budget);
@@ -23466,7 +24119,7 @@ var Walker = class _Walker {
     const expanded = r.type === "heredoc_redirect" ? r.children.filter((c2) => c2.type === "heredoc_body") : [r];
     for (const e of expanded) this.substitutions(e, frame, scope, cwds);
     const c = classifyRedirect(r, scope.env);
-    if (c.kind === "unmodelled") this.addUnknown("redirect", r, frame);
+    if (c.kind === "unmodelled") this.addUnknown("redirect", r, frame, cwds);
     if (c.kind === "read") this.effect({ kind: "read", via: "redirect", range: this.range(r, frame) }, c.path === void 0 ? void 0 : { path: c.path }, cwds, frame);
     return c.kind === "write" ? { path: c.path, mode: c.mode, range: this.range(r, frame) } : void 0;
   }
@@ -23484,14 +24137,14 @@ var Walker = class _Walker {
   redirected(node, frame, scope, cwds) {
     const parts2 = redirectedParts(node);
     if (!parts2) {
-      this.addUnknown("structure", node, frame, "a heredoc line that zsh may group otherwise");
+      this.addUnknown("structure", node, frame, cwds, "a heredoc line that zsh may group otherwise");
       for (const part of runnableParts(node)) {
         if (SUBSHELL_TYPES.has(part.type)) this.sequence(part, frame, inner(scope), void 0);
         else this.statement(part, frame, inner(scope), void 0);
       }
       return { ok: void 0, fail: void 0 };
     }
-    for (const w of parts2.words) this.addUnknown("redirect", w, frame, "a word after a redirect target");
+    for (const w of parts2.words) this.addUnknown("redirect", w, frame, cwds, "a word after a redirect target");
     const once = () => {
       let exit;
       const body2 = parts2.body;
@@ -23564,15 +24217,15 @@ var Walker = class _Walker {
       if (child.type === "variable_assignment") {
         const name2 = child.childForFieldName("name");
         const value = child.childForFieldName("value");
-        if (!name2 || !isSafeVarName(name2.text)) this.addUnknown("structure", child, frame, "an assignment to a variable that may change what runs");
+        if (!name2 || !isSafeVarName(name2.text)) this.addUnknown("structure", child, frame, cwds, "an assignment to a variable that may change what runs");
         if (value && substitutionsIn(value).length > 0) {
-          this.addUnknown("dirty-subst", child, frame, "a substitution in a prefix assignment");
+          this.addUnknown("dirty-subst", child, frame, cwds, "a substitution in a prefix assignment");
           this.substitutions(value, frame, scope, cwds);
         }
         continue;
       }
       if (field !== "argument") {
-        this.addUnknown("structure", child, frame, `a ${child.type.replaceAll("_", " ")} in a command`);
+        this.addUnknown("structure", child, frame, cwds, `a ${child.type.replaceAll("_", " ")} in a command`);
         this.substitutions(child, frame, scope, cwds);
         broken = true;
         continue;
@@ -23583,14 +24236,14 @@ var Walker = class _Walker {
         if (child.type === "process_substitution") words2.push({ text: "/dev/fd", knowledge: "static" });
         else if (isSubstitutionWord(child)) words2.push({ text: child.text, knowledge: "dynamic" });
         else {
-          this.addUnknown("dirty-subst", child, frame, "a substitution joined to other text");
+          this.addUnknown("dirty-subst", child, frame, cwds, "a substitution joined to other text");
           words2.push({ text: child.text, knowledge: "dynamic" });
         }
         nodes.push(child);
         continue;
       }
       const word = deliver(child, scope.env, true);
-      if (!word) this.addUnknown("structure", child, frame, "a word whose text the check cannot read");
+      if (!word) this.addUnknown("structure", child, frame, cwds, "a word whose text the check cannot read");
       words2.push(word ?? { text: child.text, knowledge: "dynamic" });
       nodes.push(child);
     }
@@ -23620,7 +24273,7 @@ var Walker = class _Walker {
     const extracted = this.words(node, frame, scope, cwds);
     const nameWord = nameNode ? deliver(nameNode, scope.env) : void 0;
     if (!nameNode || !nameWord || !isStatic3(nameWord)) {
-      this.addUnknown("dynamic", nameNode ?? node, frame, "a command name with no value until it runs");
+      this.addUnknown("dynamic", nameNode ?? node, frame, cwds, "a command name with no value until it runs");
       return unknown;
     }
     const written = nameWord.text;
@@ -23630,7 +24283,7 @@ var Walker = class _Walker {
     const text = [written, ...words2.map((w) => w.text)].join(" ");
     const targets = builtinBindTargets(name2, words2);
     if (builtinArgsReadValue(name2, words2) || targets === void 0 || !targets.every(isSafeVarName) || this.shadowed.has(written)) {
-      this.addUnknown("code-builtin", node, frame, void 0, text);
+      this.addUnknown("code-builtin", node, frame, cwds, void 0, text);
       return CODE_TAKING_BUILTINS.has(name2) || DIR_CHANGERS.has(name2) ? unknown : { ok: cwds, fail: cwds };
     }
     const func2 = scope.funcs.get(written);
@@ -23670,7 +24323,7 @@ var Walker = class _Walker {
       }
     }
     if (CODE_TAKING_BUILTINS.has(name2)) {
-      this.addUnknown("code-builtin", node, frame, void 0, text);
+      this.addUnknown("code-builtin", node, frame, cwds, void 0, text);
       return unknown;
     }
     const leaf = { name: name2, words: words2 };
@@ -23685,7 +24338,7 @@ var Walker = class _Walker {
         const effects = this.results.effects.size;
         const place = { range: this.range(node, frame) };
         this.nested(actions.inner, place, frame, node, newScope(), actions.foreignCwd ? void 0 : cwds, frame.readFiles && !actions.foreignCwd);
-        if (actions.foreignCwd && this.results.effects.size > effects) this.addUnknown("inner-code", node, frame, "an action that writes outside the current directory");
+        if (actions.foreignCwd && this.results.effects.size > effects) this.addUnknown("inner-code", node, frame, void 0, "an action that writes outside the current directory");
         hostWords = actions.words;
         c = this.options.classify({ name: name2, words: hostWords });
       }
@@ -23699,7 +24352,7 @@ var Walker = class _Walker {
     const fields = { range, leaf: index };
     this.leafEffects(name2, hostWords, c, hostWords === words2, fields, frame, cwds);
     this.pythonEffects(runs ?? { name: name2, words: words2, nodes }, fields, frame, cwds, stdin);
-    this.unknownCall(name2, hostWords, c, node, frame, text, index);
+    this.unknownCall(name2, hostWords, c, node, frame, cwds, text, index);
     const record = { name: name2, words: hostWords, class: c, range, readCode: frame.readCode, cwds, key };
     if (runs) record.shows = { name: runs.name, words: runs.words };
     this.results.leaves[index] = record;
@@ -23712,7 +24365,8 @@ var Walker = class _Walker {
    * Records a call of a function at the call's place: the leaves of its
    * body, with the call's range and cwds, their effects and unknowns, and
    * its background statements. The body was walked with unknown cwds: a
-   * relative target resolves against the call's cwds.
+   * relative target resolves against the call's cwds, and an unknown of the
+   * body that may run in any directory gets the call's cwds.
    *
    * @param func The function's body, as its definition walked it.
    * @param node The call's node.
@@ -23732,7 +24386,7 @@ var Walker = class _Walker {
     for (const { path, dir, leaf: i2, ...e } of func2.effects) {
       this.effect({ ...e, range, ...leaf(i2) }, path !== void 0 ? { path } : dir !== void 0 ? { dir } : void 0, cwds, frame);
     }
-    for (const u of func2.unknowns) this.addUnknown(u.code, node, frame, u.detail, u.subject, u.leaf === void 0 ? void 0 : index[u.leaf]);
+    for (const u of func2.unknowns) this.addUnknown(u.code, node, frame, u.cwds ?? cwds, u.detail, u.subject, u.leaf === void 0 ? void 0 : index[u.leaf]);
     if (!func2.readOnly) this.taint = true;
   }
   /**
@@ -23821,13 +24475,14 @@ var Walker = class _Walker {
    * @param c The command's class.
    * @param node The command's node.
    * @param frame The frame of the source that holds the command.
+   * @param cwds The directories the command may run in.
    * @param text The command as written, the subject of the unknown.
    * @param leaf The command's index in the leaves.
    */
-  unknownCall(name2, words2, c, node, frame, text, leaf) {
+  unknownCall(name2, words2, c, node, frame, cwds, text, leaf) {
     if (c.known) return;
     this.taint = true;
-    this.addUnknown(this.dynamicReason(name2, words2) ? "dynamic" : "unknown-command", node, frame, void 0, text, leaf);
+    this.addUnknown(this.dynamicReason(name2, words2) ? "dynamic" : "unknown-command", node, frame, cwds, void 0, text, leaf);
   }
   /**
    * Whether the words that are not static are why a command is not known:
@@ -23896,7 +24551,7 @@ var Walker = class _Walker {
   nested(src, place, frame, node, scope, cwds, readFiles, stdin) {
     const parsed = parse(this.options.parser, src);
     if (!parsed.ok) {
-      this.addUnknown("unparsed", node, frame, parsed.unknown.detail);
+      this.addUnknown("unparsed", node, frame, cwds, parsed.unknown.detail);
       return { ok: void 0, fail: void 0 };
     }
     try {
@@ -24149,7 +24804,7 @@ function analyserOf(parsers2, commands, shell) {
 ` : "";
   return {
     analyse(src, cwd) {
-      if (shellMismatch !== void 0) return { leaves: [], effects: [], unknowns: [{ code: "structure", subject: src, detail: shellMismatch }] };
+      if (shellMismatch !== void 0) return { leaves: [], effects: [], unknowns: [{ code: "structure", subject: src, detail: shellMismatch, ...cwd === void 0 ? {} : { cwds: [posix4.normalize(cwd)] } }] };
       const data = commands().commands;
       const analysis = analyse(prefix + src, {
         parser: parsers2.zsh,
@@ -24355,12 +25010,19 @@ async function bashScope(analysis) {
     if (effect.kind === "write") await addWrite(effect);
     else unknown({ code: effect.kind === "net" ? "net-send" : effect.kind, subject: effect.command }, effect.leaf);
   }
-  for (const item of analysis.unknowns) unknown({ code: item.code, subject: item.subject }, item.leaf);
-  for (const leaf of unknownLeaves)
-    for (const cwd of analysis.leaves[leaf].cwds ?? []) {
-      const root = gitRoot(canonical(cwd));
-      if (root !== void 0) addTree(root, void 0);
-    }
+  const wholeDirs = /* @__PURE__ */ new Set();
+  for (const item of analysis.unknowns) {
+    unknown({ code: item.code, subject: item.subject }, void 0);
+    for (const cwd of item.cwds ?? []) wholeDirs.add(cwd);
+  }
+  for (const leaf of unknownLeaves) for (const cwd of analysis.leaves[leaf].cwds ?? []) wholeDirs.add(cwd);
+  for (const dir of wholeDirs) {
+    const real = canonical(dir);
+    const root = gitRoot(real);
+    if (root !== void 0) addTree(root, void 0);
+    const rel = root === void 0 ? "" : relative(root, real);
+    if (root === void 0 || rel !== "" && await isIgnored(root, rel) !== false) folders.add(real);
+  }
   return {
     scope: {
       paths: [...paths],
@@ -24398,7 +25060,12 @@ function statTree(dir, cap, skip = /* @__PURE__ */ new Set()) {
     }
     for (const entry of entries) {
       const path = join4(dirs[i2], entry.name);
-      const stat = lstatSync3(path, { throwIfNoEntry: false });
+      let stat;
+      try {
+        stat = lstatSync3(path, { throwIfNoEntry: false });
+      } catch {
+        return void 0;
+      }
       if (stat === void 0) continue;
       stats.set(path, stat);
       if (stat.isDirectory() && !skip.has(entry.name)) dirs.push(path);

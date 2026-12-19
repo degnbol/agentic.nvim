@@ -1,8 +1,9 @@
 // The pi adapter of triggers (pi/triggers/core.ts): acts on each file whose
 // triggers match the cwd, the typed prompt, a tool's path, the new text of an
 // edit or write, or the commands of a bash call and the files that its call
-// analysis reads and writes, by the file's action for the event: a pointer once per session (hint), the file's text once per session,
-// which counts as a read (inject), or a block of the call until the agent has read the file
+// analysis reads and writes, by the file's action for the event: a pointer
+// once per session (hint), the file's text once per session, which counts as
+// a read (inject), or a block of the call until the agent has read the file
 // (required), with the file's text in the block of the first call. Trigger
 // files are the markdown files and topic files under the doc directories
 // (docRoots), the directories of the skills that pi loaded, and the guidance
@@ -128,21 +129,20 @@ export default function (pi: ExtensionAPI) {
   /**
    * Returns the trigger events of a tool call: for bash, its `command` event,
    * then the file events of its call analysis (none when the analyser does
-   * not load); for pi's tools that take a path, the file event of the path
-   * with the new text of an edit or write; none for another tool.
+   * not load). For another tool, the file events of its effects, with the
+   * new text of an edit or write. None for a tool without known effects.
    *
    * @param toolName The tool's name.
    * @param input The tool's input.
    * @param cwd The canonical cwd of the call.
    */
   async function toolEvents(toolName: string, input: Record<string, unknown>, cwd: string): Promise<TriggerEvent[]> {
-    if (toolName === "bash") {
-      if (typeof input.command !== "string") return [];
-      const command: TriggerEvent = { type: "command", cwd, command: input.command };
-      const analyser = await loadAnalyser().catch(() => undefined);
-      return [command, ...(analyser ? commandFileEvents((src, at) => analyser.analyse(src, at), input.command, cwd) : [])];
-    }
-    return (toolEffects(toolName, input, cwd)?.effects ?? []).flatMap((e) => fileEvent(cwd, e, newText(input)) ?? []);
+    const call = toolEffects(toolName, input, cwd);
+    if (call?.command === undefined) return (call?.effects ?? []).flatMap((e) => fileEvent(cwd, e, newText(input)) ?? []);
+    const command: TriggerEvent = { type: "command", cwd, command: call.command };
+    // The permission extension reports an analyser that fails, for the same call.
+    const analyser = await loadAnalyser().catch(() => undefined);
+    return [command, ...(analyser ? commandFileEvents((src, at) => analyser.analyse(src, at), call.command, cwd) : [])];
   }
 
   /**
@@ -170,9 +170,8 @@ export default function (pi: ExtensionAPI) {
   }
 
   /**
-   * Returns what the agent gets for the events of one call, merged (see
-   * {@link selectTriggers} and {@link mergeSelected}), or undefined when the
-   * trigger table does not load. The agent has seen the files that the
+   * Returns what the agent gets for `events`, merged into one selection, or
+   * undefined when the trigger table does not load. The agent has seen the files that the
    * session hinted or claimed, and read the files whose text the active
    * context holds, from a read or a trigger message.
    */

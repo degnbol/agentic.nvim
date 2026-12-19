@@ -901,8 +901,8 @@ reads, `>` and `>>` write) and of the files that inline python writes.
 
 Of the reads of pi's tools and shell commands, the policy sees only those
 of the `read`, `grep`, `find` and `ls` tools, of commands whose command
-data give a `read` effect (bundled: `cat`, `head`, `tail`, `bat`, `less`,
-`wc`), and of input redirects. The reads of other commands are not
+data give a `read` effect (bundled: file readers such as `cat`, `grep`,
+`rg`, `sed`, `awk` and `jq`), and of input redirects. The reads of other commands are not
 checked. The target of a directory read is the directory; how a `paths`
 rule matches it is in the `paths` row below.
 

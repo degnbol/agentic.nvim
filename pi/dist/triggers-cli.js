@@ -7347,7 +7347,7 @@ import { homedir as homedir2 } from "node:os";
 import { join as join4, resolve } from "node:path";
 
 // ../pi/triggers/core.ts
-import { existsSync as existsSync2, statSync as statSync3 } from "node:fs";
+import { existsSync as existsSync2, lstatSync as lstatSync2, statSync as statSync3 } from "node:fs";
 import { homedir } from "node:os";
 import { basename as basename2, dirname as dirname4, join as join3 } from "node:path";
 
@@ -7685,9 +7685,10 @@ function isDirectory(path) {
 function guidanceEvent(effect) {
   const path = effect.path ?? effect.dir;
   if (path === void 0) return void 0;
-  const stat = statSync3(path, { throwIfNoEntry: false });
+  const deletes = effect.kind === "write" && effect.mode === "delete";
+  const stat = statOf(path, !deletes);
   if (effect.kind === "read") return stat?.isDirectory() ? "search" : "read";
-  if (effect.kind !== "write" || stat?.isDirectory()) return void 0;
+  if (effect.kind !== "write" || effect.dir !== void 0 || stat?.isDirectory()) return void 0;
   switch (effect.mode) {
     case "truncate":
       return stat ? "rewrite" : "create";
@@ -7703,7 +7704,15 @@ function fileEvent(cwd, effect, text2 = "", possible = false) {
   const target = effect.path ?? effect.dir;
   const event = guidanceEvent(effect);
   if (target === void 0 || event === void 0) return void 0;
-  return { type: "file", cwd, event, path: canonical(target), text: text2, ...possible ? { possible: true } : {} };
+  const path = event === "delete" ? join3(canonical(dirname4(target)), basename2(target)) : canonical(target);
+  return { type: "file", cwd, event, path, text: text2, ...possible ? { possible: true } : {} };
+}
+function statOf(path, follow) {
+  try {
+    return (follow ? statSync3 : lstatSync2)(path, { throwIfNoEntry: false });
+  } catch {
+    return void 0;
+  }
 }
 function isFile(path) {
   return statSync3(path, { throwIfNoEntry: false })?.isFile() ?? false;

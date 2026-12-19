@@ -112,7 +112,7 @@ const EVENT_FIELDS: Record<string, string[]> = {
 };
 
 /** What each file event of the hook does to its path. */
-const WIRE_EFFECTS: Record<string, (path: string) => FileEffect> = {
+const WIRE_EFFECTS: Record<Exclude<WireEvent["type"], "prompt" | "command">, (path: string) => FileEffect> = {
   read: (path) => ({ kind: "read", path }),
   search: (dir) => ({ kind: "read", dir }),
   edit: (path) => ({ kind: "write", mode: "modify", path }),
@@ -121,14 +121,14 @@ const WIRE_EFFECTS: Record<string, (path: string) => FileEffect> = {
 };
 
 /**
- * Returns the trigger event of a checked hook event, or undefined for a file
- * access that has none (see {@link fileEvent}).
+ * Returns the trigger event of a hook event, or undefined for a file access
+ * that has none (see {@link fileEvent}).
  *
  * @param event The event, its cwd canonical and its path relative to it or absolute.
  */
 function triggerEvent(event: WireEvent): TriggerEvent | undefined {
   if (event.type === "prompt" || event.type === "command") return event;
-  return fileEvent(event.cwd, WIRE_EFFECTS[event.type]!(resolve(event.cwd, event.path)), "text" in event ? event.text : "");
+  return fileEvent(event.cwd, WIRE_EFFECTS[event.type](resolve(event.cwd, event.path)), "text" in event ? event.text : "");
 }
 
 /**
