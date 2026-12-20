@@ -82,6 +82,8 @@ export type Effect = {
   fromInput?: true;
   /** The command's data name a target that is not known before it runs. */
   unknownTarget?: true;
+  /** The target is one of several paths, one per directory the command may run in, and which one is not known. */
+  alternative?: true;
 };
 
 /** The code or data that a command reads on stdin from a heredoc or herestring. */
@@ -397,7 +399,8 @@ class Walker {
 
   /**
    * Records an effect on a file (`path`) or directory (`dir`) from each of
-   * `cwds`. A relative target stays as written when the cwds are unknown.
+   * `cwds`; a relative target that resolves to several paths marks each
+   * `alternative`. A relative target stays as written when the cwds are unknown.
    * Equal effects are recorded once. An effect in read code is marked so.
    */
   private effect(fields: Omit<Effect, "path" | "dir">, target: { path: string } | { dir: string } | undefined, cwds: Cwds, frame?: Frame) {
@@ -406,7 +409,12 @@ class Walker {
     const values =
       value === undefined ? [undefined] : value.startsWith("/") ? [posix.normalize(value)] : cwds === undefined ? [value] : cwds.map((d) => posix.join(d, value));
     for (const v of values) {
-      const effect: Effect = { ...fields, ...(v === undefined ? {} : { [key!]: v }), ...(frame?.readCode ? { readCode: true as const } : {}) };
+      const effect: Effect = {
+        ...fields,
+        ...(v === undefined ? {} : { [key!]: v }),
+        ...(frame?.readCode ? { readCode: true as const } : {}),
+        ...(values.length > 1 ? { alternative: true as const } : {}),
+      };
       this.results.effects.set(canonicalJson(effect), effect);
     }
   }

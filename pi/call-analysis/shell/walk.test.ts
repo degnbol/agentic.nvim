@@ -356,6 +356,14 @@ describe("cwd", () => {
     assert.deepEqual(cwdsOf("echo 'x"), [["unparsed", ["/w"]]]);
   });
 
+  test("a relative target from several cwds is an alternative of each; one path is not", () => {
+    const alt = (src: string) => run(src, { cwd: "/w" }).effects.map((e) => [e.path, e.alternative]);
+    // Both cds may fail: the cwd stays /w.
+    assert.deepEqual(alt("cd /a || cd /b; echo x > f"), [["/a/f", true], ["/b/f", true], ["/w/f", true]]);
+    assert.deepEqual(alt("cd /a || cd /b; echo x > /p/g"), [["/p/g", undefined]]);
+    assert.deepEqual(alt("echo x > f"), [["/w/f", undefined]]);
+  });
+
   test("a cd in a loop body makes the cwd unknown", () => {
     assert.deepEqual(run("for d in a b; do rm x; cd /y; done", { cwd: "/w" }).effects.map((e) => e.path).sort(), ["x"]);
   });

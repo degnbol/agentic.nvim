@@ -23740,7 +23740,8 @@ var Walker = class _Walker {
   }
   /**
    * Records an effect on a file (`path`) or directory (`dir`) from each of
-   * `cwds`. A relative target stays as written when the cwds are unknown.
+   * `cwds`; a relative target that resolves to several paths marks each
+   * `alternative`. A relative target stays as written when the cwds are unknown.
    * Equal effects are recorded once. An effect in read code is marked so.
    */
   effect(fields, target, cwds, frame) {
@@ -23748,7 +23749,12 @@ var Walker = class _Walker {
     const value = target === void 0 ? void 0 : "path" in target ? target.path : target.dir;
     const values = value === void 0 ? [void 0] : value.startsWith("/") ? [posix3.normalize(value)] : cwds === void 0 ? [value] : cwds.map((d) => posix3.join(d, value));
     for (const v of values) {
-      const effect = { ...fields, ...v === void 0 ? {} : { [key]: v }, ...frame?.readCode ? { readCode: true } : {} };
+      const effect = {
+        ...fields,
+        ...v === void 0 ? {} : { [key]: v },
+        ...frame?.readCode ? { readCode: true } : {},
+        ...values.length > 1 ? { alternative: true } : {}
+      };
       this.results.effects.set(canonicalJson(effect), effect);
     }
   }
