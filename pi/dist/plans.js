@@ -18124,7 +18124,7 @@ async function registerRepo(dir) {
   const registry = await readRegistry();
   const registered = registry.get(name2);
   if (registered === roots.main) return name2;
-  if (registered !== void 0 && existsSync2(registered))
+  if (registered !== void 0 && existsSync2(registered) && canonical(registered) !== roots.main)
     throw new Error(`Repo name "${name2}" is registered for ${registered}, so ${roots.main} cannot have it`);
   registry.set(name2, roots.main);
   await writeAtomic(registryFile(), (0, import_yaml.stringify)(Object.fromEntries([...registry].sort())));

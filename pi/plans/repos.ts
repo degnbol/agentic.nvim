@@ -57,7 +57,8 @@ export async function readRegistry(): Promise<Registry> {
 
 /**
  * Registers the repo that holds `dir`, by its main work tree. A registered
- * root that no longer exists is replaced.
+ * root that no longer exists, or whose canonical path is the main work tree
+ * (a moved repo that left a symlink), is replaced.
  *
  * @param dir A directory in a git work tree.
  *
@@ -73,7 +74,7 @@ export async function registerRepo(dir: string): Promise<string> {
   const registry = await readRegistry();
   const registered = registry.get(name);
   if (registered === roots.main) return name;
-  if (registered !== undefined && existsSync(registered))
+  if (registered !== undefined && existsSync(registered) && canonical(registered) !== roots.main)
     throw new Error(`Repo name "${name}" is registered for ${registered}, so ${roots.main} cannot have it`);
   registry.set(name, roots.main);
   await writeAtomic(registryFile(), stringify(Object.fromEntries([...registry].sort())));

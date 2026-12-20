@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
@@ -52,6 +52,14 @@ describe("registerRepo", () => {
     mkdirSync(dirname(registryFile), { recursive: true });
     writeFileSync(registryFile, `lib: ${old}\n`);
     rmSync(old, { recursive: true });
+    assert.equal(await registerRepo(lib), "lib");
+    assert.equal(readFileSync(registryFile, "utf8"), `lib: ${lib}\n`);
+  });
+  test("a registered root that is now a symlink to the root is replaced by the root", async () => {
+    const link = join(tmp, "link-lib");
+    symlinkSync(lib, link);
+    mkdirSync(dirname(registryFile), { recursive: true });
+    writeFileSync(registryFile, `lib: ${link}\n`);
     assert.equal(await registerRepo(lib), "lib");
     assert.equal(readFileSync(registryFile, "utf8"), `lib: ${lib}\n`);
   });
