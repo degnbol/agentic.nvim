@@ -5,7 +5,7 @@
  * walked (`shell/walk.ts`); its simple commands are described by command
  * data (`commands/`); other tools by `toolEffects`.
  */
-import { basename } from "node:path";
+import { basename, posix } from "node:path";
 import type { Parser } from "web-tree-sitter";
 import { fileVersion } from "../lib/file-version.ts";
 import { classify, patternHolds } from "./commands/classify.ts";
@@ -115,7 +115,7 @@ export function analyserOf(
   const prefix = shell.shellPrefix ? `${shell.shellPrefix}\n` : "";
   return {
     analyse(src, cwd) {
-      if (shellMismatch !== undefined) return { leaves: [], effects: [], unknowns: [{ code: "structure", subject: src, detail: shellMismatch }] };
+      if (shellMismatch !== undefined) return { leaves: [], effects: [], unknowns: [{ code: "structure", subject: src, detail: shellMismatch, ...(cwd === undefined ? {} : { cwds: [posix.normalize(cwd)] }) }] };
       const data = commands().commands;
       const analysis = analyse(prefix + src, {
         parser: parsers.zsh,

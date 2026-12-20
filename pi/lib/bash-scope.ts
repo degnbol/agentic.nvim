@@ -4,8 +4,8 @@
 // work tree; a walk for a directory outside git or ignored by it. A part
 // whose files are not known (an unknown of the analysis, a run, sys or
 // net-send effect, a write the command may make or whose target is not
-// known) is an unknown item, and the work tree of each known directory its
-// command runs in is checked whole.
+// known) is an unknown item, and the git work tree of each known directory
+// the part runs in is checked whole; a directory outside git adds no check.
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import type { Analysis, Effect } from "../call-analysis/index.ts";
 import type { FileScope } from "./file-changes.ts";
@@ -26,7 +26,7 @@ export async function bashScope(analysis: Analysis): Promise<{ scope: FileScope;
   /** Per root: its pathspecs; undefined for the whole tree. */
   const trees = new Map<string, Set<string> | undefined>();
   const unknowns = new Map<string, UnknownItem>();
-  /** The leaves whose files are not known. */
+  /** The leaves with an effect whose files are not known. */
   const unknownLeaves = new Set<number>();
   const unknown = (item: UnknownItem, leaf: number | undefined) => {
     unknowns.set(JSON.stringify([item.code, item.subject]), item);
@@ -63,12 +63,17 @@ export async function bashScope(analysis: Analysis): Promise<{ scope: FileScope;
     if (effect.kind === "write") await addWrite(effect);
     else unknown({ code: effect.kind === "net" ? "net-send" : effect.kind, subject: effect.command }, effect.leaf);
   }
-  for (const item of analysis.unknowns) unknown({ code: item.code, subject: item.subject }, item.leaf);
-  for (const leaf of unknownLeaves)
-    for (const cwd of analysis.leaves[leaf].cwds ?? []) {
-      const root = gitRoot(canonical(cwd));
-      if (root !== undefined) addTree(root, undefined);
-    }
+  /** The directories whose git work tree is checked whole. */
+  const wholeDirs = new Set<string>();
+  for (const item of analysis.unknowns) {
+    unknown({ code: item.code, subject: item.subject }, undefined);
+    for (const cwd of item.cwds ?? []) wholeDirs.add(cwd);
+  }
+  for (const leaf of unknownLeaves) for (const cwd of analysis.leaves[leaf].cwds ?? []) wholeDirs.add(cwd);
+  for (const dir of wholeDirs) {
+    const root = gitRoot(canonical(dir));
+    if (root !== undefined) addTree(root, undefined);
+  }
   return {
     scope: {
       paths: [...paths],

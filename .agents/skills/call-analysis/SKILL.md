@@ -33,9 +33,12 @@ An `Analysis` is facts, no verdict:
 - `effects`: a set of what the call does — kind
   (`read`/`write`/`net`/`run`/`sys`), mode, `via` (`redirect`, `rule` for
   command data, `python`), the target when known, range.
-- `unknowns`: one per part the analysis cannot see, for example a
-  construct it does not model, a dynamic word, an unknown command, a
-  background statement that may change files (`UnknownCode`, `unknown.ts`).
+- `unknowns`: one per part the analysis cannot see, with its range and
+  `cwds` (`Unknown`, `unknown.ts`), for example a construct it does not
+  model, a dynamic word, an unknown command, a background statement that
+  may change files (`UnknownCode`).
+
+A `cwds` is absent when the directories are not known.
 
 An effect or unknown of a simple command carries `leaf`, its index in
 `leaves`. The analysis takes no caller state.

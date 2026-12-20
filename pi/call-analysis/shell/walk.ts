@@ -220,7 +220,7 @@ export function analyse(src: string, options: WalkOptions): Analysis {
   // An empty command is a call that went wrong: nothing describes it.
   if (src.trim() === "") return { leaves: [], effects: [], unknowns: [{ code: "unparsed", detail: "an empty command" }] };
   const parsed = parse(options.parser, src);
-  if (!parsed.ok) return { leaves: [], effects: [], unknowns: [parsed.unknown] };
+  if (!parsed.ok) return { leaves: [], effects: [], unknowns: [{ ...parsed.unknown, ...(options.cwd === undefined ? {} : { cwds: [posix.normalize(options.cwd)] }) }] };
   try {
     const shadowed = new Set<string>();
     const memo = new Map<string, unknown>();
@@ -368,8 +368,19 @@ class Walker {
     return utf8Range(this.top, clip(node.startIndex), clip(node.endIndex));
   }
 
-  /** Records an unknown at a node, of the leaf with index `leaf` when given. Equal unknowns are recorded once. */
-  private addUnknown(code: UnknownCode, node: Node, frame: Frame, detail?: string, subject?: string, leaf?: number) {
+  /**
+   * Records an unknown. Equal unknowns, such as those of a node walked
+   * again, are recorded once, with the union of their cwds.
+   *
+   * @param code Why the part is not seen.
+   * @param node The part.
+   * @param frame The frame of the source that holds the part.
+   * @param cwds The directories the part may run in.
+   * @param detail Why, where the code alone does not say.
+   * @param subject The command part that is not seen.
+   * @param leaf The index in the leaves of the simple command that the part is.
+   */
+  private addUnknown(code: UnknownCode, node: Node, frame: Frame, cwds: Cwds, detail?: string, subject?: string, leaf?: number) {
     const u: Unknown = {
       code,
       range: this.range(node, frame),
@@ -377,7 +388,11 @@ class Walker {
       ...(subject ? { subject } : {}),
       ...(leaf === undefined ? {} : { leaf }),
     };
-    this.results.unknowns.set(JSON.stringify([u.code, u.range, u.detail, u.subject, u.leaf]), u);
+    const key = JSON.stringify([u.code, u.range, u.detail, u.subject, u.leaf]);
+    const seen = this.results.unknowns.get(key);
+    const all = seen === undefined ? cwds : union(seen.cwds, cwds);
+    if (all !== undefined) u.cwds = [...all];
+    this.results.unknowns.set(key, u);
   }
 
   /**
@@ -448,7 +463,7 @@ class Walker {
         let exit = this.statement(child, frame, scope, from);
         if (known) {
           exit = { ok: from, fail: from };
-          if ([...this.results.effects].some(([k, e]) => !known.has(k) && changes(e))) this.addUnknown("background", child, frame, "a statement that may change files after the command returns");
+          if ([...this.results.effects].some(([k, e]) => !known.has(k) && changes(e))) this.addUnknown("background", child, frame, from, "a statement that may change files after the command returns");
         }
         if (first || (op !== "&&" && op !== "||")) [ok, fail] = [exit.ok, exit.fail];
         else if (op === "&&") [ok, fail] = [exit.ok, union(fail, exit.fail)];
@@ -481,7 +496,7 @@ class Walker {
    */
   private statement(node: Node, frame: Frame, scope: Scope, cwds: Cwds, stdin?: Stdin): Exit {
     if (++this.budget.steps > MAX_STEPS) {
-      this.addUnknown("structure", node, frame, "a command too large to check");
+      this.addUnknown("structure", node, frame, cwds, "a command too large to check");
       return { ok: undefined, fail: undefined };
     }
     const same = { ok: cwds, fail: cwds };
@@ -536,7 +551,7 @@ class Walker {
         return this.loop(node, cwds, (start) => this.whileStatement(node, frame, scope, start));
       default:
         // Still classify every command inside, so that a deny rejects.
-        this.addUnknown("structure", node, frame, `a ${node.type.replaceAll("_", " ")}`);
+        this.addUnknown("structure", node, frame, cwds, `a ${node.type.replaceAll("_", " ")}`);
         for (const part of runnableParts(node)) {
           if (SUBSHELL_TYPES.has(part.type)) this.sequence(part, frame, inner(scope), undefined);
           else this.statement(part, frame, inner(scope), undefined);
@@ -652,7 +667,7 @@ class Walker {
         // A fall-through (`;&`, `;|`) may run a body after an earlier one.
         after = union(after, ...Object.values(this.sequenceOf(body, frame, inner(scope), after)));
       } else if (child.isNamed && child.type !== "comment") {
-        this.addUnknown("structure", child, frame, "an unknown part of a case statement");
+        this.addUnknown("structure", child, frame, cwds, "an unknown part of a case statement");
       }
     }
     return after;
@@ -671,7 +686,7 @@ class Walker {
     const items = node.childrenForFieldName("value").filter((c) => c.isNamed);
     const name = variable?.text;
     if (!body || name === undefined || !isSafeVarName(name)) {
-      this.addUnknown("structure", variable ?? node, frame, "a loop variable that may change what runs");
+      this.addUnknown("structure", variable ?? node, frame, cwds, "a loop variable that may change what runs");
       this.substitutions(node, frame, scope, cwds);
       return undefined;
     }
@@ -698,7 +713,7 @@ class Walker {
     const condition = node.childrenForFieldName("condition").filter((c) => c.isNamed);
     const body = node.childForFieldName("body");
     if (condition.length === 0 || !body) {
-      this.addUnknown("structure", node, frame, "a loop without a condition or body");
+      this.addUnknown("structure", node, frame, cwds, "a loop without a condition or body");
       this.substitutions(node, frame, scope, cwds);
       return undefined;
     }
@@ -720,7 +735,7 @@ class Walker {
   /** Walks an assignment statement: refuses a name that may change what runs, and walks the substitutions of the value. */
   private assignment(node: Node, frame: Frame, scope: Scope, cwds: Cwds) {
     const name = node.childForFieldName("name");
-    if (!name || !isSafeVarName(name.text)) this.addUnknown("structure", node, frame, "an assignment to a variable that may change what runs");
+    if (!name || !isSafeVarName(name.text)) this.addUnknown("structure", node, frame, cwds, "an assignment to a variable that may change what runs");
     const value = node.childForFieldName("value");
     if (value) this.substitutions(value, frame, scope, cwds);
   }
@@ -750,7 +765,7 @@ class Walker {
     }
     const names = functionNames(node);
     if (!names || names.some(runsWithoutCall)) {
-      this.addUnknown("structure", node, frame, "a function that zsh calls by its name, or a name that is not a word");
+      this.addUnknown("structure", node, frame, cwds, "a function that zsh calls by its name, or a name that is not a word");
       return { ok: cwds, fail: cwds };
     }
     const scratch = new Walker(this.options, this.shadowed, this.memo, this.top, this.budget);
@@ -785,7 +800,7 @@ class Walker {
     const expanded = r.type === "heredoc_redirect" ? r.children.filter((c) => c.type === "heredoc_body") : [r];
     for (const e of expanded) this.substitutions(e, frame, scope, cwds);
     const c = classifyRedirect(r, scope.env);
-    if (c.kind === "unmodelled") this.addUnknown("redirect", r, frame);
+    if (c.kind === "unmodelled") this.addUnknown("redirect", r, frame, cwds);
     if (c.kind === "read") this.effect({ kind: "read", via: "redirect", range: this.range(r, frame) }, c.path === undefined ? undefined : { path: c.path }, cwds, frame);
     return c.kind === "write" ? { path: c.path, mode: c.mode, range: this.range(r, frame) } : undefined;
   }
@@ -805,14 +820,14 @@ class Walker {
   private redirected(node: Node, frame: Frame, scope: Scope, cwds: Cwds): Exit {
     const parts = redirectedParts(node);
     if (!parts) {
-      this.addUnknown("structure", node, frame, "a heredoc line that zsh may group otherwise");
+      this.addUnknown("structure", node, frame, cwds, "a heredoc line that zsh may group otherwise");
       for (const part of runnableParts(node)) {
         if (SUBSHELL_TYPES.has(part.type)) this.sequence(part, frame, inner(scope), undefined);
         else this.statement(part, frame, inner(scope), undefined);
       }
       return { ok: undefined, fail: undefined };
     }
-    for (const w of parts.words) this.addUnknown("redirect", w, frame, "a word after a redirect target");
+    for (const w of parts.words) this.addUnknown("redirect", w, frame, cwds, "a word after a redirect target");
     const once = (): Exit => {
       let exit: Exit;
       const body = parts.body;
@@ -895,15 +910,15 @@ class Walker {
       if (child.type === "variable_assignment") {
         const name = child.childForFieldName("name");
         const value = child.childForFieldName("value");
-        if (!name || !isSafeVarName(name.text)) this.addUnknown("structure", child, frame, "an assignment to a variable that may change what runs");
+        if (!name || !isSafeVarName(name.text)) this.addUnknown("structure", child, frame, cwds, "an assignment to a variable that may change what runs");
         if (value && substitutionsIn(value).length > 0) {
-          this.addUnknown("dirty-subst", child, frame, "a substitution in a prefix assignment");
+          this.addUnknown("dirty-subst", child, frame, cwds, "a substitution in a prefix assignment");
           this.substitutions(value, frame, scope, cwds);
         }
         continue;
       }
       if (field !== "argument") {
-        this.addUnknown("structure", child, frame, `a ${child.type.replaceAll("_", " ")} in a command`);
+        this.addUnknown("structure", child, frame, cwds, `a ${child.type.replaceAll("_", " ")} in a command`);
         this.substitutions(child, frame, scope, cwds);
         broken = true;
         continue;
@@ -914,14 +929,14 @@ class Walker {
         if (child.type === "process_substitution") words.push({ text: "/dev/fd", knowledge: "static" });
         else if (isSubstitutionWord(child)) words.push({ text: child.text, knowledge: "dynamic" });
         else {
-          this.addUnknown("dirty-subst", child, frame, "a substitution joined to other text");
+          this.addUnknown("dirty-subst", child, frame, cwds, "a substitution joined to other text");
           words.push({ text: child.text, knowledge: "dynamic" });
         }
         nodes.push(child);
         continue;
       }
       const word = deliver(child, scope.env, true);
-      if (!word) this.addUnknown("structure", child, frame, "a word whose text the check cannot read");
+      if (!word) this.addUnknown("structure", child, frame, cwds, "a word whose text the check cannot read");
       words.push(word ?? { text: child.text, knowledge: "dynamic" });
       nodes.push(child);
     }
@@ -953,7 +968,7 @@ class Walker {
     const extracted = this.words(node, frame, scope, cwds);
     const nameWord = nameNode ? deliver(nameNode, scope.env) : undefined;
     if (!nameNode || !nameWord || !isStatic(nameWord)) {
-      this.addUnknown("dynamic", nameNode ?? node, frame, "a command name with no value until it runs");
+      this.addUnknown("dynamic", nameNode ?? node, frame, cwds, "a command name with no value until it runs");
       return unknown;
     }
     const written = nameWord.text;
@@ -969,7 +984,7 @@ class Walker {
       !targets.every(isSafeVarName) ||
       this.shadowed.has(written)
     ) {
-      this.addUnknown("code-builtin", node, frame, undefined, text);
+      this.addUnknown("code-builtin", node, frame, cwds, undefined, text);
       return CODE_TAKING_BUILTINS.has(name) || DIR_CHANGERS.has(name) ? unknown : { ok: cwds, fail: cwds };
     }
 
@@ -1016,7 +1031,7 @@ class Walker {
     }
 
     if (CODE_TAKING_BUILTINS.has(name)) {
-      this.addUnknown("code-builtin", node, frame, undefined, text);
+      this.addUnknown("code-builtin", node, frame, cwds, undefined, text);
       return unknown;
     }
 
@@ -1034,7 +1049,7 @@ class Walker {
         const place = { range: this.range(node, frame) };
         this.nested(actions.inner, place, frame, node, newScope(), actions.foreignCwd ? undefined : cwds, frame.readFiles && !actions.foreignCwd);
         // A relative path in an action that runs elsewhere names another file.
-        if (actions.foreignCwd && this.results.effects.size > effects) this.addUnknown("inner-code", node, frame, "an action that writes outside the current directory");
+        if (actions.foreignCwd && this.results.effects.size > effects) this.addUnknown("inner-code", node, frame, undefined, "an action that writes outside the current directory");
         hostWords = actions.words;
         c = this.options.classify({ name, words: hostWords });
       }
@@ -1050,7 +1065,7 @@ class Walker {
     const fields = { range, leaf: index };
     this.leafEffects(name, hostWords, c, hostWords === words, fields, frame, cwds);
     this.pythonEffects(runs ?? { name, words, nodes }, fields, frame, cwds, stdin);
-    this.unknownCall(name, hostWords, c, node, frame, text, index);
+    this.unknownCall(name, hostWords, c, node, frame, cwds, text, index);
     const record: WalkLeaf = { name, words: hostWords, class: c, range, readCode: frame.readCode, cwds, key };
     if (runs) record.shows = { name: runs.name, words: runs.words };
     this.results.leaves[index] = record;
@@ -1065,7 +1080,8 @@ class Walker {
    * Records a call of a function at the call's place: the leaves of its
    * body, with the call's range and cwds, their effects and unknowns, and
    * its background statements. The body was walked with unknown cwds: a
-   * relative target resolves against the call's cwds.
+   * relative target resolves against the call's cwds, and an unknown of the
+   * body that may run in any directory gets the call's cwds.
    *
    * @param func The function's body, as its definition walked it.
    * @param node The call's node.
@@ -1085,7 +1101,7 @@ class Walker {
     for (const { path, dir, leaf: i, ...e } of func.effects) {
       this.effect({ ...e, range, ...leaf(i) }, path !== undefined ? { path } : dir !== undefined ? { dir } : undefined, cwds, frame);
     }
-    for (const u of func.unknowns) this.addUnknown(u.code, node, frame, u.detail, u.subject, u.leaf === undefined ? undefined : index[u.leaf]);
+    for (const u of func.unknowns) this.addUnknown(u.code, node, frame, u.cwds ?? cwds, u.detail, u.subject, u.leaf === undefined ? undefined : index[u.leaf]);
     if (!func.readOnly) this.taint = true;
   }
 
@@ -1183,13 +1199,14 @@ class Walker {
    * @param c The command's class.
    * @param node The command's node.
    * @param frame The frame of the source that holds the command.
+   * @param cwds The directories the command may run in.
    * @param text The command as written, the subject of the unknown.
    * @param leaf The command's index in the leaves.
    */
-  private unknownCall(name: string, words: readonly Word[], c: LeafClass, node: Node, frame: Frame, text: string, leaf: number) {
+  private unknownCall(name: string, words: readonly Word[], c: LeafClass, node: Node, frame: Frame, cwds: Cwds, text: string, leaf: number) {
     if (c.known) return;
     this.taint = true;
-    this.addUnknown(this.dynamicReason(name, words) ? "dynamic" : "unknown-command", node, frame, undefined, text, leaf);
+    this.addUnknown(this.dynamicReason(name, words) ? "dynamic" : "unknown-command", node, frame, cwds, undefined, text, leaf);
   }
 
   /**
@@ -1270,7 +1287,7 @@ class Walker {
   private nested(src: string, place: Place, frame: Frame, node: Node, scope: Scope, cwds: Cwds, readFiles: boolean, stdin?: Stdin): Exit {
     const parsed = parse(this.options.parser, src);
     if (!parsed.ok) {
-      this.addUnknown("unparsed", node, frame, parsed.unknown.detail);
+      this.addUnknown("unparsed", node, frame, cwds, parsed.unknown.detail);
       return { ok: undefined, fail: undefined };
     }
     try {

@@ -64,7 +64,7 @@ test("under a shell other than zsh, a command is one structure unknown", async (
   for (const shellPath of ["/bin/bash", undefined]) {
     const analyser = await createAnalyser({ distDir, ...(shellPath ? { shellPath } : {}) });
     assert.match(analyser.shellMismatch!, shellPath ? /bash/ : /default shell/);
-    assert.deepEqual(analyser.analyse("ls", "/w"), { leaves: [], effects: [], unknowns: [{ code: "structure", subject: "ls", detail: analyser.shellMismatch }] });
+    assert.deepEqual(analyser.analyse("ls", "/w"), { leaves: [], effects: [], unknowns: [{ code: "structure", subject: "ls", detail: analyser.shellMismatch, cwds: ["/w"] }] });
   }
   assert.equal((await createAnalyser({ distDir, ...shell })).shellMismatch, undefined);
 });

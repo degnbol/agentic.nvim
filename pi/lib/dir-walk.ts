@@ -40,7 +40,7 @@ export function walkDir(dir: string, keep: (name: string) => boolean): { dirs: s
  *
  * @returns Each path, joined from `dir` and the names under it, to its
  *          stats. `dir` itself is left out. Empty when `dir` does not exist.
- *          Undefined over the cap, or when a directory cannot be read.
+ *          Undefined over the cap, or when a directory or entry cannot be read.
  */
 export function statTree(dir: string, cap: { entries: number; ms: number }, skip: ReadonlySet<string> = new Set()): Map<string, Stats> | undefined {
   const deadline = performance.now() + cap.ms;
@@ -57,7 +57,12 @@ export function statTree(dir: string, cap: { entries: number; ms: number }, skip
     }
     for (const entry of entries) {
       const path = join(dirs[i], entry.name);
-      const stat = lstatSync(path, { throwIfNoEntry: false });
+      let stat: Stats | undefined;
+      try {
+        stat = lstatSync(path, { throwIfNoEntry: false });
+      } catch {
+        return undefined;
+      }
       if (stat === undefined) continue;
       stats.set(path, stat);
       if (stat.isDirectory() && !skip.has(entry.name)) dirs.push(path);

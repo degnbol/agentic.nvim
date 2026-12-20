@@ -14,6 +14,8 @@ const root = join(tmp, "repo");
 makeRepo(root, { ".gitignore": "build/\n", "sub/a.txt": "a\n" });
 mkdirSync(join(root, "build"));
 symlinkSync("sub/a.txt", join(root, "link"));
+const other = join(tmp, "other");
+makeRepo(other, { "o.txt": "o\n" });
 const outside = join(tmp, "outside");
 mkdirSync(outside);
 writeFileSync(join(outside, "f.txt"), "f\n");
@@ -49,18 +51,20 @@ test("a directory write is checked by git status in a work tree, else by a walk"
   assert.deepEqual(await scopeOf("rm .", outside), { ...empty, folders: [outside] });
 });
 
-test("an unknown part checks the work tree of its known directory", async () => {
+test("an unknown part checks the git work tree of its known directory, none outside git", async () => {
   assert.deepEqual(await scopeOf("frob; echo x > f.txt", join(root, "sub")), { ...empty, paths: [join(root, "sub/f.txt")], git: [{ root }], codes: ["unknown-command"] });
   const dynamic = await scopeOf("cd $x; frob");
   assert.deepEqual(dynamic.git, []);
   assert.ok(dynamic.codes.length);
-  assert.deepEqual(await scopeOf("frob", outside), { ...empty, folders: [outside], codes: ["unknown-command"] });
+  assert.deepEqual(await scopeOf("frob", outside), { ...empty, codes: ["unknown-command"] });
 });
 
-test("an unknown part with no leaf checks the work tree of its known directory", async () => {
+test("an unknown part with no leaf checks the git work tree of its known directory, also another repository", async () => {
   assert.deepEqual(await scopeOf("$CMD foo", join(root, "sub")), { ...empty, git: [{ root }], codes: ["dynamic"] });
-  assert.deepEqual(await scopeOf(`cd ${outside} && $CMD foo`), { ...empty, folders: [outside], codes: ["dynamic"] });
+  assert.deepEqual(await scopeOf(`cd ${other} && $CMD foo`), { ...empty, git: [{ root: other }], codes: ["dynamic"] });
+  assert.deepEqual(await scopeOf(`cd ${outside} && $CMD foo`), { ...empty, codes: ["dynamic"] });
   assert.deepEqual(await scopeOf("cd $x; $CMD foo"), { ...empty, codes: ["dynamic"] });
+  assert.deepEqual(await scopeOf("echo 'x", join(root, "sub")), { ...empty, git: [{ root }], codes: ["unparsed"] });
 });
 
 test("effects with no known files are unknown", async () => {

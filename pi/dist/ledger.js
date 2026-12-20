@@ -25017,11 +25017,8 @@ async function bashScope(analysis) {
   }
   for (const leaf of unknownLeaves) for (const cwd of analysis.leaves[leaf].cwds ?? []) wholeDirs.add(cwd);
   for (const dir of wholeDirs) {
-    const real = canonical(dir);
-    const root = gitRoot(real);
+    const root = gitRoot(canonical(dir));
     if (root !== void 0) addTree(root, void 0);
-    const rel = root === void 0 ? "" : relative(root, real);
-    if (root === void 0 || rel !== "" && await isIgnored(root, rel) !== false) folders.add(real);
   }
   return {
     scope: {

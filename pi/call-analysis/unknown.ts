@@ -28,6 +28,8 @@ export type Unknown = {
   subject?: string;
   /** The index in `Analysis.leaves` of the simple command that the part is. */
   leaf?: number;
+  /** The directories the part may run in. Absent when any directory is possible. */
+  cwds?: string[];
 };
 
 /**

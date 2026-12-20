@@ -344,6 +344,18 @@ describe("cwd", () => {
     assert.deepEqual(files(run("cd sub || rm x", { cwd: "/w" })), ["write/delete rule /w/x"]);
   });
 
+  test("an unknown carries the cwds of its part: the union over the walks of a node, absent when not known", () => {
+    const cwdsOf = (src: string) => run(src, { cwd: "/w" }).unknowns.map((u) => [u.code, u.cwds]);
+    assert.deepEqual(cwdsOf("$CMD a"), [["dynamic", ["/w"]]]);
+    assert.deepEqual(cwdsOf("cd /x && $CMD a"), [["dynamic", ["/x"]]]);
+    assert.deepEqual(cwdsOf("cd /x && PATH=/y"), [["structure", ["/x"]]]);
+    assert.deepEqual(cwdsOf("for d in /a /b; do cd $d && $CMD; done"), [["dynamic", ["/a", "/b"]]]);
+    assert.deepEqual(cwdsOf("cd $y; $CMD"), [["dynamic", undefined]]);
+    // The action runs in the directory of each file found.
+    assert.deepEqual(cwdsOf("find /q -execdir rm x \\;"), [["inner-code", undefined]]);
+    assert.deepEqual(cwdsOf("echo 'x"), [["unparsed", ["/w"]]]);
+  });
+
   test("a cd in a loop body makes the cwd unknown", () => {
     assert.deepEqual(run("for d in a b; do rm x; cd /y; done", { cwd: "/w" }).effects.map((e) => e.path).sort(), ["x"]);
   });

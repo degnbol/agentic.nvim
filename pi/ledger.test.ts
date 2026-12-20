@@ -97,8 +97,11 @@ describe("ledger of bash calls", () => {
   test("a dynamic command name in a work tree: records of the files it changes", async () => {
     const root = repo({ "a.txt": "a\n" });
     const s = session(root);
+    await s.bash("CMD=rm; [[ -n $X ]] && CMD=touch; $CMD a.txt");
+    assert.deepEqual(bashOps(s.records), [["delete", join(root, "a.txt"), true]]);
     assert.deepEqual(
       s.unknown.map((u) => [u.items.map((i) => i.code), u.checked.git]),
+      [[["structure", "dynamic"], [{ root }]]],
     );
   });
 
