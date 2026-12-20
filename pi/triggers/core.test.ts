@@ -97,7 +97,7 @@ const topic = join(homeDocs, "topic");
 mkdirSync(topic);
 writeFileSync(join(topic, "triggers.yaml"), "prompt: [topicword]\n");
 writeFileSync(join(topic, "a.md"), "# A\n");
-const table = await loadTable(docRoots(sub), LIMIT);
+const table = (await loadTable(docRoots(sub), LIMIT)).table;
 const files = (triggers: Trigger[]) => triggers.map((t) => t.file);
 type PathEvent = Extract<TriggerEvent, { type: "file" }>;
 const access = (effect: FileEffect, text = "", cwd = "/") => fileEvent(cwd, effect, text) as PathEvent;
@@ -159,7 +159,7 @@ describe("relative path of a user doc", () => {
   test("src/** under the root of the work tree of the cwd", () => assert.ok(files(matchEvent(table, read(join(repo, "src", "a.py"))).target).includes(anySrc)));
   test("not elsewhere", () => assert.ok(!files(matchEvent(table, read(join(outer, "src", "a.py"))).target).includes(anySrc)));
   test("outside a work tree, not at all", async () => {
-    const outside = await loadTable(docRoots(join(outer, "x")), LIMIT);
+    const outside = (await loadTable(docRoots(join(outer, "x")), LIMIT)).table;
     assert.ok(!outside.some((t) => t.file === anySrc));
   });
 });

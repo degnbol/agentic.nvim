@@ -9,8 +9,9 @@
 // of the user directories resolve against the root of the git work tree of
 // the cwd. A loaded or expanded skill counts as a read of its SKILL.md, a
 // precompact skill as stale. Env AGENT_TRIGGERS_TRUSTED_DIRS (`:`-separated)
-// sets the trusted directories of inclusions. The tables are cached in $XDG_CACHE_HOME/agent-triggers/; an
-// error of a cache write goes to stderr, and the exit status stays 0.
+// sets the trusted directories of inclusions. The tables are cached in $XDG_CACHE_HOME/agent-triggers/. A
+// trigger file not of the form is skipped. Its error, and an error of a cache
+// write, go to stderr, one line each, and the exit status stays 0.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -29,7 +30,7 @@ import {
   selectTriggers,
   type TriggerEvent,
 } from "./core.ts";
-import { loadTable, matchedText, sidecarTriggers, type Trigger } from "./match.ts";
+import { loadSidecars, loadTable, matchedText, type Trigger } from "./match.ts";
 
 /**
  * An event of the hook. `read`: a read of the file `path`; `search`: a search
@@ -152,11 +153,9 @@ function checkEvent(event: unknown): WireEvent {
  * injected files (as hints with the file's text), then required and stale
  * files. An injectable required file gets its text.
  *
- * @throws {Error} On an event not of the form of {@link WireEvent}.
- *
  * @param input The event and the state of the agent.
  *
- * @throws {Error} On a trigger file with a frontmatter not of the form.
+ * @throws {Error} On an event not of the form of {@link WireEvent}.
  */
 export async function run(input: Input): Promise<Output[]> {
   const checked = checkEvent(input.event);
@@ -168,8 +167,10 @@ export async function run(input: Input): Promise<Output[]> {
   const opts = options();
   const roots = [...docRoots(cwd), { dir: claudeSkills, base: gitRoot(cwd) }, ...ancestorRoots(cwd, join(".claude", "skills"))];
   const cache = { dir: join(xdgCacheHome(), "agent-triggers"), onError: (err: Error) => process.stderr.write(`The trigger cache is not written: ${err.message}\n`) };
-  const sidecars = event.type === "file" ? guidanceFilesOf(event.path).flatMap((file) => sidecarTriggers(file, opts.fileLimit)) : [];
-  const table = [...(await loadTable(roots, opts.fileLimit, cache)), ...sidecars];
+  const sidecars = loadSidecars(event.type === "file" ? guidanceFilesOf(event.path) : [], opts.fileLimit);
+  const docs = await loadTable(roots, opts.fileLimit, cache);
+  for (const error of [...docs.errors, ...sidecars.errors]) process.stderr.write(`Skipped ${error}\n`);
+  const table = [...docs.table, ...sidecars.table];
   const skillFiles = (states: string[]) => {
     const names = new Set(input.skills.filter((s) => states.includes(s.state)).map((s) => s.name));
     return table.filter((t) => t.skill !== undefined && names.has(t.skill)).map((t) => t.file);

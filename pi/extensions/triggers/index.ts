@@ -9,9 +9,12 @@
 // (docRoots), the directories of the skills that pi loaded, and the guidance
 // files beside each path of a call (guidanceFilesOf). A topic's hint lists its
 // directory. Frontmatter form:
-// ~/dotfiles/agents/skills/learn/references/editing-sidecars.md.
+// ~/dotfiles/agents/skills/learn/references/editing-sidecars.md. A trigger
+// file not of the form is skipped: one warning names it, or the count and
+// the log (errorLog) that lists them all.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { dirname, isAbsolute } from "node:path";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 import type { Analysis } from "../../call-analysis/index.ts";
 import { toolEffects } from "../../call-analysis/tools.ts";
 import { settingsAnalyser } from "../../lib/analyser.ts";
@@ -19,7 +22,7 @@ import { readPaths } from "../../lib/claims.ts";
 import type { ExpandOptions } from "../../lib/expand.ts";
 import { guidanceClaimed, requireGuidance } from "../../lib/guidance.ts";
 import { guidanceText } from "../../lib/guidance-text.ts";
-import { canonical } from "../../lib/paths.ts";
+import { canonical, xdgStateHome } from "../../lib/paths.ts";
 import { expandOptions } from "../../lib/settings.ts";
 import { registerGate } from "../../permissions/gate.ts";
 import {
@@ -35,7 +38,7 @@ import {
   selectTriggers,
   type TriggerEvent,
 } from "../../triggers/core.ts";
-import { loadTable, matchedText, sidecarTriggers, type Trigger } from "../../triggers/match.ts";
+import { loadSidecars, loadTable, matchedText, type Trigger } from "../../triggers/match.ts";
 
 const CUSTOM_TYPE = "trigger";
 const CLAIM_TYPE = "trigger-claim";
@@ -103,6 +106,11 @@ function messageFiles(ctx: ExtensionContext): { hinted: Set<string>; injected: S
   return out;
 }
 
+/** Returns the log of the skipped trigger files: `$XDG_STATE_HOME/pi/triggers.log`. */
+function errorLog(): string {
+  return join(xdgStateHome(), "pi", "triggers.log");
+}
+
 export default function (pi: ExtensionAPI) {
   const loadAnalyser = settingsAnalyser(pi);
   /** Files hinted in this runtime, which the session entries may not hold yet. */
@@ -111,8 +119,34 @@ export default function (pi: ExtensionAPI) {
   const sentInjected = new Set<string>();
   /** Hints of a prompt typed while idle, to send at the start of the next agent run. */
   let held: Selected | undefined;
-  /** The errors that the user was told of. */
+  /** The errors of skipped trigger files that the user was told of. */
   const reported = new Set<string>();
+
+  /**
+   * Tells the user of the errors in `errors` that are not in `reported`, in
+   * one warning, and appends them to {@link errorLog}. One new error is named
+   * in the warning; for more, the warning gives their count, the first and
+   * the log, or all of them when the log is not written.
+   *
+   * @param ctx The context whose UI shows the warning.
+   * @param errors The errors of the skipped trigger files, each naming its file.
+   */
+  function report(ctx: ExtensionContext, errors: string[]) {
+    const fresh = errors.filter((e) => !reported.has(e));
+    if (!fresh.length) return;
+    for (const e of fresh) reported.add(e);
+    const log = errorLog();
+    let where = `see ${log}`;
+    try {
+      mkdirSync(dirname(log), { recursive: true });
+      const time = new Date().toISOString();
+      appendFileSync(log, fresh.map((e) => `${time} ${e}\n`).join(""));
+    } catch (err) {
+      where = `${log} is not written (${(err as Error).message}):\n${fresh.join("\n")}`;
+    }
+    const text = fresh.length === 1 ? `Triggers skip ${fresh[0]}` : `Triggers skip ${fresh.length} files, first ${fresh[0]}; ${where}`;
+    ctx.ui.notify(text, "warning");
+  }
 
   /**
    * The expansion options of the settings, without their problem. Without
@@ -147,38 +181,32 @@ export default function (pi: ExtensionAPI) {
 
   /**
    * The trigger table of the doc directories of the cwd, of the skills that
-   * pi loaded, and of the guidance files beside each of `paths`, or undefined
-   * (reported to the user once) on a bad frontmatter.
+   * pi loaded, and of the guidance files beside each of `paths`, without the
+   * files not of the form (see {@link report}).
    */
-  async function table(ctx: ExtensionContext, paths: string[]): Promise<Trigger[] | undefined> {
-    try {
-      const cwd = canonical(ctx.cwd);
-      const { fileLimit } = currentOptions();
-      const skillDirs = pi.getCommands().flatMap((c) => {
-        if (c.source !== "skill") return [];
-        const dir = canonical(dirname(c.sourceInfo.path));
-        return [{ dir, base: skillBase(cwd, dir) }];
-      });
-      const sidecars = [...new Set(paths.flatMap(guidanceFilesOf))].flatMap((file) => sidecarTriggers(file, fileLimit));
-      return [...(await loadTable([...docRoots(cwd), ...skillDirs], fileLimit)), ...sidecars];
-    } catch (err) {
-      const { message } = err as Error;
-      if (!reported.has(message)) ctx.ui.notify(`Triggers are off: ${message}`, "error");
-      reported.add(message);
-      return undefined;
-    }
+  async function table(ctx: ExtensionContext, paths: string[]): Promise<Trigger[]> {
+    const cwd = canonical(ctx.cwd);
+    const { fileLimit } = currentOptions();
+    const skillDirs = pi.getCommands().flatMap((c) => {
+      if (c.source !== "skill") return [];
+      const dir = canonical(dirname(c.sourceInfo.path));
+      return [{ dir, base: skillBase(cwd, dir) }];
+    });
+    const sidecars = loadSidecars([...new Set(paths.flatMap(guidanceFilesOf))], fileLimit);
+    const docs = await loadTable([...docRoots(cwd), ...skillDirs], fileLimit);
+    report(ctx, [...docs.errors, ...sidecars.errors]);
+    return [...docs.table, ...sidecars.table];
   }
 
   /**
-   * Returns what the agent gets for `events`, merged into one selection, or
-   * undefined when the trigger table does not load. The agent has seen the files that the
-   * session hinted or claimed, and read the files whose text the active
-   * context holds, from a read or a trigger message.
+   * Returns what the agent gets for `events`, merged into one selection. The
+   * agent has seen the files that the session hinted or claimed, and read the
+   * files whose text the active context holds, from a read or a trigger
+   * message.
    */
-  async function select(ctx: ExtensionContext, events: TriggerEvent[]): Promise<ReturnType<typeof mergeSelected> | undefined> {
+  async function select(ctx: ExtensionContext, events: TriggerEvent[]): Promise<ReturnType<typeof mergeSelected>> {
     const paths = events.flatMap((e) => (e.type === "file" ? [e.path] : []));
     const triggers = await table(ctx, paths);
-    if (!triggers) return undefined;
     const { hinted, injected } = messageFiles(ctx);
     const read = new Set([...readPaths(ctx), ...injected, ...sentInjected]);
     const parts = events.map((event) => {
@@ -223,7 +251,6 @@ export default function (pi: ExtensionAPI) {
   pi.on("input", async (event, ctx) => {
     if (event.source === "extension") return;
     const selected = await select(ctx, [{ type: "prompt", cwd: canonical(ctx.cwd), text: event.text }]);
-    if (!selected) return;
     if (!event.streamingBehavior) held = selected;
     else {
       const message = await hintMessage(selected);
@@ -242,7 +269,6 @@ export default function (pi: ExtensionAPI) {
     const events = await toolEvents(event.toolName, event.input as Record<string, unknown>, canonical(ctx.cwd));
     if (!events.length) return;
     const selected = await select(ctx, events);
-    if (!selected) return;
     // A shell call's targets are not in its input as a path, so its block names them.
     const header = (t: Trigger) => {
       const targets = event.toolName === "bash" ? selected.targets.get(t.file) : undefined;

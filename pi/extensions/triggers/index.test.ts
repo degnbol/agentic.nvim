@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -12,6 +12,8 @@ import triggers from "./index.ts";
 const root = realpathSync(mkdtempSync(join(tmpdir(), "triggers-index-")));
 // No ~/.agents/docs.
 process.env.HOME = root;
+process.env.XDG_STATE_HOME = join(root, "state");
+const errorLog = join(root, "state", "pi", "triggers.log");
 const proj = join(root, "proj");
 const docs = join(proj, ".agents", "docs");
 mkdirSync(join(docs, "t"), { recursive: true });
@@ -163,7 +165,7 @@ describe("content", () => {
     const stub = stubPi(old, {});
     triggers(stub.pi);
     await stub.emit("input", { text: "x", source: "interactive", streamingBehavior: "steer" });
-    assert.match(stub.notes[0], /^Triggers are off: .*x\.md: triggers is replaced by the top-level match lists/);
+    assert.match(stub.notes[0], /^Triggers skip .*x\.md: triggers is replaced by the top-level match lists/);
   });
 });
 
@@ -203,18 +205,66 @@ describe("doc directories", () => {
     await stub.emit("input", { text: "use injword", source: "interactive", streamingBehavior: "steer" });
     assert.deepEqual(stub.sent[0].details, { files: [inj], injected: [inj] });
   });
-  test("a bad frontmatter is reported once", async () => {
+  test("a bad frontmatter is skipped and reported once; the other files act", async () => {
     const bad = join(root, "bad");
-    mkdirSync(join(bad, ".agents", "docs"), { recursive: true });
-    writeFileSync(join(bad, ".agents", "docs", "x.md"), "---\nprompt: [\n---\n");
+    const badDocs = join(bad, ".agents", "docs");
+    mkdirSync(badDocs, { recursive: true });
+    writeFileSync(join(badDocs, "x.md"), "---\nprompt: [\n---\n");
+    writeFileSync(join(badDocs, "ok.md"), "---\nprompt: [okword]\n---\nOk\n");
     const stub = stubPi(bad, {});
+    triggers(stub.pi);
+    const prompt = () => stub.emit("input", { text: "okword", source: "interactive", streamingBehavior: "steer" });
+    await prompt();
+    await prompt();
+    assert.deepEqual(stub.sent[0].details, { files: [join(badDocs, "ok.md")], injected: [] });
+    assert.equal(stub.notes.length, 1);
+    assert.match(stub.notes[0], /^Triggers skip .*x\.md/);
+    assert.match(readFileSync(errorLog, "utf8"), /x\.md/);
+  });
+  test("more bad files give one warning with the count and the log", async () => {
+    const many = join(root, "many-bad");
+    const manyDocs = join(many, ".agents", "docs");
+    mkdirSync(manyDocs, { recursive: true });
+    for (const name of ["a.md", "b.md", "c.md"]) writeFileSync(join(manyDocs, name), "---\nprompt: [\n---\n");
+    const stub = stubPi(many, {});
+    triggers(stub.pi);
+    await stub.emit("input", { text: "x", source: "interactive", streamingBehavior: "steer" });
+    assert.equal(stub.notes.length, 1);
+    assert.match(stub.notes[0], new RegExp(`^Triggers skip 3 files, first .*; see ${errorLog}$`));
+    const log = readFileSync(errorLog, "utf8");
+    for (const name of ["a.md", "b.md", "c.md"]) assert.ok(log.includes(join(manyDocs, name)));
+  });
+  test("a later bad file gives a warning that names only it", async () => {
+    const later = join(root, "later-bad");
+    const laterDocs = join(later, ".agents", "docs");
+    mkdirSync(laterDocs, { recursive: true });
+    writeFileSync(join(laterDocs, "a.md"), "---\nprompt: [\n---\n");
+    const stub = stubPi(later, {});
     triggers(stub.pi);
     const prompt = () => stub.emit("input", { text: "x", source: "interactive", streamingBehavior: "steer" });
     await prompt();
+    writeFileSync(join(laterDocs, "b.md"), "---\nprompt: [\n---\n");
     await prompt();
-    assert.equal(stub.sent.length, 0);
-    assert.equal(stub.notes.length, 1);
-    assert.match(stub.notes[0], /^Triggers are off: .*x\.md/);
+    assert.equal(stub.notes.length, 2);
+    assert.match(stub.notes[1], new RegExp(`^Triggers skip ${join(laterDocs, "b.md")}:`));
+  });
+  test("a log that is not written: the warning lists the files", async () => {
+    const noLog = join(root, "no-log");
+    const noLogDocs = join(noLog, ".agents", "docs");
+    mkdirSync(noLogDocs, { recursive: true });
+    for (const name of ["a.md", "b.md"]) writeFileSync(join(noLogDocs, name), "---\nprompt: [\n---\n");
+    const state = process.env.XDG_STATE_HOME;
+    process.env.XDG_STATE_HOME = join(noLogDocs, "a.md");
+    try {
+      const stub = stubPi(noLog, {});
+      triggers(stub.pi);
+      await stub.emit("input", { text: "x", source: "interactive", streamingBehavior: "steer" });
+      assert.equal(stub.notes.length, 1);
+      assert.match(stub.notes[0], /^Triggers skip 2 files, first .*a\.md.*is not written/);
+      assert.ok(stub.notes[0].includes(`\n${join(noLogDocs, "b.md")}:`));
+    } finally {
+      process.env.XDG_STATE_HOME = state;
+    }
   });
 });
 

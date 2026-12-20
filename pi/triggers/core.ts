@@ -81,9 +81,9 @@ export function ancestorRoots(cwd: string, sub: string): Required<Root>[] {
   }
 }
 
-/** Whether `path` is a directory, after symlinks. */
+/** Whether `path` is a directory, after symlinks; false when it cannot be stat'ed. */
 function isDirectory(path: string): boolean {
-  return statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+  return statOf(path, true)?.isDirectory() ?? false;
 }
 
 /**
@@ -155,9 +155,9 @@ function statOf(path: string, follow: boolean): Stats | undefined {
   }
 }
 
-/** Whether `path` is a regular file, after symlinks. */
+/** Whether `path` is a regular file, after symlinks; false when it cannot be stat'ed. */
 function isFile(path: string): boolean {
-  return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+  return statOf(path, true)?.isFile() ?? false;
 }
 
 /**

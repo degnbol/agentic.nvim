@@ -7455,8 +7455,10 @@ var OLD_KEYS = {
   require: "require: edit is replaced by required: [edit, create, rewrite]"
 };
 var TOPIC_FILE = "triggers.yaml";
+var FormError = class extends Error {
+};
 function fail(file, msg) {
-  throw new Error(`${file}: ${msg}`);
+  throw new FormError(`${file}: ${msg}`);
 }
 function parseYaml(file, text2) {
   try {
@@ -7527,9 +7529,10 @@ function topicTriggers(file, base) {
   }));
 }
 function readFrontmatter(file) {
+  const text2 = readFileSync(file, "utf8");
   let split;
   try {
-    split = splitFrontmatter(readFileSync(file, "utf8"));
+    split = splitFrontmatter(text2);
   } catch (err) {
     return fail(file, err.message);
   }
@@ -7564,20 +7567,36 @@ function sidecarTriggers(file, fileLimit) {
     return { file, topic: false, kind: "path", pattern, resolved, exclude: false, regex: triggerRegex("path", resolved), ...keys, scratch: true, injectable: body.length <= fileLimit };
   });
 }
+function readEach(files, read) {
+  const out = { table: [], errors: [], cacheable: true };
+  for (const file of files) {
+    try {
+      out.table.push(...read(file));
+    } catch (err) {
+      out.errors.push(err.message);
+      if (!(err instanceof FormError)) out.cacheable = false;
+    }
+  }
+  return out;
+}
+function loadSidecars(files, fileLimit) {
+  const { table, errors } = readEach(files, (file) => sidecarTriggers(file, fileLimit));
+  return { table, errors };
+}
 function isTriggerFileName(name) {
   return name === TOPIC_FILE || name.endsWith(".md");
 }
 var memory = /* @__PURE__ */ new Map();
 function readCache(file) {
   try {
-    const { stamp, table } = JSON.parse(readFileSync(file, "utf8"));
-    return { stamp, table: table.map((t) => ({ ...t, regex: new RegExp(t.regex.source, t.regex.flags) })) };
+    const { stamp, table, errors } = JSON.parse(readFileSync(file, "utf8"));
+    return { stamp, table: table.map((t) => ({ ...t, regex: new RegExp(t.regex.source, t.regex.flags) })), errors };
   } catch {
     return void 0;
   }
 }
 async function rootTable(root, fileLimit, cache) {
-  if (!existsSync(root.dir)) return [];
+  if (!existsSync(root.dir)) return { table: [], errors: [] };
   const { dirs, files } = walkDir(root.dir, isTriggerFileName);
   const stamp = createHash("sha1").update([...dirs, ...files].map((p) => `${p}\0${statSync2(p).mtimeMs}`).join("\n")).digest("hex");
   const key = `${root.dir}\0${root.base ?? ""}\0${fileLimit}\0${statSync2(fileURLToPath(import.meta.url)).mtimeMs}`;
@@ -7585,21 +7604,23 @@ async function rootTable(root, fileLimit, cache) {
   const hit = memory.get(key) ?? (cacheFile ? readCache(cacheFile) : void 0);
   if (hit?.stamp === stamp) {
     memory.set(key, hit);
-    return hit.table;
+    return hit;
   }
-  const table = [...new Set(files.map(canonical))].flatMap(
+  const { table, errors, cacheable } = readEach(
+    [...new Set(files.map(canonical))],
     (file) => basename(file) === TOPIC_FILE ? topicTriggers(file, root.base) : fileTriggers(file, fileLimit, root.base)
   );
-  memory.set(key, { stamp, table });
+  if (!cacheable) return { table, errors };
+  memory.set(key, { stamp, table, errors });
   if (cacheFile) {
     const stored = table.map((t) => ({ ...t, regex: { source: t.regex.source, flags: t.regex.flags } }));
     try {
-      await writeAtomic(cacheFile, JSON.stringify({ stamp, table: stored }));
+      await writeAtomic(cacheFile, JSON.stringify({ stamp, table: stored, errors }));
     } catch (err) {
       cache?.onError(err);
     }
   }
-  return table;
+  return { table, errors };
 }
 async function loadTable(roots, fileLimit, cache) {
   const unique = /* @__PURE__ */ new Map();
@@ -7607,8 +7628,12 @@ async function loadTable(roots, fileLimit, cache) {
     const real = canonical(dir);
     if (!unique.has(real)) unique.set(real, { dir: real, base: base === void 0 ? void 0 : canonical(base) });
   }
-  const tables = await Promise.all([...unique.values()].map((root) => rootTable(root, fileLimit, cache)));
-  return tables.flat();
+  const loaded = await Promise.all(
+    [...unique.values()].map(
+      (root) => rootTable(root, fileLimit, cache).catch((err) => ({ table: [], errors: [`${root.dir}: ${err.message}`] }))
+    )
+  );
+  return { table: loaded.flatMap((l) => l.table), errors: loaded.flatMap((l) => l.errors) };
 }
 function firstPerFile(table, kind, test) {
   const seen = new Set(table.filter((t) => t.kind === kind && t.exclude && test(t)).map((t) => t.file));
@@ -7680,7 +7705,7 @@ function ancestorRoots(cwd, sub) {
   }
 }
 function isDirectory(path) {
-  return statSync3(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+  return statOf(path, true)?.isDirectory() ?? false;
 }
 function guidanceEvent(effect) {
   const path = effect.path ?? effect.dir;
@@ -7715,7 +7740,7 @@ function statOf(path, follow) {
   }
 }
 function isFile(path) {
-  return statSync3(path, { throwIfNoEntry: false })?.isFile() ?? false;
+  return statOf(path, true)?.isFile() ?? false;
 }
 function guidanceFilesOf(path) {
   const name = basename2(path);
@@ -7843,8 +7868,11 @@ async function run(input) {
   const roots = [...docRoots(cwd), { dir: claudeSkills, base: gitRoot(cwd) }, ...ancestorRoots(cwd, join4(".claude", "skills"))];
   const cache = { dir: join4(xdgCacheHome(), "agent-triggers"), onError: (err) => process.stderr.write(`The trigger cache is not written: ${err.message}
 `) };
-  const sidecars = event.type === "file" ? guidanceFilesOf(event.path).flatMap((file) => sidecarTriggers(file, opts.fileLimit)) : [];
-  const table = [...await loadTable(roots, opts.fileLimit, cache), ...sidecars];
+  const sidecars = loadSidecars(event.type === "file" ? guidanceFilesOf(event.path) : [], opts.fileLimit);
+  const docs = await loadTable(roots, opts.fileLimit, cache);
+  for (const error of [...docs.errors, ...sidecars.errors]) process.stderr.write(`Skipped ${error}
+`);
+  const table = [...docs.table, ...sidecars.table];
   const skillFiles = (states) => {
     const names = new Set(input.skills.filter((s) => states.includes(s.state)).map((s) => s.name));
     return table.filter((t) => t.skill !== void 0 && names.has(t.skill)).map((t) => t.file);

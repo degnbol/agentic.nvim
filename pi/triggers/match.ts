@@ -151,9 +151,12 @@ export const TOPIC_FILE = "triggers.yaml";
 /** A trigger entry of a file, without the keys that apply to the whole file. */
 type TriggerEntry = Pick<Trigger, "kind" | "pattern" | "resolved" | "exclude" | "regex">;
 
-/** Throws an error with the message `msg` that names `file`. */
+/** The error of a trigger file not of the form: it stays until the file changes. */
+class FormError extends Error {}
+
+/** Throws a {@link FormError} with the message `msg` that names `file`. */
 function fail(file: string, msg: string): never {
-  throw new Error(`${file}: ${msg}`);
+  throw new FormError(`${file}: ${msg}`);
 }
 
 /**
@@ -290,9 +293,10 @@ function topicTriggers(file: string, base: string | undefined): Trigger[] {
  *                 is not YAML.
  */
 function readFrontmatter(file: string): { fm?: Record<string, unknown>; body: string } {
+  const text = readFileSync(file, "utf8");
   let split: ReturnType<typeof splitFrontmatter>;
   try {
-    split = splitFrontmatter(readFileSync(file, "utf8"));
+    split = splitFrontmatter(text);
   } catch (err) {
     return fail(file, (err as Error).message);
   }
@@ -357,15 +361,57 @@ export function sidecarTriggers(file: string, fileLimit: number): Trigger[] {
   });
 }
 
+/** Triggers, and the errors of the files or roots that were skipped. */
+export interface TriggerLoad {
+  table: Trigger[];
+  /** One message per skipped file or root, naming it. */
+  errors: string[];
+}
+
+/**
+ * Returns the triggers of each of `files`, skipping a file whose read throws.
+ *
+ * @param files The files.
+ * @param read Returns the triggers of a file.
+ *
+ * @returns The load, and whether it can be cached: whether every error is a
+ *          {@link FormError}, which an I/O error, such as a permission that a
+ *          chmod fixes without a change of mtime, is not.
+ */
+function readEach(files: string[], read: (file: string) => Trigger[]): TriggerLoad & { cacheable: boolean } {
+  const out = { table: [] as Trigger[], errors: [] as string[], cacheable: true };
+  for (const file of files) {
+    try {
+      out.table.push(...read(file));
+    } catch (err) {
+      out.errors.push((err as Error).message);
+      if (!(err instanceof FormError)) out.cacheable = false;
+    }
+  }
+  return out;
+}
+
+/**
+ * Returns the triggers of the guidance files `files` (see
+ * {@link sidecarTriggers}), skipping a file that cannot be read or is not
+ * of the form.
+ *
+ * @param files Canonical paths of guidance files.
+ * @param fileLimit The size limit of an injected body, in characters.
+ */
+export function loadSidecars(files: string[], fileLimit: number): TriggerLoad {
+  const { table, errors } = readEach(files, (file) => sidecarTriggers(file, fileLimit));
+  return { table, errors };
+}
+
 /** Whether a file of the name can hold triggers: a topic file or a `.md` file. */
 function isTriggerFileName(name: string): boolean {
   return name === TOPIC_FILE || name.endsWith(".md");
 }
 
 /** A trigger table with the stamp of the files it was built from. */
-interface Cached {
+interface Cached extends TriggerLoad {
   stamp: string;
-  table: Trigger[];
 }
 
 const memory = new Map<string, Cached>();
@@ -373,8 +419,12 @@ const memory = new Map<string, Cached>();
 /** Returns the disk cache entry in `file`, or undefined when it is missing or not a cache entry. */
 function readCache(file: string): Cached | undefined {
   try {
-    const { stamp, table } = JSON.parse(readFileSync(file, "utf8")) as { stamp: string; table: (Trigger & { regex: { source: string; flags: string } })[] };
-    return { stamp, table: table.map((t) => ({ ...t, regex: new RegExp(t.regex.source, t.regex.flags) })) };
+    const { stamp, table, errors } = JSON.parse(readFileSync(file, "utf8")) as {
+      stamp: string;
+      table: (Trigger & { regex: { source: string; flags: string } })[];
+      errors: string[];
+    };
+    return { stamp, table: table.map((t) => ({ ...t, regex: new RegExp(t.regex.source, t.regex.flags) })), errors };
   } catch {
     return undefined;
   }
@@ -382,18 +432,21 @@ function readCache(file: string): Cached | undefined {
 
 /**
  * Returns the triggers of the trigger files under the root, or none when its
- * directory does not exist. Cached in memory, and in `cache` when given,
- * per directory, base and `fileLimit`, until a file or a directory under the
- * root, or the code of this module (its file, or the bundle that holds it),
- * changes.
+ * directory does not exist, skipping a file that cannot be read or is not of
+ * the form. Cached in memory, and in `cache` when given, per directory, base
+ * and `fileLimit`, until a file or a directory under the root, or the code of
+ * this module (its file, or the bundle that holds it), changes. A load with
+ * an error other than a form error is not cached.
+ *
+ * @throws {Error} When the root's tree cannot be walked or stat'ed.
  *
  * @param root The root, with a canonical directory and base.
  * @param fileLimit The size limit of an injected body, in characters.
  * @param cache The disk cache: its directory, and what to call on an error of
  *              a write, after which the table is still returned.
  */
-async function rootTable(root: Root, fileLimit: number, cache: DiskCache | undefined): Promise<Trigger[]> {
-  if (!existsSync(root.dir)) return [];
+async function rootTable(root: Root, fileLimit: number, cache: DiskCache | undefined): Promise<TriggerLoad> {
+  if (!existsSync(root.dir)) return { table: [], errors: [] };
   const { dirs, files } = walkDir(root.dir, isTriggerFileName);
   const stamp = createHash("sha1")
     .update([...dirs, ...files].map((p) => `${p}\0${statSync(p).mtimeMs}`).join("\n"))
@@ -403,21 +456,22 @@ async function rootTable(root: Root, fileLimit: number, cache: DiskCache | undef
   const hit = memory.get(key) ?? (cacheFile ? readCache(cacheFile) : undefined);
   if (hit?.stamp === stamp) {
     memory.set(key, hit);
-    return hit.table;
+    return hit;
   }
-  const table = [...new Set(files.map(canonical))].flatMap((file) =>
+  const { table, errors, cacheable } = readEach([...new Set(files.map(canonical))], (file) =>
     basename(file) === TOPIC_FILE ? topicTriggers(file, root.base) : fileTriggers(file, fileLimit, root.base),
   );
-  memory.set(key, { stamp, table });
+  if (!cacheable) return { table, errors };
+  memory.set(key, { stamp, table, errors });
   if (cacheFile) {
     const stored = table.map((t) => ({ ...t, regex: { source: t.regex.source, flags: t.regex.flags } }));
     try {
-      await writeAtomic(cacheFile, JSON.stringify({ stamp, table: stored }));
+      await writeAtomic(cacheFile, JSON.stringify({ stamp, table: stored, errors }));
     } catch (err) {
       cache?.onError(err as Error);
     }
   }
-  return table;
+  return { table, errors };
 }
 
 /**
@@ -425,25 +479,27 @@ async function rootTable(root: Root, fileLimit: number, cache: DiskCache | undef
  * under the directories of `roots`, in root order. Roots with the same
  * canonical directory count once, with the base of the first. Hidden names,
  * so guidance files beside their targets, and missing directories are
- * skipped.
+ * skipped. So is a file that cannot be read or is not of the form, and a
+ * root whose tree cannot be walked.
  *
  * @param roots The directories, and the bases of their relative `path` entries.
  * @param fileLimit The size limit of an injected body, in characters.
  * @param cache A disk cache of the tables, kept across processes: its
  *              directory, and what to call on an error of a write, which does
  *              not stop the load.
- *
- * @throws {Error} Naming the file, on a frontmatter or topic file not of the
- *                 form.
  */
-export async function loadTable(roots: Root[], fileLimit: number, cache?: DiskCache): Promise<Trigger[]> {
+export async function loadTable(roots: Root[], fileLimit: number, cache?: DiskCache): Promise<TriggerLoad> {
   const unique = new Map<string, Root>();
   for (const { dir, base } of roots) {
     const real = canonical(dir);
     if (!unique.has(real)) unique.set(real, { dir: real, base: base === undefined ? undefined : canonical(base) });
   }
-  const tables = await Promise.all([...unique.values()].map((root) => rootTable(root, fileLimit, cache)));
-  return tables.flat();
+  const loaded = await Promise.all(
+    [...unique.values()].map((root) =>
+      rootTable(root, fileLimit, cache).catch((err: Error) => ({ table: [], errors: [`${root.dir}: ${err.message}`] })),
+    ),
+  );
+  return { table: loaded.flatMap((l) => l.table), errors: loaded.flatMap((l) => l.errors) };
 }
 
 /**
