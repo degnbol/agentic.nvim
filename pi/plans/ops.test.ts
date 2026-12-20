@@ -109,7 +109,9 @@ describe("add", () => {
     assert.equal((await add(app, "symbols", "changes", { kind: "modify", path: "src/s.ts", symbol: "parse" }, "d1")).ok, true);
   });
   test("changes and alternatives need a decision as parent, other lists take none", async () => {
-    assert.equal((await add(app, "paths", "changes", { what: "x" })).ok, false);
+    const orphan = await add(app, "paths", "changes", { what: "x" });
+    assert.equal(orphan.ok, false);
+    assert.match(orphan.issues[0].message, /needs parent: the id of its decision \(d1\)$/);
     assert.equal((await add(app, "paths", "alternatives", { option: "x" }, "d9")).ok, false);
     assert.equal((await add(app, "paths", "decisions", { issue: "x" }, "d1")).ok, false);
     assert.equal((await add(app, "no-such-plan", "decisions", { issue: "x" })).ok, false);
@@ -153,8 +155,8 @@ describe("set, update, remove, review", () => {
     await create(app, "scalars", { ...base, kind: "bug", evidence: "observed", motivation: "m" });
     assert.equal((await set(app, "scalars", { title: "New", motivation: null, priority: 1 })).ok, true);
     assert.deepEqual(load(repoFile(app, "scalars")), { title: "New", summary: "s", kind: "bug", evidence: "observed", priority: 1 });
-    const result = await set(app, "scalars", { kind: "feature" });
-    assert.deepEqual(result.issues.map((i) => i.pointer), ["/evidence"]);
+    const result = await set(app, "scalars", { evidence: "hypothetical" });
+    assert.deepEqual(result.issues.map((i) => i.pointer), ["/priority"]);
     assert.equal((await set(app, "scalars", { summary: null })).ok, false);
   });
   test("update replaces an item; a decision keeps its changes and alternatives", async () => {
@@ -219,9 +221,9 @@ describe("set, update, remove, review", () => {
     assert.deepEqual(load(repoFile(app, "chain")), base);
   });
   test("a write succeeds while another item of the plan has an error", async () => {
-    write(repoFile(app, "flawed"), "title: T\nsummary: s\nkind: feature\nevidence: observed\nnon_goals:\n  - {id: n1, text: none}\n");
+    write(repoFile(app, "flawed"), "title: T\nsummary: s\nkind: feature\nevidence: hypothetical\nnon_goals:\n  - {id: n1, text: none}\n");
     assert.deepEqual(await remove(app, "flawed", "n1"), { ok: true, issues: [] });
-    assert.deepEqual(load(repoFile(app, "flawed")), { ...base, kind: "feature", evidence: "observed" });
+    assert.deepEqual(load(repoFile(app, "flawed")), { ...base, kind: "feature", evidence: "hypothetical" });
   });
   test("a plan file that does not parse is not written", async () => {
     const text = "title: Broken\nsummary: [unclosed\n";

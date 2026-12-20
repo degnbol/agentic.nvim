@@ -60,9 +60,30 @@ export function schemaIssues(plan: unknown, key: string): Issue[] {
     .filter((e) => e.keyword !== "additionalProperties")
     .map((e) => {
       const custom = e.keyword === "pattern" ? (schemaAt(Plan, e.schemaPath) as { patternErrorMessage?: string }).patternErrorMessage : undefined;
-      const message = e.keyword === "boolean" ? "Unknown field" : (custom ?? e.message);
+      const value = valueAt(plan, e.instancePath);
+      const counted = custom !== undefined && typeof value === "string" ? `${wordCount(value)}; ${custom.charAt(0).toLowerCase()}${custom.slice(1)}` : custom;
+      const message = e.keyword === "boolean" ? "Unknown field" : (counted ?? e.message);
       return { plan: key, pointer: idPointer(plan, e.instancePath), severity: "error", message };
     });
+}
+
+/** Returns the value in `value` at the JSON pointer `path` (`/decisions/0/what`), or undefined. */
+function valueAt(value: unknown, path: string): unknown {
+  return path
+    .split("/")
+    .slice(1)
+    .reduce((node, segment) => (node as Record<string, unknown> | undefined)?.[segment], value);
+}
+
+/**
+ * Returns the size of a text as the word limits count it, so that an agent
+ * over a limit knows how much to cut: "Has 47 words", with "on 2 lines"
+ * when it has more than one line.
+ */
+function wordCount(text: string): string {
+  const words = text.split(/\s+/).filter(Boolean).length;
+  const lines = text.trim().split("\n").length;
+  return `Has ${words} words${lines > 1 ? ` on ${lines} lines` : ""}`;
 }
 
 /** Returns the subschema of `schema` at the JSON pointer fragment `path` (`#/properties/a`). */
@@ -223,10 +244,9 @@ function crossFieldIssues(plan: Plan, key: string): Issue[] {
   const issue = (pointer: string, message: string): Issue => ({ plan: key, pointer, severity: "error", message });
   const issues: Issue[] = [];
   if (plan.evidence === "hypothetical" && plan.priority !== 3) issues.push(issue("/priority", "evidence: hypothetical requires priority 3"));
-  if (plan.evidence !== undefined && plan.kind !== "bug") issues.push(issue("/evidence", "evidence is only for kind: bug"));
   for (const d of openDecisions(plan)) {
     if (d.issue === undefined) issues.push(issue(`/decisions/${d.id}`, "An open decision (no what) needs issue"));
-    if (d.changes !== undefined) issues.push(issue(`/decisions/${d.id}/changes`, "An open decision (no what) cannot hold changes"));
+    if (d.changes !== undefined) issues.push(issue(`/decisions/${d.id}/changes`, "An open decision (no what) cannot hold changes: settle it (update it with what) or add the changes under a settled decision"));
   }
   for (const { pointer, change: c } of changes(plan)) {
     if (c.what === undefined && c.path === undefined && c.symbol === undefined) issues.push(issue(pointer, "A change needs what, path or symbol"));

@@ -72,7 +72,7 @@ test("plan_edit writes, and a failed write is an error with the issues", async (
 
 test("an invalid field of a create is one error, not one for each op on its plan", async () => {
   const error = await edit(
-    { op: "create", id: "bad", fields: { title: "T", summary: "s", kind: "feature", evidence: "observed" } },
+    { op: "create", id: "bad", fields: { title: "T", summary: "s", kind: "feature", evidence: "seen" } },
     { op: "add", id: "bad", list: "decisions", item: { what: "w" } },
   ).catch((e: Error) => e.message);
   assert.match(error, /^Nothing was written\.\nops\[0\] error app:bad\/evidence: [^\n]*$/);
@@ -83,7 +83,7 @@ test("a word limit passes the parameter schema and fails the write with its mess
   const parameters = stub.tools.get("plan_edit")!.parameters;
   assert.equal(Value.Check(parameters, params), true);
   assert.match(JSON.stringify(parameters), /At most 40 words/);
-  await assert.rejects(run("plan_edit", params), /Must have at most 40 words/);
+  await assert.rejects(run("plan_edit", params), /Has 41 words; must have at most 40 words/);
 });
 
 test("an op without a field it needs is an error that names the op", async () => {

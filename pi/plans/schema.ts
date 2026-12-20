@@ -102,7 +102,12 @@ export const Plan = Type.Object(
     kind: Type.Optional(Type.Enum(["bug", "feature", "refactor", "performance", "audit"])),
     priority: Type.Optional(Type.Enum([1, 2, 3])),
     motivation: Type.Optional(Words(80)),
-    evidence: Type.Optional(Type.Enum(["observed", "hypothetical"])),
+    evidence: Type.Optional(
+      Type.Enum(["observed", "hypothetical"], {
+        description:
+          "observed: the need was seen: a reproduced failure, a measurement, a user's report, or cited code that lacks the capability. hypothetical: the need is inferred or wished for; requires priority 3.",
+      }),
+    ),
     background: Type.Optional(Words(200)),
     decisions: Type.Optional(Type.Array(Decision)),
     outcome: Type.Optional(Type.Array(Outcome)),

@@ -17791,7 +17791,11 @@ var Plan = build_default.Object(
     kind: build_default.Optional(build_default.Enum(["bug", "feature", "refactor", "performance", "audit"])),
     priority: build_default.Optional(build_default.Enum([1, 2, 3])),
     motivation: build_default.Optional(Words(80)),
-    evidence: build_default.Optional(build_default.Enum(["observed", "hypothetical"])),
+    evidence: build_default.Optional(
+      build_default.Enum(["observed", "hypothetical"], {
+        description: "observed: the need was seen: a reproduced failure, a measurement, a user's report, or cited code that lacks the capability. hypothetical: the need is inferred or wished for; requires priority 3."
+      })
+    ),
     background: build_default.Optional(Words(200)),
     decisions: build_default.Optional(build_default.Array(Decision)),
     outcome: build_default.Optional(build_default.Array(Outcome)),
@@ -25796,9 +25800,19 @@ function idPointer(value2, path) {
 function schemaIssues(plan, key) {
   return [...value_exports.Errors(Plan, plan)].filter((e) => e.keyword !== "additionalProperties").map((e) => {
     const custom = e.keyword === "pattern" ? schemaAt(Plan, e.schemaPath).patternErrorMessage : void 0;
-    const message = e.keyword === "boolean" ? "Unknown field" : custom ?? e.message;
+    const value2 = valueAt(plan, e.instancePath);
+    const counted = custom !== void 0 && typeof value2 === "string" ? `${wordCount(value2)}; ${custom.charAt(0).toLowerCase()}${custom.slice(1)}` : custom;
+    const message = e.keyword === "boolean" ? "Unknown field" : counted ?? e.message;
     return { plan: key, pointer: idPointer(plan, e.instancePath), severity: "error", message };
   });
+}
+function valueAt(value2, path) {
+  return path.split("/").slice(1).reduce((node2, segment) => node2?.[segment], value2);
+}
+function wordCount(text4) {
+  const words = text4.split(/\s+/).filter(Boolean).length;
+  const lines = text4.trim().split("\n").length;
+  return `Has ${words} words${lines > 1 ? ` on ${lines} lines` : ""}`;
 }
 function schemaAt(schema, path) {
   return path.replace(/^#\/?/, "").split("/").filter(Boolean).reduce((node2, segment) => node2?.[segment], schema);
@@ -25875,10 +25889,9 @@ function crossFieldIssues(plan, key) {
   const issue = (pointer, message) => ({ plan: key, pointer, severity: "error", message });
   const issues = [];
   if (plan.evidence === "hypothetical" && plan.priority !== 3) issues.push(issue("/priority", "evidence: hypothetical requires priority 3"));
-  if (plan.evidence !== void 0 && plan.kind !== "bug") issues.push(issue("/evidence", "evidence is only for kind: bug"));
   for (const d of openDecisions(plan)) {
     if (d.issue === void 0) issues.push(issue(`/decisions/${d.id}`, "An open decision (no what) needs issue"));
-    if (d.changes !== void 0) issues.push(issue(`/decisions/${d.id}/changes`, "An open decision (no what) cannot hold changes"));
+    if (d.changes !== void 0) issues.push(issue(`/decisions/${d.id}/changes`, "An open decision (no what) cannot hold changes: settle it (update it with what) or add the changes under a settled decision"));
   }
   for (const { pointer, change: c } of changes(plan)) {
     if (c.what === void 0 && c.path === void 0 && c.symbol === void 0) issues.push(issue(pointer, "A change needs what, path or symbol"));
@@ -30524,7 +30537,10 @@ async function applyAdd(call, op) {
   const { list: list3, parent, itemId } = op;
   const { stored, plan, changed } = open2(state, call.edits, op.id);
   const nested = NESTED.some((name2) => name2 === list3);
-  if (nested && parent === void 0) refuse(`An item of ${list3} needs parent: the id of its decision`, stored.key);
+  if (nested && parent === void 0) {
+    const ids = (plan.decisions ?? []).map((decision) => decision.id);
+    refuse(`An item of ${list3} needs parent: the id of its decision${ids.length > 0 ? ` (${ids.join(", ")})` : "; the plan has no decision yet"}`, stored.key);
+  }
   if (!nested && parent !== void 0) refuse(`An item of ${list3} takes no parent`, stored.key);
   const at = itemLists(plan).find((found) => found.list === list3 && (!nested || found.pointer === `/decisions/${parent}/${list3}`));
   if (!at) return refuse(`No decision ${parent}`, stored.key);

@@ -10,10 +10,10 @@ const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join("
 describe("schema limits", () => {
   const cases: [string, object, [string, RegExp][]][] = [
     ["80 words", { ...base, motivation: ` ${words(80)}\n` }, []],
-    ["81 words", { ...base, motivation: words(81) }, [["/motivation", /at most 80 words/]]],
+    ["81 words", { ...base, motivation: words(81) }, [["/motivation", /^Has 81 words; must have at most 80 words$/]]],
     ["200 words with line breaks", { ...base, background: words(200).replace(/ /g, "\n") }, []],
     ["201 words", { ...base, background: words(201) }, [["/background", /at most 200 words/]]],
-    ["a two-line summary", { ...base, summary: "a\nb" }, [["/summary", /one line/]]],
+    ["a two-line summary", { ...base, summary: "a\nb" }, [["/summary", /^Has 2 words on 2 lines; must be one line/]]],
     ["a 24-word summary", { ...base, summary: ` ${words(24)} ` }, []],
     ["a 25-word summary", { ...base, summary: words(25) }, [["/summary", /one line of at most 24 words/]]],
     ["a 12-word title", { ...base, title: words(12) }, []],

@@ -45,7 +45,8 @@
       "enum": [
         "observed",
         "hypothetical"
-      ]
+      ],
+      "description": "observed: the need was seen: a reproduced failure, a measurement, a user's report, or cited code that lacks the capability. hypothetical: the need is inferred or wished for; requires priority 3."
     },
     "background": {
       "type": "string",

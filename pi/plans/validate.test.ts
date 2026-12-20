@@ -33,7 +33,7 @@ describe("cross-field rules", () => {
   const cases: [string, Plan, string[]][] = [
     ["hypothetical needs priority 3", { ...base, kind: "bug", evidence: "hypothetical", priority: 2 }, ["/priority"]],
     ["hypothetical with priority 3", { ...base, kind: "bug", evidence: "hypothetical", priority: 3 }, []],
-    ["evidence only for bugs", { ...base, kind: "feature", evidence: "observed" }, ["/evidence"]],
+    ["evidence for any kind", { ...base, kind: "feature", evidence: "observed" }, []],
     ["a change needs what, path or symbol", withChanges([{ id: "c1", kind: "add" }]), ["/decisions/d1/changes/c1"]],
     ["signature needs symbol", withChanges([{ id: "c1", kind: "add", path: "src/n.ts", signature: "f()" }]), ["/decisions/d1/changes/c1/signature"]],
     ["signature not on remove", withChanges([{ id: "c1", kind: "remove", path: "src/a.ts", symbol: "f", signature: "f()" }]), ["/decisions/d1/changes/c1/signature"]],

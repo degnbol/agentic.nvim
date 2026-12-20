@@ -761,7 +761,10 @@ async function applyAdd(call: Call, op: OpOf<"add">): Promise<string> {
   const { list, parent, itemId } = op;
   const { stored, plan, changed } = open(state, call.edits, op.id);
   const nested = NESTED.some((name) => name === list);
-  if (nested && parent === undefined) refuse(`An item of ${list} needs parent: the id of its decision`, stored.key);
+  if (nested && parent === undefined) {
+    const ids = (plan.decisions ?? []).map((decision) => decision.id);
+    refuse(`An item of ${list} needs parent: the id of its decision${ids.length > 0 ? ` (${ids.join(", ")})` : "; the plan has no decision yet"}`, stored.key);
+  }
   if (!nested && parent !== undefined) refuse(`An item of ${list} takes no parent`, stored.key);
   const at = itemLists(plan).find((found) => found.list === list && (!nested || found.pointer === `/decisions/${parent}/${list}`));
   if (!at) return refuse(`No decision ${parent}`, stored.key);
