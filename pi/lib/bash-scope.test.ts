@@ -54,7 +54,13 @@ test("an unknown part checks the work tree of its known directory", async () => 
   const dynamic = await scopeOf("cd $x; frob");
   assert.deepEqual(dynamic.git, []);
   assert.ok(dynamic.codes.length);
-  assert.deepEqual((await scopeOf("frob", outside)).git, []);
+  assert.deepEqual(await scopeOf("frob", outside), { ...empty, folders: [outside], codes: ["unknown-command"] });
+});
+
+test("an unknown part with no leaf checks the work tree of its known directory", async () => {
+  assert.deepEqual(await scopeOf("$CMD foo", join(root, "sub")), { ...empty, git: [{ root }], codes: ["dynamic"] });
+  assert.deepEqual(await scopeOf(`cd ${outside} && $CMD foo`), { ...empty, folders: [outside], codes: ["dynamic"] });
+  assert.deepEqual(await scopeOf("cd $x; $CMD foo"), { ...empty, codes: ["dynamic"] });
 });
 
 test("effects with no known files are unknown", async () => {

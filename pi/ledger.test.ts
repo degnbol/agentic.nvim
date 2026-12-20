@@ -94,6 +94,14 @@ describe("ledger of bash calls", () => {
     );
   });
 
+  test("a dynamic command name in a work tree: records of the files it changes", async () => {
+    const root = repo({ "a.txt": "a\n" });
+    const s = session(root);
+    assert.deepEqual(
+      s.unknown.map((u) => [u.items.map((i) => i.code), u.checked.git]),
+    );
+  });
+
   test("an edit, then an in-place bash edit in one turn: both own their lines", async () => {
     const root = repo({ "a.txt": "a\nb\nc\n" });
     const s = session(root);
