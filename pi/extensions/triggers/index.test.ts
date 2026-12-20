@@ -410,6 +410,18 @@ describe("bash", () => {
     assert.equal(await bash("b1", "source ./edit.sh"), undefined);
     assert.deepEqual(sent[0]?.details, { files: [at("guided", ".agents.md")], injected: [] });
   });
+  test("after a cd to one of two directories, an absolute target still blocks", async () => {
+    const { bash, assistantMessage } = loadZsh();
+    assistantMessage("b1");
+    const reason = ((await bash("b1", `cd ${at("multi")} || cd ${at("big")}; sed -i s/a/b/ ${at("guided", "g.md")}`)) as Block | undefined)?.reason;
+    assert.match(reason ?? "", /Dir guidance/);
+  });
+  test("a relative target of one of several directories only hints", async () => {
+    const { bash, assistantMessage, sent } = loadZsh();
+    assistantMessage("b1");
+    assert.equal(await bash("b1", `cd ${at("guided")} || cd ${at("multi")}; echo x > g.md`), undefined);
+    assert.ok((sent[0]?.details as { files: string[] } | undefined)?.files.includes(at("guided", ".agents.md")));
+  });
   test("under /tmp, a doc's required only hints", async () => {
     const { bash, assistantMessage } = loadZsh();
     assistantMessage("b1");

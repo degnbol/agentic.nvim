@@ -66,8 +66,8 @@ function newText(input: { content?: unknown; edits?: unknown }): string {
  * Returns the file events of a shell command: one per effect of its call
  * analysis with an absolute target (see {@link fileEvent}), without new
  * text. An effect is possible when its command data do not make it certain,
- * when it is in code that another command reads, or when its command may run
- * in more than one directory.
+ * when it is in code that another command reads, or when its target is one
+ * of several paths (`alternative`).
  *
  * @param analyse Analyses the command (`Analyser.analyse`).
  * @param command The command.
@@ -85,8 +85,7 @@ function commandFileEvents(analyse: (src: string, cwd: string) => Analysis, comm
   return analysis.effects.flatMap((e) => {
     const target = e.path ?? e.dir;
     if (target === undefined || !isAbsolute(target)) return [];
-    const cwds = e.leaf === undefined ? undefined : analysis.leaves[e.leaf]?.cwds;
-    const possible = e.possible === true || e.readCode === true || (cwds?.length ?? 0) > 1;
+    const possible = e.possible === true || e.readCode === true || e.alternative === true;
     return fileEvent(cwd, e, "", possible) ?? [];
   });
 }
