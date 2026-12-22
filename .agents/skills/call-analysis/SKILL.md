@@ -62,6 +62,8 @@ Ranges are UTF-8 bytes of the command text. No file here imports from
 | `python-writes.ts` | files that inline python writes |
 | `tools.ts` | `toolEffects`: pi's path tools, the bundled readers, declared effects |
 | `unknown.ts` | `Unknown`, `Range` |
+| `shell/memory-fs.ts` | `memoryFileAccess`: a `FileAccess` over a tree in memory, for tests |
+| `corpus.jsonl`, `corpus.test.ts` | rows of a command over its own files and a snapshot of its effects and unknowns; format in the header of `corpus.test.ts` |
 
 Walk and matcher mechanics: [references/parsing.md](references/parsing.md).
 
