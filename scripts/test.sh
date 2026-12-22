@@ -15,7 +15,7 @@
 # the files that started but did not finish, to name a hung one.
 # `-i NONE` keeps concurrent runs from writing the user's shada.
 set -euo pipefail
-cd $(git root)
+cd $(git rev-parse --show-toplevel)
 export NVIM=${NVIM:-nvim}
 JOBS=${JOBS:-$(( ($(getconf _NPROCESSORS_ONLN || echo 2) + 1) / 2 ))}
 

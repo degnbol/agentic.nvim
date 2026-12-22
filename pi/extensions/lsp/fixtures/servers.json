@@ -1,0 +1,228 @@
+{
+  "basedpyright": {
+    "extensionToLanguage": {
+      ".ipy": "python",
+      ".ptl": "python",
+      ".py": "python",
+      ".pyi": "python",
+      ".pyw": "python"
+    }
+  },
+  "bashls": {
+    "extensionToLanguage": {
+      ".bash": "sh",
+      ".bats": "sh",
+      ".cygport": "sh",
+      ".ebuild": "sh",
+      ".eclass": "sh",
+      ".envrc": "sh",
+      ".install": "sh",
+      ".ksh": "sh",
+      ".la": "sh",
+      ".lai": "sh",
+      ".lo": "sh",
+      ".mdd": "sh",
+      ".sh": "sh",
+      ".zsh": "zsh",
+      ".zsh-theme": "zsh",
+      ".zunit": "zsh"
+    }
+  },
+  "clangd": {
+    "extensionToLanguage": {
+      ".c": "c",
+      ".c++": "cpp",
+      ".c++m": "cpp",
+      ".cc": "cpp",
+      ".ccm": "cpp",
+      ".cpp": "cpp",
+      ".cppm": "cpp",
+      ".cu": "cuda-cpp",
+      ".cuh": "cuda-cpp",
+      ".cxx": "cpp",
+      ".cxxm": "cpp",
+      ".epro": "c",
+      ".h": "cpp",
+      ".hh": "cpp",
+      ".hpp": "cpp",
+      ".hxx": "cpp",
+      ".inl": "cpp",
+      ".ipp": "cpp",
+      ".ixx": "cpp",
+      ".mdh": "c",
+      ".moc": "cpp",
+      ".mpp": "cpp",
+      ".qc": "c",
+      ".tcc": "cpp",
+      ".tlh": "cpp"
+    }
+  },
+  "cypher_ls": {
+    "extensionToLanguage": {
+      ".cql": "cypher",
+      ".cyp": "cypher",
+      ".cypher": "cypher"
+    }
+  },
+  "fortls": {
+    "extensionToLanguage": {
+      ".f": "fortran",
+      ".f03": "fortran",
+      ".f08": "fortran",
+      ".f77": "fortran",
+      ".f90": "fortran",
+      ".f95": "fortran",
+      ".for": "fortran",
+      ".fortran": "fortran",
+      ".fpp": "fortran",
+      ".ftn": "fortran"
+    }
+  },
+  "jsonls": {
+    "extensionToLanguage": {
+      ".bd": "json",
+      ".bda": "json",
+      ".cps": "json",
+      ".cyjs": "json",
+      ".geojson": "json",
+      ".json": "json",
+      ".json-patch": "json",
+      ".jsonc": "jsonc",
+      ".jsonp": "json",
+      ".jupyterlab-settings": "json",
+      ".mcmeta": "json",
+      ".slnf": "json",
+      ".sublime-project": "json",
+      ".sublime-settings": "json",
+      ".sublime-workspace": "json",
+      ".webmanifest": "json",
+      ".xci": "json"
+    }
+  },
+  "julials": {
+    "extensionToLanguage": {
+      ".jl": "julia"
+    }
+  },
+  "lua_ls": {
+    "extensionToLanguage": {
+      ".lua": "lua",
+      ".nse": "lua",
+      ".rockspec": "lua",
+      ".tlu": "lua"
+    }
+  },
+  "marksman": {
+    "extensionToLanguage": {
+      ".markdown": "markdown",
+      ".md": "markdown",
+      ".mdown": "markdown",
+      ".mdwn": "markdown",
+      ".mkd": "markdown",
+      ".mkdn": "markdown"
+    }
+  },
+  "matlab_ls": {
+    "extensionToLanguage": {
+      ".m": "matlab"
+    }
+  },
+  "r_language_server": {
+    "extensionToLanguage": {
+      ".qmd": "quarto",
+      ".r": "r",
+      ".rmd": "rmd",
+      ".smd": "rmd"
+    }
+  },
+  "rust_analyzer": {
+    "extensionToLanguage": {
+      ".rs": "rust"
+    }
+  },
+  "sqlls": {
+    "extensionToLanguage": {
+      ".mysql": "mysql",
+      ".pkb": "sql",
+      ".pks": "sql",
+      ".sql": "sql",
+      ".tyb": "sql",
+      ".tyc": "sql",
+      ".zsql": "sql"
+    }
+  },
+  "texlab": {
+    "extensionToLanguage": {
+      ".aux": "tex",
+      ".bbl": "tex",
+      ".bbx": "tex",
+      ".beamer": "tex",
+      ".bib": "bib",
+      ".brf": "tex",
+      ".cbx": "tex",
+      ".clo": "tex",
+      ".dtx": "tex",
+      ".eps_tex": "tex",
+      ".ind": "tex",
+      ".ins": "tex",
+      ".latex": "tex",
+      ".loe": "tex",
+      ".lof": "tex",
+      ".ltx": "tex",
+      ".nav": "tex",
+      ".nlo": "tex",
+      ".nls": "tex",
+      ".pdf_tex": "tex",
+      ".pgf": "tex",
+      ".pygstyle": "tex",
+      ".pygtex": "tex",
+      ".sty": "tex",
+      ".tex": "tex",
+      ".thm": "tex",
+      ".tikz": "tex",
+      ".vrb": "tex"
+    }
+  },
+  "tinymist": {
+    "extensionToLanguage": {
+      ".typ": "typst"
+    }
+  },
+  "ts_ls": {
+    "extensionToLanguage": {
+      ".cjs": "javascript",
+      ".cts": "typescript",
+      ".es": "javascript",
+      ".javascript": "javascript",
+      ".js": "javascript",
+      ".jsm": "javascript",
+      ".jsx": "javascriptreact",
+      ".mjs": "javascript",
+      ".mts": "typescript",
+      ".ts": "typescript",
+      ".tsx": "typescriptreact"
+    }
+  },
+  "vimls": {
+    "extensionToLanguage": {
+      ".vim": "vim"
+    }
+  },
+  "wgsl_analyzer": {
+    "extensionToLanguage": {
+      ".wesl": "wesl",
+      ".wgsl": "wgsl"
+    }
+  },
+  "yamlls": {
+    "extensionToLanguage": {
+      ".eyaml": "yaml",
+      ".grc": "yaml",
+      ".kyaml": "yaml",
+      ".kyml": "yaml",
+      ".mplstyle": "yaml",
+      ".yaml": "yaml",
+      ".yml": "yaml"
+    }
+  }
+}

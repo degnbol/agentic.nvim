@@ -76,6 +76,7 @@ This is a fork of carlos-algms/agentic.nvim.
 <
 - pi's `shellPath` setting set to a `zsh` path. Under any other shell,
   every shell command prompts (|agentic-permissions-auto|).
+- ripgrep (`rg`) on PATH, for the `lsp` tool.
 
 TREESITTER PARSERS                              *agentic-requirements-parsers*
 

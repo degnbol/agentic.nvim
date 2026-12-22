@@ -2,7 +2,7 @@
 // triggers an event matches, and which of them the agent gets. An adapter of
 // a provider turns its events into TriggerEvent (a file access through
 // fileEvent), keeps the session state, and delivers the result.
-// Frontmatter form: ~/dotfiles/agents/skills/learn/references/editing-sidecars.md.
+// Frontmatter form: pi/triggers/README.md.
 import { existsSync, lstatSync, type Stats, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";

@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { DocumentSymbol, Location, SymbolInformation } from "vscode-languageserver-protocol/node";
 import { definitionLocations, groupByDefinition, isDocument, lastQualifierPart, matchesQualifier, NAMING_FILES, namesLanguage, splitSymbol, symbolAt } from "./resolve.ts";
@@ -102,10 +100,8 @@ test("isDocument matches documents by file name, in any case", () => {
   }
 });
 
-const serversJson = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "lsp/servers.json");
-
-test("NAMING_FILES has an entry for every language id of servers.json", { skip: !existsSync(serversJson) && "no servers.json" }, () => {
-  const servers: Record<string, { extensionToLanguage: Record<string, string> }> = JSON.parse(readFileSync(serversJson, "utf8"));
+test("NAMING_FILES has an entry for every language id of the fixture servers.json", () => {
+  const servers: Record<string, { extensionToLanguage: Record<string, string> }> = JSON.parse(readFileSync(new URL("fixtures/servers.json", import.meta.url), "utf8"));
   const languageIds = new Set(Object.values(servers).flatMap((server) => Object.values(server.extensionToLanguage)));
   assert.deepEqual(
     [...languageIds].filter((id) => !(id in NAMING_FILES.byLanguage)),

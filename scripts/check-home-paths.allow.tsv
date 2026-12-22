@@ -1,0 +1,24 @@
+path	text
+pi/agents.ts	const dirs = definitionDirs(process.cwd(), homedir());
+pi/call-analysis/shell/special.ts	if (words.length === 0) return name !== "pushd" && homedir();
+pi/call-analysis/shell/words.ts	return leading && /^~(\/|$)/.test(node.text) ? homedir() + unescapeUnquoted(node.text.slice(1)) : unescapeUnquoted(node.text);
+pi/call-analysis/tools.ts	if (normalized === "~") normalized = homedir();
+pi/call-analysis/tools.ts	else if (normalized.startsWith("~/")) normalized = join(homedir(), normalized.slice(2));
+pi/extensions/claude-skills/index.ts	const skillPaths = claudeSkillDirs(event.cwd, homedir());
+pi/extensions/lsp/index.ts	const file = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "lsp/servers.json");
+pi/lib/paths.ts	return path.startsWith("~/") ? homedir() + path.slice(1) : path;
+pi/lib/paths.ts	return process.env.XDG_STATE_HOME || join(homedir(), ".local/state");
+pi/lib/paths.ts	return process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
+pi/permissions/facts.ts	if (allBelow(forms, homedir())) scopes.add("home");
+pi/permissions/grants/command.ts	const dir = key.startsWith(`${homedir()}/`) ? `~${key.slice(homedir().length)}` : key;
+pi/permissions/grants/scope.ts	if (isRoot(homedir())) return "covers $HOME";
+pi/permissions/grants/scope.ts	const expanded = input.replace(/^~(?=\/|$)/, homedir()).replace(/\$\{(\w+)\}|\$(\w+)/g, (text, braced?: string, bare?: string) => {
+pi/plans/repos.ts	const home = canonical(homedir());
+pi/plans/store.ts	return join(process.env.XDG_DATA_HOME || join(homedir(), ".local/share"), "agents/plans");
+pi/triggers/cli.ts	const home = canonical(homedir());
+pi/triggers/core.ts	if (existsSync(join(dir, ".git")) || dir === canonical(homedir()) || dirname(dir) === dir) break;
+pi/triggers/core.ts	const user = join(homedir(), ".agents", "docs");
+pi/triggers/core.ts	return { trustedDirs: [canonical(join(homedir(), ".agents", "docs"))], ...DEFAULT_LIMITS };
+scripts/validate.sh	with XDG_CONFIG_HOME and ZDOTDIR an empty directory
+scripts/validate.sh	XDG_CONFIG_HOME=$empty ZDOTDIR=$empty
+pi/extensions/web/cookies.py	SUPPORT = Path.home() / "Library/Application Support"

@@ -7,7 +7,7 @@ STYLUA   ?= $(shell which stylua 2>/dev/null || echo "$(HOME)/.local/share/nvim/
 PROJECT ?= .
 LOGDIR  ?= .luals-log
 
-.PHONY: luals selene selene-file format-check format format-file check test validate helptags install-git-hooks plan-index plan-index-check ts-check ts-test ts-lint pi-build pi-dist-check pi-extensions
+.PHONY: luals selene selene-file format-check format format-file home-paths-check check test validate helptags install-git-hooks plan-index plan-index-check ts-check ts-test ts-lint pi-build pi-dist-check pi-extensions
 
 # Lua tests, each file in its own nvim process
 test:
@@ -27,7 +27,7 @@ plan-index-check:
 
 # Lua Language Server headless diagnosis report
 luals:
-	@VIMRUNTIME=$$($(NVIM) --headless -c 'echo $$VIMRUNTIME' -c q 2>&1); \
+	@VIMRUNTIME=$$($(NVIM) --clean --headless -c 'echo $$VIMRUNTIME' -c q 2>&1); \
 	if [ -z "$$VIMRUNTIME" ]; then \
 		echo "Error: Could not determine VIMRUNTIME. Check that '$(NVIM)' is on PATH and runnable" >&2; \
 		exit 1; \
@@ -41,7 +41,7 @@ luals:
 # pcall + cq so a tag error exits nonzero instead of hanging headless nvim
 # (a bare `-c helptags` would abort before reaching `-c qa`).
 helptags:
-	@$(NVIM) --headless -c "lua local ok,err=pcall(vim.cmd,'helptags doc'); if ok then vim.cmd('qa') else io.stderr:write(tostring(err)) vim.cmd('cq') end"
+	@$(NVIM) --clean --headless -c "lua local ok,err=pcall(vim.cmd,'helptags doc'); if ok then vim.cmd('qa') else io.stderr:write(tostring(err)) vim.cmd('cq') end"
 
 # Selene linter
 selene:
@@ -101,8 +101,12 @@ pi-build: pi/node_modules
 pi-dist-check: pi/node_modules
 	scripts/pi-build.sh --check
 
+# Fail on a reference to a user's home or config in the tracked files
+home-paths-check:
+	@scripts/check-home-paths.sh
+
 # Static checks only; `validate` adds helptags and tests
-check: format-check luals selene
+check: format-check luals selene home-paths-check
 
 # Run all checks, one output line and log file each
 validate:

@@ -1,7 +1,7 @@
 // The triggers that markdown files declare in YAML frontmatter, topic
 // directories in a `triggers.yaml`, and guidance files by their place beside
 // their targets, and matchers over them. Form of all three:
-// ~/dotfiles/agents/skills/learn/references/editing-sidecars.md.
+// pi/triggers/README.md.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";

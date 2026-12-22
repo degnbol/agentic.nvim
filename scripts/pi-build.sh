@@ -12,7 +12,7 @@
 # differs, or zsh.wasm is from another revision.
 set -euo pipefail
 cd ${0:A:h}
-ROOT=$(git root)
+ROOT=$(git rev-parse --show-toplevel)
 
 ZSH_GRAMMAR=https://github.com/georgeharker/tree-sitter-zsh
 ZSH_REVISION=77eee01fa3226133e7ae49c2297de558ebb75df0

@@ -35,7 +35,7 @@ An AI chat interface in Neovim for the [pi](https://pi.dev) coding agent.
 
 ## Requirements
 
-A recent Neovim, [pi](https://pi.dev) on PATH, and pi's `shellPath` set to `zsh`. Optional: the `bash` or `zsh` treesitter parser, and snacks.nvim's `image` module for math. See `:help agentic-requirements`.
+A recent Neovim, [pi](https://pi.dev) on PATH, pi's `shellPath` set to `zsh`, and [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) on PATH for the `lsp` tool. Optional: the `bash` or `zsh` treesitter parser, and snacks.nvim's `image` module for math. See `:help agentic-requirements`.
 
 ## Setup
 

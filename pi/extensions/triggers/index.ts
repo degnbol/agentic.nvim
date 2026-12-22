@@ -8,10 +8,9 @@
 // files are the markdown files and topic files under the doc directories
 // (docRoots), the directories of the skills that pi loaded, and the guidance
 // files beside each path of a call (guidanceFilesOf). A topic's hint lists its
-// directory. Frontmatter form:
-// ~/dotfiles/agents/skills/learn/references/editing-sidecars.md. A trigger
-// file not of the form is skipped: one warning names it, or the count and
-// the log (errorLog) that lists them all.
+// directory. Frontmatter form: pi/triggers/README.md. A trigger file not of
+// the form is skipped: one warning names it, or the count and the log
+// (errorLog) that lists them all.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
