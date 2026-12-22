@@ -115,18 +115,23 @@ export type Analysis = {
   unknowns: Unknown[];
 };
 
+/** The largest file that `FileAccess.readFile` gives. */
+export const MAX_READ_BYTES = 64 * 1024;
+
 /** File-system access of the walk. */
 export type FileAccess = {
   /** The canonical path, or undefined when the path does not exist. */
   realpath(path: string): string | undefined;
   /** Whether something exists at the path. */
   exists(path: string): boolean;
-  /** The bytes of a regular file of at most 64 KiB, or undefined. */
+  /** The bytes of a regular file of at most `MAX_READ_BYTES`, or undefined. */
   readFile(path: string): string | undefined;
   /** Whether the path is a directory. */
   isDirectory(path: string): boolean;
   /** Whether the path is a regular file, symlinks followed. */
   isFile(path: string): boolean;
+  /** The names of the entries of a directory; empty when the path is not a readable directory. */
+  readdir(path: string): string[];
 };
 
 /** The parser, command data and environment of a walk. */
@@ -140,8 +145,8 @@ export type WalkOptions = {
   readers?: ReadonlyMap<string, Reader>;
   /** The directories of the shell's `$path` where the command starts, in order. Without it, `source` and `.` search no `$path`. */
   searchPath?: readonly string[];
-  /** Whether a command may load code from a config file of `items`, in `cwd`. */
-  runsCode?: (items: readonly RunsItem[], words: readonly Word[], cwd: string) => boolean;
+  /** Whether a command may load code from a config file of `items`, in `cwd`, as `fs` shows the files. */
+  runsCode?: (items: readonly RunsItem[], words: readonly Word[], cwd: string, fs: FileAccess) => boolean;
   fs: FileAccess;
   /** The python parser, which finds the files that inline python writes. Without it, no python write is recorded. */
   pythonParser?: Parser;
@@ -1155,7 +1160,7 @@ class Walker {
       this.effect(base, path === undefined ? undefined : { path }, cwds, frame);
       if (path !== undefined && e.kind === "write" && e.mode !== "delete") paths.push(path);
     }
-    if (c.runs.length > 0 && (this.taint || cwds === undefined || cwds.some((d) => this.options.runsCode?.(c.runs, words, d) ?? true))) {
+    if (c.runs.length > 0 && (this.taint || cwds === undefined || cwds.some((d) => this.options.runsCode?.(c.runs, words, d, this.options.fs) ?? true))) {
       this.effect({ kind: "run", via: "rule", command: name, ...fields, possible: true }, undefined, cwds, frame);
       this.taint = true;
     }

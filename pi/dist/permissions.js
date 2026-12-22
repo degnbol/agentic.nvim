@@ -21071,7 +21071,7 @@ function hasSideEffect(node, src) {
 // ../pi/call-analysis/shell/readers/index.ts
 import { spawnSync } from "node:child_process";
 import { closeSync, fstatSync, openSync, readdirSync, readSync, realpathSync, statSync as statSync2 } from "node:fs";
-import { posix as posix2 } from "node:path";
+import { posix as posix3 } from "node:path";
 
 // ../pi/call-analysis/shell/special.ts
 import { homedir } from "node:os";
@@ -21582,6 +21582,1597 @@ function pythonSource(name2, words2) {
     i2 = word + 1;
   }
   return { kind: "stdin" };
+}
+
+// ../pi/call-analysis/shell/walk.ts
+import { posix as posix2 } from "node:path";
+
+// ../pi/call-analysis/python-writes.ts
+var MODULE_OPEN = /* @__PURE__ */ new Set(["gzip", "bz2", "lzma", "io", "codecs"]);
+var PARSE_TIMEOUT_MS2 = 1e3;
+var MAX_RESOLVE_DEPTH = 4;
+function openMode(mode) {
+  if (mode.includes("a")) return "append";
+  if (mode.includes("w") || mode.includes("x")) return "truncate";
+  return "modify";
+}
+function stringValue(node) {
+  if (node?.type !== "string") return void 0;
+  const parts2 = node.children.filter((c) => c.type !== "string_start" && c.type !== "string_end");
+  if (parts2.length === 0) return "";
+  return parts2.length === 1 && parts2[0].type === "string_content" ? parts2[0].text : void 0;
+}
+function callArgs(call) {
+  const positional = [];
+  const keyword = /* @__PURE__ */ new Map();
+  for (const arg of call.childForFieldName("arguments")?.namedChildren ?? []) {
+    if (arg.type === "keyword_argument") {
+      const name2 = arg.childForFieldName("name");
+      const value = arg.childForFieldName("value");
+      if (name2 && value) keyword.set(name2.text, value);
+    } else if (arg.type !== "comment") {
+      positional.push(arg);
+    }
+  }
+  return { positional, keyword };
+}
+function callee(call) {
+  const fn = call.childForFieldName("function");
+  if (fn?.type === "identifier") return { name: fn.text };
+  if (fn?.type === "attribute") return { name: fn.childForFieldName("attribute")?.text, object: fn.childForFieldName("object") ?? void 0 };
+  return {};
+}
+function scan(root) {
+  const bindings2 = /* @__PURE__ */ new Map();
+  const calls = [];
+  const bind = (name2, value) => {
+    if (name2?.type !== "identifier") return;
+    const values = bindings2.get(name2.text) ?? [];
+    values.push(value ?? void 0);
+    bindings2.set(name2.text, values);
+  };
+  const stack = [[root, false]];
+  while (stack.length) {
+    const [node, inFunction] = stack.pop();
+    const t = node.type;
+    if (t === "assignment" || t === "augmented_assignment") {
+      bind(node.childForFieldName("left"), t === "assignment" && !inFunction ? node.childForFieldName("right") : void 0);
+    } else if (t === "for_statement") {
+      bind(node.childForFieldName("left"));
+    } else if (t === "as_pattern_target") {
+      bind(node.namedChild(0));
+    } else if (t === "function_definition" || t === "lambda") {
+      for (const param of node.childForFieldName("parameters")?.namedChildren ?? []) {
+        bind(param.type === "identifier" ? param : param.childForFieldName("name") ?? param.namedChild(0));
+      }
+    } else if (t === "call") {
+      calls.push(node);
+    }
+    const inner2 = inFunction || t === "function_definition" || t === "lambda";
+    for (const child of node.namedChildren) stack.push([child, inner2]);
+  }
+  return { bindings: bindings2, calls };
+}
+function pythonWrites(parser, code, dynamic) {
+  const start3 = Date.now();
+  const tree = parser.parse(code, null, { progressCallback: () => Date.now() - start3 > PARSE_TIMEOUT_MS2 });
+  if (!tree) return { targets: [], reads: false };
+  try {
+    if (tree.rootNode.hasError) return { targets: [], reads: false };
+    const { bindings: bindings2, calls } = scan(tree.rootNode);
+    const resolve3 = (node, depth) => {
+      if (!node || depth > MAX_RESOLVE_DEPTH) return void 0;
+      if (node.type === "string") return stringValue(node);
+      if (node.type === "call") {
+        const { name: name2 } = callee(node);
+        return name2 === "Path" || name2 === "PurePath" ? resolve3(callArgs(node).positional[0], depth + 1) : void 0;
+      }
+      if (node.type === "identifier") {
+        const values = bindings2.get(node.text);
+        return values?.length === 1 ? resolve3(values[0], depth + 1) : void 0;
+      }
+      return void 0;
+    };
+    const targets = [];
+    let reads = false;
+    for (const call of calls.sort((a, b) => a.startIndex - b.startIndex)) {
+      const { name: name2, object } = callee(call);
+      let target;
+      let mode;
+      if (name2 === "write_text" || name2 === "write_bytes") {
+        target = object;
+        mode = "truncate";
+      } else if (name2 === "read_text" || name2 === "read_bytes") {
+        reads = true;
+      } else if (name2 === "open") {
+        const { positional, keyword } = callArgs(call);
+        const builtin = !object || MODULE_OPEN.has(object.text);
+        target = builtin ? positional[0] : object;
+        const modeNode = keyword.get("mode") ?? (builtin ? positional[1] : positional[0]);
+        const text = stringValue(modeNode);
+        const isMode = text !== void 0 && /^[rwaxbtU+]+$/.test(text);
+        const writes = isMode && /[wax+]/.test(text);
+        if (writes) mode = openMode(text);
+        reads ||= !modeNode || isMode && !writes;
+      }
+      if (mode === void 0) continue;
+      let path2 = resolve3(target, 0);
+      if (path2 !== void 0 && dynamic && /[$`]/.test(path2)) path2 = void 0;
+      if (path2?.startsWith("~")) path2 = `./${path2}`;
+      targets.push(path2 === void 0 ? { mode } : { path: path2, mode });
+    }
+    return { targets, reads };
+  } finally {
+    tree.delete();
+  }
+}
+
+// ../pi/call-analysis/shell/words.ts
+import { homedir as homedir2 } from "node:os";
+function isSafeLiteral(text) {
+  return /^[\w\-./=:+@,]+$/.test(text);
+}
+function deliver(node, env, arithmeticStatic = false) {
+  const known = knownValue(node, env);
+  if (known !== void 0) return { text: known, knowledge: "static" };
+  const lead = leadingWord(node);
+  if (lead !== void 0 && (/^~(?![/]|$)/.test(lead) || /^=./.test(lead))) return { text: node.text, knowledge: "dynamic" };
+  const t = node.type;
+  if (t === "concatenation") {
+    const joined = resolvedConcatenation(node, env);
+    if (joined !== void 0) return { text: joined, knowledge: "static" };
+  }
+  if (t === "arithmetic_expansion" || t === "string" || t === "concatenation" || DYNAMIC_TYPES.has(t)) {
+    if (isDynamic(node, arithmeticStatic)) {
+      return { text: node.text, knowledge: t === "string" && isSingleWord(node) ? "single" : "dynamic" };
+    }
+    if (node.descendantsOfType("arithmetic_expansion").length > 0) return { text: node.text, knowledge: "static" };
+  }
+  const text = literalText(node);
+  return text === void 0 ? void 0 : { text, knowledge: "static" };
+}
+function unquotedText(node) {
+  switch (node.type) {
+    case "word":
+      return unescapeUnquoted(node.text);
+    case "raw_string":
+      return node.text.slice(1, -1);
+    case "ansi_c_string":
+      return ansiCText(node.text) ?? node.text;
+    case "string":
+      return node.text.startsWith('"') && node.text.endsWith('"') ? unescapeDoubleQuoted(node.text.slice(1, -1)) : node.text;
+    case "concatenation": {
+      let text = "";
+      let at = node.startIndex;
+      for (const part of node.namedChildren) {
+        text += node.text.slice(at - node.startIndex, part.startIndex - node.startIndex) + unquotedText(part);
+        at = part.endIndex;
+      }
+      return text + node.text.slice(at - node.startIndex);
+    }
+    default:
+      return node.text;
+  }
+}
+var DYNAMIC_TYPES = /* @__PURE__ */ new Set([
+  "glob_pattern",
+  "brace_expression",
+  "variable_ref",
+  "simple_expansion",
+  "expansion",
+  "command_substitution",
+  "process_substitution"
+]);
+function isDynamic(node, arithmeticStatic) {
+  const t = node.type;
+  if (t === "arithmetic_expansion") return !arithmeticStatic;
+  if (DYNAMIC_TYPES.has(t)) return true;
+  if (t === "string") {
+    return node.namedChildren.some((c) => !(c.type === "string_content" || c.type === "arithmetic_expansion" && arithmeticStatic));
+  }
+  if (t === "concatenation") return node.namedChildren.some((c) => isDynamic(c, arithmeticStatic));
+  return false;
+}
+function literalText(node, leading = true) {
+  switch (node.type) {
+    case "word":
+      return leading && /^~(\/|$)/.test(node.text) ? homedir2() + unescapeUnquoted(node.text.slice(1)) : unescapeUnquoted(node.text);
+    case "number":
+      return node.text;
+    case "raw_string":
+      return node.text.slice(1, -1);
+    case "ansi_c_string":
+      return ansiCText(node.text);
+    case "string":
+      return isStaticString(node) ? staticStringText(node) : void 0;
+    case "concatenation": {
+      let text = "";
+      for (const [i2, part] of node.namedChildren.entries()) {
+        const partText = literalText(part, i2 === 0);
+        if (partText === void 0) return void 0;
+        text += partText;
+      }
+      return text;
+    }
+    default:
+      return void 0;
+  }
+}
+function leadingWord(node) {
+  const first = node.type === "concatenation" ? node.namedChild(0) : node;
+  return first?.type === "word" && first.startIndex === node.startIndex ? first.text : void 0;
+}
+function plainVariableName(node) {
+  const t = node.type;
+  if (t === "variable_ref" || t === "expansion" || t === "simple_expansion") {
+    const only = node.namedChildCount === 1 ? node.namedChild(0) : null;
+    return only?.type === "simple_variable_name" ? only.text : void 0;
+  }
+  if (t === "string" && node.namedChildCount === 1) return plainVariableName(node.namedChild(0));
+  return void 0;
+}
+function knownValue(node, env) {
+  const name2 = plainVariableName(node);
+  return name2 === void 0 ? void 0 : env.get(name2);
+}
+function resolvedConcatenation(node, env) {
+  let text = "";
+  for (const [i2, part] of node.namedChildren.entries()) {
+    const partText = literalText(part, i2 === 0) ?? knownValue(part, env);
+    if (partText === void 0 || !isSafeLiteral(partText)) return void 0;
+    text += partText;
+  }
+  return text;
+}
+function isSingleWord(node) {
+  if (!node.text.startsWith('"')) return false;
+  const first = node.namedChildren.find((c) => c.type !== "string_content");
+  if (!first) return false;
+  if (!node.namedChildren.every((c) => c.type === "string_content" || plainVariableName(c) !== void 0)) return false;
+  const prefix2 = unescapeDoubleQuoted(node.text.slice(1, first.startIndex - node.startIndex));
+  return prefix2 !== "" && !prefix2.startsWith("-");
+}
+function unescapeUnquoted(text) {
+  return text.replace(/\\([\s\S])/g, (_, c) => c === "\n" ? "" : c);
+}
+function unescapeDoubleQuoted(text) {
+  return text.replace(/\\([\s\S])/g, (_, c) => c === "\n" ? "" : /[$`"\\]/.test(c) ? c : `\\${c}`);
+}
+function isStaticString(node) {
+  return node.namedChildren.every((c) => c.type === "string_content");
+}
+function staticStringText(node) {
+  const text = node.text;
+  if (text.length < 2 || !text.startsWith('"') || !text.endsWith('"')) return void 0;
+  let gapStart = 1;
+  for (const child of node.namedChildren) {
+    const start3 = child.startIndex - node.startIndex;
+    if (!/^[$\s]*$/.test(text.slice(gapStart, start3))) return void 0;
+    gapStart = child.endIndex - node.startIndex;
+  }
+  if (!/^[$\s]*$/.test(text.slice(gapStart, -1))) return void 0;
+  return unescapeDoubleQuoted(text.slice(1, -1));
+}
+var ANSI_C_ESCAPES = {
+  a: "\x07",
+  b: "\b",
+  e: "\x1B",
+  E: "\x1B",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "	",
+  v: "\v",
+  "\\": "\\",
+  "'": "'",
+  '"': '"',
+  "?": "?"
+};
+function ansiCText(text) {
+  const body2 = text.slice(2, -1);
+  let out2 = "";
+  for (let i2 = 0; i2 < body2.length; ) {
+    if (body2[i2] !== "\\") {
+      out2 += body2[i2++];
+      continue;
+    }
+    const rest = body2.slice(i2 + 1);
+    const single = ANSI_C_ESCAPES[rest[0] ?? ""];
+    const octal = /^[0-7]{1,3}/.exec(rest)?.[0];
+    const hex = /^x([0-9A-Fa-f]{1,2})/.exec(rest)?.[1];
+    if (single !== void 0) {
+      out2 += single;
+      i2 += 2;
+    } else if (octal !== void 0) {
+      out2 += String.fromCharCode(Number.parseInt(octal, 8) % 256);
+      i2 += 1 + octal.length;
+    } else if (hex !== void 0) {
+      out2 += String.fromCharCode(Number.parseInt(hex, 16));
+      i2 += 2 + hex.length;
+    } else {
+      return void 0;
+    }
+  }
+  return out2.includes("\0") ? void 0 : out2;
+}
+
+// ../pi/call-analysis/shell/redirect.ts
+var WRITE_OPERATORS = /* @__PURE__ */ new Map([
+  [">", "truncate"],
+  [">|", "truncate"],
+  ["&>", "truncate"],
+  ["&>|", "truncate"],
+  [">&", "truncate"],
+  [">>", "append"],
+  [">>|", "append"],
+  ["&>>", "append"],
+  ["&>>|", "append"],
+  ["<>", "modify"]
+]);
+var DESCRIPTOR_OPERATORS = /* @__PURE__ */ new Set([">&", "<&"]);
+var UNMODELLED = { kind: "unmodelled" };
+function classifyRedirect(node, env) {
+  if (node.type === "herestring_redirect" || node.type === "heredoc_redirect") return { kind: "safe" };
+  if (node.type !== "file_redirect") return UNMODELLED;
+  const operator = node.children.find((c) => !c.isNamed)?.type;
+  const targets = node.childrenForFieldName("destination");
+  if (operator === ">&-" || operator === "<&-") return targets.length === 0 ? { kind: "safe" } : UNMODELLED;
+  if (operator === void 0 || targets.length !== 1) return UNMODELLED;
+  const target = targets[0];
+  if (DESCRIPTOR_OPERATORS.has(operator) && (target.type === "number" || target.type === "file_descriptor")) return { kind: "safe" };
+  const word = deliver(target, env);
+  const path2 = word?.knowledge === "static" ? word.text : void 0;
+  if (operator === "<") return path2 === void 0 ? { kind: "read" } : { kind: "read", path: path2 };
+  const mode = WRITE_OPERATORS.get(operator);
+  if (mode === void 0 || path2 === void 0) return UNMODELLED;
+  if (path2 === "/dev/null") return { kind: "safe" };
+  return { kind: "write", path: path2, mode };
+}
+
+// ../pi/call-analysis/shell/redirected.ts
+var LOOSER_THAN_PIPE = /* @__PURE__ */ new Set(["list", "negated_command"]);
+function chainElements(node, op) {
+  const elements = [];
+  for (const child of node.children) {
+    if (!child.isNamed) {
+      if (child.type !== op) return void 0;
+    } else if (child.type === node.type) {
+      const inner2 = chainElements(child, op);
+      if (!inner2) return void 0;
+      elements.push(...inner2);
+    } else if (child.type === "comment" || op === "|" && child.type === "list") {
+      return void 0;
+    } else {
+      elements.push(child);
+    }
+  }
+  return elements;
+}
+function destinations(redirect) {
+  return redirect.childrenForFieldName("destination");
+}
+function redirectedParts(node) {
+  const parts2 = { body: node.childForFieldName("body") ?? void 0, redirects: [], words: [], rest: [], restOp: void 0 };
+  const addFileRedirect = (fr) => {
+    parts2.redirects.push(fr);
+    parts2.words.push(...destinations(fr).slice(1));
+  };
+  const addHeredocLine = (hr) => {
+    let op;
+    for (const [i2, child] of hr.children.entries()) {
+      const field = hr.fieldNameForChild(i2);
+      const t = child.type;
+      if (field === "operator") {
+        op = t;
+      } else if (!child.isNamed || field === "descriptor" || t === "heredoc_start" || t === "heredoc_body" || t === "heredoc_end") {
+      } else if (field === "argument") {
+        parts2.words.push(child);
+      } else if (t === "file_redirect") {
+        addFileRedirect(child);
+      } else if (t === "herestring_redirect") {
+        parts2.redirects.push(child);
+      } else if (field === "right" || t === "pipeline") {
+        if (child.endPosition.row !== hr.startPosition.row || parts2.rest.length > 0 || field === "right" && op === void 0) return false;
+        const restOp = field === "right" ? op : "|";
+        if (restOp !== "&&" && restOp !== "||" && restOp !== "|") return false;
+        const chainType = field === "right" ? "list" : "pipeline";
+        const chain = t === chainType ? chainElements(child, restOp) : [child];
+        if (!chain || restOp === "|" && parts2.body && LOOSER_THAN_PIPE.has(parts2.body.type)) return false;
+        parts2.restOp = restOp;
+        parts2.rest = chain;
+      } else {
+        return false;
+      }
+    }
+    return true;
+  };
+  for (const r of node.childrenForFieldName("redirect")) {
+    if (r.type === "file_redirect") addFileRedirect(r);
+    else parts2.redirects.push(r);
+    if (r.type === "heredoc_redirect" && !addHeredocLine(r)) return void 0;
+  }
+  return parts2;
+}
+function heredocText(hr, src) {
+  const body2 = hr.children.find((c) => c.type === "heredoc_body");
+  const end = hr.children.find((c) => c.type === "heredoc_end");
+  if (!body2 || !end) return { text: "", dynamic: false };
+  return { text: src.slice(body2.startIndex, end.startIndex), dynamic: body2.namedChildCount > 0 };
+}
+
+// ../pi/lib/canonical-json.ts
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map((v) => omitted(v) ? "null" : canonicalJson(v)).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value).filter(([, v]) => !omitted(v)).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+var omitted = (v) => v === void 0 || typeof v === "function" || typeof v === "symbol";
+
+// ../pi/call-analysis/shell/walk.ts
+var NESTED_MAX_DEPTH = 3;
+var FOR_UNROLL_CAP = 64;
+var MAX_CWDS = 8;
+var MAX_STEPS = 5e4;
+var XARGS_STDIN = "$__xargs_stdin";
+var MAX_READ_BYTES = 64 * 1024;
+function leafKey(leaf) {
+  return JSON.stringify([leaf.name, ...leaf.words.flatMap((w) => [w.text, w.knowledge])]);
+}
+function analyse(src, options) {
+  if (src.trim() === "") return { leaves: [], effects: [], unknowns: [{ code: "unparsed", detail: "an empty command" }] };
+  const parsed = parse(options.parser, src);
+  if (!parsed.ok) return { leaves: [], effects: [], unknowns: [{ ...parsed.unknown, ...options.cwd === void 0 ? {} : { cwds: [posix2.normalize(options.cwd)] } }] };
+  try {
+    const shadowed = /* @__PURE__ */ new Set();
+    const memo = /* @__PURE__ */ new Map();
+    for (; ; ) {
+      const n = shadowed.size;
+      const walker = new Walker(options, shadowed, memo, src);
+      const frame = { src, place: { offset: 0, clip: [0, src.length] }, depth: 0, readCode: false, readFiles: true };
+      const start3 = options.cwd === void 0 ? void 0 : [posix2.normalize(options.cwd)];
+      walker.sequence(parsed.tree.rootNode, frame, newScope(void 0, FOR_UNROLL_CAP, true), start3);
+      if (shadowed.size === n) return walker.analysis();
+    }
+  } finally {
+    parsed.tree.delete();
+  }
+}
+function newScope(env, forBudget = FOR_UNROLL_CAP, pathKnown = false) {
+  return { env: new Map(env), funcs: /* @__PURE__ */ new Map(), forBudget, pathKnown };
+}
+var SEARCH_PATH_PARAMS = /* @__PURE__ */ new Set(["PATH", "path"]);
+var keepsCwds = (exit, start3) => sameCwds(exit.ok, start3) && sameCwds(exit.fail, start3);
+var isStatic3 = (w) => w.knowledge === "static";
+var changes = (e) => e.kind === "write" || e.kind === "run" || e.kind === "sys";
+function netTarget(value) {
+  const url = URL.canParse(value) ? new URL(value) : void 0;
+  if (url && url.hostname !== "") return { url: url.href, host: url.hostname };
+  const bare = URL.canParse(`http://${value}`) ? new URL(`http://${value}`).hostname : "";
+  return { host: bare === "" ? value : bare };
+}
+function union(...sets) {
+  const dirs = /* @__PURE__ */ new Set();
+  for (const set of sets) {
+    if (set === void 0) return void 0;
+    for (const d of set) dirs.add(d);
+  }
+  return dirs.size > MAX_CWDS ? void 0 : [...dirs];
+}
+function sameCwds(a, b) {
+  if (a === void 0 || b === void 0) return a === b;
+  return a.length === b.length && a.every((d) => b.includes(d));
+}
+function enter(before, target) {
+  if (target === false) return void 0;
+  if (target.startsWith("/")) return [target];
+  if (before === void 0) return void 0;
+  return union(before.map((d) => posix2.normalize(posix2.join(d, target))));
+}
+var DIR_CHANGERS = /* @__PURE__ */ new Set(["cd", "chdir", "pushd", "popd"]);
+var SAME_SHELL_PREFIXES = /* @__PURE__ */ new Set(["builtin", "exec", "noglob", "nocorrect", "time"]);
+var SUBSHELL_TYPES = /* @__PURE__ */ new Set(["subshell", "command_substitution", "process_substitution"]);
+function substitutionsIn(node) {
+  if (SUBSHELL_TYPES.has(node.type) && node.type !== "subshell") return [node];
+  return node.namedChildren.flatMap(substitutionsIn);
+}
+function openedPath(word) {
+  return isStatic3(word) && word.text.startsWith("~") ? `./${word.text}` : word.text;
+}
+function functionNames(node) {
+  const nodes = node.childrenForFieldName("name");
+  if (nodes.length === 0 || nodes.some((n) => n.type !== "word")) return void 0;
+  return nodes.map((n) => n.text.replace(/\\([\s\S])/g, "$1"));
+}
+var Walker = class _Walker {
+  results = { leaves: [], leafIndex: /* @__PURE__ */ new Map(), effects: /* @__PURE__ */ new Map(), unknowns: /* @__PURE__ */ new Map() };
+  /** Something that may have changed files has run: no code is read from disk. */
+  taint = false;
+  /** The bytes that writes earlier in the command leave in each resolved path, false when not known. */
+  written = /* @__PURE__ */ new Map();
+  options;
+  /** Function names that a definition with an unsafe body redefines, for the whole command. */
+  shadowed;
+  memo;
+  /** Statements visited, shared with the walks of function bodies. */
+  budget;
+  /** The top-level source, which every range indexes. */
+  top;
+  constructor(options, shadowed, memo, top, budget = { steps: 0 }) {
+    this.options = options;
+    this.budget = budget;
+    this.shadowed = shadowed;
+    this.memo = memo;
+    this.top = top;
+  }
+  analysis() {
+    return {
+      leaves: [...this.results.leaves],
+      effects: [...this.results.effects.values()],
+      unknowns: [...this.results.unknowns.values()]
+    };
+  }
+  // ── Results ────────────────────────────────────────────────────────────────
+  /** The place of a node in the top-level source. */
+  range(node, frame) {
+    const place = frame.place;
+    if ("range" in place) return place.range;
+    const clip = (i2) => Math.min(Math.max(place.offset + i2, place.clip[0]), place.clip[1]);
+    return utf8Range(this.top, clip(node.startIndex), clip(node.endIndex));
+  }
+  /**
+   * Records an unknown. Equal unknowns, such as those of a node walked
+   * again, are recorded once, with the union of their cwds.
+   *
+   * @param code Why the part is not seen.
+   * @param node The part.
+   * @param frame The frame of the source that holds the part.
+   * @param cwds The directories the part may run in.
+   * @param detail Why, where the code alone does not say.
+   * @param subject The command part that is not seen.
+   * @param leaf The index in the leaves of the simple command that the part is.
+   */
+  addUnknown(code, node, frame, cwds, detail, subject, leaf) {
+    const u = {
+      code,
+      range: this.range(node, frame),
+      ...detail ? { detail } : {},
+      ...subject ? { subject } : {},
+      ...leaf === void 0 ? {} : { leaf }
+    };
+    const key = JSON.stringify([u.code, u.range, u.detail, u.subject, u.leaf]);
+    const seen = this.results.unknowns.get(key);
+    const all = seen === void 0 ? cwds : union(seen.cwds, cwds);
+    if (all !== void 0) u.cwds = [...all];
+    this.results.unknowns.set(key, u);
+  }
+  /**
+   * Records an effect on a file (`path`) or directory (`dir`) from each of
+   * `cwds`; a relative target that resolves to several paths marks each
+   * `alternative`. A relative target stays as written when the cwds are unknown.
+   * Equal effects are recorded once. An effect in read code is marked so.
+   */
+  effect(fields, target, cwds, frame) {
+    const key = target === void 0 ? void 0 : "path" in target ? "path" : "dir";
+    const value = target === void 0 ? void 0 : "path" in target ? target.path : target.dir;
+    const values = value === void 0 ? [void 0] : value.startsWith("/") ? [posix2.normalize(value)] : cwds === void 0 ? [value] : cwds.map((d) => posix2.join(d, value));
+    for (const v of values) {
+      const effect = {
+        ...fields,
+        ...v === void 0 ? {} : { [key]: v },
+        ...frame?.readCode ? { readCode: true } : {},
+        ...values.length > 1 ? { alternative: true } : {}
+      };
+      this.results.effects.set(canonicalJson(effect), effect);
+    }
+  }
+  /**
+   * The canonical form of a path: the parent resolved by the file system, the
+   * last component as written. Undefined for a relative path with no cwd.
+   */
+  resolve(path2, cwd) {
+    if (!path2.startsWith("/")) {
+      if (cwd === void 0) return void 0;
+      path2 = posix2.join(cwd, path2);
+    }
+    const base = posix2.basename(path2);
+    const parent = posix2.dirname(path2);
+    if (base === "" || base === "." || base === "..") return this.options.fs.realpath(path2) ?? posix2.normalize(path2);
+    const real = this.options.fs.realpath(parent);
+    return real === void 0 ? posix2.normalize(path2) : posix2.join(real, base);
+  }
+  /** Records that `paths` hold `content` after this point; a second write, or a write under several cwds, holds bytes that are not known. */
+  recordWrites(paths, content, cwds) {
+    for (const path2 of paths) {
+      const keys = path2.startsWith("/") ? [this.resolve(path2, void 0)] : cwds === void 0 ? [] : cwds.map((d) => this.resolve(path2, d));
+      for (const key of keys) {
+        if (key === void 0) continue;
+        this.written.set(key, keys.length === 1 && !this.written.has(key) && content !== void 0 ? content : false);
+      }
+    }
+  }
+  // ── Statements ─────────────────────────────────────────────────────────────
+  /**
+   * Walks statements in order (`program`, `list`, a brace group, a `do_group`),
+   * with the operators between them. A sequence with a background statement
+   * runs unordered.
+   */
+  sequence(node, frame, scope, cwds) {
+    const once = () => {
+      let ok = cwds;
+      let fail = cwds;
+      let op;
+      let first = true;
+      for (const child of node.children) {
+        if (!child.isNamed) {
+          op = child.type;
+          continue;
+        }
+        if (child.type === "comment") continue;
+        const from = first ? cwds : op === "&&" ? ok : op === "||" ? fail : union(ok, fail);
+        const background = isBackground(child);
+        const known = background ? new Set(this.results.effects.keys()) : void 0;
+        let exit = this.statement(child, frame, scope, from);
+        if (known) {
+          exit = { ok: from, fail: from };
+          if ([...this.results.effects].some(([k, e]) => !known.has(k) && changes(e))) this.addUnknown("background", child, frame, from, "a statement that may change files after the command returns");
+        }
+        if (first || op !== "&&" && op !== "||") [ok, fail] = [exit.ok, exit.fail];
+        else if (op === "&&") [ok, fail] = [exit.ok, union(fail, exit.fail)];
+        else [ok, fail] = [union(ok, exit.ok), exit.fail];
+        first = false;
+        op = void 0;
+        updateEnv(scope, child, this.shadowed);
+      }
+      return { ok, fail };
+    };
+    return node.namedChildren.some(isBackground) ? this.unordered(once) : once();
+  }
+  /**
+   * Walks statements that may run after a write that the walk reaches later:
+   * loop iterations, pipeline elements, a background statement and the ones
+   * after it. When the first walk sets the taint, they are walked again with
+   * the taint set from the start.
+   */
+  unordered(once) {
+    const tainted = this.taint;
+    const result = once();
+    return tainted || !this.taint ? result : once();
+  }
+  /**
+   * Walks one statement. Each statement counts toward `MAX_STEPS`. A node type
+   * that the walk does not model is refused, and the commands in it are still
+   * walked.
+   */
+  statement(node, frame, scope, cwds, stdin) {
+    if (++this.budget.steps > MAX_STEPS) {
+      this.addUnknown("structure", node, frame, cwds, "a command too large to check");
+      return { ok: void 0, fail: void 0 };
+    }
+    const same = { ok: cwds, fail: cwds };
+    if (node.type === "declaration_command" && this.isPlainExport(node)) {
+      for (const child of node.namedChildren) if (child.type === "variable_assignment") this.assignment(child, frame, scope, cwds);
+      return same;
+    }
+    switch (node.type) {
+      case "command":
+        return this.command(node, frame, scope, cwds, stdin);
+      case "redirected_statement":
+        return this.redirected(node, frame, scope, cwds);
+      case "variable_assignment":
+        this.assignment(node, frame, scope, cwds);
+        return same;
+      case "variable_assignments":
+        for (const child of node.namedChildren) this.statement(child, frame, scope, cwds);
+        return same;
+      case "function_definition":
+        return this.functionDefinition(node, frame, scope, cwds);
+      case "list":
+      case "compound_statement":
+        return this.sequence(node, frame, inner(scope), cwds);
+      case "subshell":
+        this.sequence(node, frame, inner(scope), cwds);
+        return same;
+      case "negated_command": {
+        const exit = this.sequence(node, frame, inner(scope), cwds);
+        return { ok: exit.fail, fail: exit.ok };
+      }
+      case "pipeline":
+        return this.pipeline(
+          node.namedChildren.filter((c) => c.type !== "comment"),
+          frame,
+          scope,
+          cwds
+        );
+      case "test_command":
+        this.substitutions(node, frame, scope, cwds);
+        return same;
+      case "if_statement": {
+        const after = this.ifStatement(node, frame, scope, cwds);
+        return { ok: after, fail: after };
+      }
+      case "case_statement": {
+        const after = this.caseStatement(node, frame, scope, cwds);
+        return { ok: after, fail: after };
+      }
+      case "for_statement":
+        return this.loop(node, cwds, (start3) => this.forStatement(node, frame, scope, start3));
+      case "while_statement":
+        return this.loop(node, cwds, (start3) => this.whileStatement(node, frame, scope, start3));
+      default:
+        this.addUnknown("structure", node, frame, cwds, `a ${node.type.replaceAll("_", " ")}`);
+        for (const part of runnableParts(node)) {
+          if (SUBSHELL_TYPES.has(part.type)) this.sequence(part, frame, inner(scope), void 0);
+          else this.statement(part, frame, inner(scope), void 0);
+        }
+        return { ok: void 0, fail: void 0 };
+    }
+  }
+  /**
+   * Walks a loop from `cwds`. When the body may change directory, walks it
+   * once from unknown cwds. When the body ends in other cwds than it started
+   * from, walks it again from unknown cwds, and the cwds after the loop are
+   * unknown.
+   */
+  loop(node, cwds, walk) {
+    const unknown = { ok: void 0, fail: void 0 };
+    if (changesDir(node)) {
+      this.unordered(() => walk(void 0));
+      return unknown;
+    }
+    const end = this.unordered(() => walk(cwds));
+    if (sameCwds(end, cwds)) return { ok: cwds, fail: cwds };
+    this.unordered(() => walk(void 0));
+    return unknown;
+  }
+  /** Walks the elements of a pipeline, each from `cwds`. */
+  pipeline(elements, frame, scope, cwds) {
+    return this.unordered(() => {
+      let exit = { ok: cwds, fail: cwds };
+      for (const element of elements) exit = this.statement(element, frame, inner(scope), cwds);
+      return { ok: union(cwds, exit.ok), fail: union(cwds, exit.fail) };
+    });
+  }
+  /** Walks every substitution in a subtree. Their output is data; their commands run. */
+  substitutions(node, frame, scope, cwds) {
+    for (const s of substitutionsIn(node)) this.sequence(s, frame, inner(scope), cwds);
+  }
+  /**
+   * Walks an `if` statement. The bindings of a condition reach its branch and
+   * every later clause.
+   *
+   * @returns The cwds after any branch, and after the last condition fails when
+   *          there is no `else`.
+   */
+  ifStatement(node, frame, scope, cwds) {
+    const split = (n) => {
+      const condition2 = [];
+      const body3 = [];
+      const clauses2 = [];
+      let part = condition2;
+      for (const child of n.children) {
+        if (child.type === "then") part = body3;
+        else if (child.type === "elif_clause" || child.type === "else_clause") clauses2.push(child);
+        else part.push(child);
+      }
+      return { condition: condition2, body: body3, clauses: clauses2 };
+    };
+    let reached = inner(scope);
+    const run4 = (nodes, start3, into) => this.sequenceOf(nodes, frame, into, start3);
+    const { condition, body: body2, clauses } = split(node);
+    const cond = run4(condition, cwds, reached);
+    let after = union(...Object.values(run4(body2, cond.ok, inner(reached))));
+    let failure = cond.fail;
+    let hasElse = false;
+    for (const clause of clauses) {
+      if (clause.type === "else_clause") {
+        hasElse = true;
+        after = union(after, ...Object.values(run4(clause.children, failure, inner(reached))));
+      } else {
+        const c = split(clause);
+        reached = inner(reached);
+        const e = run4(c.condition, failure, reached);
+        after = union(after, ...Object.values(run4(c.body, e.ok, inner(reached))));
+        failure = e.fail;
+      }
+    }
+    return hasElse ? after : union(after, failure);
+  }
+  /**
+   * Walks statement nodes in order, each from the union of the cwds after the
+   * previous statement's success and failure. For the parts of an `if`,
+   * `case` or `while` that keywords separate.
+   */
+  sequenceOf(nodes, frame, scope, cwds) {
+    const statements = nodes.filter((n) => n.isNamed && n.type !== "comment");
+    let exit = { ok: cwds, fail: cwds };
+    for (const s of statements) {
+      exit = this.statement(s, frame, scope, union(exit.ok, exit.fail));
+      updateEnv(scope, s, this.shadowed);
+    }
+    return exit;
+  }
+  /** Walks a `case` statement: the substitutions of the value and the patterns, and each item's body. Returns the cwds after any body or none. */
+  caseStatement(node, frame, scope, cwds) {
+    let after = cwds;
+    for (const [i2, child] of node.children.entries()) {
+      if (node.fieldNameForChild(i2) === "value") {
+        this.substitutions(child, frame, scope, cwds);
+      } else if (child.type === "case_item") {
+        const body2 = [];
+        for (const [j, part] of child.children.entries()) {
+          const field = child.fieldNameForChild(j);
+          if (field === "value") this.substitutions(part, frame, scope, cwds);
+          else if (field !== "termination" && field !== "fallthrough") body2.push(part);
+        }
+        after = union(after, ...Object.values(this.sequenceOf(body2, frame, inner(scope), after)));
+      } else if (child.isNamed && child.type !== "comment") {
+        this.addUnknown("structure", child, frame, cwds, "an unknown part of a case statement");
+      }
+    }
+    return after;
+  }
+  /**
+   * Walks a `for` body. A loop over at most `forBudget` literal values is
+   * unrolled: the body is walked once for each value.
+   *
+   * @returns The cwds after the last iteration when the loop is unrolled, else
+   *          after one iteration.
+   */
+  forStatement(node, frame, scope, cwds) {
+    const variable = node.childForFieldName("variable");
+    const body2 = node.childForFieldName("body");
+    const items = node.childrenForFieldName("value").filter((c) => c.isNamed);
+    const name2 = variable?.text;
+    if (!body2 || name2 === void 0 || !isSafeVarName(name2)) {
+      this.addUnknown("structure", variable ?? node, frame, cwds, "a loop variable that may change what runs");
+      this.substitutions(node, frame, scope, cwds);
+      return void 0;
+    }
+    const values = items.map((item) => deliver(item, scope.env));
+    const literal2 = values.every((w) => w !== void 0 && isStatic3(w) && isSafeLiteral(w.text));
+    if (/^\w+$/.test(name2) && items.length > 0 && literal2 && values.length <= scope.forBudget) {
+      const budget = Math.max(1, Math.floor(scope.forBudget / values.length));
+      let end = cwds;
+      for (const v of values) {
+        const seeded = newScope(void 0, budget);
+        seeded.env.set(name2, v.text);
+        const exit2 = this.sequence(body2, frame, seeded, end);
+        end = union(exit2.ok, exit2.fail);
+      }
+      return end;
+    }
+    for (const item of items) this.substitutions(item, frame, scope, cwds);
+    const exit = this.sequence(body2, frame, newScope(void 0, scope.forBudget), cwds);
+    return union(exit.ok, exit.fail);
+  }
+  /** Walks a `while` loop: the condition, then the body from the condition's success. Returns the cwds after the condition fails or the body ends. */
+  whileStatement(node, frame, scope, cwds) {
+    const condition = node.childrenForFieldName("condition").filter((c) => c.isNamed);
+    const body2 = node.childForFieldName("body");
+    if (condition.length === 0 || !body2) {
+      this.addUnknown("structure", node, frame, cwds, "a loop without a condition or body");
+      this.substitutions(node, frame, scope, cwds);
+      return void 0;
+    }
+    const cond = this.sequenceOf(condition, frame, newScope(void 0, scope.forBudget), cwds);
+    const exit = this.sequence(body2, frame, newScope(void 0, scope.forBudget), cond.ok);
+    return union(cond.fail, exit.ok, exit.fail);
+  }
+  /**
+   * Whether a declaration command is `export` with no options, whose every
+   * argument is an assignment or a safe variable name: it sets and exports
+   * variables, as the assignments alone would, and runs nothing else.
+   */
+  isPlainExport(node) {
+    if (node.child(0)?.text !== "export") return false;
+    return node.namedChildren.every((c) => c.type === "variable_assignment" || c.type === "word" && isSafeVarName(c.text));
+  }
+  /** Walks an assignment statement: refuses a name that may change what runs, and walks the substitutions of the value. */
+  assignment(node, frame, scope, cwds) {
+    const name2 = node.childForFieldName("name");
+    if (!name2 || !isSafeVarName(name2.text)) this.addUnknown("structure", node, frame, cwds, "an assignment to a variable that may change what runs");
+    const value = node.childForFieldName("value");
+    if (value) this.substitutions(value, frame, scope, cwds);
+  }
+  /**
+   * Walks a function definition. Defining a named function runs nothing: its
+   * body is walked separately, and decides what a later call records. A
+   * clean body (no unknown but background statements, no unsafe redirect on
+   * the definition) records the name in the sequence with the body's
+   * analysis, which each call records; any other body shadows the name for
+   * the whole command. An anonymous function runs
+   * at once, in the current shell.
+   */
+  functionDefinition(node, frame, scope, cwds) {
+    const body2 = node.childForFieldName("body");
+    if (node.childrenForFieldName("name").length === 0) {
+      if (!body2) return { ok: void 0, fail: void 0 };
+      const writes = node.childrenForFieldName("redirect").flatMap((r) => this.redirect(r, frame, scope, cwds) ?? []);
+      this.recordWrites(
+        writes.map((w) => w.path),
+        void 0,
+        cwds
+      );
+      const exit = this.sequence(body2, frame, inner(scope), cwds);
+      this.addWrites(writes, cwds, frame);
+      return exit;
+    }
+    const names = functionNames(node);
+    if (!names || names.some(runsWithoutCall)) {
+      this.addUnknown("structure", node, frame, cwds, "a function that zsh calls by its name, or a name that is not a word");
+      return { ok: cwds, fail: cwds };
+    }
+    const scratch = new _Walker(this.options, this.shadowed, this.memo, this.top, this.budget);
+    scratch.taint = true;
+    const bodyFrame = { ...frame, readFiles: false };
+    if (body2) scratch.sequence(body2, bodyFrame, newScope(), void 0);
+    const redirectsSafe = node.childrenForFieldName("redirect").every((r) => {
+      const kind = classifyRedirect(r, scope.env).kind;
+      return kind === "safe" || kind === "read";
+    });
+    const result = scratch.analysis();
+    const clean = body2 !== null && redirectsSafe && result.unknowns.every((u) => u.code === "background");
+    const readOnly = result.effects.every((e) => !changes(e));
+    for (const name2 of names) {
+      if (clean) scope.funcs.set(name2, { readOnly, ...result });
+      else this.shadowed.add(name2);
+    }
+    const after = body2 && changesDir(body2) ? void 0 : cwds;
+    return { ok: after, fail: after };
+  }
+  // ── Redirected statements ──────────────────────────────────────────────────
+  /**
+   * Walks the substitutions of one redirect and refuses an unmodelled one.
+   * Returns the written path, the mode of the write and the redirect's range,
+   * or undefined when it does not write.
+   */
+  redirect(r, frame, scope, cwds) {
+    const expanded = r.type === "heredoc_redirect" ? r.children.filter((c2) => c2.type === "heredoc_body") : [r];
+    for (const e of expanded) this.substitutions(e, frame, scope, cwds);
+    const c = classifyRedirect(r, scope.env);
+    if (c.kind === "unmodelled") this.addUnknown("redirect", r, frame, cwds);
+    if (c.kind === "read") this.effect({ kind: "read", via: "redirect", range: this.range(r, frame) }, c.path === void 0 ? void 0 : { path: c.path }, cwds, frame);
+    return c.kind === "write" ? { path: c.path, mode: c.mode, range: this.range(r, frame) } : void 0;
+  }
+  /** Adds a write effect for each redirect that writes, and marks the command's files as changed (`taint`) when there is one. */
+  addWrites(writes, cwds, frame) {
+    for (const w of writes) this.effect({ kind: "write", mode: w.mode, via: "redirect", range: w.range }, { path: w.path }, cwds, frame);
+    if (writes.length > 0) this.taint = true;
+  }
+  /**
+   * Walks a `redirected_statement` as zsh reads it (`redirectedParts`): the
+   * body with its redirects, then the chain or pipeline that a heredoc's line
+   * continues into. A line that zsh may group otherwise is refused, and the
+   * commands in it are still walked.
+   */
+  redirected(node, frame, scope, cwds) {
+    const parts2 = redirectedParts(node);
+    if (!parts2) {
+      this.addUnknown("structure", node, frame, cwds, "a heredoc line that zsh may group otherwise");
+      for (const part of runnableParts(node)) {
+        if (SUBSHELL_TYPES.has(part.type)) this.sequence(part, frame, inner(scope), void 0);
+        else this.statement(part, frame, inner(scope), void 0);
+      }
+      return { ok: void 0, fail: void 0 };
+    }
+    for (const w of parts2.words) this.addUnknown("redirect", w, frame, cwds, "a word after a redirect target");
+    const once = () => {
+      let exit;
+      const body2 = parts2.body;
+      const kids = body2?.type === "list" ? body2.namedChildren.filter((c) => c.type !== "comment") : [];
+      if (kids.length === 2) {
+        const op = body2.children.find((c) => !c.isNamed && (c.type === "&&" || c.type === "||"))?.type;
+        const left = this.statement(kids[0], frame, scope, cwds);
+        updateEnv(scope, kids[0], this.shadowed);
+        const from = op === "&&" ? left.ok : op === "||" ? left.fail : union(left.ok, left.fail);
+        const e = this.redirectedBody(parts2, kids[1], frame, scope, from);
+        exit = op === "&&" ? { ok: e.ok, fail: union(left.fail, e.fail) } : op === "||" ? { ok: union(left.ok, e.ok), fail: e.fail } : e;
+      } else {
+        exit = this.redirectedBody(parts2, body2, frame, scope, cwds);
+      }
+      if (parts2.restOp === "|") return this.pipeline(parts2.rest, frame, scope, cwds);
+      for (const element of parts2.rest) {
+        if (parts2.restOp === "&&") {
+          const e = this.statement(element, frame, scope, exit.ok);
+          exit = { ok: e.ok, fail: union(exit.fail, e.fail) };
+        } else {
+          const e = this.statement(element, frame, scope, exit.fail);
+          exit = { ok: union(exit.ok, e.ok), fail: e.fail };
+        }
+      }
+      return exit;
+    };
+    return parts2.restOp === "|" ? this.unordered(once) : once();
+  }
+  /**
+   * Walks the redirects of a redirected statement, then `body`, which they
+   * apply to, with the stdin of its one heredoc or herestring. For
+   * `cat > f <<'EOF'`, records the heredoc as the bytes of f.
+   */
+  redirectedBody(parts2, body2, frame, scope, cwds) {
+    const writes = parts2.redirects.flatMap((r) => this.redirect(r, frame, scope, cwds) ?? []);
+    const heredocs = parts2.redirects.filter((r) => r.type === "heredoc_redirect");
+    const only = heredocs.length === 1 && parts2.redirects.length === 2 && writes.length === 1 ? heredocContent(heredocs[0], frame.src) : void 0;
+    const catIsCat = !scope.funcs.has("cat") && !this.shadowed.has("cat");
+    const content = only !== void 0 && catIsCat && writes[0].mode === "truncate" && parts2.words.length === 0 && parts2.restOp !== "||" && parts2.restOp !== "|" && isBareCat(body2) ? only : void 0;
+    this.recordWrites(
+      writes.map((w) => w.path),
+      content,
+      cwds
+    );
+    const inputs = parts2.redirects.filter((r) => r.type === "heredoc_redirect" || r.type === "herestring_redirect");
+    const stdin = inputs.length === 1 ? stdinOf(inputs[0], frame.src, scope.env) : void 0;
+    const exit = body2 ? this.statement(body2, frame, scope, cwds, stdin) : { ok: cwds, fail: cwds };
+    this.addWrites(writes, cwds, frame);
+    return exit;
+  }
+  // ── Commands ───────────────────────────────────────────────────────────────
+  /**
+   * The words of a command's arguments. A substitution argument (`$(…)`,
+   * `"$(…)"`, a quoted string of text and substitutions) runs its commands and
+   * gives one dynamic word; a process substitution gives the static word
+   * `/dev/fd`. Byte-adjacent nodes (`--include=*.{ts,tsx}`) are one dynamic
+   * word. A refused argument gives a dynamic word of its text.
+   *
+   * @returns The words, and the node of each word (the first node of a joined
+   *          word). Undefined when a child is not an argument or a prefix
+   *          assignment.
+   */
+  words(node, frame, scope, cwds) {
+    let broken = false;
+    const words2 = [];
+    const nodes = [];
+    for (const [i2, child] of node.children.entries()) {
+      const field = node.fieldNameForChild(i2);
+      if (!child.isNamed || child.type === "comment" || field === "name") continue;
+      if (child.type === "variable_assignment") {
+        const name2 = child.childForFieldName("name");
+        const value = child.childForFieldName("value");
+        if (!name2 || !isSafeVarName(name2.text)) this.addUnknown("structure", child, frame, cwds, "an assignment to a variable that may change what runs");
+        if (value && substitutionsIn(value).length > 0) {
+          this.addUnknown("dirty-subst", child, frame, cwds, "a substitution in a prefix assignment");
+          this.substitutions(value, frame, scope, cwds);
+        }
+        continue;
+      }
+      if (field !== "argument") {
+        this.addUnknown("structure", child, frame, cwds, `a ${child.type.replaceAll("_", " ")} in a command`);
+        this.substitutions(child, frame, scope, cwds);
+        broken = true;
+        continue;
+      }
+      const subs = substitutionsIn(child);
+      if (subs.length > 0) {
+        for (const s of subs) this.sequence(s, frame, inner(scope), cwds);
+        if (child.type === "process_substitution") words2.push({ text: "/dev/fd", knowledge: "static" });
+        else if (isSubstitutionWord(child)) words2.push({ text: child.text, knowledge: "dynamic" });
+        else {
+          this.addUnknown("dirty-subst", child, frame, cwds, "a substitution joined to other text");
+          words2.push({ text: child.text, knowledge: "dynamic" });
+        }
+        nodes.push(child);
+        continue;
+      }
+      const word = deliver(child, scope.env, true);
+      if (!word) this.addUnknown("structure", child, frame, cwds, "a word whose text the check cannot read");
+      words2.push(word ?? { text: child.text, knowledge: "dynamic" });
+      nodes.push(child);
+    }
+    if (broken) return void 0;
+    const joinedWords = [];
+    const joinedNodes = [];
+    for (let i2 = 0; i2 < nodes.length; ) {
+      let j = i2;
+      while (j + 1 < nodes.length && nodes[j].endIndex === nodes[j + 1].startIndex) j++;
+      joinedNodes.push(nodes[i2]);
+      joinedWords.push(j === i2 ? words2[i2] : { text: frame.src.slice(nodes[i2].startIndex, nodes[j].endIndex), knowledge: "dynamic" });
+      i2 = j + 1;
+    }
+    return { words: joinedWords, nodes: joinedNodes };
+  }
+  /**
+   * Walks a simple command. Code that it runs (a `-c` body, `eval` code, a
+   * wrapped command, code that it reads from a file) is walked in place of
+   * the command. A code-taking builtin whose code is not walked is a
+   * `code-builtin` unknown. Else the command is judged and recorded as a
+   * leaf, after the walk of an action host's actions.
+   */
+  command(node, frame, scope, cwds, stdin = frame.stdin) {
+    const unknown = { ok: void 0, fail: void 0 };
+    const nameNode = node.childForFieldName("name")?.namedChild(0) ?? null;
+    if (nameNode) this.substitutions(nameNode, frame, scope, cwds);
+    const extracted = this.words(node, frame, scope, cwds);
+    const nameWord = nameNode ? deliver(nameNode, scope.env) : void 0;
+    if (!nameNode || !nameWord || !isStatic3(nameWord)) {
+      this.addUnknown("dynamic", nameNode ?? node, frame, cwds, "a command name with no value until it runs");
+      return unknown;
+    }
+    const written = nameWord.text;
+    const name2 = stripCommandPath(written);
+    if (!extracted) return DIR_CHANGERS.has(name2) || CODE_TAKING_BUILTINS.has(name2) ? unknown : { ok: cwds, fail: cwds };
+    const { words: words2, nodes } = extracted;
+    const text = [written, ...words2.map((w) => w.text)].join(" ");
+    const targets = builtinBindTargets(name2, words2);
+    if (builtinArgsReadValue(name2, words2) || targets === void 0 || !targets.every(isSafeVarName) || this.shadowed.has(written)) {
+      this.addUnknown("code-builtin", node, frame, cwds, void 0, text);
+      return CODE_TAKING_BUILTINS.has(name2) || DIR_CHANGERS.has(name2) ? unknown : { ok: cwds, fail: cwds };
+    }
+    const func2 = scope.funcs.get(written);
+    if (func2) {
+      this.functionCall(func2, node, frame, cwds);
+      return { ok: cwds, fail: cwds };
+    }
+    const prefixPath = node.children.some((c2) => c2.type === "variable_assignment" && SEARCH_PATH_PARAMS.has(assignedName(c2) ?? ""));
+    const pathKnown = scope.pathKnown && !prefixPath;
+    if (frame.depth < NESTED_MAX_DEPTH) {
+      const inner2 = this.innerSource(name2, node, words2, nodes, frame);
+      if (inner2) {
+        const sameShell = name2 === "time" || name2 === "eval";
+        const innerScope = sameShell ? { ...inner2.scope(scope), pathKnown } : newScope();
+        const exit = this.nested(inner2.src, inner2.place, frame, node, innerScope, cwds, frame.readFiles, inner2.readsStdin ? stdin : void 0);
+        if (name2 === "eval") {
+          const after = keepsCwds(exit, cwds) ? cwds : void 0;
+          return { ok: after, fail: after };
+        }
+        return name2 === "time" ? exit : { ok: cwds, fail: cwds };
+      }
+    }
+    const reader = this.options.readers?.get(name2);
+    if (reader && frame.readFiles && frame.depth < NESTED_MAX_DEPTH) {
+      const bodies = this.readCode(reader, words2, cwds, pathKnown ? this.options.searchPath ?? [] : []);
+      if (bodies) {
+        const place = { range: this.range(node, frame) };
+        const sourced = CODE_TAKING_BUILTINS.has(name2);
+        let after = cwds;
+        for (const body2 of bodies) {
+          const start3 = body2.dir === void 0 ? void 0 : [body2.dir];
+          const bodyScope = newScope(void 0, FOR_UNROLL_CAP, sourced && pathKnown);
+          const exit = this.nested(body2.src, place, { ...frame, readCode: true }, node, bodyScope, start3, true);
+          if (sourced && !keepsCwds(exit, start3)) after = void 0;
+        }
+        return { ok: after, fail: after };
+      }
+    }
+    if (CODE_TAKING_BUILTINS.has(name2)) {
+      this.addUnknown("code-builtin", node, frame, cwds, void 0, text);
+      return unknown;
+    }
+    const leaf = { name: name2, words: words2 };
+    const key = leafKey(leaf);
+    let c = this.options.classify(leaf);
+    let hostWords = words2;
+    if (frame.depth < NESTED_MAX_DEPTH) {
+      const actions = hostActions(name2, words2);
+      const tree = actions && parse(this.options.parser, actions.inner);
+      if (actions && tree?.ok) {
+        tree.tree.delete();
+        const effects = this.results.effects.size;
+        const place = { range: this.range(node, frame) };
+        this.nested(actions.inner, place, frame, node, newScope(), actions.foreignCwd ? void 0 : cwds, frame.readFiles && !actions.foreignCwd);
+        if (actions.foreignCwd && this.results.effects.size > effects) this.addUnknown("inner-code", node, frame, void 0, "an action that writes outside the current directory");
+        hostWords = actions.words;
+        c = this.options.classify({ name: name2, words: hostWords });
+      }
+    }
+    const shows = name2 === "uv" ? wrapperOperands(name2, words2, true) : void 0;
+    const shown = shows && !shows.code ? words2[shows.inner] : void 0;
+    const runs = shown && isStatic3(shown) ? { name: stripCommandPath(shown.text), words: words2.slice(shows.inner + 1), nodes: nodes.slice(shows.inner + 1) } : void 0;
+    const range2 = this.range(node, frame);
+    const id = JSON.stringify([range2, key]);
+    const index = this.results.leafIndex.get(id) ?? this.results.leaves.length;
+    const fields = { range: range2, leaf: index };
+    this.leafEffects(name2, hostWords, c, hostWords === words2, fields, frame, cwds);
+    this.pythonEffects(runs ?? { name: name2, words: words2, nodes }, fields, frame, cwds, stdin);
+    this.unknownCall(name2, hostWords, c, node, frame, cwds, text, index);
+    const record = { name: name2, words: hostWords, class: c, range: range2, readCode: frame.readCode, cwds, key };
+    if (runs) record.shows = { name: runs.name, words: runs.words };
+    this.results.leaves[index] = record;
+    this.results.leafIndex.set(id, index);
+    if (name2 === "cd" || name2 === "chdir" || name2 === "pushd") return { ok: enter(cwds, cdTarget(name2, words2)), fail: cwds };
+    if (name2 === "popd") return unknown;
+    return { ok: cwds, fail: cwds };
+  }
+  /**
+   * Records a call of a function at the call's place: the leaves of its
+   * body, with the call's range and cwds, their effects and unknowns, and
+   * its background statements. The body was walked with unknown cwds: a
+   * relative target resolves against the call's cwds, and an unknown of the
+   * body that may run in any directory gets the call's cwds.
+   *
+   * @param func The function's body, as its definition walked it.
+   * @param node The call's node.
+   * @param frame The frame of the source that holds the call.
+   * @param cwds The directories the call may run in.
+   */
+  functionCall(func2, node, frame, cwds) {
+    const range2 = this.range(node, frame);
+    const index = func2.leaves.map((leaf2) => {
+      const id = JSON.stringify([range2, leaf2.key]);
+      const i2 = this.results.leafIndex.get(id) ?? this.results.leaves.length;
+      this.results.leaves[i2] = { ...leaf2, range: range2, readCode: frame.readCode, cwds };
+      this.results.leafIndex.set(id, i2);
+      return i2;
+    });
+    const leaf = (i2) => i2 === void 0 ? {} : { leaf: index[i2] };
+    for (const { path: path2, dir, leaf: i2, ...e } of func2.effects) {
+      this.effect({ ...e, range: range2, ...leaf(i2) }, path2 !== void 0 ? { path: path2 } : dir !== void 0 ? { dir } : void 0, cwds, frame);
+    }
+    for (const u of func2.unknowns) this.addUnknown(u.code, node, frame, u.cwds ?? cwds, u.detail, u.subject, u.leaf === void 0 ? void 0 : index[u.leaf]);
+    if (!func2.readOnly) this.taint = true;
+  }
+  /**
+   * Records what a simple command does by its command data, known or not:
+   * one effect per effect of its class, and a possible run effect
+   * when a config file of its `runs` items may make it load code. A file
+   * target that starts with a literal `~` names a directory `~`. Marks
+   * the command's files as changed (`taint`) when it writes, runs code or
+   * changes the system, and records the written paths for code that later
+   * reads them.
+   *
+   * @param name The command name.
+   * @param words The words that the class is of.
+   * @param c The command's class.
+   * @param ownWords The class is of the command's own words, not of the host
+   *                 words left after `find -exec` actions: a target that the
+   *                 actions' words would hide is not known.
+   * @param fields The range of the command and its index in the leaves.
+   * @param frame The frame of the source that holds the command.
+   * @param cwds The directories the command may run in.
+   */
+  leafEffects(name2, words2, c, ownWords, fields, frame, cwds) {
+    const paths = [];
+    for (const e of c.effects) {
+      const base = {
+        kind: e.kind,
+        ...e.mode ? { mode: e.mode } : {},
+        via: "rule",
+        command: name2,
+        ...fields,
+        ...e.possible ? { possible: true } : {},
+        ...e.inPlace ? { inPlace: true } : {},
+        ...e.fromInput ? { fromInput: true } : {},
+        ...e.unknownTarget || !ownWords && e.target ? { unknownTarget: true } : {}
+      };
+      const value = ownWords ? e.target?.value : void 0;
+      if (e.kind === "net") {
+        this.effect({ ...base, ...value === void 0 ? {} : netTarget(value) }, void 0, cwds, frame);
+        continue;
+      }
+      const path2 = value === void 0 ? void 0 : value.startsWith("~") ? `./${value}` : value;
+      this.effect(base, path2 === void 0 ? void 0 : { path: path2 }, cwds, frame);
+      if (path2 !== void 0 && e.kind === "write" && e.mode !== "delete") paths.push(path2);
+    }
+    if (c.runs.length > 0 && (this.taint || cwds === void 0 || cwds.some((d) => this.options.runsCode?.(c.runs, words2, d, this.options.fs) ?? true))) {
+      this.effect({ kind: "run", via: "rule", command: name2, ...fields, possible: true }, void 0, cwds, frame);
+      this.taint = true;
+    }
+    this.recordWrites(paths, void 0, cwds);
+    if (c.effects.some(changes)) this.taint = true;
+  }
+  /**
+   * Records the files that a command's inline python writes: a `-c` word, or
+   * its stdin. A target that is not a literal counts only when the code also
+   * reads a file: code that reads nothing generates its output rather than
+   * rewriting an input. Marks the command's files as changed (`taint`) when
+   * it writes a known path.
+   *
+   * @param runs The command that may be python, with the node of each word:
+   *             the command itself, or the command that `uv run` runs.
+   * @param fields The range of the command and its index in the leaves.
+   * @param frame The frame of the source that holds the command.
+   * @param cwds The directories the command may run in.
+   * @param stdin The command's stdin from a heredoc or herestring.
+   */
+  pythonEffects(runs, fields, frame, cwds, stdin) {
+    const python = this.options.pythonParser ? inlinePython(runs.name, runs.words, runs.nodes, stdin) : void 0;
+    if (!python) return;
+    const found = pythonWrites(this.options.pythonParser, python.text, python.dynamic);
+    const paths = [];
+    for (const t of found.targets) {
+      if (t.path === void 0 && !found.reads) continue;
+      this.effect({ kind: "write", mode: t.mode, via: "python", ...fields }, t.path === void 0 ? void 0 : { path: t.path }, cwds, frame);
+      if (t.path !== void 0) paths.push(t.path);
+    }
+    this.recordWrites(paths, void 0, cwds);
+    if (paths.length > 0) this.taint = true;
+  }
+  /**
+   * Records an unknown for a classified simple command that its data do not
+   * know. A call that is not known marks the command's files as changed
+   * (`taint`): it may do anything.
+   *
+   * @param name The command name.
+   * @param words The words that the class is of.
+   * @param c The command's class.
+   * @param node The command's node.
+   * @param frame The frame of the source that holds the command.
+   * @param cwds The directories the command may run in.
+   * @param text The command as written, the subject of the unknown.
+   * @param leaf The command's index in the leaves.
+   */
+  unknownCall(name2, words2, c, node, frame, cwds, text, leaf) {
+    if (c.known) return;
+    this.taint = true;
+    this.addUnknown(this.dynamicReason(name2, words2) ? "dynamic" : "unknown-command", node, frame, cwds, void 0, text, leaf);
+  }
+  /**
+   * Whether the words that are not static are why a command is not known:
+   * read as written, they would match a `calls` pattern.
+   *
+   * @param name The command name.
+   * @param words The command's words.
+   */
+  dynamicReason(name2, words2) {
+    if (words2.every(isStatic3)) return false;
+    return this.options.classify({ name: name2, words: words2.map((w) => ({ text: w.text, knowledge: "static" })) }).known;
+  }
+  /**
+   * The code that a shell runs from `-c`, the code that `eval` runs, or the
+   * command that an exec-wrapper runs. `eval` joins its arguments with single
+   * spaces, as zsh does, after a leading `-` or `--`, and runs them in the
+   * current shell. A single-quoted `-c` body or lone `eval` argument and a
+   * wrapped command map to their place in the source; any other quoting
+   * changes the body's text from the source, so its parts map to the whole
+   * command.
+   *
+   * @returns The source, its place, the scope it runs in, and whether it reads
+   *          the command's stdin (`eval` code and a wrapped command). Undefined when the
+   *          command runs no such code, a code word is not static, or xargs
+   *          replaces a string in the command.
+   */
+  innerSource(name2, node, words2, nodes, frame) {
+    const host = { range: this.range(node, frame) };
+    const code = (i2) => {
+      const w = i2 === void 0 ? void 0 : words2[i2];
+      if (!w || !isStatic3(w)) return void 0;
+      const n = nodes[i2];
+      const place = n.type === "raw_string" ? this.shift(frame, n.startIndex + 1, node) : host;
+      return { src: w.text, place, scope: () => newScope(), readsStdin: false };
+    };
+    if (name2 === "eval") {
+      const skip = words2[0] && isStatic3(words2[0]) && (words2[0].text === "-" || words2[0].text === "--") ? 1 : 0;
+      const args2 = words2.slice(skip);
+      if (!args2.every(isStatic3)) return void 0;
+      const place = args2.length === 1 && nodes[skip].type === "raw_string" ? this.shift(frame, nodes[skip].startIndex + 1, node) : host;
+      return { src: args2.map((w) => w.text).join(" "), place, scope: (s) => s, readsStdin: true };
+    }
+    const shell = shellCodeIndex(name2, words2);
+    if (shell !== void 0) return code(shell);
+    const operands = wrapperOperands(name2, words2);
+    if (!operands) return void 0;
+    if (name2 === "xargs" && words2.slice(0, operands.inner).some((w) => /^-[Ii]|^--replace/.test(w.text))) return void 0;
+    if (operands.code) return code(operands.inner);
+    const first = nodes[operands.inner];
+    if (!first) return void 0;
+    let src = frame.src.slice(first.startIndex, node.endIndex);
+    if (name2 === "xargs") src += ` ${XARGS_STDIN}`;
+    return { src, place: this.shift(frame, first.startIndex, node), scope: (s) => inner(s), readsStdin: name2 !== "xargs" };
+  }
+  /** The place of a nested source that starts at index `start` of the frame's source, clipped to `node`. */
+  shift(frame, start3, node) {
+    const place = frame.place;
+    if ("range" in place) return place;
+    const clip = (i2) => Math.min(Math.max(place.offset + i2, place.clip[0]), place.clip[1]);
+    return { offset: place.offset + start3, clip: [clip(node.startIndex), clip(node.endIndex)] };
+  }
+  /**
+   * Parses and walks a nested source one level deeper. A source that does not
+   * parse is refused at `node`. `stdin`: the stdin of a wrapped command.
+   */
+  nested(src, place, frame, node, scope, cwds, readFiles, stdin) {
+    const parsed = parse(this.options.parser, src);
+    if (!parsed.ok) {
+      this.addUnknown("unparsed", node, frame, cwds, parsed.unknown.detail);
+      return { ok: void 0, fail: void 0 };
+    }
+    try {
+      const child = { src, place, depth: frame.depth + 1, readCode: frame.readCode, readFiles, ...stdin ? { stdin } : {} };
+      return this.sequence(parsed.tree.rootNode, child, scope, cwds);
+    } finally {
+      parsed.tree.delete();
+    }
+  }
+  /**
+   * The code a command reads, from every directory it may run in. Undefined
+   * when the reader declines in some directory or finds no command: zero
+   * commands would show nothing unknown with nothing read.
+   */
+  readCode(reader, words2, cwds, searchPath) {
+    const given = words2.map((w) => isStatic3(w) ? { text: openedPath(w), knowledge: w.knowledge } : w);
+    const read = this.fileReader();
+    const bodies = [];
+    const take = (cwd) => {
+      const code = reader(given, cwd, read, this.memo, searchPath);
+      if (!code) return false;
+      for (const src of code.commands) bodies.push({ src, dir: code.dir });
+      return true;
+    };
+    const took = cwds === void 0 ? take(void 0) : cwds.every(take);
+    return took && bodies.length > 0 ? bodies : void 0;
+  }
+  /** A file reader that sees writes earlier in the command, and nothing from disk once the taint is set. */
+  fileReader() {
+    return (path2) => {
+      const key = this.resolve(path2, void 0);
+      if (key === void 0) return false;
+      const bytes = this.written.get(key);
+      if (bytes !== void 0) return bytes;
+      if (this.taint) return false;
+      if (!this.options.fs.exists(key)) return void 0;
+      return this.options.fs.readFile(key) ?? false;
+    };
+  }
+};
+function inner(scope) {
+  return newScope(scope.env, scope.forBudget, scope.pathKnown);
+}
+function runnableParts(node) {
+  return node.namedChildren.flatMap(
+    (c) => c.type === "command" || c.type === "redirected_statement" || SUBSHELL_TYPES.has(c.type) ? [c] : runnableParts(c)
+  );
+}
+function heredocContent(hr, src) {
+  const { text, dynamic } = heredocText(hr, src);
+  const quoted = /['"\\]/.test(hr.children.find((c) => c.type === "heredoc_start")?.text ?? "");
+  if (dynamic || !quoted && text.includes("\\")) return void 0;
+  return hr.children.some((c) => c.type === "<<-") ? text.replace(/^\t+/gm, "") : text;
+}
+function stdinOf(r, src, env) {
+  if (r.type === "heredoc_redirect") {
+    const heredoc = heredocText(r, src);
+    return r.children.some((c) => c.type === "<<-") ? { ...heredoc, text: heredoc.text.replace(/^\t+/gm, "") } : heredoc;
+  }
+  const word = r.namedChildren.at(-1);
+  if (!word) return void 0;
+  const delivered = deliver(word, env);
+  return delivered?.knowledge === "static" ? { text: `${delivered.text}
+`, dynamic: false } : { text: `${unquotedText(word)}
+`, dynamic: true };
+}
+function inlinePython(name2, words2, nodes, stdin) {
+  const source = pythonSource(posix2.basename(name2), words2);
+  if (source?.kind === "stdin") return stdin;
+  if (source === void 0) return void 0;
+  const word = words2[source.word];
+  if (isStatic3(word)) return { text: word.text.slice(source.offset), dynamic: false };
+  const node = nodes[source.word];
+  return node.text === word.text ? { text: unquotedText(node).slice(source.offset), dynamic: true } : void 0;
+}
+function isBackground(node) {
+  const next = node.nextSibling;
+  return next !== null && (next.type === "&" || next.type === "&|" || next.type === "&!");
+}
+function isSubstitutionWord(node) {
+  if (node.type === "command_substitution") return true;
+  if (node.type !== "string") return false;
+  const kids = node.namedChildren;
+  return kids.some((k) => k.type === "command_substitution") && kids.every((k) => k.type === "string_content" || k.type === "command_substitution");
+}
+function isBareCat(body2) {
+  if (body2?.type !== "command" || body2.namedChildCount !== 1) return false;
+  return posix2.basename(body2.childForFieldName("name")?.text ?? "") === "cat";
+}
+function changesDir(node) {
+  if (SUBSHELL_TYPES.has(node.type)) return false;
+  if (node.type === "command") {
+    const words2 = [node.childForFieldName("name"), ...node.childrenForFieldName("argument")].map((n) => n?.namedChild(0) ?? n);
+    for (const w of words2) {
+      if (!w || /[$`*?[{]/.test(w.text)) return true;
+      const name2 = stripCommandPath(w.text.replace(/^['"]|['"]$/g, ""));
+      if (DIR_CHANGERS.has(name2) || name2 === "source" || name2 === "." || name2 === "eval") return true;
+      if (!SAME_SHELL_PREFIXES.has(name2)) break;
+    }
+  }
+  return node.namedChildren.some(changesDir);
+}
+var NAMESPACE_MUTATING = /* @__PURE__ */ new Set([
+  "read",
+  "print",
+  "mapfile",
+  "readarray",
+  "getopts",
+  "set",
+  "unset",
+  "export",
+  "eval",
+  "source",
+  ".",
+  "let",
+  "declare",
+  "typeset",
+  "local",
+  "readonly"
+]);
+var STATEMENT_CONTAINERS = /* @__PURE__ */ new Set([
+  "if_statement",
+  "elif_clause",
+  "else_clause",
+  "list",
+  "pipeline",
+  "do_group",
+  "compound_statement",
+  "negated_command"
+]);
+function bindings(node, out2, isFunction) {
+  const t = node.type;
+  const recurse = (c) => bindings(c, out2, isFunction);
+  const fields = (only) => node.children.every((c, i2) => !c.isNamed || c.type === "comment" || only && !only.includes(node.fieldNameForChild(i2) ?? "") || recurse(c));
+  if (SUBSHELL_TYPES.has(t) || t === "comment") return true;
+  if (t === "test_command") return !node.text.includes("=~");
+  if (t === "variable_assignment") {
+    const name2 = node.childForFieldName("name")?.text;
+    if (name2 === void 0 || !/^\w+$/.test(name2)) return false;
+    out2.add(name2);
+    return true;
+  }
+  if (t === "for_statement") {
+    const name2 = node.childForFieldName("variable")?.text;
+    if (name2 === void 0 || !/^\w+$/.test(name2)) return false;
+    out2.add(name2);
+    return fields(["body"]);
+  }
+  if (t === "while_statement") return fields(["condition", "body"]);
+  if (t === "case_statement") return node.namedChildren.filter((c) => c.type === "case_item").every(recurse);
+  if (t === "case_item") return node.children.every((c, i2) => !c.isNamed || c.type === "comment" || node.fieldNameForChild(i2) === "value" || recurse(c));
+  if (t === "redirected_statement") {
+    const parts2 = redirectedParts(node);
+    return parts2 !== void 0 && [parts2.body, ...parts2.rest].every((s) => s === void 0 || recurse(s));
+  }
+  if (t === "command") {
+    const words2 = [node.childForFieldName("name"), ...node.childrenForFieldName("argument")].map((n) => n?.text);
+    let i2 = 0;
+    while (words2[i2] !== void 0 && (SAME_SHELL_PREFIXES.has(stripCommandPath(words2[i2])) || words2[i2] === "command" || words2[i2] === "-")) i2++;
+    const name2 = words2[i2];
+    if (name2 === void 0 || /[$`*?[{'"\\]/.test(name2) || isFunction(name2)) return false;
+    const stripped = stripCommandPath(name2);
+    if (stripped === "printf") {
+      for (let j = i2 + 1; j < words2.length; j++) {
+        const a = words2[j];
+        if (a === "--" || !a.startsWith("-")) break;
+        if (a === "-v") {
+          const target = words2[j + 1];
+          if (target === void 0 || !/^\w+$/.test(target)) return false;
+          out2.add(target);
+          j++;
+        } else if (a.includes("v")) return false;
+      }
+      return true;
+    }
+    return !NAMESPACE_MUTATING.has(stripped);
+  }
+  if (t === "function_definition") return node.childrenForFieldName("name").length > 0;
+  if (STATEMENT_CONTAINERS.has(t)) return fields();
+  return false;
+}
+function assignedName(assignment) {
+  return assignment.childForFieldName("name")?.text.replace(/\[.*$/s, "");
+}
+function updateEnv(scope, node, shadowed) {
+  const env = scope.env;
+  if (node.type === "variable_assignment") {
+    const nameNode = node.childForFieldName("name");
+    if (!nameNode) {
+      scope.pathKnown = false;
+      return;
+    }
+    const partial = nameNode.type === "subscript" || node.children.some((c) => c.type === "+=");
+    const name2 = assignedName(node);
+    if (SEARCH_PATH_PARAMS.has(name2)) scope.pathKnown = false;
+    const value = node.childForFieldName("value");
+    const word = !partial && value ? deliver(value, /* @__PURE__ */ new Map()) : void 0;
+    if (word && isStatic3(word) && isSafeLiteral(word.text)) env.set(name2, word.text);
+    else env.delete(name2);
+    return;
+  }
+  const names = /* @__PURE__ */ new Set();
+  const isFunction = (name2) => scope.funcs.has(name2) || (shadowed?.has(name2) ?? false);
+  const listed = bindings(node, names, isFunction);
+  if (listed) for (const n of names) env.delete(n);
+  else env.clear();
+  if (!listed || [...SEARCH_PATH_PARAMS].some((n) => names.has(n))) scope.pathKnown = false;
 }
 
 // ../pi/node_modules/smol-toml/dist/error.js
@@ -22994,7 +24585,6 @@ function builtinPatterns(dump) {
 }
 
 // ../pi/call-analysis/shell/readers/index.ts
-var MAX_READ_BYTES = 64 * 1024;
 var SUBPROCESS_TIMEOUT_MS = 2e3;
 function readRegularFile(path2) {
   let fd;
@@ -23022,7 +24612,14 @@ var nodeFileAccess = {
   exists: (path2) => statSync2(path2, { throwIfNoEntry: false }) !== void 0,
   readFile: readRegularFile,
   isDirectory: (path2) => statSync2(path2, { throwIfNoEntry: false })?.isDirectory() ?? false,
-  isFile: (path2) => statSync2(path2, { throwIfNoEntry: false })?.isFile() ?? false
+  isFile: (path2) => statSync2(path2, { throwIfNoEntry: false })?.isFile() ?? false,
+  readdir: (path2) => {
+    try {
+      return readdirSync(path2);
+    } catch {
+      return [];
+    }
+  }
 };
 function run2(cmd, args2, cwd) {
   const result = spawnSync(cmd, args2, { cwd, encoding: "utf8", timeout: SUBPROCESS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
@@ -23033,7 +24630,7 @@ var hasUnreadWord = (words2) => words2.some((w) => w.knowledge !== "static" || w
 function searchFile(name2, dirs, cwd, read) {
   for (const dir of dirs) {
     if (!dir.startsWith("/") && cwd === void 0) return void 0;
-    const path2 = posix2.join(dir.startsWith("/") ? dir : posix2.join(cwd, dir), name2);
+    const path2 = posix3.join(dir.startsWith("/") ? dir : posix3.join(cwd, dir), name2);
     const bytes = read(path2);
     if (bytes === false) return void 0;
     if (bytes !== void 0) return path2;
@@ -23047,8 +24644,8 @@ function shellReader(name2) {
     if (operand === void 0) return void 0;
     let path2;
     if (isSource && !operand.includes("/")) path2 = searchFile(operand, name2 === "source" ? [".", ...searchPath] : searchPath, cwd, read);
-    else if (operand.startsWith("/")) path2 = posix2.normalize(operand);
-    else if (cwd !== void 0) path2 = posix2.join(cwd, operand);
+    else if (operand.startsWith("/")) path2 = posix3.normalize(operand);
+    else if (cwd !== void 0) path2 = posix3.join(cwd, operand);
     if (path2 === void 0) return void 0;
     if (isSource && read(`${path2}.zwc`) !== void 0) return void 0;
     const text = read(path2);
@@ -23060,7 +24657,7 @@ var MAKEFILE_NAMES = ["GNUmakefile", "makefile", "Makefile"];
 var makeReader = (words2, cwd, read) => {
   if (cwd === void 0 || hasUnreadWord(words2)) return void 0;
   for (const name2 of MAKEFILE_NAMES) {
-    const text = read(posix2.join(cwd, name2));
+    const text = read(posix3.join(cwd, name2));
     if (text === void 0) continue;
     if (text === false) return void 0;
     if (!makeBuiltins) {
@@ -23073,7 +24670,7 @@ var makeReader = (words2, cwd, read) => {
       words2.map((w) => w.text),
       makeBuiltins,
       // A file of unknown bytes may exist.
-      (path2) => read(posix2.join(cwd, path2)) !== void 0,
+      (path2) => read(posix3.join(cwd, path2)) !== void 0,
       name2,
       isSafeVarName
     );
@@ -23104,7 +24701,7 @@ var justReader = (words2, cwd, read, memo) => {
     dump,
     words2.map((w) => w.text)
   );
-  return commands ? { dir: posix2.dirname(source), commands } : void 0;
+  return commands ? { dir: posix3.dirname(source), commands } : void 0;
 };
 var READERS = new Map([
   ["make", makeReader],
@@ -23135,1634 +24732,40 @@ function underAny(keyPath, prefixes) {
     return new RegExp(`^${pattern}`, "s").test(dotted);
   });
 }
-function fileMatches(item, path2) {
+function fileMatches(item, path2, fs2) {
   if (!item.keys && !item.except_keys) return true;
-  const text = readRegularFile(path2);
+  const text = fs2.readFile(path2);
   const paths = text === void 0 || !item.format ? void 0 : keyPaths(text, item.format);
   if (!paths) return true;
   return paths.some((p) => item.keys !== void 0 && underAny(p, item.keys) || item.except_keys !== void 0 && !underAny(p, item.except_keys));
 }
-function globFiles(dir, glob) {
-  const search = posix2.join(dir, posix2.dirname(glob));
-  const re = globRegExp(posix2.basename(glob));
-  try {
-    return readdirSync(search, { withFileTypes: true }).filter((e) => !e.isDirectory() && re.test(e.name)).map((e) => posix2.join(search, e.name));
-  } catch {
-    return [];
-  }
+function globFiles(dir, glob, fs2) {
+  const search = posix3.join(dir, posix3.dirname(glob));
+  const re = globRegExp(posix3.basename(glob));
+  return fs2.readdir(search).filter((name2) => re.test(name2)).map((name2) => posix3.join(search, name2)).filter((path2) => !fs2.isDirectory(path2));
 }
-function anchorDir(item, words2, cwd) {
+function anchorDir(item, words2, cwd, fs2) {
   if (item.anchor !== "operand") return cwd;
   const dirs = [];
   for (const w of words2) {
     if (w.knowledge !== "static") return void 0;
     if (w.text.startsWith("-")) continue;
-    const path2 = w.text.startsWith("/") ? w.text : posix2.join(cwd, w.text);
-    if (nodeFileAccess.isDirectory(path2)) dirs.push(path2);
+    const path2 = w.text.startsWith("/") ? w.text : posix3.join(cwd, w.text);
+    if (fs2.isDirectory(path2)) dirs.push(path2);
   }
   return dirs.length === 1 ? dirs[0] : void 0;
 }
-function runsCode(items, words2, cwd) {
+function runsCode(items, words2, cwd, fs2) {
   return items.some((item) => {
-    const anchor = anchorDir(item, words2, cwd);
+    const anchor = anchorDir(item, words2, cwd, fs2);
     if (anchor === void 0) return true;
     const dirs = [anchor];
     for (let d = anchor; item.up && d !== "/"; ) {
-      d = posix2.dirname(d);
+      d = posix3.dirname(d);
       dirs.push(d);
     }
-    return dirs.some((dir) => globFiles(dir, item.path).some((path2) => fileMatches(item, path2)));
+    return dirs.some((dir) => globFiles(dir, item.path, fs2).some((path2) => fileMatches(item, path2, fs2)));
   });
-}
-
-// ../pi/call-analysis/shell/walk.ts
-import { posix as posix3 } from "node:path";
-
-// ../pi/call-analysis/python-writes.ts
-var MODULE_OPEN = /* @__PURE__ */ new Set(["gzip", "bz2", "lzma", "io", "codecs"]);
-var PARSE_TIMEOUT_MS2 = 1e3;
-var MAX_RESOLVE_DEPTH = 4;
-function openMode(mode) {
-  if (mode.includes("a")) return "append";
-  if (mode.includes("w") || mode.includes("x")) return "truncate";
-  return "modify";
-}
-function stringValue(node) {
-  if (node?.type !== "string") return void 0;
-  const parts2 = node.children.filter((c) => c.type !== "string_start" && c.type !== "string_end");
-  if (parts2.length === 0) return "";
-  return parts2.length === 1 && parts2[0].type === "string_content" ? parts2[0].text : void 0;
-}
-function callArgs(call) {
-  const positional = [];
-  const keyword = /* @__PURE__ */ new Map();
-  for (const arg of call.childForFieldName("arguments")?.namedChildren ?? []) {
-    if (arg.type === "keyword_argument") {
-      const name2 = arg.childForFieldName("name");
-      const value = arg.childForFieldName("value");
-      if (name2 && value) keyword.set(name2.text, value);
-    } else if (arg.type !== "comment") {
-      positional.push(arg);
-    }
-  }
-  return { positional, keyword };
-}
-function callee(call) {
-  const fn = call.childForFieldName("function");
-  if (fn?.type === "identifier") return { name: fn.text };
-  if (fn?.type === "attribute") return { name: fn.childForFieldName("attribute")?.text, object: fn.childForFieldName("object") ?? void 0 };
-  return {};
-}
-function scan(root) {
-  const bindings2 = /* @__PURE__ */ new Map();
-  const calls = [];
-  const bind = (name2, value) => {
-    if (name2?.type !== "identifier") return;
-    const values = bindings2.get(name2.text) ?? [];
-    values.push(value ?? void 0);
-    bindings2.set(name2.text, values);
-  };
-  const stack = [[root, false]];
-  while (stack.length) {
-    const [node, inFunction] = stack.pop();
-    const t = node.type;
-    if (t === "assignment" || t === "augmented_assignment") {
-      bind(node.childForFieldName("left"), t === "assignment" && !inFunction ? node.childForFieldName("right") : void 0);
-    } else if (t === "for_statement") {
-      bind(node.childForFieldName("left"));
-    } else if (t === "as_pattern_target") {
-      bind(node.namedChild(0));
-    } else if (t === "function_definition" || t === "lambda") {
-      for (const param of node.childForFieldName("parameters")?.namedChildren ?? []) {
-        bind(param.type === "identifier" ? param : param.childForFieldName("name") ?? param.namedChild(0));
-      }
-    } else if (t === "call") {
-      calls.push(node);
-    }
-    const inner2 = inFunction || t === "function_definition" || t === "lambda";
-    for (const child of node.namedChildren) stack.push([child, inner2]);
-  }
-  return { bindings: bindings2, calls };
-}
-function pythonWrites(parser, code, dynamic) {
-  const start3 = Date.now();
-  const tree = parser.parse(code, null, { progressCallback: () => Date.now() - start3 > PARSE_TIMEOUT_MS2 });
-  if (!tree) return { targets: [], reads: false };
-  try {
-    if (tree.rootNode.hasError) return { targets: [], reads: false };
-    const { bindings: bindings2, calls } = scan(tree.rootNode);
-    const resolve3 = (node, depth) => {
-      if (!node || depth > MAX_RESOLVE_DEPTH) return void 0;
-      if (node.type === "string") return stringValue(node);
-      if (node.type === "call") {
-        const { name: name2 } = callee(node);
-        return name2 === "Path" || name2 === "PurePath" ? resolve3(callArgs(node).positional[0], depth + 1) : void 0;
-      }
-      if (node.type === "identifier") {
-        const values = bindings2.get(node.text);
-        return values?.length === 1 ? resolve3(values[0], depth + 1) : void 0;
-      }
-      return void 0;
-    };
-    const targets = [];
-    let reads = false;
-    for (const call of calls.sort((a, b) => a.startIndex - b.startIndex)) {
-      const { name: name2, object } = callee(call);
-      let target;
-      let mode;
-      if (name2 === "write_text" || name2 === "write_bytes") {
-        target = object;
-        mode = "truncate";
-      } else if (name2 === "read_text" || name2 === "read_bytes") {
-        reads = true;
-      } else if (name2 === "open") {
-        const { positional, keyword } = callArgs(call);
-        const builtin = !object || MODULE_OPEN.has(object.text);
-        target = builtin ? positional[0] : object;
-        const modeNode = keyword.get("mode") ?? (builtin ? positional[1] : positional[0]);
-        const text = stringValue(modeNode);
-        const isMode = text !== void 0 && /^[rwaxbtU+]+$/.test(text);
-        const writes = isMode && /[wax+]/.test(text);
-        if (writes) mode = openMode(text);
-        reads ||= !modeNode || isMode && !writes;
-      }
-      if (mode === void 0) continue;
-      let path2 = resolve3(target, 0);
-      if (path2 !== void 0 && dynamic && /[$`]/.test(path2)) path2 = void 0;
-      if (path2?.startsWith("~")) path2 = `./${path2}`;
-      targets.push(path2 === void 0 ? { mode } : { path: path2, mode });
-    }
-    return { targets, reads };
-  } finally {
-    tree.delete();
-  }
-}
-
-// ../pi/call-analysis/shell/words.ts
-import { homedir as homedir2 } from "node:os";
-function isSafeLiteral(text) {
-  return /^[\w\-./=:+@,]+$/.test(text);
-}
-function deliver(node, env, arithmeticStatic = false) {
-  const known = knownValue(node, env);
-  if (known !== void 0) return { text: known, knowledge: "static" };
-  const lead = leadingWord(node);
-  if (lead !== void 0 && (/^~(?![/]|$)/.test(lead) || /^=./.test(lead))) return { text: node.text, knowledge: "dynamic" };
-  const t = node.type;
-  if (t === "concatenation") {
-    const joined = resolvedConcatenation(node, env);
-    if (joined !== void 0) return { text: joined, knowledge: "static" };
-  }
-  if (t === "arithmetic_expansion" || t === "string" || t === "concatenation" || DYNAMIC_TYPES.has(t)) {
-    if (isDynamic(node, arithmeticStatic)) {
-      return { text: node.text, knowledge: t === "string" && isSingleWord(node) ? "single" : "dynamic" };
-    }
-    if (node.descendantsOfType("arithmetic_expansion").length > 0) return { text: node.text, knowledge: "static" };
-  }
-  const text = literalText(node);
-  return text === void 0 ? void 0 : { text, knowledge: "static" };
-}
-function unquotedText(node) {
-  switch (node.type) {
-    case "word":
-      return unescapeUnquoted(node.text);
-    case "raw_string":
-      return node.text.slice(1, -1);
-    case "ansi_c_string":
-      return ansiCText(node.text) ?? node.text;
-    case "string":
-      return node.text.startsWith('"') && node.text.endsWith('"') ? unescapeDoubleQuoted(node.text.slice(1, -1)) : node.text;
-    case "concatenation": {
-      let text = "";
-      let at = node.startIndex;
-      for (const part of node.namedChildren) {
-        text += node.text.slice(at - node.startIndex, part.startIndex - node.startIndex) + unquotedText(part);
-        at = part.endIndex;
-      }
-      return text + node.text.slice(at - node.startIndex);
-    }
-    default:
-      return node.text;
-  }
-}
-var DYNAMIC_TYPES = /* @__PURE__ */ new Set([
-  "glob_pattern",
-  "brace_expression",
-  "variable_ref",
-  "simple_expansion",
-  "expansion",
-  "command_substitution",
-  "process_substitution"
-]);
-function isDynamic(node, arithmeticStatic) {
-  const t = node.type;
-  if (t === "arithmetic_expansion") return !arithmeticStatic;
-  if (DYNAMIC_TYPES.has(t)) return true;
-  if (t === "string") {
-    return node.namedChildren.some((c) => !(c.type === "string_content" || c.type === "arithmetic_expansion" && arithmeticStatic));
-  }
-  if (t === "concatenation") return node.namedChildren.some((c) => isDynamic(c, arithmeticStatic));
-  return false;
-}
-function literalText(node, leading = true) {
-  switch (node.type) {
-    case "word":
-      return leading && /^~(\/|$)/.test(node.text) ? homedir2() + unescapeUnquoted(node.text.slice(1)) : unescapeUnquoted(node.text);
-    case "number":
-      return node.text;
-    case "raw_string":
-      return node.text.slice(1, -1);
-    case "ansi_c_string":
-      return ansiCText(node.text);
-    case "string":
-      return isStaticString(node) ? staticStringText(node) : void 0;
-    case "concatenation": {
-      let text = "";
-      for (const [i2, part] of node.namedChildren.entries()) {
-        const partText = literalText(part, i2 === 0);
-        if (partText === void 0) return void 0;
-        text += partText;
-      }
-      return text;
-    }
-    default:
-      return void 0;
-  }
-}
-function leadingWord(node) {
-  const first = node.type === "concatenation" ? node.namedChild(0) : node;
-  return first?.type === "word" && first.startIndex === node.startIndex ? first.text : void 0;
-}
-function plainVariableName(node) {
-  const t = node.type;
-  if (t === "variable_ref" || t === "expansion" || t === "simple_expansion") {
-    const only = node.namedChildCount === 1 ? node.namedChild(0) : null;
-    return only?.type === "simple_variable_name" ? only.text : void 0;
-  }
-  if (t === "string" && node.namedChildCount === 1) return plainVariableName(node.namedChild(0));
-  return void 0;
-}
-function knownValue(node, env) {
-  const name2 = plainVariableName(node);
-  return name2 === void 0 ? void 0 : env.get(name2);
-}
-function resolvedConcatenation(node, env) {
-  let text = "";
-  for (const [i2, part] of node.namedChildren.entries()) {
-    const partText = literalText(part, i2 === 0) ?? knownValue(part, env);
-    if (partText === void 0 || !isSafeLiteral(partText)) return void 0;
-    text += partText;
-  }
-  return text;
-}
-function isSingleWord(node) {
-  if (!node.text.startsWith('"')) return false;
-  const first = node.namedChildren.find((c) => c.type !== "string_content");
-  if (!first) return false;
-  if (!node.namedChildren.every((c) => c.type === "string_content" || plainVariableName(c) !== void 0)) return false;
-  const prefix2 = unescapeDoubleQuoted(node.text.slice(1, first.startIndex - node.startIndex));
-  return prefix2 !== "" && !prefix2.startsWith("-");
-}
-function unescapeUnquoted(text) {
-  return text.replace(/\\([\s\S])/g, (_, c) => c === "\n" ? "" : c);
-}
-function unescapeDoubleQuoted(text) {
-  return text.replace(/\\([\s\S])/g, (_, c) => c === "\n" ? "" : /[$`"\\]/.test(c) ? c : `\\${c}`);
-}
-function isStaticString(node) {
-  return node.namedChildren.every((c) => c.type === "string_content");
-}
-function staticStringText(node) {
-  const text = node.text;
-  if (text.length < 2 || !text.startsWith('"') || !text.endsWith('"')) return void 0;
-  let gapStart = 1;
-  for (const child of node.namedChildren) {
-    const start3 = child.startIndex - node.startIndex;
-    if (!/^[$\s]*$/.test(text.slice(gapStart, start3))) return void 0;
-    gapStart = child.endIndex - node.startIndex;
-  }
-  if (!/^[$\s]*$/.test(text.slice(gapStart, -1))) return void 0;
-  return unescapeDoubleQuoted(text.slice(1, -1));
-}
-var ANSI_C_ESCAPES = {
-  a: "\x07",
-  b: "\b",
-  e: "\x1B",
-  E: "\x1B",
-  f: "\f",
-  n: "\n",
-  r: "\r",
-  t: "	",
-  v: "\v",
-  "\\": "\\",
-  "'": "'",
-  '"': '"',
-  "?": "?"
-};
-function ansiCText(text) {
-  const body2 = text.slice(2, -1);
-  let out2 = "";
-  for (let i2 = 0; i2 < body2.length; ) {
-    if (body2[i2] !== "\\") {
-      out2 += body2[i2++];
-      continue;
-    }
-    const rest = body2.slice(i2 + 1);
-    const single = ANSI_C_ESCAPES[rest[0] ?? ""];
-    const octal = /^[0-7]{1,3}/.exec(rest)?.[0];
-    const hex = /^x([0-9A-Fa-f]{1,2})/.exec(rest)?.[1];
-    if (single !== void 0) {
-      out2 += single;
-      i2 += 2;
-    } else if (octal !== void 0) {
-      out2 += String.fromCharCode(Number.parseInt(octal, 8) % 256);
-      i2 += 1 + octal.length;
-    } else if (hex !== void 0) {
-      out2 += String.fromCharCode(Number.parseInt(hex, 16));
-      i2 += 2 + hex.length;
-    } else {
-      return void 0;
-    }
-  }
-  return out2.includes("\0") ? void 0 : out2;
-}
-
-// ../pi/call-analysis/shell/redirect.ts
-var WRITE_OPERATORS = /* @__PURE__ */ new Map([
-  [">", "truncate"],
-  [">|", "truncate"],
-  ["&>", "truncate"],
-  ["&>|", "truncate"],
-  [">&", "truncate"],
-  [">>", "append"],
-  [">>|", "append"],
-  ["&>>", "append"],
-  ["&>>|", "append"],
-  ["<>", "modify"]
-]);
-var DESCRIPTOR_OPERATORS = /* @__PURE__ */ new Set([">&", "<&"]);
-var UNMODELLED = { kind: "unmodelled" };
-function classifyRedirect(node, env) {
-  if (node.type === "herestring_redirect" || node.type === "heredoc_redirect") return { kind: "safe" };
-  if (node.type !== "file_redirect") return UNMODELLED;
-  const operator = node.children.find((c) => !c.isNamed)?.type;
-  const targets = node.childrenForFieldName("destination");
-  if (operator === ">&-" || operator === "<&-") return targets.length === 0 ? { kind: "safe" } : UNMODELLED;
-  if (operator === void 0 || targets.length !== 1) return UNMODELLED;
-  const target = targets[0];
-  if (DESCRIPTOR_OPERATORS.has(operator) && (target.type === "number" || target.type === "file_descriptor")) return { kind: "safe" };
-  const word = deliver(target, env);
-  const path2 = word?.knowledge === "static" ? word.text : void 0;
-  if (operator === "<") return path2 === void 0 ? { kind: "read" } : { kind: "read", path: path2 };
-  const mode = WRITE_OPERATORS.get(operator);
-  if (mode === void 0 || path2 === void 0) return UNMODELLED;
-  if (path2 === "/dev/null") return { kind: "safe" };
-  return { kind: "write", path: path2, mode };
-}
-
-// ../pi/call-analysis/shell/redirected.ts
-var LOOSER_THAN_PIPE = /* @__PURE__ */ new Set(["list", "negated_command"]);
-function chainElements(node, op) {
-  const elements = [];
-  for (const child of node.children) {
-    if (!child.isNamed) {
-      if (child.type !== op) return void 0;
-    } else if (child.type === node.type) {
-      const inner2 = chainElements(child, op);
-      if (!inner2) return void 0;
-      elements.push(...inner2);
-    } else if (child.type === "comment" || op === "|" && child.type === "list") {
-      return void 0;
-    } else {
-      elements.push(child);
-    }
-  }
-  return elements;
-}
-function destinations(redirect) {
-  return redirect.childrenForFieldName("destination");
-}
-function redirectedParts(node) {
-  const parts2 = { body: node.childForFieldName("body") ?? void 0, redirects: [], words: [], rest: [], restOp: void 0 };
-  const addFileRedirect = (fr) => {
-    parts2.redirects.push(fr);
-    parts2.words.push(...destinations(fr).slice(1));
-  };
-  const addHeredocLine = (hr) => {
-    let op;
-    for (const [i2, child] of hr.children.entries()) {
-      const field = hr.fieldNameForChild(i2);
-      const t = child.type;
-      if (field === "operator") {
-        op = t;
-      } else if (!child.isNamed || field === "descriptor" || t === "heredoc_start" || t === "heredoc_body" || t === "heredoc_end") {
-      } else if (field === "argument") {
-        parts2.words.push(child);
-      } else if (t === "file_redirect") {
-        addFileRedirect(child);
-      } else if (t === "herestring_redirect") {
-        parts2.redirects.push(child);
-      } else if (field === "right" || t === "pipeline") {
-        if (child.endPosition.row !== hr.startPosition.row || parts2.rest.length > 0 || field === "right" && op === void 0) return false;
-        const restOp = field === "right" ? op : "|";
-        if (restOp !== "&&" && restOp !== "||" && restOp !== "|") return false;
-        const chainType = field === "right" ? "list" : "pipeline";
-        const chain = t === chainType ? chainElements(child, restOp) : [child];
-        if (!chain || restOp === "|" && parts2.body && LOOSER_THAN_PIPE.has(parts2.body.type)) return false;
-        parts2.restOp = restOp;
-        parts2.rest = chain;
-      } else {
-        return false;
-      }
-    }
-    return true;
-  };
-  for (const r of node.childrenForFieldName("redirect")) {
-    if (r.type === "file_redirect") addFileRedirect(r);
-    else parts2.redirects.push(r);
-    if (r.type === "heredoc_redirect" && !addHeredocLine(r)) return void 0;
-  }
-  return parts2;
-}
-function heredocText(hr, src) {
-  const body2 = hr.children.find((c) => c.type === "heredoc_body");
-  const end = hr.children.find((c) => c.type === "heredoc_end");
-  if (!body2 || !end) return { text: "", dynamic: false };
-  return { text: src.slice(body2.startIndex, end.startIndex), dynamic: body2.namedChildCount > 0 };
-}
-
-// ../pi/lib/canonical-json.ts
-function canonicalJson(value) {
-  if (Array.isArray(value)) return `[${value.map((v) => omitted(v) ? "null" : canonicalJson(v)).join(",")}]`;
-  if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value).filter(([, v]) => !omitted(v)).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
-    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
-}
-var omitted = (v) => v === void 0 || typeof v === "function" || typeof v === "symbol";
-
-// ../pi/call-analysis/shell/walk.ts
-var NESTED_MAX_DEPTH = 3;
-var FOR_UNROLL_CAP = 64;
-var MAX_CWDS = 8;
-var MAX_STEPS = 5e4;
-var XARGS_STDIN = "$__xargs_stdin";
-function leafKey(leaf) {
-  return JSON.stringify([leaf.name, ...leaf.words.flatMap((w) => [w.text, w.knowledge])]);
-}
-function analyse(src, options) {
-  if (src.trim() === "") return { leaves: [], effects: [], unknowns: [{ code: "unparsed", detail: "an empty command" }] };
-  const parsed = parse(options.parser, src);
-  if (!parsed.ok) return { leaves: [], effects: [], unknowns: [{ ...parsed.unknown, ...options.cwd === void 0 ? {} : { cwds: [posix3.normalize(options.cwd)] } }] };
-  try {
-    const shadowed = /* @__PURE__ */ new Set();
-    const memo = /* @__PURE__ */ new Map();
-    for (; ; ) {
-      const n = shadowed.size;
-      const walker = new Walker(options, shadowed, memo, src);
-      const frame = { src, place: { offset: 0, clip: [0, src.length] }, depth: 0, readCode: false, readFiles: true };
-      const start3 = options.cwd === void 0 ? void 0 : [posix3.normalize(options.cwd)];
-      walker.sequence(parsed.tree.rootNode, frame, newScope(void 0, FOR_UNROLL_CAP, true), start3);
-      if (shadowed.size === n) return walker.analysis();
-    }
-  } finally {
-    parsed.tree.delete();
-  }
-}
-function newScope(env, forBudget = FOR_UNROLL_CAP, pathKnown = false) {
-  return { env: new Map(env), funcs: /* @__PURE__ */ new Map(), forBudget, pathKnown };
-}
-var SEARCH_PATH_PARAMS = /* @__PURE__ */ new Set(["PATH", "path"]);
-var keepsCwds = (exit, start3) => sameCwds(exit.ok, start3) && sameCwds(exit.fail, start3);
-var isStatic3 = (w) => w.knowledge === "static";
-var changes = (e) => e.kind === "write" || e.kind === "run" || e.kind === "sys";
-function netTarget(value) {
-  const url = URL.canParse(value) ? new URL(value) : void 0;
-  if (url && url.hostname !== "") return { url: url.href, host: url.hostname };
-  const bare = URL.canParse(`http://${value}`) ? new URL(`http://${value}`).hostname : "";
-  return { host: bare === "" ? value : bare };
-}
-function union(...sets) {
-  const dirs = /* @__PURE__ */ new Set();
-  for (const set of sets) {
-    if (set === void 0) return void 0;
-    for (const d of set) dirs.add(d);
-  }
-  return dirs.size > MAX_CWDS ? void 0 : [...dirs];
-}
-function sameCwds(a, b) {
-  if (a === void 0 || b === void 0) return a === b;
-  return a.length === b.length && a.every((d) => b.includes(d));
-}
-function enter(before, target) {
-  if (target === false) return void 0;
-  if (target.startsWith("/")) return [target];
-  if (before === void 0) return void 0;
-  return union(before.map((d) => posix3.normalize(posix3.join(d, target))));
-}
-var DIR_CHANGERS = /* @__PURE__ */ new Set(["cd", "chdir", "pushd", "popd"]);
-var SAME_SHELL_PREFIXES = /* @__PURE__ */ new Set(["builtin", "exec", "noglob", "nocorrect", "time"]);
-var SUBSHELL_TYPES = /* @__PURE__ */ new Set(["subshell", "command_substitution", "process_substitution"]);
-function substitutionsIn(node) {
-  if (SUBSHELL_TYPES.has(node.type) && node.type !== "subshell") return [node];
-  return node.namedChildren.flatMap(substitutionsIn);
-}
-function openedPath(word) {
-  return isStatic3(word) && word.text.startsWith("~") ? `./${word.text}` : word.text;
-}
-function functionNames(node) {
-  const nodes = node.childrenForFieldName("name");
-  if (nodes.length === 0 || nodes.some((n) => n.type !== "word")) return void 0;
-  return nodes.map((n) => n.text.replace(/\\([\s\S])/g, "$1"));
-}
-var Walker = class _Walker {
-  results = { leaves: [], leafIndex: /* @__PURE__ */ new Map(), effects: /* @__PURE__ */ new Map(), unknowns: /* @__PURE__ */ new Map() };
-  /** Something that may have changed files has run: no code is read from disk. */
-  taint = false;
-  /** The bytes that writes earlier in the command leave in each resolved path, false when not known. */
-  written = /* @__PURE__ */ new Map();
-  options;
-  /** Function names that a definition with an unsafe body redefines, for the whole command. */
-  shadowed;
-  memo;
-  /** Statements visited, shared with the walks of function bodies. */
-  budget;
-  /** The top-level source, which every range indexes. */
-  top;
-  constructor(options, shadowed, memo, top, budget = { steps: 0 }) {
-    this.options = options;
-    this.budget = budget;
-    this.shadowed = shadowed;
-    this.memo = memo;
-    this.top = top;
-  }
-  analysis() {
-    return {
-      leaves: [...this.results.leaves],
-      effects: [...this.results.effects.values()],
-      unknowns: [...this.results.unknowns.values()]
-    };
-  }
-  // ── Results ────────────────────────────────────────────────────────────────
-  /** The place of a node in the top-level source. */
-  range(node, frame) {
-    const place = frame.place;
-    if ("range" in place) return place.range;
-    const clip = (i2) => Math.min(Math.max(place.offset + i2, place.clip[0]), place.clip[1]);
-    return utf8Range(this.top, clip(node.startIndex), clip(node.endIndex));
-  }
-  /**
-   * Records an unknown. Equal unknowns, such as those of a node walked
-   * again, are recorded once, with the union of their cwds.
-   *
-   * @param code Why the part is not seen.
-   * @param node The part.
-   * @param frame The frame of the source that holds the part.
-   * @param cwds The directories the part may run in.
-   * @param detail Why, where the code alone does not say.
-   * @param subject The command part that is not seen.
-   * @param leaf The index in the leaves of the simple command that the part is.
-   */
-  addUnknown(code, node, frame, cwds, detail, subject, leaf) {
-    const u = {
-      code,
-      range: this.range(node, frame),
-      ...detail ? { detail } : {},
-      ...subject ? { subject } : {},
-      ...leaf === void 0 ? {} : { leaf }
-    };
-    const key = JSON.stringify([u.code, u.range, u.detail, u.subject, u.leaf]);
-    const seen = this.results.unknowns.get(key);
-    const all = seen === void 0 ? cwds : union(seen.cwds, cwds);
-    if (all !== void 0) u.cwds = [...all];
-    this.results.unknowns.set(key, u);
-  }
-  /**
-   * Records an effect on a file (`path`) or directory (`dir`) from each of
-   * `cwds`; a relative target that resolves to several paths marks each
-   * `alternative`. A relative target stays as written when the cwds are unknown.
-   * Equal effects are recorded once. An effect in read code is marked so.
-   */
-  effect(fields, target, cwds, frame) {
-    const key = target === void 0 ? void 0 : "path" in target ? "path" : "dir";
-    const value = target === void 0 ? void 0 : "path" in target ? target.path : target.dir;
-    const values = value === void 0 ? [void 0] : value.startsWith("/") ? [posix3.normalize(value)] : cwds === void 0 ? [value] : cwds.map((d) => posix3.join(d, value));
-    for (const v of values) {
-      const effect = {
-        ...fields,
-        ...v === void 0 ? {} : { [key]: v },
-        ...frame?.readCode ? { readCode: true } : {},
-        ...values.length > 1 ? { alternative: true } : {}
-      };
-      this.results.effects.set(canonicalJson(effect), effect);
-    }
-  }
-  /**
-   * The canonical form of a path: the parent resolved by the file system, the
-   * last component as written. Undefined for a relative path with no cwd.
-   */
-  resolve(path2, cwd) {
-    if (!path2.startsWith("/")) {
-      if (cwd === void 0) return void 0;
-      path2 = posix3.join(cwd, path2);
-    }
-    const base = posix3.basename(path2);
-    const parent = posix3.dirname(path2);
-    if (base === "" || base === "." || base === "..") return this.options.fs.realpath(path2) ?? posix3.normalize(path2);
-    const real = this.options.fs.realpath(parent);
-    return real === void 0 ? posix3.normalize(path2) : posix3.join(real, base);
-  }
-  /** Records that `paths` hold `content` after this point; a second write, or a write under several cwds, holds bytes that are not known. */
-  recordWrites(paths, content, cwds) {
-    for (const path2 of paths) {
-      const keys = path2.startsWith("/") ? [this.resolve(path2, void 0)] : cwds === void 0 ? [] : cwds.map((d) => this.resolve(path2, d));
-      for (const key of keys) {
-        if (key === void 0) continue;
-        this.written.set(key, keys.length === 1 && !this.written.has(key) && content !== void 0 ? content : false);
-      }
-    }
-  }
-  // ── Statements ─────────────────────────────────────────────────────────────
-  /**
-   * Walks statements in order (`program`, `list`, a brace group, a `do_group`),
-   * with the operators between them. A sequence with a background statement
-   * runs unordered.
-   */
-  sequence(node, frame, scope, cwds) {
-    const once = () => {
-      let ok = cwds;
-      let fail = cwds;
-      let op;
-      let first = true;
-      for (const child of node.children) {
-        if (!child.isNamed) {
-          op = child.type;
-          continue;
-        }
-        if (child.type === "comment") continue;
-        const from = first ? cwds : op === "&&" ? ok : op === "||" ? fail : union(ok, fail);
-        const background = isBackground(child);
-        const known = background ? new Set(this.results.effects.keys()) : void 0;
-        let exit = this.statement(child, frame, scope, from);
-        if (known) {
-          exit = { ok: from, fail: from };
-          if ([...this.results.effects].some(([k, e]) => !known.has(k) && changes(e))) this.addUnknown("background", child, frame, from, "a statement that may change files after the command returns");
-        }
-        if (first || op !== "&&" && op !== "||") [ok, fail] = [exit.ok, exit.fail];
-        else if (op === "&&") [ok, fail] = [exit.ok, union(fail, exit.fail)];
-        else [ok, fail] = [union(ok, exit.ok), exit.fail];
-        first = false;
-        op = void 0;
-        updateEnv(scope, child, this.shadowed);
-      }
-      return { ok, fail };
-    };
-    return node.namedChildren.some(isBackground) ? this.unordered(once) : once();
-  }
-  /**
-   * Walks statements that may run after a write that the walk reaches later:
-   * loop iterations, pipeline elements, a background statement and the ones
-   * after it. When the first walk sets the taint, they are walked again with
-   * the taint set from the start.
-   */
-  unordered(once) {
-    const tainted = this.taint;
-    const result = once();
-    return tainted || !this.taint ? result : once();
-  }
-  /**
-   * Walks one statement. Each statement counts toward `MAX_STEPS`. A node type
-   * that the walk does not model is refused, and the commands in it are still
-   * walked.
-   */
-  statement(node, frame, scope, cwds, stdin) {
-    if (++this.budget.steps > MAX_STEPS) {
-      this.addUnknown("structure", node, frame, cwds, "a command too large to check");
-      return { ok: void 0, fail: void 0 };
-    }
-    const same = { ok: cwds, fail: cwds };
-    if (node.type === "declaration_command" && this.isPlainExport(node)) {
-      for (const child of node.namedChildren) if (child.type === "variable_assignment") this.assignment(child, frame, scope, cwds);
-      return same;
-    }
-    switch (node.type) {
-      case "command":
-        return this.command(node, frame, scope, cwds, stdin);
-      case "redirected_statement":
-        return this.redirected(node, frame, scope, cwds);
-      case "variable_assignment":
-        this.assignment(node, frame, scope, cwds);
-        return same;
-      case "variable_assignments":
-        for (const child of node.namedChildren) this.statement(child, frame, scope, cwds);
-        return same;
-      case "function_definition":
-        return this.functionDefinition(node, frame, scope, cwds);
-      case "list":
-      case "compound_statement":
-        return this.sequence(node, frame, inner(scope), cwds);
-      case "subshell":
-        this.sequence(node, frame, inner(scope), cwds);
-        return same;
-      case "negated_command": {
-        const exit = this.sequence(node, frame, inner(scope), cwds);
-        return { ok: exit.fail, fail: exit.ok };
-      }
-      case "pipeline":
-        return this.pipeline(
-          node.namedChildren.filter((c) => c.type !== "comment"),
-          frame,
-          scope,
-          cwds
-        );
-      case "test_command":
-        this.substitutions(node, frame, scope, cwds);
-        return same;
-      case "if_statement": {
-        const after = this.ifStatement(node, frame, scope, cwds);
-        return { ok: after, fail: after };
-      }
-      case "case_statement": {
-        const after = this.caseStatement(node, frame, scope, cwds);
-        return { ok: after, fail: after };
-      }
-      case "for_statement":
-        return this.loop(node, cwds, (start3) => this.forStatement(node, frame, scope, start3));
-      case "while_statement":
-        return this.loop(node, cwds, (start3) => this.whileStatement(node, frame, scope, start3));
-      default:
-        this.addUnknown("structure", node, frame, cwds, `a ${node.type.replaceAll("_", " ")}`);
-        for (const part of runnableParts(node)) {
-          if (SUBSHELL_TYPES.has(part.type)) this.sequence(part, frame, inner(scope), void 0);
-          else this.statement(part, frame, inner(scope), void 0);
-        }
-        return { ok: void 0, fail: void 0 };
-    }
-  }
-  /**
-   * Walks a loop from `cwds`. When the body may change directory, walks it
-   * once from unknown cwds. When the body ends in other cwds than it started
-   * from, walks it again from unknown cwds, and the cwds after the loop are
-   * unknown.
-   */
-  loop(node, cwds, walk) {
-    const unknown = { ok: void 0, fail: void 0 };
-    if (changesDir(node)) {
-      this.unordered(() => walk(void 0));
-      return unknown;
-    }
-    const end = this.unordered(() => walk(cwds));
-    if (sameCwds(end, cwds)) return { ok: cwds, fail: cwds };
-    this.unordered(() => walk(void 0));
-    return unknown;
-  }
-  /** Walks the elements of a pipeline, each from `cwds`. */
-  pipeline(elements, frame, scope, cwds) {
-    return this.unordered(() => {
-      let exit = { ok: cwds, fail: cwds };
-      for (const element of elements) exit = this.statement(element, frame, inner(scope), cwds);
-      return { ok: union(cwds, exit.ok), fail: union(cwds, exit.fail) };
-    });
-  }
-  /** Walks every substitution in a subtree. Their output is data; their commands run. */
-  substitutions(node, frame, scope, cwds) {
-    for (const s of substitutionsIn(node)) this.sequence(s, frame, inner(scope), cwds);
-  }
-  /**
-   * Walks an `if` statement. The bindings of a condition reach its branch and
-   * every later clause.
-   *
-   * @returns The cwds after any branch, and after the last condition fails when
-   *          there is no `else`.
-   */
-  ifStatement(node, frame, scope, cwds) {
-    const split = (n) => {
-      const condition2 = [];
-      const body3 = [];
-      const clauses2 = [];
-      let part = condition2;
-      for (const child of n.children) {
-        if (child.type === "then") part = body3;
-        else if (child.type === "elif_clause" || child.type === "else_clause") clauses2.push(child);
-        else part.push(child);
-      }
-      return { condition: condition2, body: body3, clauses: clauses2 };
-    };
-    let reached = inner(scope);
-    const run4 = (nodes, start3, into) => this.sequenceOf(nodes, frame, into, start3);
-    const { condition, body: body2, clauses } = split(node);
-    const cond = run4(condition, cwds, reached);
-    let after = union(...Object.values(run4(body2, cond.ok, inner(reached))));
-    let failure = cond.fail;
-    let hasElse = false;
-    for (const clause of clauses) {
-      if (clause.type === "else_clause") {
-        hasElse = true;
-        after = union(after, ...Object.values(run4(clause.children, failure, inner(reached))));
-      } else {
-        const c = split(clause);
-        reached = inner(reached);
-        const e = run4(c.condition, failure, reached);
-        after = union(after, ...Object.values(run4(c.body, e.ok, inner(reached))));
-        failure = e.fail;
-      }
-    }
-    return hasElse ? after : union(after, failure);
-  }
-  /**
-   * Walks statement nodes in order, each from the union of the cwds after the
-   * previous statement's success and failure. For the parts of an `if`,
-   * `case` or `while` that keywords separate.
-   */
-  sequenceOf(nodes, frame, scope, cwds) {
-    const statements = nodes.filter((n) => n.isNamed && n.type !== "comment");
-    let exit = { ok: cwds, fail: cwds };
-    for (const s of statements) {
-      exit = this.statement(s, frame, scope, union(exit.ok, exit.fail));
-      updateEnv(scope, s, this.shadowed);
-    }
-    return exit;
-  }
-  /** Walks a `case` statement: the substitutions of the value and the patterns, and each item's body. Returns the cwds after any body or none. */
-  caseStatement(node, frame, scope, cwds) {
-    let after = cwds;
-    for (const [i2, child] of node.children.entries()) {
-      if (node.fieldNameForChild(i2) === "value") {
-        this.substitutions(child, frame, scope, cwds);
-      } else if (child.type === "case_item") {
-        const body2 = [];
-        for (const [j, part] of child.children.entries()) {
-          const field = child.fieldNameForChild(j);
-          if (field === "value") this.substitutions(part, frame, scope, cwds);
-          else if (field !== "termination" && field !== "fallthrough") body2.push(part);
-        }
-        after = union(after, ...Object.values(this.sequenceOf(body2, frame, inner(scope), after)));
-      } else if (child.isNamed && child.type !== "comment") {
-        this.addUnknown("structure", child, frame, cwds, "an unknown part of a case statement");
-      }
-    }
-    return after;
-  }
-  /**
-   * Walks a `for` body. A loop over at most `forBudget` literal values is
-   * unrolled: the body is walked once for each value.
-   *
-   * @returns The cwds after the last iteration when the loop is unrolled, else
-   *          after one iteration.
-   */
-  forStatement(node, frame, scope, cwds) {
-    const variable = node.childForFieldName("variable");
-    const body2 = node.childForFieldName("body");
-    const items = node.childrenForFieldName("value").filter((c) => c.isNamed);
-    const name2 = variable?.text;
-    if (!body2 || name2 === void 0 || !isSafeVarName(name2)) {
-      this.addUnknown("structure", variable ?? node, frame, cwds, "a loop variable that may change what runs");
-      this.substitutions(node, frame, scope, cwds);
-      return void 0;
-    }
-    const values = items.map((item) => deliver(item, scope.env));
-    const literal2 = values.every((w) => w !== void 0 && isStatic3(w) && isSafeLiteral(w.text));
-    if (/^\w+$/.test(name2) && items.length > 0 && literal2 && values.length <= scope.forBudget) {
-      const budget = Math.max(1, Math.floor(scope.forBudget / values.length));
-      let end = cwds;
-      for (const v of values) {
-        const seeded = newScope(void 0, budget);
-        seeded.env.set(name2, v.text);
-        const exit2 = this.sequence(body2, frame, seeded, end);
-        end = union(exit2.ok, exit2.fail);
-      }
-      return end;
-    }
-    for (const item of items) this.substitutions(item, frame, scope, cwds);
-    const exit = this.sequence(body2, frame, newScope(void 0, scope.forBudget), cwds);
-    return union(exit.ok, exit.fail);
-  }
-  /** Walks a `while` loop: the condition, then the body from the condition's success. Returns the cwds after the condition fails or the body ends. */
-  whileStatement(node, frame, scope, cwds) {
-    const condition = node.childrenForFieldName("condition").filter((c) => c.isNamed);
-    const body2 = node.childForFieldName("body");
-    if (condition.length === 0 || !body2) {
-      this.addUnknown("structure", node, frame, cwds, "a loop without a condition or body");
-      this.substitutions(node, frame, scope, cwds);
-      return void 0;
-    }
-    const cond = this.sequenceOf(condition, frame, newScope(void 0, scope.forBudget), cwds);
-    const exit = this.sequence(body2, frame, newScope(void 0, scope.forBudget), cond.ok);
-    return union(cond.fail, exit.ok, exit.fail);
-  }
-  /**
-   * Whether a declaration command is `export` with no options, whose every
-   * argument is an assignment or a safe variable name: it sets and exports
-   * variables, as the assignments alone would, and runs nothing else.
-   */
-  isPlainExport(node) {
-    if (node.child(0)?.text !== "export") return false;
-    return node.namedChildren.every((c) => c.type === "variable_assignment" || c.type === "word" && isSafeVarName(c.text));
-  }
-  /** Walks an assignment statement: refuses a name that may change what runs, and walks the substitutions of the value. */
-  assignment(node, frame, scope, cwds) {
-    const name2 = node.childForFieldName("name");
-    if (!name2 || !isSafeVarName(name2.text)) this.addUnknown("structure", node, frame, cwds, "an assignment to a variable that may change what runs");
-    const value = node.childForFieldName("value");
-    if (value) this.substitutions(value, frame, scope, cwds);
-  }
-  /**
-   * Walks a function definition. Defining a named function runs nothing: its
-   * body is walked separately, and decides what a later call records. A
-   * clean body (no unknown but background statements, no unsafe redirect on
-   * the definition) records the name in the sequence with the body's
-   * analysis, which each call records; any other body shadows the name for
-   * the whole command. An anonymous function runs
-   * at once, in the current shell.
-   */
-  functionDefinition(node, frame, scope, cwds) {
-    const body2 = node.childForFieldName("body");
-    if (node.childrenForFieldName("name").length === 0) {
-      if (!body2) return { ok: void 0, fail: void 0 };
-      const writes = node.childrenForFieldName("redirect").flatMap((r) => this.redirect(r, frame, scope, cwds) ?? []);
-      this.recordWrites(
-        writes.map((w) => w.path),
-        void 0,
-        cwds
-      );
-      const exit = this.sequence(body2, frame, inner(scope), cwds);
-      this.addWrites(writes, cwds, frame);
-      return exit;
-    }
-    const names = functionNames(node);
-    if (!names || names.some(runsWithoutCall)) {
-      this.addUnknown("structure", node, frame, cwds, "a function that zsh calls by its name, or a name that is not a word");
-      return { ok: cwds, fail: cwds };
-    }
-    const scratch = new _Walker(this.options, this.shadowed, this.memo, this.top, this.budget);
-    scratch.taint = true;
-    const bodyFrame = { ...frame, readFiles: false };
-    if (body2) scratch.sequence(body2, bodyFrame, newScope(), void 0);
-    const redirectsSafe = node.childrenForFieldName("redirect").every((r) => {
-      const kind = classifyRedirect(r, scope.env).kind;
-      return kind === "safe" || kind === "read";
-    });
-    const result = scratch.analysis();
-    const clean = body2 !== null && redirectsSafe && result.unknowns.every((u) => u.code === "background");
-    const readOnly = result.effects.every((e) => !changes(e));
-    for (const name2 of names) {
-      if (clean) scope.funcs.set(name2, { readOnly, ...result });
-      else this.shadowed.add(name2);
-    }
-    const after = body2 && changesDir(body2) ? void 0 : cwds;
-    return { ok: after, fail: after };
-  }
-  // ── Redirected statements ──────────────────────────────────────────────────
-  /**
-   * Walks the substitutions of one redirect and refuses an unmodelled one.
-   * Returns the written path, the mode of the write and the redirect's range,
-   * or undefined when it does not write.
-   */
-  redirect(r, frame, scope, cwds) {
-    const expanded = r.type === "heredoc_redirect" ? r.children.filter((c2) => c2.type === "heredoc_body") : [r];
-    for (const e of expanded) this.substitutions(e, frame, scope, cwds);
-    const c = classifyRedirect(r, scope.env);
-    if (c.kind === "unmodelled") this.addUnknown("redirect", r, frame, cwds);
-    if (c.kind === "read") this.effect({ kind: "read", via: "redirect", range: this.range(r, frame) }, c.path === void 0 ? void 0 : { path: c.path }, cwds, frame);
-    return c.kind === "write" ? { path: c.path, mode: c.mode, range: this.range(r, frame) } : void 0;
-  }
-  /** Adds a write effect for each redirect that writes, and marks the command's files as changed (`taint`) when there is one. */
-  addWrites(writes, cwds, frame) {
-    for (const w of writes) this.effect({ kind: "write", mode: w.mode, via: "redirect", range: w.range }, { path: w.path }, cwds, frame);
-    if (writes.length > 0) this.taint = true;
-  }
-  /**
-   * Walks a `redirected_statement` as zsh reads it (`redirectedParts`): the
-   * body with its redirects, then the chain or pipeline that a heredoc's line
-   * continues into. A line that zsh may group otherwise is refused, and the
-   * commands in it are still walked.
-   */
-  redirected(node, frame, scope, cwds) {
-    const parts2 = redirectedParts(node);
-    if (!parts2) {
-      this.addUnknown("structure", node, frame, cwds, "a heredoc line that zsh may group otherwise");
-      for (const part of runnableParts(node)) {
-        if (SUBSHELL_TYPES.has(part.type)) this.sequence(part, frame, inner(scope), void 0);
-        else this.statement(part, frame, inner(scope), void 0);
-      }
-      return { ok: void 0, fail: void 0 };
-    }
-    for (const w of parts2.words) this.addUnknown("redirect", w, frame, cwds, "a word after a redirect target");
-    const once = () => {
-      let exit;
-      const body2 = parts2.body;
-      const kids = body2?.type === "list" ? body2.namedChildren.filter((c) => c.type !== "comment") : [];
-      if (kids.length === 2) {
-        const op = body2.children.find((c) => !c.isNamed && (c.type === "&&" || c.type === "||"))?.type;
-        const left = this.statement(kids[0], frame, scope, cwds);
-        updateEnv(scope, kids[0], this.shadowed);
-        const from = op === "&&" ? left.ok : op === "||" ? left.fail : union(left.ok, left.fail);
-        const e = this.redirectedBody(parts2, kids[1], frame, scope, from);
-        exit = op === "&&" ? { ok: e.ok, fail: union(left.fail, e.fail) } : op === "||" ? { ok: union(left.ok, e.ok), fail: e.fail } : e;
-      } else {
-        exit = this.redirectedBody(parts2, body2, frame, scope, cwds);
-      }
-      if (parts2.restOp === "|") return this.pipeline(parts2.rest, frame, scope, cwds);
-      for (const element of parts2.rest) {
-        if (parts2.restOp === "&&") {
-          const e = this.statement(element, frame, scope, exit.ok);
-          exit = { ok: e.ok, fail: union(exit.fail, e.fail) };
-        } else {
-          const e = this.statement(element, frame, scope, exit.fail);
-          exit = { ok: union(exit.ok, e.ok), fail: e.fail };
-        }
-      }
-      return exit;
-    };
-    return parts2.restOp === "|" ? this.unordered(once) : once();
-  }
-  /**
-   * Walks the redirects of a redirected statement, then `body`, which they
-   * apply to, with the stdin of its one heredoc or herestring. For
-   * `cat > f <<'EOF'`, records the heredoc as the bytes of f.
-   */
-  redirectedBody(parts2, body2, frame, scope, cwds) {
-    const writes = parts2.redirects.flatMap((r) => this.redirect(r, frame, scope, cwds) ?? []);
-    const heredocs = parts2.redirects.filter((r) => r.type === "heredoc_redirect");
-    const only = heredocs.length === 1 && parts2.redirects.length === 2 && writes.length === 1 ? heredocContent(heredocs[0], frame.src) : void 0;
-    const catIsCat = !scope.funcs.has("cat") && !this.shadowed.has("cat");
-    const content = only !== void 0 && catIsCat && writes[0].mode === "truncate" && parts2.words.length === 0 && parts2.restOp !== "||" && parts2.restOp !== "|" && isBareCat(body2) ? only : void 0;
-    this.recordWrites(
-      writes.map((w) => w.path),
-      content,
-      cwds
-    );
-    const inputs = parts2.redirects.filter((r) => r.type === "heredoc_redirect" || r.type === "herestring_redirect");
-    const stdin = inputs.length === 1 ? stdinOf(inputs[0], frame.src, scope.env) : void 0;
-    const exit = body2 ? this.statement(body2, frame, scope, cwds, stdin) : { ok: cwds, fail: cwds };
-    this.addWrites(writes, cwds, frame);
-    return exit;
-  }
-  // ── Commands ───────────────────────────────────────────────────────────────
-  /**
-   * The words of a command's arguments. A substitution argument (`$(…)`,
-   * `"$(…)"`, a quoted string of text and substitutions) runs its commands and
-   * gives one dynamic word; a process substitution gives the static word
-   * `/dev/fd`. Byte-adjacent nodes (`--include=*.{ts,tsx}`) are one dynamic
-   * word. A refused argument gives a dynamic word of its text.
-   *
-   * @returns The words, and the node of each word (the first node of a joined
-   *          word). Undefined when a child is not an argument or a prefix
-   *          assignment.
-   */
-  words(node, frame, scope, cwds) {
-    let broken = false;
-    const words2 = [];
-    const nodes = [];
-    for (const [i2, child] of node.children.entries()) {
-      const field = node.fieldNameForChild(i2);
-      if (!child.isNamed || child.type === "comment" || field === "name") continue;
-      if (child.type === "variable_assignment") {
-        const name2 = child.childForFieldName("name");
-        const value = child.childForFieldName("value");
-        if (!name2 || !isSafeVarName(name2.text)) this.addUnknown("structure", child, frame, cwds, "an assignment to a variable that may change what runs");
-        if (value && substitutionsIn(value).length > 0) {
-          this.addUnknown("dirty-subst", child, frame, cwds, "a substitution in a prefix assignment");
-          this.substitutions(value, frame, scope, cwds);
-        }
-        continue;
-      }
-      if (field !== "argument") {
-        this.addUnknown("structure", child, frame, cwds, `a ${child.type.replaceAll("_", " ")} in a command`);
-        this.substitutions(child, frame, scope, cwds);
-        broken = true;
-        continue;
-      }
-      const subs = substitutionsIn(child);
-      if (subs.length > 0) {
-        for (const s of subs) this.sequence(s, frame, inner(scope), cwds);
-        if (child.type === "process_substitution") words2.push({ text: "/dev/fd", knowledge: "static" });
-        else if (isSubstitutionWord(child)) words2.push({ text: child.text, knowledge: "dynamic" });
-        else {
-          this.addUnknown("dirty-subst", child, frame, cwds, "a substitution joined to other text");
-          words2.push({ text: child.text, knowledge: "dynamic" });
-        }
-        nodes.push(child);
-        continue;
-      }
-      const word = deliver(child, scope.env, true);
-      if (!word) this.addUnknown("structure", child, frame, cwds, "a word whose text the check cannot read");
-      words2.push(word ?? { text: child.text, knowledge: "dynamic" });
-      nodes.push(child);
-    }
-    if (broken) return void 0;
-    const joinedWords = [];
-    const joinedNodes = [];
-    for (let i2 = 0; i2 < nodes.length; ) {
-      let j = i2;
-      while (j + 1 < nodes.length && nodes[j].endIndex === nodes[j + 1].startIndex) j++;
-      joinedNodes.push(nodes[i2]);
-      joinedWords.push(j === i2 ? words2[i2] : { text: frame.src.slice(nodes[i2].startIndex, nodes[j].endIndex), knowledge: "dynamic" });
-      i2 = j + 1;
-    }
-    return { words: joinedWords, nodes: joinedNodes };
-  }
-  /**
-   * Walks a simple command. Code that it runs (a `-c` body, `eval` code, a
-   * wrapped command, code that it reads from a file) is walked in place of
-   * the command. A code-taking builtin whose code is not walked is a
-   * `code-builtin` unknown. Else the command is judged and recorded as a
-   * leaf, after the walk of an action host's actions.
-   */
-  command(node, frame, scope, cwds, stdin = frame.stdin) {
-    const unknown = { ok: void 0, fail: void 0 };
-    const nameNode = node.childForFieldName("name")?.namedChild(0) ?? null;
-    if (nameNode) this.substitutions(nameNode, frame, scope, cwds);
-    const extracted = this.words(node, frame, scope, cwds);
-    const nameWord = nameNode ? deliver(nameNode, scope.env) : void 0;
-    if (!nameNode || !nameWord || !isStatic3(nameWord)) {
-      this.addUnknown("dynamic", nameNode ?? node, frame, cwds, "a command name with no value until it runs");
-      return unknown;
-    }
-    const written = nameWord.text;
-    const name2 = stripCommandPath(written);
-    if (!extracted) return DIR_CHANGERS.has(name2) || CODE_TAKING_BUILTINS.has(name2) ? unknown : { ok: cwds, fail: cwds };
-    const { words: words2, nodes } = extracted;
-    const text = [written, ...words2.map((w) => w.text)].join(" ");
-    const targets = builtinBindTargets(name2, words2);
-    if (builtinArgsReadValue(name2, words2) || targets === void 0 || !targets.every(isSafeVarName) || this.shadowed.has(written)) {
-      this.addUnknown("code-builtin", node, frame, cwds, void 0, text);
-      return CODE_TAKING_BUILTINS.has(name2) || DIR_CHANGERS.has(name2) ? unknown : { ok: cwds, fail: cwds };
-    }
-    const func2 = scope.funcs.get(written);
-    if (func2) {
-      this.functionCall(func2, node, frame, cwds);
-      return { ok: cwds, fail: cwds };
-    }
-    const prefixPath = node.children.some((c2) => c2.type === "variable_assignment" && SEARCH_PATH_PARAMS.has(assignedName(c2) ?? ""));
-    const pathKnown = scope.pathKnown && !prefixPath;
-    if (frame.depth < NESTED_MAX_DEPTH) {
-      const inner2 = this.innerSource(name2, node, words2, nodes, frame);
-      if (inner2) {
-        const sameShell = name2 === "time" || name2 === "eval";
-        const innerScope = sameShell ? { ...inner2.scope(scope), pathKnown } : newScope();
-        const exit = this.nested(inner2.src, inner2.place, frame, node, innerScope, cwds, frame.readFiles, inner2.readsStdin ? stdin : void 0);
-        if (name2 === "eval") {
-          const after = keepsCwds(exit, cwds) ? cwds : void 0;
-          return { ok: after, fail: after };
-        }
-        return name2 === "time" ? exit : { ok: cwds, fail: cwds };
-      }
-    }
-    const reader = this.options.readers?.get(name2);
-    if (reader && frame.readFiles && frame.depth < NESTED_MAX_DEPTH) {
-      const bodies = this.readCode(reader, words2, cwds, pathKnown ? this.options.searchPath ?? [] : []);
-      if (bodies) {
-        const place = { range: this.range(node, frame) };
-        const sourced = CODE_TAKING_BUILTINS.has(name2);
-        let after = cwds;
-        for (const body2 of bodies) {
-          const start3 = body2.dir === void 0 ? void 0 : [body2.dir];
-          const bodyScope = newScope(void 0, FOR_UNROLL_CAP, sourced && pathKnown);
-          const exit = this.nested(body2.src, place, { ...frame, readCode: true }, node, bodyScope, start3, true);
-          if (sourced && !keepsCwds(exit, start3)) after = void 0;
-        }
-        return { ok: after, fail: after };
-      }
-    }
-    if (CODE_TAKING_BUILTINS.has(name2)) {
-      this.addUnknown("code-builtin", node, frame, cwds, void 0, text);
-      return unknown;
-    }
-    const leaf = { name: name2, words: words2 };
-    const key = leafKey(leaf);
-    let c = this.options.classify(leaf);
-    let hostWords = words2;
-    if (frame.depth < NESTED_MAX_DEPTH) {
-      const actions = hostActions(name2, words2);
-      const tree = actions && parse(this.options.parser, actions.inner);
-      if (actions && tree?.ok) {
-        tree.tree.delete();
-        const effects = this.results.effects.size;
-        const place = { range: this.range(node, frame) };
-        this.nested(actions.inner, place, frame, node, newScope(), actions.foreignCwd ? void 0 : cwds, frame.readFiles && !actions.foreignCwd);
-        if (actions.foreignCwd && this.results.effects.size > effects) this.addUnknown("inner-code", node, frame, void 0, "an action that writes outside the current directory");
-        hostWords = actions.words;
-        c = this.options.classify({ name: name2, words: hostWords });
-      }
-    }
-    const shows = name2 === "uv" ? wrapperOperands(name2, words2, true) : void 0;
-    const shown = shows && !shows.code ? words2[shows.inner] : void 0;
-    const runs = shown && isStatic3(shown) ? { name: stripCommandPath(shown.text), words: words2.slice(shows.inner + 1), nodes: nodes.slice(shows.inner + 1) } : void 0;
-    const range2 = this.range(node, frame);
-    const id = JSON.stringify([range2, key]);
-    const index = this.results.leafIndex.get(id) ?? this.results.leaves.length;
-    const fields = { range: range2, leaf: index };
-    this.leafEffects(name2, hostWords, c, hostWords === words2, fields, frame, cwds);
-    this.pythonEffects(runs ?? { name: name2, words: words2, nodes }, fields, frame, cwds, stdin);
-    this.unknownCall(name2, hostWords, c, node, frame, cwds, text, index);
-    const record = { name: name2, words: hostWords, class: c, range: range2, readCode: frame.readCode, cwds, key };
-    if (runs) record.shows = { name: runs.name, words: runs.words };
-    this.results.leaves[index] = record;
-    this.results.leafIndex.set(id, index);
-    if (name2 === "cd" || name2 === "chdir" || name2 === "pushd") return { ok: enter(cwds, cdTarget(name2, words2)), fail: cwds };
-    if (name2 === "popd") return unknown;
-    return { ok: cwds, fail: cwds };
-  }
-  /**
-   * Records a call of a function at the call's place: the leaves of its
-   * body, with the call's range and cwds, their effects and unknowns, and
-   * its background statements. The body was walked with unknown cwds: a
-   * relative target resolves against the call's cwds, and an unknown of the
-   * body that may run in any directory gets the call's cwds.
-   *
-   * @param func The function's body, as its definition walked it.
-   * @param node The call's node.
-   * @param frame The frame of the source that holds the call.
-   * @param cwds The directories the call may run in.
-   */
-  functionCall(func2, node, frame, cwds) {
-    const range2 = this.range(node, frame);
-    const index = func2.leaves.map((leaf2) => {
-      const id = JSON.stringify([range2, leaf2.key]);
-      const i2 = this.results.leafIndex.get(id) ?? this.results.leaves.length;
-      this.results.leaves[i2] = { ...leaf2, range: range2, readCode: frame.readCode, cwds };
-      this.results.leafIndex.set(id, i2);
-      return i2;
-    });
-    const leaf = (i2) => i2 === void 0 ? {} : { leaf: index[i2] };
-    for (const { path: path2, dir, leaf: i2, ...e } of func2.effects) {
-      this.effect({ ...e, range: range2, ...leaf(i2) }, path2 !== void 0 ? { path: path2 } : dir !== void 0 ? { dir } : void 0, cwds, frame);
-    }
-    for (const u of func2.unknowns) this.addUnknown(u.code, node, frame, u.cwds ?? cwds, u.detail, u.subject, u.leaf === void 0 ? void 0 : index[u.leaf]);
-    if (!func2.readOnly) this.taint = true;
-  }
-  /**
-   * Records what a simple command does by its command data, known or not:
-   * one effect per effect of its class, and a possible run effect
-   * when a config file of its `runs` items may make it load code. A file
-   * target that starts with a literal `~` names a directory `~`. Marks
-   * the command's files as changed (`taint`) when it writes, runs code or
-   * changes the system, and records the written paths for code that later
-   * reads them.
-   *
-   * @param name The command name.
-   * @param words The words that the class is of.
-   * @param c The command's class.
-   * @param ownWords The class is of the command's own words, not of the host
-   *                 words left after `find -exec` actions: a target that the
-   *                 actions' words would hide is not known.
-   * @param fields The range of the command and its index in the leaves.
-   * @param frame The frame of the source that holds the command.
-   * @param cwds The directories the command may run in.
-   */
-  leafEffects(name2, words2, c, ownWords, fields, frame, cwds) {
-    const paths = [];
-    for (const e of c.effects) {
-      const base = {
-        kind: e.kind,
-        ...e.mode ? { mode: e.mode } : {},
-        via: "rule",
-        command: name2,
-        ...fields,
-        ...e.possible ? { possible: true } : {},
-        ...e.inPlace ? { inPlace: true } : {},
-        ...e.fromInput ? { fromInput: true } : {},
-        ...e.unknownTarget || !ownWords && e.target ? { unknownTarget: true } : {}
-      };
-      const value = ownWords ? e.target?.value : void 0;
-      if (e.kind === "net") {
-        this.effect({ ...base, ...value === void 0 ? {} : netTarget(value) }, void 0, cwds, frame);
-        continue;
-      }
-      const path2 = value === void 0 ? void 0 : value.startsWith("~") ? `./${value}` : value;
-      this.effect(base, path2 === void 0 ? void 0 : { path: path2 }, cwds, frame);
-      if (path2 !== void 0 && e.kind === "write" && e.mode !== "delete") paths.push(path2);
-    }
-    if (c.runs.length > 0 && (this.taint || cwds === void 0 || cwds.some((d) => this.options.runsCode?.(c.runs, words2, d) ?? true))) {
-      this.effect({ kind: "run", via: "rule", command: name2, ...fields, possible: true }, void 0, cwds, frame);
-      this.taint = true;
-    }
-    this.recordWrites(paths, void 0, cwds);
-    if (c.effects.some(changes)) this.taint = true;
-  }
-  /**
-   * Records the files that a command's inline python writes: a `-c` word, or
-   * its stdin. A target that is not a literal counts only when the code also
-   * reads a file: code that reads nothing generates its output rather than
-   * rewriting an input. Marks the command's files as changed (`taint`) when
-   * it writes a known path.
-   *
-   * @param runs The command that may be python, with the node of each word:
-   *             the command itself, or the command that `uv run` runs.
-   * @param fields The range of the command and its index in the leaves.
-   * @param frame The frame of the source that holds the command.
-   * @param cwds The directories the command may run in.
-   * @param stdin The command's stdin from a heredoc or herestring.
-   */
-  pythonEffects(runs, fields, frame, cwds, stdin) {
-    const python = this.options.pythonParser ? inlinePython(runs.name, runs.words, runs.nodes, stdin) : void 0;
-    if (!python) return;
-    const found = pythonWrites(this.options.pythonParser, python.text, python.dynamic);
-    const paths = [];
-    for (const t of found.targets) {
-      if (t.path === void 0 && !found.reads) continue;
-      this.effect({ kind: "write", mode: t.mode, via: "python", ...fields }, t.path === void 0 ? void 0 : { path: t.path }, cwds, frame);
-      if (t.path !== void 0) paths.push(t.path);
-    }
-    this.recordWrites(paths, void 0, cwds);
-    if (paths.length > 0) this.taint = true;
-  }
-  /**
-   * Records an unknown for a classified simple command that its data do not
-   * know. A call that is not known marks the command's files as changed
-   * (`taint`): it may do anything.
-   *
-   * @param name The command name.
-   * @param words The words that the class is of.
-   * @param c The command's class.
-   * @param node The command's node.
-   * @param frame The frame of the source that holds the command.
-   * @param cwds The directories the command may run in.
-   * @param text The command as written, the subject of the unknown.
-   * @param leaf The command's index in the leaves.
-   */
-  unknownCall(name2, words2, c, node, frame, cwds, text, leaf) {
-    if (c.known) return;
-    this.taint = true;
-    this.addUnknown(this.dynamicReason(name2, words2) ? "dynamic" : "unknown-command", node, frame, cwds, void 0, text, leaf);
-  }
-  /**
-   * Whether the words that are not static are why a command is not known:
-   * read as written, they would match a `calls` pattern.
-   *
-   * @param name The command name.
-   * @param words The command's words.
-   */
-  dynamicReason(name2, words2) {
-    if (words2.every(isStatic3)) return false;
-    return this.options.classify({ name: name2, words: words2.map((w) => ({ text: w.text, knowledge: "static" })) }).known;
-  }
-  /**
-   * The code that a shell runs from `-c`, the code that `eval` runs, or the
-   * command that an exec-wrapper runs. `eval` joins its arguments with single
-   * spaces, as zsh does, after a leading `-` or `--`, and runs them in the
-   * current shell. A single-quoted `-c` body or lone `eval` argument and a
-   * wrapped command map to their place in the source; any other quoting
-   * changes the body's text from the source, so its parts map to the whole
-   * command.
-   *
-   * @returns The source, its place, the scope it runs in, and whether it reads
-   *          the command's stdin (`eval` code and a wrapped command). Undefined when the
-   *          command runs no such code, a code word is not static, or xargs
-   *          replaces a string in the command.
-   */
-  innerSource(name2, node, words2, nodes, frame) {
-    const host = { range: this.range(node, frame) };
-    const code = (i2) => {
-      const w = i2 === void 0 ? void 0 : words2[i2];
-      if (!w || !isStatic3(w)) return void 0;
-      const n = nodes[i2];
-      const place = n.type === "raw_string" ? this.shift(frame, n.startIndex + 1, node) : host;
-      return { src: w.text, place, scope: () => newScope(), readsStdin: false };
-    };
-    if (name2 === "eval") {
-      const skip = words2[0] && isStatic3(words2[0]) && (words2[0].text === "-" || words2[0].text === "--") ? 1 : 0;
-      const args2 = words2.slice(skip);
-      if (!args2.every(isStatic3)) return void 0;
-      const place = args2.length === 1 && nodes[skip].type === "raw_string" ? this.shift(frame, nodes[skip].startIndex + 1, node) : host;
-      return { src: args2.map((w) => w.text).join(" "), place, scope: (s) => s, readsStdin: true };
-    }
-    const shell = shellCodeIndex(name2, words2);
-    if (shell !== void 0) return code(shell);
-    const operands = wrapperOperands(name2, words2);
-    if (!operands) return void 0;
-    if (name2 === "xargs" && words2.slice(0, operands.inner).some((w) => /^-[Ii]|^--replace/.test(w.text))) return void 0;
-    if (operands.code) return code(operands.inner);
-    const first = nodes[operands.inner];
-    if (!first) return void 0;
-    let src = frame.src.slice(first.startIndex, node.endIndex);
-    if (name2 === "xargs") src += ` ${XARGS_STDIN}`;
-    return { src, place: this.shift(frame, first.startIndex, node), scope: (s) => inner(s), readsStdin: name2 !== "xargs" };
-  }
-  /** The place of a nested source that starts at index `start` of the frame's source, clipped to `node`. */
-  shift(frame, start3, node) {
-    const place = frame.place;
-    if ("range" in place) return place;
-    const clip = (i2) => Math.min(Math.max(place.offset + i2, place.clip[0]), place.clip[1]);
-    return { offset: place.offset + start3, clip: [clip(node.startIndex), clip(node.endIndex)] };
-  }
-  /**
-   * Parses and walks a nested source one level deeper. A source that does not
-   * parse is refused at `node`. `stdin`: the stdin of a wrapped command.
-   */
-  nested(src, place, frame, node, scope, cwds, readFiles, stdin) {
-    const parsed = parse(this.options.parser, src);
-    if (!parsed.ok) {
-      this.addUnknown("unparsed", node, frame, cwds, parsed.unknown.detail);
-      return { ok: void 0, fail: void 0 };
-    }
-    try {
-      const child = { src, place, depth: frame.depth + 1, readCode: frame.readCode, readFiles, ...stdin ? { stdin } : {} };
-      return this.sequence(parsed.tree.rootNode, child, scope, cwds);
-    } finally {
-      parsed.tree.delete();
-    }
-  }
-  /**
-   * The code a command reads, from every directory it may run in. Undefined
-   * when the reader declines in some directory or finds no command: zero
-   * commands would show nothing unknown with nothing read.
-   */
-  readCode(reader, words2, cwds, searchPath) {
-    const given = words2.map((w) => isStatic3(w) ? { text: openedPath(w), knowledge: w.knowledge } : w);
-    const read = this.fileReader();
-    const bodies = [];
-    const take = (cwd) => {
-      const code = reader(given, cwd, read, this.memo, searchPath);
-      if (!code) return false;
-      for (const src of code.commands) bodies.push({ src, dir: code.dir });
-      return true;
-    };
-    const took = cwds === void 0 ? take(void 0) : cwds.every(take);
-    return took && bodies.length > 0 ? bodies : void 0;
-  }
-  /** A file reader that sees writes earlier in the command, and nothing from disk once the taint is set. */
-  fileReader() {
-    return (path2) => {
-      const key = this.resolve(path2, void 0);
-      if (key === void 0) return false;
-      const bytes = this.written.get(key);
-      if (bytes !== void 0) return bytes;
-      if (this.taint) return false;
-      if (!this.options.fs.exists(key)) return void 0;
-      return this.options.fs.readFile(key) ?? false;
-    };
-  }
-};
-function inner(scope) {
-  return newScope(scope.env, scope.forBudget, scope.pathKnown);
-}
-function runnableParts(node) {
-  return node.namedChildren.flatMap(
-    (c) => c.type === "command" || c.type === "redirected_statement" || SUBSHELL_TYPES.has(c.type) ? [c] : runnableParts(c)
-  );
-}
-function heredocContent(hr, src) {
-  const { text, dynamic } = heredocText(hr, src);
-  const quoted = /['"\\]/.test(hr.children.find((c) => c.type === "heredoc_start")?.text ?? "");
-  if (dynamic || !quoted && text.includes("\\")) return void 0;
-  return hr.children.some((c) => c.type === "<<-") ? text.replace(/^\t+/gm, "") : text;
-}
-function stdinOf(r, src, env) {
-  if (r.type === "heredoc_redirect") {
-    const heredoc = heredocText(r, src);
-    return r.children.some((c) => c.type === "<<-") ? { ...heredoc, text: heredoc.text.replace(/^\t+/gm, "") } : heredoc;
-  }
-  const word = r.namedChildren.at(-1);
-  if (!word) return void 0;
-  const delivered = deliver(word, env);
-  return delivered?.knowledge === "static" ? { text: `${delivered.text}
-`, dynamic: false } : { text: `${unquotedText(word)}
-`, dynamic: true };
-}
-function inlinePython(name2, words2, nodes, stdin) {
-  const source = pythonSource(posix3.basename(name2), words2);
-  if (source?.kind === "stdin") return stdin;
-  if (source === void 0) return void 0;
-  const word = words2[source.word];
-  if (isStatic3(word)) return { text: word.text.slice(source.offset), dynamic: false };
-  const node = nodes[source.word];
-  return node.text === word.text ? { text: unquotedText(node).slice(source.offset), dynamic: true } : void 0;
-}
-function isBackground(node) {
-  const next = node.nextSibling;
-  return next !== null && (next.type === "&" || next.type === "&|" || next.type === "&!");
-}
-function isSubstitutionWord(node) {
-  if (node.type === "command_substitution") return true;
-  if (node.type !== "string") return false;
-  const kids = node.namedChildren;
-  return kids.some((k) => k.type === "command_substitution") && kids.every((k) => k.type === "string_content" || k.type === "command_substitution");
-}
-function isBareCat(body2) {
-  if (body2?.type !== "command" || body2.namedChildCount !== 1) return false;
-  return posix3.basename(body2.childForFieldName("name")?.text ?? "") === "cat";
-}
-function changesDir(node) {
-  if (SUBSHELL_TYPES.has(node.type)) return false;
-  if (node.type === "command") {
-    const words2 = [node.childForFieldName("name"), ...node.childrenForFieldName("argument")].map((n) => n?.namedChild(0) ?? n);
-    for (const w of words2) {
-      if (!w || /[$`*?[{]/.test(w.text)) return true;
-      const name2 = stripCommandPath(w.text.replace(/^['"]|['"]$/g, ""));
-      if (DIR_CHANGERS.has(name2) || name2 === "source" || name2 === "." || name2 === "eval") return true;
-      if (!SAME_SHELL_PREFIXES.has(name2)) break;
-    }
-  }
-  return node.namedChildren.some(changesDir);
-}
-var NAMESPACE_MUTATING = /* @__PURE__ */ new Set([
-  "read",
-  "print",
-  "mapfile",
-  "readarray",
-  "getopts",
-  "set",
-  "unset",
-  "export",
-  "eval",
-  "source",
-  ".",
-  "let",
-  "declare",
-  "typeset",
-  "local",
-  "readonly"
-]);
-var STATEMENT_CONTAINERS = /* @__PURE__ */ new Set([
-  "if_statement",
-  "elif_clause",
-  "else_clause",
-  "list",
-  "pipeline",
-  "do_group",
-  "compound_statement",
-  "negated_command"
-]);
-function bindings(node, out2, isFunction) {
-  const t = node.type;
-  const recurse = (c) => bindings(c, out2, isFunction);
-  const fields = (only) => node.children.every((c, i2) => !c.isNamed || c.type === "comment" || only && !only.includes(node.fieldNameForChild(i2) ?? "") || recurse(c));
-  if (SUBSHELL_TYPES.has(t) || t === "comment") return true;
-  if (t === "test_command") return !node.text.includes("=~");
-  if (t === "variable_assignment") {
-    const name2 = node.childForFieldName("name")?.text;
-    if (name2 === void 0 || !/^\w+$/.test(name2)) return false;
-    out2.add(name2);
-    return true;
-  }
-  if (t === "for_statement") {
-    const name2 = node.childForFieldName("variable")?.text;
-    if (name2 === void 0 || !/^\w+$/.test(name2)) return false;
-    out2.add(name2);
-    return fields(["body"]);
-  }
-  if (t === "while_statement") return fields(["condition", "body"]);
-  if (t === "case_statement") return node.namedChildren.filter((c) => c.type === "case_item").every(recurse);
-  if (t === "case_item") return node.children.every((c, i2) => !c.isNamed || c.type === "comment" || node.fieldNameForChild(i2) === "value" || recurse(c));
-  if (t === "redirected_statement") {
-    const parts2 = redirectedParts(node);
-    return parts2 !== void 0 && [parts2.body, ...parts2.rest].every((s) => s === void 0 || recurse(s));
-  }
-  if (t === "command") {
-    const words2 = [node.childForFieldName("name"), ...node.childrenForFieldName("argument")].map((n) => n?.text);
-    let i2 = 0;
-    while (words2[i2] !== void 0 && (SAME_SHELL_PREFIXES.has(stripCommandPath(words2[i2])) || words2[i2] === "command" || words2[i2] === "-")) i2++;
-    const name2 = words2[i2];
-    if (name2 === void 0 || /[$`*?[{'"\\]/.test(name2) || isFunction(name2)) return false;
-    const stripped = stripCommandPath(name2);
-    if (stripped === "printf") {
-      for (let j = i2 + 1; j < words2.length; j++) {
-        const a = words2[j];
-        if (a === "--" || !a.startsWith("-")) break;
-        if (a === "-v") {
-          const target = words2[j + 1];
-          if (target === void 0 || !/^\w+$/.test(target)) return false;
-          out2.add(target);
-          j++;
-        } else if (a.includes("v")) return false;
-      }
-      return true;
-    }
-    return !NAMESPACE_MUTATING.has(stripped);
-  }
-  if (t === "function_definition") return node.childrenForFieldName("name").length > 0;
-  if (STATEMENT_CONTAINERS.has(t)) return fields();
-  return false;
-}
-function assignedName(assignment) {
-  return assignment.childForFieldName("name")?.text.replace(/\[.*$/s, "");
-}
-function updateEnv(scope, node, shadowed) {
-  const env = scope.env;
-  if (node.type === "variable_assignment") {
-    const nameNode = node.childForFieldName("name");
-    if (!nameNode) {
-      scope.pathKnown = false;
-      return;
-    }
-    const partial = nameNode.type === "subscript" || node.children.some((c) => c.type === "+=");
-    const name2 = assignedName(node);
-    if (SEARCH_PATH_PARAMS.has(name2)) scope.pathKnown = false;
-    const value = node.childForFieldName("value");
-    const word = !partial && value ? deliver(value, /* @__PURE__ */ new Map()) : void 0;
-    if (word && isStatic3(word) && isSafeLiteral(word.text)) env.set(name2, word.text);
-    else env.delete(name2);
-    return;
-  }
-  const names = /* @__PURE__ */ new Set();
-  const isFunction = (name2) => scope.funcs.has(name2) || (shadowed?.has(name2) ?? false);
-  const listed = bindings(node, names, isFunction);
-  if (listed) for (const n of names) env.delete(n);
-  else env.clear();
-  if (!listed || [...SEARCH_PATH_PARAMS].some((n) => names.has(n))) scope.pathKnown = false;
 }
 
 // ../pi/call-analysis/tools.ts

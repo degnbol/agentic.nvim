@@ -19,6 +19,7 @@ import { compileScope } from "../grants/scope.ts";
 import { DEFAULT_POLICY, type PolicyRule } from "../policy.ts";
 import { classify } from "../../call-analysis/commands/classify.ts";
 import { analyserOf, type Commands, commandsFrom, loadPython, loadZsh, toolEffects } from "../../call-analysis/index.ts";
+import { memoryFileAccess } from "../../call-analysis/shell/memory-fs.ts";
 import { analyse } from "../../call-analysis/shell/walk.ts";
 import { SessionState } from "../state.ts";
 
@@ -236,7 +237,7 @@ async function run(c: Case): Promise<{ outcome: Outcome; verdict: Verdict } | un
   const state = new SessionState();
   for (const scope of setup.grants ?? []) state.scopes.set(scope, compileScope(scope, scope));
   for (const text of rules instanceof Error ? [] : (setup.remembered ?? [])) {
-    const a = analyse(text, { parser, classify: (leaf) => classify(leaf, rules as Commands), cwd: undefined, fs: { realpath: () => undefined, exists: () => false, readFile: () => undefined, isDirectory: () => false, isFile: () => false } });
+    const a = analyse(text, { parser, classify: (leaf) => classify(leaf, rules as Commands), cwd: undefined, fs: memoryFileAccess({}) });
     for (const leaf of a.leaves) state.remembered.add(leaf.key);
   }
   const policy = [LUA_DENY, ...(setup.tier === "read_only" ? [TIER_READ_ONLY] : []), ...DEFAULT_POLICY];

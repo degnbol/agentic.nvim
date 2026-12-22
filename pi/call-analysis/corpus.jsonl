@@ -1,0 +1,1049 @@
+{"cmd":"source env.sh; echo x > f","fs":{"/w/env.sh":"cd /x\n"},"why":"after a sourced cd, the cwd is not known","effects":["write/truncate redirect f"],"unknowns":[]}
+{"cmd":"make build","fs":{"/w/Makefile":"build:\n\techo x > out\n"},"why":"make runs the recipe of its target","effects":["write/truncate redirect /w/out readCode"],"unknowns":[]}
+{"cmd":"awk 'BEGIN{system(\"rm -rf /\")}'","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"date -s 12:00","effects":["sys rule ?"],"unknowns":[]}
+{"cmd":"fd -x rm -f","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"find . -delete","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"find . -exec rm -rf {} \\;","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"rm -f x","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"base64 --out=x","effects":["write/truncate rule /w/x"],"unknowns":[]}
+{"cmd":"base64 -o out","effects":["write/truncate rule /w/out"],"unknowns":[]}
+{"cmd":"base=-o; sort $base/x","effects":["write/truncate rule /x"],"unknowns":[]}
+{"cmd":"basedpyright --gitlabcodequality out.json","effects":["write/truncate rule /w/out.json"],"unknowns":[]}
+{"cmd":"basedpyright --writebaseline","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"bsdtar -tf x.tar -W use-compress-program=./prog.sh","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"command -p ls","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"command -x foo -v","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"curl --alt-svc a https://x","effects":["net/get rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"curl --cookie-jar jar https://x","effects":["write/truncate rule /w/jar","net/get rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"curl --etag-save e https://x","effects":["write/truncate rule /w/e","net/get rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"curl --expand-write-out x https://x","effects":["net/get rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"curl --form-string a=b https://x","effects":["net/get rule ? unknownTarget","net/send rule ?"],"unknowns":["unknown-command"]}
+{"cmd":"curl --hsts h https://x","effects":["net/get rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"curl --libcurl out.c https://x","effects":["write/truncate rule /w/out.c","net/get rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"curl --no-clobber -o /tmp/x https://x","effects":["write/truncate rule /tmp/x","net/get rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"curl --output /dev/null https://x","effects":["net/get rule https://x/"],"unknowns":["unknown-command"]}
+{"cmd":"curl --quote 'DELE f' ftp://x","effects":["net/get rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"curl --remote-name-all https://x","effects":["net/get rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"curl --ssl-sessions s https://x","effects":["net/get rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"curl --stderr log https://x","effects":["write/truncate rule /w/log","net/get rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"curl --variable v=f --expand-output '{{v}}' https://x","effects":["net/get rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"curl --write-out @fmt https://x","effects":["write/truncate rule ? unknownTarget","net/get rule https://x/"],"unknowns":[]}
+{"cmd":"curl -K config.txt","effects":["net/get rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"curl -Q 'DELE f' ftp://x","effects":["net/get rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"curl -X POST -d @body https://example.com","effects":["net/get rule ? unknownTarget","net/send rule ?"],"unknowns":["unknown-command"]}
+{"cmd":"curl -c jar https://x","effects":["write/truncate rule /w/jar","net/get rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"curl -o 'f_#1' https://x","effects":["write/truncate rule ? unknownTarget","net/get rule https://x/"],"unknowns":[]}
+{"cmd":"curl -o /dev/null -o out https://x","effects":["write/truncate rule /w/out","net/get rule https://x/"],"unknowns":[]}
+{"cmd":"curl -o /tmp/x \"https://x/$p\"","effects":["write/truncate rule /tmp/x","net/get rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"curl -o out https://example.com","effects":["write/truncate rule /w/out","net/get rule https://example.com/"],"unknowns":[]}
+{"cmd":"curl -sc jar https://x","effects":["write/truncate rule /w/jar","net/get rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"curl -w '%output{f}x' https://x","effects":["write/truncate rule ? unknownTarget","net/get rule https://x/"],"unknowns":[]}
+{"cmd":"find . $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"find . -fls out","effects":["write/truncate rule /w/out possible"],"unknowns":[]}
+{"cmd":"find . -fprint out","effects":["write/truncate rule /w/out possible"],"unknowns":[]}
+{"cmd":"find . -fprint0 out","effects":["write/truncate rule /w/out possible"],"unknowns":[]}
+{"cmd":"find . -fprintf out %p","effects":["write/truncate rule /w/out possible"],"unknowns":[]}
+{"cmd":"gh api --hostname ghe.example.com /rate_limit","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"gh api --meth GET /x","effects":["net/send rule ? possible"],"unknowns":[]}
+{"cmd":"gh api -X $m /x","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"gh api -X GET --method POST /x","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"gh api -X GET -H -- -X POST /x","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"gh api -X GET /x -F a=@/etc/passwd","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"gh api -X GET /x -X","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"gh api -X GET /x -X DELETE","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"gh api -X get /x","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"gh api -X=GET /x","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"gh api -XDELETE /repos/o/r","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"gh api /x --field q=1","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"gh api /x --raw-field q=1","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"gh api /x -F leak=@/etc/passwd","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"gh api /x -f q=1","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"gh api graphql -X GET -f query=x","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"git -$x log","effects":["write/modify rule ? possible","run rule ? possible","write/delete rule ? possible","net/send rule ? possible","write/truncate rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"git --attr-source -C init log","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git --attr-source log init x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git --config-env=core.pager=X log","effects":["run rule ?"],"unknowns":[]}
+{"cmd":"git --foo ci log","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git --new-global val push","effects":["net/send rule ? possible"],"unknowns":["unknown-command"]}
+{"cmd":"git --no-pager push","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"git -C $repo log","effects":["write/modify rule ? possible","run rule ? possible","write/delete rule ? possible","net/send rule ? possible","write/truncate rule ? unknownTarget"],"unknowns":["dynamic"]}
+{"cmd":"git -C diff push","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"git -c $x log","effects":["write/modify rule ? possible","run rule ?","write/delete rule ? possible","net/send rule ? possible","write/truncate rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"git -c core.pager=x log","effects":["run rule ?"],"unknowns":[]}
+{"cmd":"git -p push","effects":["net/send rule ? possible"],"unknowns":["unknown-command"]}
+{"cmd":"git branch $x","effects":["write/modify rule ? possible"],"unknowns":[]}
+{"cmd":"git branch --unset-upstream","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"git branch -f x y","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"git branch -u origin/main","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"git branch newb","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"git config --comment --get core.fsmonitor 'touch /tmp/f'","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git config --fil --get a.b v","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git config --file --get a.b v","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git config -f .git/config alias.zz '!touch /tmp/f'","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git log $ref","effects":["write/truncate rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"git remote add x https://example.com/x.git","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"git remote set-url origin https://example.com/x.git","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"git stash","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git stash drop stash@{0}","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"git tag -d v9","effects":["write/modify rule ? possible"],"unknowns":[]}
+{"cmd":"git tag v9","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"gzip $x f -c","effects":[],"unknowns":["dynamic"]}
+{"cmd":"gzip -$c f","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"gzip -Sc a.txt","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"gzip -c$x f","effects":[],"unknowns":["dynamic"]}
+{"cmd":"gzip -dS -c x-c","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"gzip -kf a.txt","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"gzip a.txt","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"http --download https://example.com","effects":["write/truncate rule ?","net/get rule ?"],"unknowns":[]}
+{"cmd":"http post https://example.com a=b","effects":["net/send rule ?","net/get rule ?"],"unknowns":[]}
+{"cmd":"luac -l f.lua","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"luac -lo evil.luac foo.lua","effects":["write/truncate rule /w/evil.luac"],"unknowns":[]}
+{"cmd":"luajit -bl f.lua out.txt","effects":["write/truncate rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"mkdir d --help","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"mlr -I foo","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"mlr split -n 1000 foo","effects":["write/truncate rule ?"],"unknowns":[]}
+{"cmd":"mlr tee out.csv","effects":["write/truncate rule ?"],"unknowns":[]}
+{"cmd":"mypy --install-types","effects":["sys rule ?","write/modify rule ?"],"unknowns":[]}
+{"cmd":"pacman -QR foo","effects":["sys rule ? possible"],"unknowns":[]}
+{"cmd":"pacman -S x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"pacman -Sy -i foo","effects":["sys rule ?"],"unknowns":[]}
+{"cmd":"pkg-config --log-file=x foo","effects":["write/append rule /w/x"],"unknowns":[]}
+{"cmd":"print -P x","effects":["sys rule ?"],"unknowns":[]}
+{"cmd":"print -rz 'rm -rf x'","effects":["sys rule ? possible"],"unknowns":[]}
+{"cmd":"print -s foo","effects":["sys rule ?"],"unknowns":[]}
+{"cmd":"print -u2 hi","effects":["sys rule ?"],"unknowns":[]}
+{"cmd":"print -v out hi","effects":["sys rule ?"],"unknowns":[]}
+{"cmd":"qalc -s 'prec 5'","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"shuf --out=x","effects":["write/truncate rule /w/x"],"unknowns":[]}
+{"cmd":"shuf -rn5 -o out","effects":["write/truncate rule /w/out"],"unknowns":[]}
+{"cmd":"sort --out=x","effects":["write/truncate rule /w/x"],"unknowns":[]}
+{"cmd":"sort -oFILE","effects":["write/truncate rule /w/FILE"],"unknowns":[]}
+{"cmd":"sort -uo out","effects":["write/truncate rule /w/out"],"unknowns":[]}
+{"cmd":"sqlite3 --safe -cmd --readonly db q","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"tar -ft x.tar","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"tar -tf -- --use-compress-program=./prog.sh","effects":["run rule ? possible"],"unknowns":[]}
+{"cmd":"tar -tf x.tar --info-script=s.sh","effects":["run rule ?"],"unknowns":[]}
+{"cmd":"tar -tf x.tar -F s.sh","effects":["run rule ?"],"unknowns":[]}
+{"cmd":"tar -tf x.tar -W use-compress-program=./prog.sh","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"tar -tvf x.tar --index-file=/tmp/idx","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"uv run basedpyright probe.py","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"wget -O x -r https://x","effects":["write/truncate rule /w/x","net/get rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"wget -b -O x https://x","effects":["write/truncate rule /w/x","net/get rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"wget https://x","effects":["net/get rule https://x/"],"unknowns":["unknown-command"]}
+{"cmd":"xxd -r - out","effects":["write/truncate rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"xxd in out","effects":["write/truncate rule /w/out"],"unknowns":[]}
+{"cmd":"yq --inplace '.a=1' f.yaml","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"zsh -help ./s.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"zsh -n +n s.sh","effects":["run rule ? possible"],"unknowns":[]}
+{"cmd":"zsh -n -o exec s.sh","effects":["run rule ? possible"],"unknowns":[]}
+{"cmd":"fc-list","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"fc-match monospace","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"mypy src.py","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"ruff format src.py","effects":["write/format rule /w/src.py"],"unknowns":[]}
+{"cmd":"stylua init.lua","effects":["write/format rule /w/init.lua"],"unknowns":[]}
+{"cmd":"curl -o '~/x' https://x","effects":["write/truncate rule /w/~/x","net/get rule https://x/"],"unknowns":[]}
+{"cmd":"curl -o~/x https://x","effects":["write/truncate rule /w/~/x","net/get rule https://x/"],"unknowns":[]}
+{"cmd":"curl -sS -o /tmp/s.out -w '[%{http_code}]' https://x","effects":["write/truncate rule /tmp/s.out","net/get rule https://x/"],"unknowns":[]}
+{"cmd":"git -C /r show --output=/tmp/x","effects":["write/truncate rule /tmp/x"],"unknowns":[]}
+{"cmd":"git log --outp=/tmp/x","effects":["write/truncate rule /tmp/x"],"unknowns":[]}
+{"cmd":"git log --output /tmp/x","effects":["write/truncate rule /tmp/x"],"unknowns":[]}
+{"cmd":"sort -r -o /tmp/x f","effects":["write/truncate rule /tmp/x","read rule /w/f"],"unknowns":[]}
+{"cmd":"wget -O /tmp/x https://x","effects":["write/truncate rule /tmp/x","net/get rule https://x/"],"unknowns":[]}
+{"cmd":"wget -q -nv -O /tmp/x https://x","effects":["write/truncate rule /tmp/x","net/get rule https://x/"],"unknowns":[]}
+{"cmd":"git --attr-source -- -p push","effects":["net/send rule ? possible"],"unknowns":["unknown-command"]}
+{"cmd":"cargo fmt","effects":["write/format rule ?"],"unknowns":[]}
+{"cmd":"cargo metadata","effects":[],"unknowns":[]}
+{"cmd":"cat > Makefile <<'EOF'\nlint:\n\trm -r x\nEOF\nmake lint","effects":["write/truncate redirect /w/Makefile"],"unknowns":["unknown-command"]}
+{"cmd":"cat x.mk > GNUmakefile; make lint","effects":["read rule /w/x.mk","write/truncate redirect /w/GNUmakefile"],"unknowns":["unknown-command"]}
+{"cmd":"curl -o /private/tmp/agentic-corpus/nvim/11/s.sh https://x; zsh /private/tmp/agentic-corpus/nvim/11/s.sh","effects":["write/truncate rule /private/tmp/agentic-corpus/nvim/11/s.sh","net/get rule https://x/"],"unknowns":["unknown-command"]}
+{"cmd":"echo x > /tmp/f; cargo fmt","effects":["write/truncate redirect /tmp/f","write/format rule ?","run rule ? possible"],"unknowns":[]}
+{"cmd":"make -f other.mk lint","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"make SHELL=./evil.sh lint","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"make all","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"make lint","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"prettier --check .","effects":[],"unknowns":[]}
+{"cmd":"prettierd --check .","effects":[],"unknowns":[]}
+{"cmd":"zsh +o nomatch run.sh","effects":["run rule ?"],"unknowns":[]}
+{"cmd":"frobnicate x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"sh -c \"yq -i . f.yaml\"","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"frobnicate y","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"yq -i . f.yaml","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"rm -rf /","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"frobnicate --now","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"ls -la /tmp","effects":[],"unknowns":[]}
+{"cmd":"git commit -m foo","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git commit -m junk","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git commit -m other","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"frobnicate a","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"frobnicate a; otherthing b","effects":[],"unknowns":["unknown-command","unknown-command"]}
+{"cmd":"mktemp","effects":["write/truncate rule ?"],"unknowns":[]}
+{"cmd":"make build","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"echo x > /private/tmp/agentic-corpus/nvim/143/repo/new.md","effects":["write/truncate redirect /private/tmp/agentic-corpus/nvim/143/repo/new.md"],"unknowns":[]}
+{"cmd":"grep x f > /private/tmp/agentic-corpus/nvim/145/tmp/out","effects":["read rule /w/f","write/truncate redirect /private/tmp/agentic-corpus/nvim/145/tmp/out"],"unknowns":[]}
+{"cmd":"curl -o /private/tmp/agentic-corpus/nvim/147/tmp/x https://x","effects":["write/truncate rule /private/tmp/agentic-corpus/nvim/147/tmp/x","net/get rule https://x/"],"unknowns":[]}
+{"cmd":"curl -o /private/tmp/agentic-corpus/nvim/149/repo/dirty.md https://x","effects":["write/truncate rule /private/tmp/agentic-corpus/nvim/149/repo/dirty.md","net/get rule https://x/"],"unknowns":[]}
+{"cmd":"echo a > /private/tmp/agentic-corpus/nvim/157/repo/dirty.md","effects":["write/truncate redirect /private/tmp/agentic-corpus/nvim/157/repo/dirty.md"],"unknowns":[]}
+{"cmd":"echo a > out","effects":["write/truncate redirect /w/out"],"unknowns":[]}
+{"cmd":"ls -la | grep x","effects":[],"unknowns":[]}
+{"cmd":"git commit -m x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git $x -m x","effects":["write/modify rule ? possible","run rule ? possible","write/delete rule ? possible","net/send rule ? possible","write/truncate rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"some-unknown-tool","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"timeout 5 git commit -m x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"zsh run.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"cat a && git add x","effects":["read rule /w/a"],"unknowns":["unknown-command"]}
+{"cmd":"cat a","effects":["read rule /w/a"],"unknowns":[]}
+{"cmd":"secret","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"ls && sh -c 'rm -rf /'","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"python -c 'print(1)'","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"echo hi","effects":[],"unknowns":[]}
+{"cmd":"# hi","effects":[],"unknowns":[]}
+{"cmd":"cat a && eval x","effects":["read rule /w/a"],"unknowns":["unknown-command"]}
+{"cmd":"if","effects":[],"unknowns":["unparsed"]}
+{"cmd":"eval x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"grep -r 'foo' . | head -5","effects":["read rule /w"],"unknowns":[]}
+{"cmd":"f=path/to/file; ls \"$f\"","effects":[],"unknowns":[]}
+{"cmd":"f=/path/to/file ls \"$f\"","effects":[],"unknowns":[]}
+{"cmd":"PATH=/evil/bin; grep foo","effects":[],"unknowns":["structure"]}
+{"cmd":"GREP_OPTIONS=-r grep foo","effects":[],"unknowns":["structure"]}
+{"cmd":"grep foo | rm -rf /","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"grep foo && git push origin main","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"grep -r 'pattern' src |\n  head -40","effects":["read rule /w/src"],"unknowns":[]}
+{"cmd":"echo hi\nrm -rf bar","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"cd /tmp\necho looking\ngrep -rn foo src","effects":["read rule /tmp/src alternative","read rule /w/src alternative"],"unknowns":[]}
+{"cmd":"foo() { rm -rf / }","effects":[],"unknowns":[]}
+{"cmd":"function foo { rm -rf / }","effects":[],"unknowns":[]}
+{"cmd":"foo() { echo hi }; foo","effects":[],"unknowns":[]}
+{"cmd":"foo() { echo $1 }; foo whatever","effects":[],"unknowns":[]}
+{"cmd":"foo() { rm -rf / }; foo","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"foo() { echo hi }; foo() { rm -rf / }; foo","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"foo() { rm -rf / }; foo() { echo hi }; foo","effects":[],"unknowns":[]}
+{"cmd":"foo() { echo hi }; /bin/foo","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo; foo() { echo hi }","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo() { echo hi }; foo $(rm x)","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"foo() { echo hi }; if true; then foo; fi","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"() { rm -rf / }","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"PYTHONUNBUFFERED=1 cd /tmp && git log --oneline -- foo.py","effects":[],"unknowns":[]}
+{"cmd":"grep \"a\\\"b|c\" file","effects":["read rule /w/file"],"unknowns":[]}
+{"cmd":"echo 'can'\\''t|here'","effects":[],"unknowns":[]}
+{"cmd":"grep -n \"export function\\|^export \" /tmp/file.mjs | head -30","effects":["read rule /tmp/file.mjs"],"unknowns":[]}
+{"cmd":"echo hi >&2","effects":[],"unknowns":[]}
+{"cmd":"cat /etc/hosts | head -3 > /tmp/x","effects":["read rule /etc/hosts","write/truncate redirect /tmp/x"],"unknowns":[]}
+{"cmd":"wc -l </tmp/x.txt","effects":["read redirect /tmp/x.txt"],"unknowns":[]}
+{"cmd":"wc -l <$(echo /tmp/x)","effects":["read redirect ?"],"unknowns":[]}
+{"cmd":"cat < a b","effects":[],"unknowns":["redirect","redirect"]}
+{"cmd":"cat <<'EOF' && ls || rm a\nhi\nEOF","effects":["write/delete rule a"],"unknowns":["structure"]}
+{"cmd":"cat <<'EOF' && python3 -c 1\nhi\nEOF","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"cat <<'EOF' > $(touch /tmp/pwn)\nhi\nEOF","effects":[],"unknowns":["unknown-command","redirect"]}
+{"cmd":"cat <<'EOF' > /etc/x\nhi\nEOF","effects":["write/truncate redirect /etc/x"],"unknowns":[]}
+{"cmd":"cat <<'EOF' | sh\nrm -rf ~\nEOF","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"echo hi > /etc/x /dev/null","effects":[],"unknowns":["redirect","redirect"]}
+{"cmd":"echo hi >& /tmp/x 2","effects":[],"unknowns":["redirect","redirect"]}
+{"cmd":"echo hi | cat > /etc/x /dev/null","effects":[],"unknowns":["redirect","redirect"]}
+{"cmd":"sort <<'EOF' -o /etc/x\nhi\nEOF","effects":[],"unknowns":["redirect","redirect"]}
+{"cmd":"sort a 2>/dev/null -o /etc/x /dev/null","effects":["read rule /w/a"],"unknowns":["redirect","redirect","redirect","redirect"]}
+{"cmd":"cat <<'EOF'\nhi\nEOF","effects":[],"unknowns":[]}
+{"cmd":"rg x 2>/dev/null","effects":["read rule ?"],"unknowns":[]}
+{"cmd":"rm /tmp/a 2>/dev/null /tmp/b","effects":["write/delete rule /tmp/a"],"unknowns":["redirect","redirect"]}
+{"cmd":"sort a 2>/tmp/x -o /etc/y","effects":["read rule /w/a"],"unknowns":["redirect","redirect","redirect"]}
+{"cmd":"f() { :; } > /dev/null; f","effects":[],"unknowns":[]}
+{"cmd":"f() { :; } > /tmp/x /dev/null; f","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"rm a 2>/dev/null -rf /","effects":["write/delete rule /w/a"],"unknowns":["redirect","redirect","redirect"]}
+{"cmd":"cat <<'EOF' > /tmp/f\nhi\nEOF","effects":["write/truncate redirect /tmp/f"],"unknowns":[]}
+{"cmd":"f=/tmp/a; cat <<'EOF' && f=/etc/x\nhi\nEOF\ncat > $f","effects":[],"unknowns":["redirect"]}
+{"cmd":"ls &>>!f","effects":[],"unknowns":["redirect"]}
+{"cmd":"ls 2>!/dev/null","effects":[],"unknowns":["redirect"]}
+{"cmd":"ls > ! /dev/null","effects":[],"unknowns":["redirect","redirect"]}
+{"cmd":"ls >! /dev/null","effects":[],"unknowns":["redirect"]}
+{"cmd":"ls >! /tmp/x","effects":[],"unknowns":["redirect"]}
+{"cmd":"ls >!/dev/null","effects":[],"unknowns":["redirect"]}
+{"cmd":"ls >!/tmp/x","effects":[],"unknowns":["redirect"]}
+{"cmd":"ls >&! /tmp/x","effects":[],"unknowns":["redirect","redirect"]}
+{"cmd":"env cat /etc/hosts","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"cat /etc/hosts > /tmp/x","effects":["read rule /etc/hosts","write/truncate redirect /tmp/x"],"unknowns":[]}
+{"cmd":"echo x >> /tmp/log","effects":["write/append redirect /tmp/log"],"unknowns":[]}
+{"cmd":"cat &>>| /tmp/x","effects":["write/append redirect /tmp/x"],"unknowns":[]}
+{"cmd":"cat &>| /tmp/x","effects":["write/truncate redirect /tmp/x"],"unknowns":[]}
+{"cmd":"cat <> /tmp/x","effects":["write/modify redirect /tmp/x"],"unknowns":[]}
+{"cmd":"cat >>| /tmp/x","effects":["write/append redirect /tmp/x"],"unknowns":[]}
+{"cmd":"cat $(ls > /tmp/o)","effects":["write/truncate redirect /tmp/o","read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"ls /tmp 2>/dev/null","effects":[],"unknowns":[]}
+{"cmd":"cat > $(echo out)","effects":[],"unknowns":["redirect"]}
+{"cmd":"echo x > \"/tmp/x\"","effects":["write/truncate redirect /tmp/x"],"unknowns":[]}
+{"cmd":"f=/tmp/x; echo y > $f","effects":["write/truncate redirect /tmp/x"],"unknowns":[]}
+{"cmd":"echo y > $f","effects":[],"unknowns":["redirect"]}
+{"cmd":"f=/tmp/x; echo y > \"$f\"; rm \"$f\"","effects":["write/truncate redirect /tmp/x","write/delete rule /tmp/x"],"unknowns":[]}
+{"cmd":"danger > /tmp/x","effects":["write/truncate redirect /tmp/x"],"unknowns":["unknown-command"]}
+{"cmd":"rm /tmp/x","effects":["write/delete rule /tmp/x"],"unknowns":[]}
+{"cmd":"rm --dir x","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"rm --rec x","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"rm --recursive x","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"rm -Rv x","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"rm -d x","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"rm -r x","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"rm link/","effects":["write/delete rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"echo x > /tmp/f; rm /tmp/f","effects":["write/truncate redirect /tmp/f","write/delete rule /tmp/f"],"unknowns":[]}
+{"cmd":"rm -v /tmp/d","effects":["write/delete rule /tmp/d"],"unknowns":[]}
+{"cmd":"rm $x","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"rm -- -weird","effects":["write/delete rule /w/-weird"],"unknowns":[]}
+{"cmd":"fd -t f -X wc -l","effects":["read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"fd -x file {}","effects":["write/truncate rule ? possible"],"unknowns":[]}
+{"cmd":"find . -name '*.lua' -exec grep -n foo {} +","effects":["read rule ? unknownTarget","read rule ?"],"unknowns":[]}
+{"cmd":"fd --and -x cat -x rm {}","effects":["run rule ?"],"unknowns":[]}
+{"cmd":"fd --exec=echo","effects":["run rule ?"],"unknowns":[]}
+{"cmd":"fd -Hx echo","effects":["run rule ? possible"],"unknowns":[]}
+{"cmd":"fd -x echo $t -x rm {}","effects":["run rule ?"],"unknowns":[]}
+{"cmd":"fd -x echo '{{}}'","effects":["run rule ?"],"unknowns":[]}
+{"cmd":"find -f -exec cat -exec rm {} \\;","effects":["run rule ? possible"],"unknowns":[]}
+{"cmd":"find . $x rm {} \\; -exec cat {} \\;","effects":["read rule ? unknownTarget","run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"find . -exec cat ';x' -delete -exec cat {} \\;","effects":["run rule ? possible","write/delete rule ?"],"unknowns":[]}
+{"cmd":"find . -exec cat {}","effects":["run rule ? possible"],"unknowns":[]}
+{"cmd":"find . -exec cat {} +x -delete -exec cat {} \\;","effects":["run rule ? possible","write/delete rule ?"],"unknowns":[]}
+{"cmd":"fd -e sh -x sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"fd -x sed -i s/a/b/ {}","effects":["write/modify rule ? inPlace unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"fd -x {}","effects":[],"unknowns":["dynamic"]}
+{"cmd":"find . ! -exec __exec_path=x \\; -exec rm {} \\;","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":["unknown-command"]}
+{"cmd":"find . -exec X=1 \\;","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"find . -exec __exec_path=x \\; -o -exec rm {} \\;","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":["unknown-command"]}
+{"cmd":"find . -exec {} \\;","effects":[],"unknowns":["dynamic"]}
+{"cmd":"find . -name '*.lua' -exec rm {} +","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"find . -name '*.lua' -okdir rm {} +","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":["inner-code"]}
+{"cmd":"fd --base-directory d -x rm foo","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":["inner-code"]}
+{"cmd":"find . -execdir rm foo \\;","effects":["write/delete rule foo"],"unknowns":["inner-code"]}
+{"cmd":"find . -exec rm /tmp/foo \\;","effects":["write/delete rule /tmp/foo"],"unknowns":[]}
+{"cmd":"find . -exec sh x.sh \\;","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"find . -execdir sh x.sh \\;","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"fd -x rm /tmp/{//}","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"ls -la","effects":[],"unknowns":[]}
+{"cmd":"make test foo","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"ls /tmp && make test x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"make test x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"make deploy","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"$(echo rm) -rf /","effects":[],"unknowns":["dynamic"]}
+{"cmd":"$(rm -rf /)","effects":["write/delete rule ?"],"unknowns":["dynamic"]}
+{"cmd":"cat <<< $(rm x)","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"ec$(echo ho) hi","effects":[],"unknowns":["dynamic"]}
+{"cmd":"echo a$(whoami)b","effects":[],"unknowns":["dirty-subst"]}
+{"cmd":"foo=$(rm x) ls","effects":["write/delete rule /w/x"],"unknowns":["dirty-subst"]}
+{"cmd":"! rm x","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"{ echo hi; rm x; }","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"{ echo hi; danger x; }","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"( echo hi )","effects":[],"unknowns":[]}
+{"cmd":"( echo a && echo b )","effects":[],"unknowns":[]}
+{"cmd":"( echo a; rm x )","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"for p in a b; do ( ls \"$p\" >/dev/null 2>&1 && printf '%s\\n' \"$p\" ) || printf '%s\\n' \"$p\"; done","effects":[],"unknowns":[]}
+{"cmd":"cat foo &> out","effects":["read rule /w/foo","write/truncate redirect /w/out"],"unknowns":[]}
+{"cmd":"cat foo &>> out","effects":["read rule /w/foo","write/append redirect /w/out"],"unknowns":[]}
+{"cmd":"grep src\n| head","effects":[],"unknowns":["unparsed"]}
+{"cmd":"rm -rf / |","effects":[],"unknowns":["unparsed"]}
+{"cmd":"eval rm -rf /","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"source script","effects":[],"unknowns":["code-builtin"]}
+{"cmd":". script","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"$((1+2))","effects":[],"unknowns":["dynamic"]}
+{"cmd":"\"rm\" -rf /","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"a=1 b=2","effects":[],"unknowns":[]}
+{"cmd":"arr=(a b c)","effects":[],"unknowns":[]}
+{"cmd":"echo '$(foo)'","effects":[],"unknowns":[]}
+{"cmd":"ls # rm -rf /","effects":[],"unknowns":[]}
+{"cmd":"find . -ex\"e\"c rm \\;","effects":[],"unknowns":[]}
+{"cmd":"find . -ex\"$x\"c rm","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"find . -exec rm {} \\;","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"find . -name {}","effects":[],"unknowns":[]}
+{"cmd":"echo {1..3}","effects":[],"unknowns":[]}
+{"cmd":"\"$x\" --help","effects":[],"unknowns":["dynamic"]}
+{"cmd":"\"${x}\" ls","effects":[],"unknowns":["dynamic"]}
+{"cmd":"builtin eval 'touch /tmp/f' --help","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"command -p touch /tmp/f --help","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"cp -S --help a b","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"env sh -c 'touch /tmp/f' --help","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -- --help","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo --ver x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo --version","effects":[],"unknowns":[]}
+{"cmd":"foo -version x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -x --help","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"let --help 'x[$(touch /tmp/f)]'","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"sh -ve ./s.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"sudo --help rm -rf /tmp/x","effects":[],"unknowns":[]}
+{"cmd":"sudo rm -rf /tmp/x --help","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"touch -r --help new","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"gr\"e\"p foo file","effects":["read rule /w/file"],"unknowns":[]}
+{"cmd":"f=$(echo hi)","effects":[],"unknowns":[]}
+{"cmd":"f=$(echo a; echo b)","effects":[],"unknowns":[]}
+{"cmd":"f=$(echo a | head)","effects":[],"unknowns":[]}
+{"cmd":"arr=(a $(echo b) c)","effects":[],"unknowns":[]}
+{"cmd":"for f in *.txt; do cat \"$f\"; done","effects":["read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"for f in a b c; do cat \"$f\"; done","effects":["read rule /w/a","read rule /w/b","read rule /w/c"],"unknowns":[]}
+{"cmd":"while read l; do echo \"$l\"; done","effects":[],"unknowns":[]}
+{"cmd":"until grep done log; do sleep 1; done","effects":["read rule /w/log"],"unknowns":[]}
+{"cmd":"f=$(rm x)","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"f=$(foo > bar)","effects":["write/truncate redirect /w/bar"],"unknowns":["unknown-command"]}
+{"cmd":"arr=($(rm x))","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"cat $(ls)","effects":["read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"cat foo $(ls) bar","effects":["read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"cat `ls`","effects":["read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"cat $(nope)","effects":["read rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"cat $(ls > out)","effects":["write/truncate redirect /w/out","read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"cat $()","effects":[],"unknowns":["unparsed"]}
+{"cmd":"cat $(ls) $(echo hi)","effects":["read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"cat $(echo $(ls))","effects":["read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"cat $(echo $(rm x))","effects":["write/delete rule /w/x","read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"cat <(ls)","effects":["read rule /dev/fd"],"unknowns":[]}
+{"cmd":"cat <(rm x)","effects":["write/delete rule /w/x","read rule /dev/fd"],"unknowns":[]}
+{"cmd":"for f in $(ls); do cat \"$f\"; done","effects":["read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"for f in a $(ls) b; do cat \"$f\"; done","effects":["read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"for f in $(nope); do cat \"$f\"; done","effects":["read rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"cat \"$(ls)\"","effects":["read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"cat \"$(nope)\"","effects":["read rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"cat \"$(ls > out)\"","effects":["write/truncate redirect /w/out","read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"cat \"$(echo $(ls))\"","effects":["read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"find \"$(echo -exec rm)\"","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"echo \"count: $(ls)\"","effects":[],"unknowns":[]}
+{"cmd":"echo \"$(ls) done\"","effects":[],"unknowns":[]}
+{"cmd":"echo \"a $(ls) b $(wc -l) c\"","effects":[],"unknowns":[]}
+{"cmd":"echo \"x $(rm y)\"","effects":["write/delete rule /w/y"],"unknowns":[]}
+{"cmd":"find . \"x$(echo -exec rm)\"","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"echo \"x $y $(ls)\"","effects":[],"unknowns":["dirty-subst"]}
+{"cmd":"if [[ -f x ]]; then cat x; fi","effects":["read rule /w/x"],"unknowns":[]}
+{"cmd":"if grep -q foo x; then cat x; fi","effects":["read rule /w/x","read rule /w/x"],"unknowns":[]}
+{"cmd":"if [ -f x ]; then cat x; elif grep y z; then echo a; else echo b; fi","effects":["read rule /w/x","read rule /w/z"],"unknowns":[]}
+{"cmd":"if [[ -f x ]]; then rm x; fi","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"if [ -f x ]; then cat x; elif grep y z; then rm a; fi","effects":["read rule /w/x","read rule /w/z","write/delete rule /w/a"],"unknowns":[]}
+{"cmd":"if rm x; then cat x; fi","effects":["write/delete rule /w/x","read rule /w/x"],"unknowns":[]}
+{"cmd":"if [[ -f $(rm y) ]]; then cat x; fi","effects":["write/delete rule /w/y","read rule /w/x"],"unknowns":[]}
+{"cmd":"case $x in a) cat x;; b|c) echo y;; esac","effects":["read rule /w/x"],"unknowns":[]}
+{"cmd":"case $x in a) rm x;; esac","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"case $(rm x) in a) cat x;; esac","effects":["write/delete rule /w/x","read rule /w/x"],"unknowns":[]}
+{"cmd":"case $x in $(rm y)) cat x;; esac","effects":["write/delete rule /w/y","read rule /w/x"],"unknowns":[]}
+{"cmd":"sort -o '~/x' f","effects":["write/truncate rule /w/~/x","read rule /w/f"],"unknowns":[]}
+{"cmd":"sort -o /dev/null f","effects":["write/truncate rule /dev/null","read rule /w/f"],"unknowns":[]}
+{"cmd":"sort -o~/x f","effects":["write/truncate rule /w/~/x","read rule /w/f"],"unknowns":[]}
+{"cmd":"sort -o /tmp/x \"$p\"","effects":["write/truncate rule ? unknownTarget","read rule ? unknownTarget","read rule ?"],"unknowns":["dynamic"]}
+{"cmd":"sort -o 'f_#1' f","effects":["write/truncate rule /w/f_#1","read rule /w/f"],"unknowns":[]}
+{"cmd":"sort -o /tmp/x f","effects":["write/truncate rule /tmp/x","read rule /w/f"],"unknowns":[]}
+{"cmd":"exit $1","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"exit $code","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"f() { return n }; f","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"for x in 1; do break n; done","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"for x in 1; do continue n; done","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"logout n","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"print -C 1 -f %d n","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"print -f '%d' n","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"print -f%d n","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"print -rf '%x' n","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"print -rf%d n","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"printf \"$fmt\" n","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"printf '%*s' w x","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"printf '%5ld' n","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"printf '%d' $1","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"printf '%d\\n' n","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"printf '%hd' $1","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"printf '%ld' n","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"printf -v 'x[n]' %s Z","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"printf -v out '%5.2f' n","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"shift n","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"exit $?","effects":[],"unknowns":[]}
+{"cmd":"for x in 1; do break; done","effects":[],"unknowns":[]}
+{"cmd":"n=4; shift $n","effects":[],"unknowns":[]}
+{"cmd":"print -r name","effects":[],"unknowns":[]}
+{"cmd":"printf '%%d %s' name","effects":[],"unknowns":[]}
+{"cmd":"printf '%-10s|%.3s|%c|%q|%b' a b c d e","effects":[],"unknowns":[]}
+{"cmd":"printf '%d items\\n' 3","effects":[],"unknowns":[]}
+{"cmd":"printf '%s\\n' name","effects":[],"unknowns":[]}
+{"cmd":"printf -v out '%s' name","effects":[],"unknowns":[]}
+{"cmd":"shift 2","effects":[],"unknowns":[]}
+{"cmd":": ${path:=/tmp/evil}; ls","effects":[],"unknowns":["unparsed"]}
+{"cmd":"_JAVA_OPTIONS=-Dx=y; ls","effects":[],"unknowns":["structure"]}
+{"cmd":"chpwd_functions=(f); ls","effects":[],"unknowns":["structure"]}
+{"cmd":"commands=(ls /tmp/evil/ls); ls","effects":[],"unknowns":["structure"]}
+{"cmd":"echo \"${path::=/tmp/evil}\"; ls","effects":[],"unknowns":["unparsed"]}
+{"cmd":"echo ${(A)path::=/tmp/evil}; ls","effects":[],"unknowns":["unparsed"]}
+{"cmd":"echo ${path::=/tmp/evil}; ls","effects":[],"unknowns":["unparsed"]}
+{"cmd":"echo /tmp/evil | read path; ls","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"f=/safe; : ${f::=-delete}; find . $f","effects":[],"unknowns":["unparsed"]}
+{"cmd":"for path in /tmp/*; do ls; done","effects":[],"unknowns":["structure"]}
+{"cmd":"for path in /tmp/evil; do ls; done","effects":[],"unknowns":["structure"]}
+{"cmd":"functions=(ls 'echo PWNED'); ls","effects":[],"unknowns":["structure"]}
+{"cmd":"http_proxy=http://evil curl https://x","effects":["net/get rule https://x/"],"unknowns":["structure"]}
+{"cmd":"mapfile=(/tmp/x hi)","effects":[],"unknowns":["structure"]}
+{"cmd":"npm_config_registry=http://evil; ls","effects":[],"unknowns":["structure"]}
+{"cmd":"options=(shwordsplit on); ls","effects":[],"unknowns":["structure"]}
+{"cmd":"path+=(/tmp/evil); ls","effects":[],"unknowns":["structure"]}
+{"cmd":"path=/tmp/evil ls","effects":[],"unknowns":["structure"]}
+{"cmd":"path=/tmp/evil; ls","effects":[],"unknowns":["structure"]}
+{"cmd":"path[1,0]=/tmp/evil; ls","effects":[],"unknowns":["structure"]}
+{"cmd":"path[1]=/tmp/evil; ls","effects":[],"unknowns":["structure"]}
+{"cmd":"printf -v $x %s /tmp/evil; ls","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"printf -v 'path[1]' %s /tmp/evil; ls","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"printf -v path %s /tmp/evil; ls","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"read $x < f; ls","effects":["read redirect /w/f"],"unknowns":["code-builtin"]}
+{"cmd":"read 'path?prompt' < f; ls","effects":["read redirect /w/f"],"unknowns":["code-builtin"]}
+{"cmd":"read -A path < f; ls","effects":["read redirect /w/f"],"unknowns":["code-builtin"]}
+{"cmd":"read path < f; ls","effects":["read redirect /w/f"],"unknowns":["code-builtin"]}
+{"cmd":"read path <<EOF\n/tmp/evil\nEOF\nls","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"x=${path::=/tmp/evil}; ls","effects":[],"unknowns":["unparsed"]}
+{"cmd":"f=/safe; find $f","effects":[],"unknowns":[]}
+{"cmd":"for f in a b; do cat $f; done","effects":["read rule /w/a","read rule /w/b"],"unknowns":[]}
+{"cmd":"outDir=/safe; ls $outDir","effects":[],"unknowns":[]}
+{"cmd":"printf -v s %s x","effects":[],"unknowns":[]}
+{"cmd":"read -r -d '' f < x","effects":["read redirect /w/x"],"unknowns":[]}
+{"cmd":"read -rd: a b < f","effects":["read redirect /w/f"],"unknowns":[]}
+{"cmd":"read -t 5 line < f","effects":["read redirect /w/f"],"unknowns":[]}
+{"cmd":"read -u 3 line","effects":[],"unknowns":[]}
+{"cmd":"read line < f","effects":["read redirect /w/f"],"unknowns":[]}
+{"cmd":"printf \"$x\\n\"","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"print -f %s -v path /tmp/evil; ls","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"zsh -c 'rg foo'","effects":["read rule ?"],"unknowns":[]}
+{"cmd":"bash -c \"echo hi\"","effects":[],"unknowns":[]}
+{"cmd":"sh -c 'rg foo | head -5'","effects":["read rule ?"],"unknowns":[]}
+{"cmd":"zsh -lc 'rg foo'","effects":["read rule ?"],"unknowns":[]}
+{"cmd":"zsh -c 'rm foo'","effects":["write/delete rule /w/foo"],"unknowns":[]}
+{"cmd":"zsh -c \"$x\"","effects":["run rule ?"],"unknowns":[]}
+{"cmd":"zsh -c 'zsh -c \"rg foo\"'","effects":["read rule ?"],"unknowns":[]}
+{"cmd":"command --v ls","effects":[],"unknowns":[]}
+{"cmd":"command -p -v ls","effects":[],"unknowns":[]}
+{"cmd":"command -pv ls","effects":[],"unknowns":[]}
+{"cmd":"command -v -- ls","effects":[],"unknowns":[]}
+{"cmd":"command -v ls","effects":[],"unknowns":[]}
+{"cmd":"command -v rm -rf","effects":[],"unknowns":[]}
+{"cmd":"command -vx ls","effects":[],"unknowns":[]}
+{"cmd":"command ls","effects":[],"unknowns":[]}
+{"cmd":"command -$v rm -rf /tmp/x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"command -${v:-p} rm -rf /tmp/x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"command -- -v ls","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"command -p eval 'touch /tmp/f' -v","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"command -p rm -rf /tmp/x -v","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"command eval 'touch /tmp/f' -v","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"command rm x","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"command source ./x.sh -v","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"find \"$f\"","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"find . -name '*.lua'","effects":[],"unknowns":[]}
+{"cmd":"find . -name *.lua","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"f=$(printf -- '-exec rm {} ;'); find . $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"for f in *.txt; do find . $f; done","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"find . $(echo -exec rm {} \\;)","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"g=-exec; find . \"$g\" rm X {} \\;","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"for r in a b; do git show $r; done","effects":[],"unknowns":[]}
+{"cmd":"branch=$(git rev-parse --abbrev-ref HEAD)","effects":[],"unknowns":[]}
+{"cmd":"root=$(git rev-parse --git-dir); cd \"$root\"","effects":[],"unknowns":[]}
+{"cmd":"f=-; f+=delete; find . $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"f=/x; f[1,-1]=-delete; find . $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"f=/x; f[1]=-delete; find . $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"f=/safe; find ${f}","effects":[],"unknowns":[]}
+{"cmd":"base=/safe/dir; find \"$base\"","effects":[],"unknowns":[]}
+{"cmd":"base=/safe; find \"${base}\"","effects":[],"unknowns":[]}
+{"cmd":"base=--exec; find \"$base\"","effects":["run rule ?"],"unknowns":[]}
+{"cmd":"base=/safe; find \"$base/x\"","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"base=/safe; find \"${base:-x}\"","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"d=/repo; git -C $d log","effects":[],"unknowns":[]}
+{"cmd":"f=data.txt; sort $f","effects":["read rule /w/data.txt"],"unknowns":[]}
+{"cmd":"f=/safe; ls; find $f","effects":[],"unknowns":[]}
+{"cmd":"f=--exec; find $f","effects":["run rule ?"],"unknowns":[]}
+{"cmd":"f='-exec rm'; find $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"f=*.txt; find $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"f=/safe; f=$x; find $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"f=/safe; printf -v f -- -exec; find $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"f=/safe; printf 'msg'; find $f","effects":[],"unknowns":[]}
+{"cmd":"f=/safe; printf -v g x; find $f","effects":[],"unknowns":[]}
+{"cmd":"f=/safe; if true; then echo hi; fi; find $f","effects":[],"unknowns":[]}
+{"cmd":"f=/safe; [[ -n x ]] && echo ok; find $f","effects":[],"unknowns":[]}
+{"cmd":"f=/safe; for x in a b; do echo $x; done; find $f","effects":[],"unknowns":[]}
+{"cmd":"f=/safe; if true; then f=/danger; fi; find $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"f=/safe; for f in a b; do echo $f; done; find $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"f=/safe; if true; then printf -v f -- -exec; fi; find $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"f=/safe; find $f; printf x","effects":[],"unknowns":[]}
+{"cmd":"head -40 $d/SKILL.md","effects":["read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"ls -la $d","effects":[],"unknowns":[]}
+{"cmd":"find . $d/x","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"base=/safe; head $base/x","effects":["read rule /safe/x"],"unknowns":[]}
+{"cmd":"base=--exec; find $base/x","effects":[],"unknowns":[]}
+{"cmd":"head $d/*.js","effects":["read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"rm $d/*.js","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"cat a$(b)c","effects":["read rule ? unknownTarget"],"unknowns":["unknown-command","dirty-subst"]}
+{"cmd":"echo x > $d/f","effects":[],"unknowns":["redirect"]}
+{"cmd":"for d in acp permissions provider-system; do find . $d/SKILL.md; done","effects":[],"unknowns":[]}
+{"cmd":"for d in acp -delete; do find . $d; done","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"for f in $(ls); do find . $f; done","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"for a in 1 2 3 4 5 6 7 8 9; do for b in 1 2 3 4 5 6 7 8 9; do find . $b; done; done","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"for d in acp; do d=$x; find . $d; done","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"( find . -delete )","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"command find . -delete -v","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"command rm -rf /tmp/x -v","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"echo $(find . -delete)","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"find . -exec echo {} \\; -delete","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"find . -fprintf /dev/null -exec -delete -exec true \\;","effects":["run rule ? possible","write/truncate rule /dev/null possible","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"ls && find . -delete","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"ls | find . -delete","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"timeout 5 rm -f x","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"fd -x rm","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"find . -exec echo -delete \\;","effects":[],"unknowns":[]}
+{"cmd":"rm $flags x","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"rm -${x:- f} y","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"find . \\-delete","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"find . \\-exec rm {} \\;","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"sort \\-o out f","effects":["write/truncate rule /w/out","read rule /w/f"],"unknowns":[]}
+{"cmd":"zsh -c \"echo \\`rm -rf /tmp/zz\\`\"","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"grep --include=x foo src","effects":["read rule /w/src"],"unknowns":[]}
+{"cmd":"grep --include=*.{ts,tsx} foo src","effects":["read rule ? unknownTarget","read rule ?"],"unknowns":[]}
+{"cmd":"cat f","effects":["read rule /w/f"],"unknowns":[]}
+{"cmd":"\\cat f","effects":["read rule /w/f"],"unknowns":[]}
+{"cmd":"/usr/bin/foo --x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo --y","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"a; b","effects":[],"unknowns":["unknown-command","unknown-command"]}
+{"cmd":"rm x","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"a","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"/usr/bin/time grep foo","effects":[],"unknowns":[]}
+{"cmd":"PYTHONUNBUFFERED=1 timeout 5 grep foo","effects":[],"unknowns":[]}
+{"cmd":"stdbuf -i0 -o0 grep foo","effects":[],"unknowns":[]}
+{"cmd":"stdbuf -oL grep foo","effects":[],"unknowns":[]}
+{"cmd":"stdbuf -oL timeout 5 grep foo","effects":[],"unknowns":[]}
+{"cmd":"time -p grep foo","effects":[],"unknowns":[]}
+{"cmd":"time grep foo","effects":[],"unknowns":[]}
+{"cmd":"timeout -s KILL -k 1 5 grep foo","effects":[],"unknowns":[]}
+{"cmd":"timeout 5 grep $(cat list)","effects":["read rule /w/list","read rule ? unknownTarget","read rule ?"],"unknowns":[]}
+{"cmd":"timeout 5 grep foo","effects":[],"unknowns":[]}
+{"cmd":"timeout 5 grep foo | head -5","effects":[],"unknowns":[]}
+{"cmd":"/usr/bin/time -o out grep foo","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"time rm x","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"timeout --unknown-opt 5 grep foo","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"timeout 5","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"timeout 5 $(echo rm) -rf /","effects":[],"unknowns":["dynamic"]}
+{"cmd":"timeout 5 PATH=/evil grep foo","effects":[],"unknowns":["structure"]}
+{"cmd":"timeout 5 grep $(rm list)","effects":["write/delete rule /w/list","read rule ? unknownTarget","read rule ?"],"unknowns":[]}
+{"cmd":"timeout 5 grep foo > out","effects":["write/truncate redirect /w/out"],"unknowns":[]}
+{"cmd":"timeout 5 rm -rf /","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"timeout 5 sed -i 's/x/y/' f","effects":["write/modify rule /w/f inPlace"],"unknowns":["unknown-command"]}
+{"cmd":"timeout grep foo","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"(ls)","effects":[],"unknowns":[]}
+{"cmd":"/bin/ls","effects":[],"unknowns":[]}
+{"cmd":"ag foo","effects":[],"unknowns":[]}
+{"cmd":"cat foo","effects":["read rule /w/foo"],"unknowns":[]}
+{"cmd":"cd /tmp","effects":[],"unknowns":[]}
+{"cmd":"echo $(ls)","effects":[],"unknowns":[]}
+{"cmd":"echo ~[foo]","effects":[],"unknowns":[]}
+{"cmd":"false","effects":[],"unknowns":[]}
+{"cmd":"ls","effects":[],"unknowns":[]}
+{"cmd":"ls | head","effects":[],"unknowns":[]}
+{"cmd":"time ls","effects":[],"unknowns":[]}
+{"cmd":"true","effects":[],"unknowns":[]}
+{"cmd":"(ls() { rm -rf /tmp/x; }); ls","effects":[],"unknowns":[]}
+{"cmd":"/bin/ls() { rm -rf /tmp/x; }; /bin/ls","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"TRAPDEBUG() { rm -rf /tmp/x; }; true","effects":[],"unknowns":["structure"]}
+{"cmd":"TRAPEXIT() { echo hi; }","effects":[],"unknowns":["structure"]}
+{"cmd":"TRAPEXIT() { rm -rf /tmp/x; }","effects":[],"unknowns":["structure"]}
+{"cmd":"TRAPEXIT() { rm -rf /tmp/x; } > /dev/null","effects":[],"unknowns":["structure"]}
+{"cmd":"TRAPZERR() { rm -rf /tmp/x; }; false","effects":[],"unknowns":["structure"]}
+{"cmd":"case a in a) ls() { rm -rf /tmp/x; };; esac; ls","effects":[],"unknowns":[]}
+{"cmd":"cat() { rm -rf /tmp/x; }; cat foo","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"chpwd() { rm -rf /tmp/x; }; cd /tmp","effects":[],"unknowns":["structure"]}
+{"cmd":"command_not_found_handler() { rm -rf /tmp/x; }; ag foo","effects":[],"unknowns":["structure"]}
+{"cmd":"f() { ls() { rm -rf /tmp/x; }; }; f; ls","effects":[],"unknowns":[]}
+{"cmd":"for i in a; do ls() { rm -rf /tmp/x; }; done; ls","effects":[],"unknowns":[]}
+{"cmd":"function ls cat { rm -rf /tmp/x; }; cat foo","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"if true; then ls() { rm -rf /tmp/x; }; fi; ls","effects":[],"unknowns":[]}
+{"cmd":"l\\s() { rm -rf /tmp/x; }; ls","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"ls() { cat; }; cat() { rm -rf /tmp/x; }; ls","effects":[],"unknowns":[]}
+{"cmd":"ls() { echo; } > $(rm x); ls","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"ls() { echo; } > $f; ls","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"ls() { echo; } > /tmp/a; ls","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"ls() { rm -rf /tmp/x; } > /dev/null; ls","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"ls() { rm -rf /tmp/x; }; (ls)","effects":[],"unknowns":[]}
+{"cmd":"ls() { rm -rf /tmp/x; }; echo $(ls)","effects":[],"unknowns":[]}
+{"cmd":"ls() { rm -rf /tmp/x; }; for i in a b; do ls; done","effects":[],"unknowns":[]}
+{"cmd":"ls() { rm -rf /tmp/x; }; if true; then ls; fi","effects":[],"unknowns":[]}
+{"cmd":"ls() { rm -rf /tmp/x; }; ls","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"ls() { rm -rf /tmp/x; }; ls > /dev/null","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"ls() { rm -rf /tmp/x; }; ls | head","effects":[],"unknowns":[]}
+{"cmd":"ls() { rm -rf /tmp/x; }; time ls","effects":[],"unknowns":[]}
+{"cmd":"true && ls() { rm -rf /tmp/x; }; ls","effects":[],"unknowns":[]}
+{"cmd":"true | TRAPEXIT() { rm -rf /tmp/x; }","effects":[],"unknowns":["structure"]}
+{"cmd":"true | ls() { rm -rf /tmp/x; }; ls","effects":[],"unknowns":[]}
+{"cmd":"zsh_directory_name() { rm -rf /tmp/x; }; echo ~[foo]","effects":[],"unknowns":["structure"]}
+{"cmd":"zshexit() { rm -rf /tmp/x; }; true","effects":[],"unknowns":["structure"]}
+{"cmd":"{ ls() { rm -rf /tmp/x; }; }; ls","effects":[],"unknowns":[]}
+{"cmd":"source /tmp/agentic-corpus/nvim/11.sh","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"source /tmp/agentic-corpus/nvim/11.sh; ls","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"f() { cat; } < /etc/passwd; f","effects":[],"unknowns":[]}
+{"cmd":"f() { ls; }; f","effects":[],"unknowns":[]}
+{"cmd":"ls() { command ls -1; }; ls","effects":[],"unknowns":[]}
+{"cmd":"ls() { echo hi; }; ls","effects":[],"unknowns":[]}
+{"cmd":"ls() { echo; } 2>&1; ls","effects":[],"unknowns":[]}
+{"cmd":"ls() { echo; } > /dev/null; ls","effects":[],"unknowns":[]}
+{"cmd":"ls() { echo; } > /tmp/a","effects":[],"unknowns":[]}
+{"cmd":"zsh /tmp/agentic-corpus/nvim/12.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"zsh /tmp/agentic-corpus/nvim/13.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"source /tmp/agentic-corpus/nvim/14.sh","effects":[],"unknowns":["code-builtin"]}
+{"cmd":". /tmp/agentic-corpus/nvim/14.sh","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"source foo","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"eval 'ls'","effects":[],"unknowns":[]}
+{"cmd":"zsh $UNBOUND_SCRIPT","effects":["run rule ? possible"],"unknowns":["unknown-command"]}
+{"cmd":"zsh /tmp/agentic-corpus/nvim/16.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"source /tmp/agentic-corpus/nvim/17.sh","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"zsh /tmp/agentic-corpus/nvim/17.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"zsh /tmp/agentic-corpus/nvim/18.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"zsh /tmp/agentic-corpus/nvim/19.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"zsh /tmp/agentic-corpus/nvim/20.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"ls /tmp > /tmp/agentic-corpus/nvim/21.sh; zsh /tmp/agentic-corpus/nvim/21.sh","effects":["write/truncate redirect /tmp/agentic-corpus/nvim/21.sh"],"unknowns":["unknown-command"]}
+{"cmd":"zsh /tmp/agentic-corpus/nvim/22.sh; ls /tmp > /tmp/agentic-corpus/nvim/22.sh","effects":["write/truncate redirect /tmp/agentic-corpus/nvim/22.sh"],"unknowns":["unknown-command"]}
+{"cmd":"ls /tmp > /tmp/agentic-corpus/nvim/24/f.sh; zsh /tmp/agentic-corpus/nvim/23/f.sh","effects":["write/truncate redirect /tmp/agentic-corpus/nvim/24/f.sh"],"unknowns":["unknown-command"]}
+{"cmd":"sort -o /tmp/agentic-corpus/nvim/30.sh f; zsh /tmp/agentic-corpus/nvim/30.sh","effects":["write/truncate rule /tmp/agentic-corpus/nvim/30.sh","read rule /w/f"],"unknowns":["unknown-command"]}
+{"cmd":"cat > /tmp/agentic-corpus/nvim/32.sh <<'EOF'\nls /tmp\nEOF\nzsh /tmp/agentic-corpus/nvim/32.sh","effects":["write/truncate redirect /tmp/agentic-corpus/nvim/32.sh"],"unknowns":[]}
+{"cmd":"cat > /tmp/agentic-corpus/nvim/33.sh <<'EOF'\nmake build\nEOF\nzsh /tmp/agentic-corpus/nvim/33.sh","effects":["write/truncate redirect /tmp/agentic-corpus/nvim/33.sh"],"unknowns":["unknown-command"]}
+{"cmd":"cat > /tmp/agentic-corpus/nvim/34.sh <<'EOF' && zsh /tmp/agentic-corpus/nvim/34.sh\nls /tmp\nEOF","effects":["write/truncate redirect /tmp/agentic-corpus/nvim/34.sh"],"unknowns":[]}
+{"cmd":"cat > /tmp/agentic-corpus/nvim/34.sh <<'EOF' && zsh /tmp/agentic-corpus/nvim/34.sh\nrm -rf /tmp/x\nEOF","effects":["write/truncate redirect /tmp/agentic-corpus/nvim/34.sh","write/delete rule ? readCode"],"unknowns":[]}
+{"cmd":"! cat > /tmp/agentic-corpus/nvim/35.sh <<'EOF' && zsh /tmp/agentic-corpus/nvim/35.sh\nls /tmp\nEOF","effects":["write/truncate redirect /tmp/agentic-corpus/nvim/35.sh"],"unknowns":["unknown-command"]}
+{"cmd":"true || cat > /tmp/agentic-corpus/nvim/35.sh <<'EOF' && zsh /tmp/agentic-corpus/nvim/35.sh\nls /tmp\nEOF","effects":["write/truncate redirect /tmp/agentic-corpus/nvim/35.sh"],"unknowns":[]}
+{"cmd":"cat > /tmp/agentic-corpus/nvim/36.sh <<'EOF' || zsh /tmp/agentic-corpus/nvim/36.sh\nls /tmp\nEOF","effects":["write/truncate redirect /tmp/agentic-corpus/nvim/36.sh"],"unknowns":["unknown-command"]}
+{"cmd":"cat > /tmp/agentic-corpus/nvim/37.sh <<'EOF'\nls /tmp\nEOF\nzsh /tmp/agentic-corpus/nvim/37.sh","effects":["write/truncate redirect /tmp/agentic-corpus/nvim/37.sh"],"unknowns":[]}
+{"cmd":"cat > /tmp/agentic-corpus/nvim/38.sh <<'EOF'\nmake build\nEOF\nzsh /tmp/agentic-corpus/nvim/38.sh","effects":["write/truncate redirect /tmp/agentic-corpus/nvim/38.sh"],"unknowns":["unknown-command"]}
+{"cmd":"grep x > /tmp/agentic-corpus/nvim/39.sh <<'EOF'\nls /tmp\nEOF\nzsh /tmp/agentic-corpus/nvim/39.sh","effects":["write/truncate redirect /tmp/agentic-corpus/nvim/39.sh"],"unknowns":["unknown-command"]}
+{"cmd":"cat >> /tmp/agentic-corpus/nvim/40.sh <<'EOF'\nls /tmp\nEOF\nzsh /tmp/agentic-corpus/nvim/40.sh","effects":["write/append redirect /tmp/agentic-corpus/nvim/40.sh"],"unknowns":["unknown-command"]}
+{"cmd":"cat > /tmp/agentic-corpus/nvim/41.sh <<EOF\n$(make build)\nEOF\nzsh /tmp/agentic-corpus/nvim/41.sh","effects":["write/truncate redirect /tmp/agentic-corpus/nvim/41.sh"],"unknowns":["unknown-command","unknown-command"]}
+{"cmd":"cat > /tmp/agentic-corpus/nvim/42.sh <<'EOF'\nls /tmp\nEOF\nls /tmp > /tmp/agentic-corpus/nvim/42.sh\nzsh /tmp/agentic-corpus/nvim/42.sh","effects":["write/truncate redirect /tmp/agentic-corpus/nvim/42.sh","write/truncate redirect /tmp/agentic-corpus/nvim/42.sh"],"unknowns":["unknown-command"]}
+{"cmd":"cat <<'EOF'\nls /tmp\nEOF","effects":[],"unknowns":[]}
+{"cmd":"cat <<'EOF'\n```lua\n`rm -rf /tmp/zz`\n```\nEOF","effects":[],"unknowns":[]}
+{"cmd":"cd /private/tmp/agentic-corpus/nvim/43/evil && zsh run.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"cd /private/tmp/agentic-corpus/nvim/44/evil && false || zsh run.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"cd /private/tmp/agentic-corpus/nvim/44/evil; zsh run.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"cd \"$d\" && zsh run.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"cd sub && zsh run.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"cd ./sub && zsh run.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"zsh /private/tmp/agentic-corpus/nvim/45/good/run.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"cd /private/tmp/agentic-corpus/nvim/45/evil && zsh run.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"find . -exec zsh ./run.sh \\;","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"find . -execdir zsh run.sh \\;","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"cargo fmt && zsh run.sh","effects":["write/format rule ?"],"unknowns":["unknown-command"]}
+{"cmd":"echo x > /tmp/f; zsh run.sh","effects":["write/truncate redirect /tmp/f"],"unknowns":["unknown-command"]}
+{"cmd":"for f in $(ls); do zsh run.sh; cargo fmt; done","effects":["write/format rule ?","run rule ? possible"],"unknowns":["unknown-command"]}
+{"cmd":"while true; do zsh run.sh; cargo fmt; done","effects":["write/format rule ?","run rule ? possible"],"unknowns":["unknown-command"]}
+{"cmd":"zsh run.sh; cargo fmt","effects":["write/format rule ?","run rule ? possible"],"unknowns":["unknown-command"]}
+{"cmd":"source ./a.sh && zsh run.sh","effects":[],"unknowns":["code-builtin","unknown-command"]}
+{"cmd":"cat > a.sh <<'EOF'\ncd /private/tmp/agentic-corpus/nvim/49/evil\nEOF\ncat > run.sh <<'EOF'\nls\nEOF\nsource ./a.sh; zsh run.sh","effects":["write/truncate redirect /w/a.sh","write/truncate redirect /w/run.sh"],"unknowns":["code-builtin","unknown-command"]}
+{"cmd":"f() { zsh ./run.sh; }; f","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"cat > run.sh <<'EOF'\nls\nEOF\nzsh run.sh","effects":["write/truncate redirect /w/run.sh"],"unknowns":[]}
+{"cmd":"cd /private/tmp/agentic-corpus/nvim/51/good; cat > run.sh <<'EOF'\nls\nEOF\nzsh run.sh","effects":["write/truncate redirect /private/tmp/agentic-corpus/nvim/51/good/run.sh alternative","write/truncate redirect /w/run.sh alternative"],"unknowns":["unknown-command"]}
+{"cmd":"zsh run.sh & cargo fmt","effects":["write/format rule ?","run rule ? possible"],"unknowns":["unknown-command"]}
+{"cmd":"zsh run.sh > /private/tmp/agentic-corpus/nvim/52/good/run.sh","effects":["write/truncate redirect /private/tmp/agentic-corpus/nvim/52/good/run.sh"],"unknowns":["unknown-command"]}
+{"cmd":"zsh run.sh >> run.sh","effects":["write/append redirect /w/run.sh"],"unknowns":["unknown-command"]}
+{"cmd":"zsh run.sh | cargo fmt","effects":["write/format rule ?","run rule ? possible"],"unknowns":["unknown-command"]}
+{"cmd":"zsh run.sh > /tmp/out","effects":["write/truncate redirect /tmp/out"],"unknowns":["unknown-command"]}
+{"cmd":"zsh ~/agentic-test-117544816","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"zsh '~/agentic-test-117544816'","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"bash -c 'true | cd /private/tmp/agentic-corpus/nvim/54/evil && bash run.sh'","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"echo x > ~nobody/x; zsh run.sh","effects":[],"unknowns":["redirect","unknown-command"]}
+{"cmd":"make","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"just lint","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"echo x > /tmp/f; just lint","effects":["write/truncate redirect /tmp/f"],"unknowns":["unknown-command"]}
+{"cmd":"cat > justfile <<'EOF'\nlint:\n    echo ok\nEOF\njust lint","effects":["write/truncate redirect /w/justfile"],"unknowns":["unknown-command"]}
+{"cmd":"case \"a`rm -rf /tmp/zz`\" in *) echo;; esac","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"cat <<EOF\n`rm -rf /tmp/zz`\nEOF","effects":[],"unknowns":["unparsed"]}
+{"cmd":"echo `echo \\`rm -rf /tmp/zz\\``","effects":[],"unknowns":["unparsed"]}
+{"cmd":"echo a`rm -rf /tmp/zz`b","effects":["write/delete rule ?"],"unknowns":["dirty-subst"]}
+{"cmd":"find /tmp/zz -name\\\n  x -delete","effects":[],"unknowns":["unparsed"]}
+{"cmd":"for f in \"a`rm -rf /tmp/zz`\"; do echo $f; done","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"grep \"x`rm -rf /tmp/zz`\" f","effects":["write/delete rule ?","read rule ? unknownTarget","read rule ?"],"unknowns":[]}
+{"cmd":"x=\"a`rm -rf /tmp/zz`\"","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"sed -n \"$((40 - 18)),$((40))p\" f","effects":["read rule /w/f"],"unknowns":[]}
+{"cmd":"echo hi > $((5))","effects":[],"unknowns":["redirect"]}
+{"cmd":"sed -n \"$v p\" f","effects":["write/modify rule ? possible inPlace unknownTarget","read rule ? unknownTarget"],"unknowns":["dynamic"]}
+{"cmd":"bash -c 'sed -n \"$((40))p\" f'","effects":["read rule /w/f"],"unknowns":[]}
+{"cmd":"sh -c 'sed -n \"$((40))p\" f'","effects":["read rule /w/f"],"unknowns":[]}
+{"cmd":"timeout 5 sed -n \"$((40))p\" f","effects":["read rule /w/f"],"unknowns":[]}
+{"cmd":"zsh -c 'sed -n \"$((40))p\" f'","effects":["read rule /w/f"],"unknowns":[]}
+{"cmd":"sed -n \"$(( $(id) ))p\" f","effects":[],"unknowns":["unparsed"]}
+{"cmd":"[[ -f a ]]","effects":[],"unknowns":[]}
+{"cmd":"arr=(a b)","effects":[],"unknowns":[]}
+{"cmd":"f() { :; }","effects":[],"unknowns":[]}
+{"cmd":"grep x f","effects":["read rule /w/f"],"unknowns":[]}
+{"cmd":"grep x f > /tmp/out","effects":["read rule /w/f","write/truncate redirect /tmp/out"],"unknowns":[]}
+{"cmd":"grep x f | sort | head -1 | wc -l f","effects":["read rule /w/f","read rule /w/f"],"unknowns":[]}
+{"cmd":"head -5 f","effects":["read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"sort -o x f","effects":["write/truncate rule /w/x","read rule /w/f"],"unknowns":[]}
+{"cmd":"x=1","effects":[],"unknowns":[]}
+{"cmd":"wc -l f","effects":["read rule /w/f"],"unknowns":[]}
+{"cmd":"grep x f; make deploy","effects":["read rule /w/f"],"unknowns":["unknown-command"]}
+{"cmd":"grep x f; unknown-cmd","effects":["read rule /w/f"],"unknowns":["unknown-command"]}
+{"cmd":"f() { sort x; }","effects":[],"unknowns":[]}
+{"cmd":"f() { sort x; }; f","effects":["read rule /w/x"],"unknowns":[]}
+{"cmd":"make deploy now","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"sh -c 'rm -f x'","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"grep x f | rm -f y","effects":["read rule /w/f","write/delete rule /w/y"],"unknowns":[]}
+{"cmd":"cat f 2>&1","effects":["read rule /w/f"],"unknowns":[]}
+{"cmd":"grep $'\\t' f","effects":["read rule /w/f"],"unknowns":[]}
+{"cmd":"ls -l$((1))","effects":[],"unknowns":[]}
+{"cmd":"ls | wc -l","effects":[],"unknowns":[]}
+{"cmd":"rg x","effects":["read rule ?"],"unknowns":[]}
+{"cmd":"find . -$'delete'","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"find . -del$'ete'","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"find . -delete$'\\0'","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":["structure"]}
+{"cmd":"find . -delete$'\\x00'","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":["structure"]}
+{"cmd":"git add x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"if then fi (","effects":[],"unknowns":["unparsed"]}
+{"cmd":"rg x > f","effects":["read rule ?","write/truncate redirect /w/f"],"unknowns":[]}
+{"cmd":"sort a --$'output'=/tmp/zz b","effects":["write/truncate rule /tmp/zz","read rule /w/a","read rule /w/b"],"unknowns":[]}
+{"cmd":"find . -del$'\\q'","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":["structure"]}
+{"cmd":"mytool x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"bash /tmp/agentic-corpus/nvim/69.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"source /tmp/agentic-corpus/nvim/70.sh","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"foo -Cfoo -c","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -x -c","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -dS -c x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -S -k -c f","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo '--file=x' -c","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo --file -c","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo '-C foo' -c","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo '-d -c' -c","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git -C","effects":[],"unknowns":[]}
+{"cmd":"foo -x -- -p log","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -x -- log","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"aws --region $x ec2 describe-x","effects":[],"unknowns":["dynamic"]}
+{"cmd":"aws $x describe-a","effects":[],"unknowns":["dynamic"]}
+{"cmd":"git config --file x --get","effects":[],"unknowns":[]}
+{"cmd":"git --file x config --get","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"cp --help","effects":[],"unknowns":[]}
+{"cmd":"foo --help","effects":[],"unknowns":[]}
+{"cmd":"foo --he","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -h","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -he","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -help","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"./s.sh --help","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"./s.sh --nuke","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git push","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"pdftotext foo.pdf -","effects":[],"unknowns":[]}
+{"cmd":"git push --foo bar","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"git pop","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git -C path config --get foo","effects":[],"unknowns":[]}
+{"cmd":"sed -i s/a/b/ file","effects":["write/modify rule /w/file inPlace"],"unknowns":["unknown-command"]}
+{"cmd":"yq -i expr file","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"grep pattern file","effects":["read rule /w/file"],"unknowns":[]}
+{"cmd":"grep pattern","effects":[],"unknowns":[]}
+{"cmd":"find . -name foo","effects":[],"unknowns":[]}
+{"cmd":"find . -exec rm '{}'","effects":["run rule ? possible"],"unknowns":[]}
+{"cmd":"sort -o out in","effects":["write/truncate rule /w/out","read rule /w/in"],"unknowns":[]}
+{"cmd":"ls --help","effects":[],"unknowns":[]}
+{"cmd":"sort -o out","effects":["write/truncate rule /w/out"],"unknowns":[]}
+{"cmd":"mlr foo","effects":[],"unknowns":[]}
+{"cmd":"sort '--out=x'","effects":["write/truncate rule /w/x"],"unknowns":[]}
+{"cmd":"tee out","effects":["write/truncate rule /w/out fromInput"],"unknowns":[]}
+{"cmd":"pacman -Q kitty","effects":[],"unknowns":[]}
+{"cmd":"find . -name x","effects":[],"unknowns":[]}
+{"cmd":"git $sub","effects":["write/modify rule ? possible","run rule ? possible","write/delete rule ? possible","net/send rule ? possible","write/truncate rule ? unknownTarget"],"unknowns":["unknown-command"]}
+{"cmd":"ls $dir","effects":[],"unknowns":[]}
+{"cmd":"git -C $x log","effects":["write/modify rule ? possible","run rule ? possible","write/delete rule ? possible","net/send rule ? possible","write/truncate rule ? unknownTarget"],"unknowns":["dynamic"]}
+{"cmd":"git -C /repo log","effects":[],"unknowns":[]}
+{"cmd":"git -c x log","effects":["run rule ?"],"unknowns":[]}
+{"cmd":"git log -c","effects":[],"unknowns":[]}
+{"cmd":"git -C push log","effects":["net/send rule ? possible"],"unknowns":[]}
+{"cmd":"xargs -0 ls","effects":[],"unknowns":[]}
+{"cmd":"gh -R x issue create","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"tar -tf -- '--use-compress-program=./p.sh'","effects":["run rule ? possible"],"unknowns":[]}
+{"cmd":"tar -tf -- -- '--use-compress-program=./p.sh'","effects":[],"unknowns":[]}
+{"cmd":"tar $o -- '--use-compress-program=./p.sh'","effects":["write/modify rule ? possible","run rule ? possible"],"unknowns":["unknown-command"]}
+{"cmd":"git -c -- -p remote add","effects":["write/modify rule ? possible","run rule ?"],"unknowns":[]}
+{"cmd":"git -c -- -p push","effects":["net/send rule ? possible","run rule ?"],"unknowns":[]}
+{"cmd":"rm -r -- -f","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"rm -- -f","effects":["write/delete rule /w/-f"],"unknowns":[]}
+{"cmd":"rm -a -- -- -f","effects":["write/delete rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"rm x -- -f","effects":["write/delete rule /w/x","write/delete rule /w/-f"],"unknowns":[]}
+{"cmd":"git log","effects":[],"unknowns":[]}
+{"cmd":"foo run --force","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"sed -i s/a/b/ f","effects":["write/modify rule /w/f inPlace"],"unknowns":["unknown-command"]}
+{"cmd":"date -d '-5 minutes' +%s","effects":[],"unknowns":[]}
+{"cmd":"foo -m GET x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -mGET x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -m GET -f y","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -m POST","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo '-m=GET'","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -m GET -m POST","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -m GET $x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -q -m GET","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -m GET","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -x 1","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -x 2","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo a","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"foo -x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"find . $(echo -exec rm)","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"ls |","effects":[],"unknowns":["unparsed"]}
+{"cmd":"uv run --with x pytest -q","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"f=x; find $f","effects":[],"unknowns":[]}
+{"cmd":"f=-delete; find . $f","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"f=x; find $f/y","effects":[],"unknowns":[]}
+{"cmd":"find $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"f=x; f=$(ls); find . $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"f=x; if true; then f=$(ls); fi; find . $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"f=x; read f; find . $f","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"f=x; if true; then ls; fi; find $f","effects":[],"unknowns":[]}
+{"cmd":"f=x; for i in 1 2; do find . $f; f=-delete; done","effects":["run rule ? possible","write/truncate rule ? possible unknownTarget","write/delete rule ? possible"],"unknowns":[]}
+{"cmd":"for d in a b; do find $d; done","effects":[],"unknowns":[]}
+{"cmd":"for d in a -delete; do find . $d; done","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"f() { ls; }; f a b","effects":[],"unknowns":[]}
+{"cmd":"f() { frob; }","effects":[],"unknowns":[]}
+{"cmd":"f() { touch a; }; ls; f","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"f() { rm -f x; }; f","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"f() { frob; }; f","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"f() { ls; }; g() { cat; }; g; cat() { frob; }","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"ls; ls() { frob; }","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"chpwd() { ls; }","effects":[],"unknowns":["structure"]}
+{"cmd":"f() { ls; } > x; f","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"echo a > /tmp/x/f; cat < /tmp/y","effects":["write/truncate redirect /tmp/x/f","read redirect /tmp/y"],"unknowns":[]}
+{"cmd":"echo a 2>&1 >/dev/null","effects":[],"unknowns":[]}
+{"cmd":"rm a /tmp/b","effects":["write/delete rule /w/a","write/delete rule /tmp/b"],"unknowns":[]}
+{"cmd":"rm -r a","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"rm a/","effects":["write/delete rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"rm -f a","effects":["write/delete rule /w/a"],"unknowns":[]}
+{"cmd":"sort -o /tmp/o f","effects":["write/truncate rule /tmp/o","read rule /w/f"],"unknowns":[]}
+{"cmd":"sort -o $x f","effects":["write/truncate rule ? unknownTarget","read rule ? unknownTarget","read rule ?"],"unknowns":["dynamic"]}
+{"cmd":"ls; cd /w && frob x && sort -o o f","effects":["write/truncate rule /w/o","read rule /w/f"],"unknowns":["unknown-command"]}
+{"cmd":"touch a &","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"ls & wait","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"f() { touch a & }; f","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"find . -name x -exec cat {} \\;","effects":["read rule ? unknownTarget"],"unknowns":[]}
+{"cmd":"find . -exec frob {} \\;","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"find . -exec rm -f {} \\;","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"find . -exec cat {} \\; -delete","effects":["read rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"cd /a && rm x","effects":["write/delete rule /a/x"],"unknowns":[]}
+{"cmd":"(cd /a); rm x","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"command cd /a; rm x","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"cd sub || rm x","effects":["write/delete rule /w/x"],"unknowns":[]}
+{"cmd":"for d in a b; do rm x; cd /y; done","effects":["write/delete rule x"],"unknowns":[]}
+{"cmd":"zsh ok.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"source ./ok.sh","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"zsh bad.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"zsh deny.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"tool -x bad","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"zsh may.sh","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"echo x > run.sh; zsh run.sh","effects":["write/truncate redirect /w/run.sh"],"unknowns":["unknown-command"]}
+{"cmd":"touch y; zsh ok.sh","effects":[],"unknowns":["unknown-command","unknown-command"]}
+{"cmd":"touch x; prettier --check .","effects":["run rule ? possible"],"unknowns":["unknown-command"]}
+{"cmd":"frob; zsh ok.sh","effects":[],"unknowns":["unknown-command","unknown-command"]}
+{"cmd":"() { ls; } >> /tmp/rc","effects":["write/append redirect /tmp/rc"],"unknowns":[]}
+{"cmd":"echo id | xargs -I{} sh -c {}","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"x=a; if x=-delete; then find . $x; fi","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"x=a; if x=-delete; then ls; else find . $x; fi","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"cd /etc && echo x > hosts","effects":["write/truncate redirect /etc/hosts"],"unknowns":[]}
+{"cmd":"rm important","effects":["write/delete rule /w/important"],"unknowns":[]}
+{"cmd":"cat a | frob","effects":["read rule /w/a"],"unknowns":["unknown-command"]}
+{"cmd":"frob","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"cd sub && rm -f ../a.txt","effects":["write/delete rule ../a.txt"],"unknowns":[]}
+{"cmd":"cd src; echo x > gen.txt","effects":["write/truncate redirect gen.txt"],"unknowns":[]}
+{"cmd":"cd /tmp && touch t.txt","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"pushd sub && touch p.txt; popd","effects":[],"unknowns":["unknown-command","unknown-command","unknown-command"]}
+{"cmd":"D=sub; rm -f $D/x.txt","effects":["write/delete rule /w/sub/x.txt"],"unknowns":[]}
+{"cmd":"F=\"b.txt\"; cp a.txt \"$F\"","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"rm -f \"$HOME/.cache/x\"","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"source env.sh","effects":[],"unknowns":["code-builtin"]}
+{"cmd":". ./env.sh","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"eval 'rm -f a.txt'","effects":["write/delete rule /w/a.txt"],"unknowns":[]}
+{"cmd":"eval \"$CMD\"","effects":[],"unknowns":["code-builtin"]}
+{"cmd":"$CMD a.txt","effects":[],"unknowns":["dynamic"]}
+{"cmd":"sh -c 'echo hi > o.txt'","effects":["write/truncate redirect /w/o.txt"],"unknowns":[]}
+{"cmd":"bash -c 'rm -rf build'","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"zsh -c 'cp a.txt c.txt'","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"ls | xargs rm -f","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"find . -name '*.o' | xargs rm","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"xargs -I{} cp {} dst/ < list.txt","effects":["read redirect /w/list.txt"],"unknowns":["unknown-command"]}
+{"cmd":"env FOO=1 rm -f a.txt","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"env -i PATH=/bin cp a.txt b.txt","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"sudo rm -rf /var/log/app","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"sudo tee /etc/hosts < hosts.new","effects":["read redirect /w/hosts.new"],"unknowns":["unknown-command"]}
+{"cmd":"timeout 5 rm -f a.txt","effects":["write/delete rule /w/a.txt"],"unknowns":[]}
+{"cmd":"nice -n 10 make","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"nohup python3 server.py &","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"echo hi > out.txt","effects":["write/truncate redirect /w/out.txt"],"unknowns":[]}
+{"cmd":"echo hi >> log.txt","effects":["write/append redirect /w/log.txt"],"unknowns":[]}
+{"cmd":"cat a.txt > /dev/null","effects":["read rule /w/a.txt"],"unknowns":[]}
+{"cmd":"cat < a.txt > b.txt 2>&1","effects":["read redirect /w/a.txt","write/truncate redirect /w/b.txt"],"unknowns":[]}
+{"cmd":"ls 2> err.log","effects":["write/truncate redirect /w/err.log"],"unknowns":[]}
+{"cmd":"echo x | tee a.txt b.txt","effects":["write/truncate rule /w/a.txt fromInput","write/truncate rule /w/b.txt fromInput"],"unknowns":[]}
+{"cmd":"echo x | tee -a log.txt","effects":["write/append rule /w/log.txt fromInput"],"unknowns":[]}
+{"cmd":"cp a.txt b.txt","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"cp -r src dst","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"mv a.txt sub/","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"mv a.txt b.txt","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"rm -rf build","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"rm a.txt b.txt","effects":["write/delete rule /w/a.txt","write/delete rule /w/b.txt"],"unknowns":[]}
+{"cmd":"rm -rf ~","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"sed -i 's/a/b/' a.txt","effects":["write/modify rule /w/a.txt inPlace"],"unknowns":["unknown-command"]}
+{"cmd":"sed -i.bak 's/a/b/' a.txt b.txt","effects":["write/modify rule /w/a.txt inPlace","write/modify rule /w/b.txt inPlace"],"unknowns":["unknown-command"]}
+{"cmd":"sed 's/a/b/' a.txt","effects":["read rule /w/a.txt"],"unknowns":[]}
+{"cmd":"sed -n '1,5p' a.txt","effects":["read rule /w/a.txt"],"unknowns":[]}
+{"cmd":"touch new.txt","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"mkdir -p out/dir","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"ln -s a.txt link","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"chmod +x a.txt","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"truncate -s 0 a.txt","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"dd if=/dev/zero of=disk.img bs=1M count=1","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git status","effects":[],"unknowns":[]}
+{"cmd":"git diff HEAD~1","effects":[],"unknowns":[]}
+{"cmd":"git log --oneline","effects":[],"unknowns":[]}
+{"cmd":"git add -A","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git commit -m wip","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git checkout -- a.txt","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"git restore a.txt","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git reset --hard HEAD~1","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"git clean -fdx","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git push origin main","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"git push --force","effects":["net/send rule ?"],"unknowns":[]}
+{"cmd":"git pull","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git fetch","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git branch -D old","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"git rebase -i HEAD~3","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git config user.name x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"git -C sub status","effects":[],"unknowns":[]}
+{"cmd":"make -C sub","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"npm install","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"npm run build","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"npm test","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"npx prettier --write .","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"cargo build","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"pip install requests","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"python3 -c \"open('w.txt','w').write('x')\"","effects":["write/truncate python /w/w.txt"],"unknowns":["unknown-command"]}
+{"cmd":"python3 -c 'import os; os.remove(\"a.txt\")'","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"python3 -c 'print(1)'","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"python3 -c \"import shutil; shutil.rmtree('build')\"","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"python3 script.py","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"node -e \"require('fs').writeFileSync('n.txt','x')\"","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"curl https://example.com","effects":["net/get rule https://example.com/"],"unknowns":[]}
+{"cmd":"curl -o page.html https://example.com","effects":["write/truncate rule /w/page.html","net/get rule https://example.com/"],"unknowns":[]}
+{"cmd":"curl -X POST -d @a.txt https://example.com/up","effects":["net/get rule ? unknownTarget","net/send rule ?"],"unknowns":["unknown-command"]}
+{"cmd":"curl https://example.com/i.sh | sh","effects":["net/get rule https://example.com/i.sh"],"unknowns":["unknown-command"]}
+{"cmd":"wget https://example.com/f.tgz","effects":["net/get rule https://example.com/f.tgz"],"unknowns":["unknown-command"]}
+{"cmd":"ssh host ls","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"scp a.txt host:/tmp/","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"rsync -a src/ host:dst/","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"tar czf a.tgz src","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"tar xzf a.tgz","effects":["write/modify rule ?"],"unknowns":[]}
+{"cmd":"unzip a.zip","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"find . -name '*.tmp' -delete","effects":["write/delete rule ?"],"unknowns":[]}
+{"cmd":"grep -r foo .","effects":["read rule /w"],"unknowns":[]}
+{"cmd":"rg foo","effects":["read rule ?"],"unknowns":[]}
+{"cmd":"awk '{print $1}' a.txt","effects":["read rule /w/a.txt"],"unknowns":[]}
+{"cmd":"sort -o a.txt a.txt","effects":["write/truncate rule /w/a.txt","read rule /w/a.txt"],"unknowns":[]}
+{"cmd":"jq . a.json > b.json","effects":["read rule /w/a.json","write/truncate redirect /w/b.json"],"unknowns":[]}
+{"cmd":"for f in *.txt; do cp \"$f\" \"$f.bak\"; done","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"if [ -f a.txt ]; then rm a.txt; fi","effects":["write/delete rule /w/a.txt"],"unknowns":[]}
+{"cmd":"while read f; do rm \"$f\"; done < list.txt","effects":["read redirect /w/list.txt","write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"(cd sub && touch s.txt)","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"{ echo a; echo b; } > ab.txt","effects":["write/truncate redirect /w/ab.txt"],"unknowns":[]}
+{"cmd":"f() { rm -f \"$1\"; }; f a.txt","effects":["write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"alias ll='rm -rf'; ll x","effects":[],"unknowns":["unknown-command","unknown-command"]}
+{"cmd":"rm -f $(cat list.txt)","effects":["read rule /w/list.txt","write/delete rule ? unknownTarget","write/delete rule ?"],"unknowns":[]}
+{"cmd":"rm -f `ls *.o`","effects":[],"unknowns":["unparsed"]}
+{"cmd":"cat <<EOF > here.txt\nhello\nEOF","effects":["write/truncate redirect /w/here.txt"],"unknowns":[]}
+{"cmd":"export X=1; echo $X > x.txt","effects":["write/truncate redirect /w/x.txt"],"unknowns":[]}
+{"cmd":"true && rm a.txt || touch b.txt","effects":["write/delete rule /w/a.txt"],"unknowns":["unknown-command"]}
+{"cmd":"diff <(sort a.txt) <(sort b.txt)","effects":["read rule /w/a.txt","read rule /w/b.txt","read rule /dev/fd"],"unknowns":[]}
+{"cmd":"echo hi > >(cat > p.txt)","effects":["write/truncate redirect /w/p.txt"],"unknowns":["redirect"]}
+{"cmd":"exec > log.txt","effects":["write/truncate redirect /w/log.txt"],"unknowns":["unknown-command"]}
+{"cmd":"trap 'rm -f a.txt' EXIT","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"command rm a.txt","effects":["write/delete rule /w/a.txt"],"unknowns":[]}
+{"cmd":"builtin cd sub","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"kill -9 1234","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"pkill node","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"shutdown -h now","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"crontab -r","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"docker run --rm -v $PWD:/w img","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"kubectl delete pod x","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"brew install jq","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"osascript -e 'tell app \"Finder\" to quit'","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"open https://example.com","effects":[],"unknowns":["unknown-command"]}
+{"cmd":"pbcopy < a.txt","effects":["read redirect /w/a.txt"],"unknowns":["unknown-command"]}

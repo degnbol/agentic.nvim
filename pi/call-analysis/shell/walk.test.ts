@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import bundledCommands from "../commands/commands.json" with { type: "json" };
 import { classify, patternHolds } from "../commands/classify.ts";
 import { commandsFrom } from "../commands/load.ts";
+import { memoryFileAccess } from "./memory-fs.ts";
 import { loadPython, loadZsh } from "./parse.ts";
-import { nodeFileAccess, READERS, runsCode } from "./readers/index.ts";
+import { READERS, runsCode } from "./readers/index.ts";
 import { redirectedParts } from "./redirected.ts";
 import { type Analysis, analyse, leafKey, netTarget, type WalkOptions } from "./walk.ts";
 
@@ -38,7 +37,7 @@ const COMMANDS = {
   prettier: { runs: [{ path: "prettier.config.*", up: true }] },
 };
 
-/** Analyses `src` with `COMMANDS`, readers on. `user`: a user layer of command data. */
+/** Analyses `src` with `COMMANDS`, readers on, over an empty file system. `user`: a user layer of command data. */
 function run(src: string, extra: Partial<WalkOptions> & { user?: Record<string, unknown> } = {}): Analysis {
   const commands = commandsFrom(COMMANDS, extra.user ?? {});
   return analyse(src, {
@@ -47,7 +46,7 @@ function run(src: string, extra: Partial<WalkOptions> & { user?: Record<string, 
     cwd: undefined,
     readers: READERS,
     runsCode,
-    fs: nodeFileAccess,
+    fs: memoryFileAccess({}),
     ...extra,
   });
 }
@@ -84,10 +83,6 @@ function outcome(a: Analysis): string {
 function unknownTexts(src: string, a: Analysis): string[] {
   const bytes = Buffer.from(src);
   return a.unknowns.map((r) => bytes.subarray(r.range![0], r.range![1]).toString());
-}
-
-function tmp(): string {
-  return realpathSync(mkdtempSync(join(tmpdir(), "walk-")));
 }
 
 describe("structure", () => {
@@ -371,76 +366,59 @@ describe("cwd", () => {
 
 describe("code a command reads", () => {
   test("a script is read from the cwd and its commands are judged", () => {
-    const dir = tmp();
-    writeFileSync(join(dir, "ok.sh"), "ls\ncat x\n");
-    writeFileSync(join(dir, "bad.sh"), "ls\nfrob\n");
-    writeFileSync(join(dir, "deny.sh"), "find . -delete\n");
-    writeFileSync(join(dir, "may.sh"), "tool -x bad\n");
-    assert.equal(outcome(run("zsh ok.sh", { cwd: dir })), "allow");
-    assert.equal(outcome(run("source ./ok.sh", { cwd: dir })), "allow");
-    assert.equal(outcome(run("zsh bad.sh", { cwd: dir })), "unknown-command");
+    const at = { cwd: "/w", fs: memoryFileAccess({ "/w/ok.sh": "ls\ncat x\n", "/w/bad.sh": "ls\nfrob\n", "/w/deny.sh": "find . -delete\n", "/w/may.sh": "tool -x bad\n" }) };
+    assert.equal(outcome(run("zsh ok.sh", at)), "allow");
+    assert.equal(outcome(run("source ./ok.sh", at)), "allow");
+    assert.equal(outcome(run("zsh bad.sh", at)), "unknown-command");
     // A deny in read code prompts.
-    assert.equal(outcome(run("zsh deny.sh", { cwd: dir })), "ask");
+    assert.equal(outcome(run("zsh deny.sh", at)), "ask");
     // An effect in read code is marked: the classifier sees only the command that reads the code.
-    assert.deepEqual(files(run("tool -x bad", { cwd: dir })), ["sys rule ? possible"]);
-    assert.deepEqual(run("zsh may.sh", { cwd: dir }).effects.map((e) => [e.kind, e.readCode]), [["sys", true]]);
-    assert.equal(run("tool -x bad", { cwd: dir }).effects[0]!.readCode, undefined);
-    assert.deepEqual(unknownTexts("zsh bad.sh", run("zsh bad.sh", { cwd: dir })), ["zsh bad.sh"]);
-    assert.equal(outcome(run("zsh ok.sh")), "unknown-command");
+    assert.deepEqual(files(run("tool -x bad", at)), ["sys rule ? possible"]);
+    assert.deepEqual(run("zsh may.sh", at).effects.map((e) => [e.kind, e.readCode]), [["sys", true]]);
+    assert.equal(run("tool -x bad", at).effects[0]!.readCode, undefined);
+    assert.deepEqual(unknownTexts("zsh bad.sh", run("zsh bad.sh", at)), ["zsh bad.sh"]);
+    assert.equal(outcome(run("zsh ok.sh", { fs: at.fs })), "unknown-command");
   });
 
   test("a write earlier in the command wins over the disk", () => {
-    const dir = tmp();
-    writeFileSync(join(dir, "run.sh"), "frob\n");
-    assert.equal(outcome(run("cat > run.sh <<'EOF'\nls\nEOF\nzsh run.sh", { cwd: dir })), "effects");
-    assert.equal(outcome(run("echo x > run.sh; zsh run.sh", { cwd: dir })), "unknown-command");
+    const at = { cwd: "/w", fs: memoryFileAccess({ "/w/run.sh": "frob\n" }) };
+    assert.equal(outcome(run("cat > run.sh <<'EOF'\nls\nEOF\nzsh run.sh", at)), "effects");
+    assert.equal(outcome(run("echo x > run.sh; zsh run.sh", at)), "unknown-command");
   });
 
   test("once something may have changed files, no file is read", () => {
-    const dir = tmp();
-    writeFileSync(join(dir, "ok.sh"), "ls\n");
-    assert.equal(outcome(run("touch y; zsh ok.sh", { cwd: dir })), "unknown-command");
+    assert.equal(outcome(run("touch y; zsh ok.sh", { cwd: "/w", fs: memoryFileAccess({ "/w/ok.sh": "ls\n" }) })), "unknown-command");
   });
 
   test("a runs item gives a possible run effect while a config file is present", () => {
-    const dir = tmp();
-    mkdirSync(join(dir, "sub"));
-    assert.equal(outcome(run("prettier --check .", { cwd: join(dir, "sub") })), "allow");
-    writeFileSync(join(dir, "prettier.config.js"), "");
-    assert.deepEqual(files(run("prettier --check .", { cwd: join(dir, "sub") })), ["run rule ? possible"]);
-    assert.deepEqual(files(run("prettier --check .")), ["run rule ? possible"]);
-    assert.deepEqual(files(run("touch x; prettier --check .", { cwd: join(dir, "sub") })), [`write/modify rule ${join(dir, "sub/x")}`, "run rule ? possible"]);
+    assert.equal(outcome(run("prettier --check .", { cwd: "/w/sub", fs: memoryFileAccess({ "/w/sub/": "" }) })), "allow");
+    const at = { cwd: "/w/sub", fs: memoryFileAccess({ "/w/sub/": "", "/w/prettier.config.js": "" }) };
+    assert.deepEqual(files(run("prettier --check .", at)), ["run rule ? possible"]);
+    assert.deepEqual(files(run("prettier --check .", { fs: at.fs })), ["run rule ? possible"]);
+    assert.deepEqual(files(run("touch x; prettier --check .", at)), ["write/modify rule /w/sub/x", "run rule ? possible"]);
   });
 
   test("a bare source operand is found in the cwd, then in $path; a bare . operand only in $path", () => {
-    const dir = tmp();
-    const bin = tmp();
-    mkdirSync(join(dir, "sub"));
-    writeFileSync(join(dir, "x.sh"), "echo x > b\n");
-    writeFileSync(join(bin, "lib"), "touch f\n");
-    writeFileSync(join(dir, "sub", "rel"), "touch g\n");
-    const a = run("source x.sh", { cwd: dir });
-    assert.deepEqual([a.unknowns, files(a)], [[], [`write/truncate redirect ${dir}/b`]]);
-    assert.deepEqual(files(run(". lib", { cwd: dir, searchPath: [bin] })), [`write/modify rule ${dir}/f`]);
-    assert.deepEqual(files(run("source lib", { cwd: dir, searchPath: ["sub", bin] })), [`write/modify rule ${dir}/f`]);
-    assert.deepEqual(files(run(". rel", { cwd: dir, searchPath: ["sub"] })), [`write/modify rule ${dir}/g`]);
+    const at = { cwd: "/w", fs: memoryFileAccess({ "/w/x.sh": "echo x > b\n", "/b/lib": "touch f\n", "/w/sub/rel": "touch g\n" }) };
+    const a = run("source x.sh", at);
+    assert.deepEqual([a.unknowns, files(a)], [[], ["write/truncate redirect /w/b"]]);
+    assert.deepEqual(files(run(". lib", { ...at, searchPath: ["/b"] })), ["write/modify rule /w/f"]);
+    assert.deepEqual(files(run("source lib", { ...at, searchPath: ["sub", "/b"] })), ["write/modify rule /w/f"]);
+    assert.deepEqual(files(run(". rel", { ...at, searchPath: ["sub"] })), ["write/modify rule /w/g"]);
   });
 
   test("a source or . that is not walked is a code-builtin unknown, after which the cwds are unknown", () => {
-    const dir = tmp();
-    const bin = tmp();
-    writeFileSync(join(dir, "x.sh"), "ls\n");
-    writeFileSync(join(bin, "x"), "ls\n");
+    const at = { cwd: "/w", searchPath: ["/b"], fs: memoryFileAccess({ "/w/x.sh": "ls\n", "/b/x": "ls\n" }) };
     const cases: [string, Partial<WalkOptions>][] = [
-      [". x.sh", { cwd: dir, searchPath: [bin] }],
-      ["source missing.sh", { cwd: dir, searchPath: [bin] }],
-      ["source x", { cwd: undefined, searchPath: [bin] }],
-      ["path+=(/y); . x", { cwd: dir, searchPath: [bin] }],
-      ["PATH=/y . x", { cwd: dir, searchPath: [bin] }],
-      ["PATH=/y eval '. x'", { cwd: dir, searchPath: [bin] }],
-      ["path=(/y) time . x", { cwd: dir, searchPath: [bin] }],
-      ["f() { source ./x.sh; }; f", { cwd: dir, searchPath: [bin] }],
-      ["{ path=(/y); }; . x", { cwd: dir, searchPath: [bin] }],
+      [". x.sh", at],
+      ["source missing.sh", at],
+      ["source x", { ...at, cwd: undefined }],
+      ["path+=(/y); . x", at],
+      ["PATH=/y . x", at],
+      ["PATH=/y eval '. x'", at],
+      ["path=(/y) time . x", at],
+      ["f() { source ./x.sh; }; f", at],
+      ["{ path=(/y); }; . x", at],
     ];
     for (const [src, options] of cases) {
       const a = run(`${src}; touch f`, options);
@@ -452,17 +430,14 @@ describe("code a command reads", () => {
       assert.ok(!a.leaves.some((l) => l.name === "." || l.name === "source"), src);
     }
     // The search itself is not the change: `$path` holds after a statement that binds no path.
-    assert.equal(outcome(run("y=1; . x", { cwd: dir, searchPath: [bin] })), "allow");
-    assert.equal(outcome(run("(path=(/y)); . x", { cwd: dir, searchPath: [bin] })), "structure");
+    assert.equal(outcome(run("y=1; . x", at)), "allow");
+    assert.equal(outcome(run("(path=(/y)); . x", at)), "structure");
   });
 
   test("a sourced file searches $path; a script, in another shell, does not", () => {
-    const dir = tmp();
-    const bin = tmp();
-    writeFileSync(join(dir, "a.sh"), ". lib\n");
-    writeFileSync(join(bin, "lib"), "touch f\n");
-    assert.deepEqual(files(run("source a.sh", { cwd: dir, searchPath: [bin] })), [`write/modify rule ${dir}/f`]);
-    assert.equal(outcome(run("zsh a.sh", { cwd: dir, searchPath: [bin] })), "code-builtin");
+    const at = { cwd: "/w", searchPath: ["/b"], fs: memoryFileAccess({ "/w/a.sh": ". lib\n", "/b/lib": "touch f\n" }) };
+    assert.deepEqual(files(run("source a.sh", at)), ["write/modify rule /w/f"]);
+    assert.equal(outcome(run("zsh a.sh", at)), "code-builtin");
   });
 
   test("eval with static arguments walks their joined text in the current shell", () => {
@@ -484,10 +459,9 @@ describe("code a command reads", () => {
   });
 
   test("an unknown call taints the command: no file is read after it", () => {
-    const dir = tmp();
-    writeFileSync(join(dir, "ok.sh"), "ls\n");
-    assert.equal(outcome(run("frob; zsh ok.sh", { cwd: dir })), "unknown-command");
-    assert.deepEqual(unknownTexts("frob; zsh ok.sh", run("frob; zsh ok.sh", { cwd: dir })), ["frob", "zsh ok.sh"]);
+    const at = { cwd: "/w", fs: memoryFileAccess({ "/w/ok.sh": "ls\n" }) };
+    assert.equal(outcome(run("frob; zsh ok.sh", at)), "unknown-command");
+    assert.deepEqual(unknownTexts("frob; zsh ok.sh", run("frob; zsh ok.sh", at)), ["frob", "zsh ok.sh"]);
   });
 });
 
@@ -585,8 +559,7 @@ describe("review cases", () => {
   });
 
   test("heredoc bytes count as written only when the source shows them", () => {
-    const dir = tmp();
-    const shows = (src: string) => outcome(run(`${src}\nzsh s.sh`, { cwd: dir }));
+    const shows = (src: string) => outcome(run(`${src}\nzsh s.sh`, { cwd: "/w" }));
     assert.equal(shows("cat > s.sh <<'EOF'\nls\nEOF"), "effects");
     assert.equal(shows("cat > s.sh <<EOF\necho \\\\'; frob; echo \\\\'\nEOF"), "unknown-command");
     assert.equal(shows("cat > s.sh <<-EOF\n\tls\n\tEOF"), "effects");
@@ -618,7 +591,7 @@ describe("declared effects of every leaf", () => {
   const bundled = commandsFrom(bundledCommands);
   /** Analyses `src` with the bundled rules and the python parser, in `/w`. */
   const walk = (src: string) =>
-    analyse(src, { parser, classify: (leaf) => classify(leaf, bundled), cwd: "/w", fs: nodeFileAccess, pythonParser });
+    analyse(src, { parser, classify: (leaf) => classify(leaf, bundled), cwd: "/w", fs: memoryFileAccess({}), pythonParser });
 
   test("each write redirect gives its operator's mode", () => {
     assert.deepEqual(files(walk("ls > a; ls >> b; ls >| c; ls &> d; ls &>> e; ls <> g")), [

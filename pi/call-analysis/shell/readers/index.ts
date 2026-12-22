@@ -3,15 +3,12 @@ import { closeSync, fstatSync, openSync, readdirSync, readSync, realpathSync, st
 import { posix } from "node:path";
 import type { RunsItem } from "../../commands/schema.ts";
 import { isSafeVarName, SHELL_C_COMMANDS, scriptFileSource } from "../special.ts";
-import type { FileAccess } from "../walk.ts";
+import { type FileAccess, MAX_READ_BYTES } from "../walk.ts";
 import type { Word } from "../words.ts";
 import { keyPaths } from "./config-keys.ts";
 import { recipeCommands as justCommands } from "./just.ts";
 import { builtinPatterns, type PatternRule, recipeCommands as makeCommands } from "./make.ts";
 import type { Code, ReadFile, Reader } from "./types.ts";
-
-/** The largest file that a reader or the `runs` check reads. */
-const MAX_READ_BYTES = 64 * 1024;
 
 /** How long a reader waits for a subprocess. */
 const SUBPROCESS_TIMEOUT_MS = 2000;
@@ -46,6 +43,13 @@ export const nodeFileAccess: FileAccess = {
   readFile: readRegularFile,
   isDirectory: (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
   isFile: (path) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false,
+  readdir: (path) => {
+    try {
+      return readdirSync(path);
+    } catch {
+      return [];
+    }
+  },
 };
 
 /** Runs a command and waits at most `SUBPROCESS_TIMEOUT_MS`. Undefined when it does not start or does not end in time. */
@@ -217,25 +221,23 @@ function underAny(keyPath: readonly string[], prefixes: readonly string[]): bool
 }
 
 /** Whether a config file's content makes an item match. A file that cannot be read or parsed matches. */
-function fileMatches(item: RunsItem, path: string): boolean {
+function fileMatches(item: RunsItem, path: string, fs: FileAccess): boolean {
   if (!item.keys && !item.except_keys) return true;
-  const text = readRegularFile(path);
+  const text = fs.readFile(path);
   const paths = text === undefined || !item.format ? undefined : keyPaths(text, item.format);
   if (!paths) return true;
   return paths.some((p) => (item.keys !== undefined && underAny(p, item.keys)) || (item.except_keys !== undefined && !underAny(p, item.except_keys)));
 }
 
 /** The files that are not directories which a glob relative to `dir` names. Only its last segment may hold glob syntax. */
-function globFiles(dir: string, glob: string): string[] {
+function globFiles(dir: string, glob: string, fs: FileAccess): string[] {
   const search = posix.join(dir, posix.dirname(glob));
   const re = globRegExp(posix.basename(glob));
-  try {
-    return readdirSync(search, { withFileTypes: true })
-      .filter((e) => !e.isDirectory() && re.test(e.name))
-      .map((e) => posix.join(search, e.name));
-  } catch {
-    return [];
-  }
+  return fs
+    .readdir(search)
+    .filter((name) => re.test(name))
+    .map((name) => posix.join(search, name))
+    .filter((path) => !fs.isDirectory(path));
 }
 
 /**
@@ -243,38 +245,39 @@ function globFiles(dir: string, glob: string): string[] {
  * anchor the one static operand that is a directory. Undefined when an
  * argument is not static, or when there are no directory operands or several.
  */
-function anchorDir(item: RunsItem, words: readonly Word[], cwd: string): string | undefined {
+function anchorDir(item: RunsItem, words: readonly Word[], cwd: string, fs: FileAccess): string | undefined {
   if (item.anchor !== "operand") return cwd;
   const dirs: string[] = [];
   for (const w of words) {
     if (w.knowledge !== "static") return undefined;
     if (w.text.startsWith("-")) continue;
     const path = w.text.startsWith("/") ? w.text : posix.join(cwd, w.text);
-    if (nodeFileAccess.isDirectory(path)) dirs.push(path);
+    if (fs.isDirectory(path)) dirs.push(path);
   }
   return dirs.length === 1 ? dirs[0] : undefined;
 }
 
 /**
  * Whether a command may load code from a config file that one of `items`
- * matches, as the files are on disk. An item whose anchor is not known
+ * matches, as `fs` shows the files. An item whose anchor is not known
  * matches.
  *
  * @param items The `runs` items of the command's entry.
  * @param words The words after the command name.
  * @param cwd The absolute directory the command runs in.
+ * @param fs The files the command sees.
  *
  * @returns True when a config file may make the command run code.
  */
-export function runsCode(items: readonly RunsItem[], words: readonly Word[], cwd: string): boolean {
+export function runsCode(items: readonly RunsItem[], words: readonly Word[], cwd: string, fs: FileAccess): boolean {
   return items.some((item) => {
-    const anchor = anchorDir(item, words, cwd);
+    const anchor = anchorDir(item, words, cwd, fs);
     if (anchor === undefined) return true;
     const dirs = [anchor];
     for (let d = anchor; item.up && d !== "/"; ) {
       d = posix.dirname(d);
       dirs.push(d);
     }
-    return dirs.some((dir) => globFiles(dir, item.path).some((path) => fileMatches(item, path)));
+    return dirs.some((dir) => globFiles(dir, item.path, fs).some((path) => fileMatches(item, path, fs)));
   });
 }
