@@ -76,7 +76,17 @@ This is a fork of carlos-algms/agentic.nvim.
 <
 - pi's `shellPath` setting set to a `zsh` path. Under any other shell,
   every shell command prompts (|agentic-permissions-auto|).
+- git on PATH, for the `commit` tool, the records of file changes and the
+  git facts of permission decisions.
 - ripgrep (`rg`) on PATH, for the `lsp` tool.
+
+Optional:
+- shfmt on PATH, to format shell command blocks (`execute_formatter`,
+  |agentic-config-tool-display|).
+- GNU make on PATH, to read the commands a makefile runs (`make lint`,
+  |agentic-permissions-shell|).
+- just 1.60.x on PATH, to read the commands a justfile runs (`just lint`).
+  A `just` of another release series is not read.
 
 TREESITTER PARSERS                              *agentic-requirements-parsers*
 

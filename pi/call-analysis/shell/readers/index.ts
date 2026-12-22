@@ -6,7 +6,7 @@ import { isSafeVarName, SHELL_C_COMMANDS, scriptFileSource } from "../special.ts
 import { type FileAccess, MAX_READ_BYTES } from "../walk.ts";
 import type { Word } from "../words.ts";
 import { keyPaths } from "./config-keys.ts";
-import { recipeCommands as justCommands } from "./just.ts";
+import { JUST_SERIES, recipeCommands as justCommands } from "./just.ts";
 import { builtinPatterns, type PatternRule, recipeCommands as makeCommands } from "./make.ts";
 import type { Code, ReadFile, Reader } from "./types.ts";
 
@@ -151,13 +151,15 @@ const justfileHidesText = (text: string) => /(?<![\w])x['"]/.test(text) || /(^|\
 /**
  * The commands `just` runs for its recipes, from its own parse of the
  * justfile that `cwd` finds. Declines when the bytes `read` gives differ from
- * disk, as `just` reads the disk itself.
+ * disk, as `just` reads the disk itself, and for a `just` of another series
+ * than {@link JUST_SERIES}.
  */
 const justReader: Reader = (words, cwd, read, memo) => {
   if (cwd === undefined || hasUnreadWord(words)) return undefined;
   const key = `just\0${cwd}`;
   if (!memo.has(key)) {
-    const result = run("just", ["--dump", "--dump-format", "json"], cwd);
+    const series = run("just", ["--version"])?.stdout.match(/^just (\d+\.\d+)\.\d+\n?$/)?.[1];
+    const result = series === JUST_SERIES ? run("just", ["--dump", "--dump-format", "json"], cwd) : undefined;
     let dump: unknown;
     try {
       dump = result?.status === 0 ? JSON.parse(result.stdout) : undefined;

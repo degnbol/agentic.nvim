@@ -9,35 +9,20 @@ function M.check()
     local Config = require("agentic.config")
 
     vim_health.start("agentic.nvim")
-    local nvim_version = vim.version()
-    local required_version = { 0, 12, 0 }
-    if
-        nvim_version.major > required_version[1]
-        or (
-            nvim_version.major == required_version[1]
-            and nvim_version.minor >= required_version[2]
-        )
-    then
-        vim_health.ok(
-            string.format(
-                "Neovim version %d.%d.%d",
-                nvim_version.major,
-                nvim_version.minor,
-                nvim_version.patch
-            )
-        )
+    local nvim_version = tostring(vim.version())
+    if vim.version.ge(vim.version(), { 0, 13, 0 }) then
+        vim_health.ok("Neovim version " .. nvim_version)
     else
         vim_health.error(
-            string.format(
-                "Neovim >= %d.%d.%d required (current: %d.%d.%d)",
-                required_version[1],
-                required_version[2],
-                required_version[3],
-                nvim_version.major,
-                nvim_version.minor,
-                nvim_version.patch
-            )
+            "Neovim >= 0.13.0 required (current: " .. nvim_version .. ")"
         )
+    end
+    for _, exe in ipairs({ "git", "rg" }) do
+        if vim.fn.executable(exe) == 1 then
+            vim_health.ok(exe .. ": installed")
+        else
+            vim_health.error(exe .. ": not found in PATH")
+        end
     end
 
     vim_health.start("pi")
@@ -64,6 +49,20 @@ function M.check()
     end
 
     vim_health.start("Optional Dependencies")
+    local optional_exes = { "make", "just" }
+    local formatter = Config.tool_call_display.execute_formatter
+    if formatter then
+        table.insert(optional_exes, 1, formatter)
+    end
+    for _, exe in ipairs(optional_exes) do
+        if vim.fn.executable(exe) == 1 then
+            vim_health.ok(exe .. ": installed")
+        else
+            vim_health.info(
+                exe .. ": not installed (see :h agentic-requirements)"
+            )
+        end
+    end
     local Clipboard = require("agentic.ui.clipboard")
     if Clipboard.is_img_clip_installed() then
         vim_health.ok("hakonharnes/img-clip.nvim: installed")

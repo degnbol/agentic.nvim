@@ -24100,6 +24100,7 @@ var PlainDump = build_default.Object(
   },
   strict
 );
+var JUST_SERIES = "1.60";
 var DEFAULT_SETTINGS = {
   allow_duplicate_recipes: false,
   allow_duplicate_variables: false,
@@ -24109,6 +24110,7 @@ var DEFAULT_SETTINGS = {
   dotenv_load: false,
   dotenv_override: false,
   dotenv_required: false,
+  dry_run: "all",
   export: false,
   fallback: false,
   guards: false,
@@ -24683,7 +24685,8 @@ var justReader = (words2, cwd, read, memo) => {
   if (cwd === void 0 || hasUnreadWord(words2)) return void 0;
   const key = `just\0${cwd}`;
   if (!memo.has(key)) {
-    const result = run2("just", ["--dump", "--dump-format", "json"], cwd);
+    const series = run2("just", ["--version"])?.stdout.match(/^just (\d+\.\d+)\.\d+\n?$/)?.[1];
+    const result = series === JUST_SERIES ? run2("just", ["--dump", "--dump-format", "json"], cwd) : void 0;
     let dump2;
     try {
       dump2 = result?.status === 0 ? JSON.parse(result.stdout) : void 0;
