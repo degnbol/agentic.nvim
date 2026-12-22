@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -235,6 +235,19 @@ describe("commit", () => {
     assert.equal(show(root, "HEAD:a.txt"), "A");
     assert.equal(show(other, "HEAD:o.txt"), "O");
     assert.equal(text.split("\n").filter((line) => / in \//.test(line)).length, 2);
+  });
+
+  test("edits made before the repository moved, under its old path that is now a symlink, commit", async () => {
+    const root = repo({ "a.txt": "a\n", "b.txt": "b\n" });
+    const s = session(root);
+    await s.edit("a.txt", "a", "A");
+    const moved = `${root}-moved`;
+    renameSync(root, moved);
+    symlinkSync(moved, root);
+    await s.edit(join(moved, "b.txt"), "b", "B");
+    await s.commit({ message: "Both", only: [moved] });
+    assert.equal(git(moved, "show", "--name-only", "--format=", "HEAD"), "a.txt\nb.txt");
+    assert.equal(git(moved, "status", "--porcelain"), "");
   });
 
   test("commits in the work tree of a linked worktree", async () => {

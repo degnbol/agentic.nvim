@@ -26,6 +26,7 @@ import { editableText } from "./edits.ts";
 import { blameCommits, removers, textLines } from "./git-blame.ts";
 import { run, SNAPSHOT_IDENTITY, snapshotCommit } from "./git-commit.ts";
 import { lineMap } from "./line-hunks.ts";
+import { canonical } from "./paths.ts";
 import { reverseText } from "./patch.ts";
 
 /** The custom entry type of a {@link FileRecord}. */
@@ -35,7 +36,7 @@ export const FILE_ACCESS_ENTRY = "file-access";
 export interface FileRecord {
   toolCallId: string;
   tool: "edit" | "write" | "bash";
-  /** The canonical absolute path of the file. */
+  /** The canonical absolute path of the file when the call ran; {@link fileRecords} gives it canonical now. */
   path: string;
   /** `create` for a file that did not exist before the call, `delete` for a file a bash call removed. */
   op: "create" | "edit" | "delete";
@@ -153,10 +154,18 @@ export const CHAIN_PREFIX = "refs/agentic/";
  *
  * @param branch The entries of the branch.
  *
- * @returns The records, in entry order.
+ * @returns The records, in entry order, each path canonical now: a directory
+ *          that became a symlink since the call, such as a moved repository,
+ *          resolves to where the file is now.
  */
 export function fileRecords(branch: readonly SessionEntry[]): FileRecord[] {
-  return branch.flatMap((entry) => (entry.type === "custom" && entry.customType === FILE_ACCESS_ENTRY ? [entry.data as FileRecord] : []));
+  const paths = new Map<string, string>();
+  const now = (path: string) => paths.get(path) ?? paths.set(path, canonical(path)).get(path)!;
+  return branch.flatMap((entry) => {
+    if (entry.type !== "custom" || entry.customType !== FILE_ACCESS_ENTRY) return [];
+    const record = entry.data as FileRecord;
+    return [{ ...record, path: now(record.path) }];
+  });
 }
 
 /**

@@ -24969,6 +24969,15 @@ import { existsSync, lstatSync as lstatSync2, readFileSync as readFileSync2, rea
 import { basename as basename2, dirname, join as join3, resolve as resolve2 } from "node:path";
 import { promisify as promisify2 } from "node:util";
 var execFileAsync = promisify2(execFile2);
+function canonical(path2) {
+  let head2 = resolve2(path2);
+  const tail = [];
+  while (!existsSync(head2) && dirname(head2) !== head2) {
+    tail.unshift(basename2(head2));
+    head2 = dirname(head2);
+  }
+  return join3(realpathSync2(head2), ...tail);
+}
 function gitRoot(dir) {
   for (let at = dir; ; at = dirname(at)) {
     if (existsSync(join3(at, ".git"))) return at;
@@ -25076,7 +25085,13 @@ async function blameCommits(root, rev, path2, text, since) {
 // ../pi/lib/ledger.ts
 var FILE_ACCESS_ENTRY = "file-access";
 function fileRecords(branch) {
-  return branch.flatMap((entry) => entry.type === "custom" && entry.customType === FILE_ACCESS_ENTRY ? [entry.data] : []);
+  const paths = /* @__PURE__ */ new Map();
+  const now = (path2) => paths.get(path2) ?? paths.set(path2, canonical(path2)).get(path2);
+  return branch.flatMap((entry) => {
+    if (entry.type !== "custom" || entry.customType !== FILE_ACCESS_ENTRY) return [];
+    const record = entry.data;
+    return [{ ...record, path: now(record.path) }];
+  });
 }
 async function gitTry(root, args2, input) {
   const result = await run3(root, args2, { input });
