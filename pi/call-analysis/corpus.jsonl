@@ -131,8 +131,8 @@
 {"cmd":"wget -O x -r https://x","effects":["write/truncate rule /w/x","net/get rule ? unknownTarget"],"unknowns":["unknown-command"]}
 {"cmd":"wget -b -O x https://x","effects":["write/truncate rule /w/x","net/get rule ? unknownTarget"],"unknowns":["unknown-command"]}
 {"cmd":"wget https://x","effects":["net/get rule https://x/"],"unknowns":["unknown-command"]}
-{"cmd":"xxd -r - out","effects":["write/truncate rule ? unknownTarget"],"unknowns":[]}
-{"cmd":"xxd in out","effects":["write/truncate rule /w/out"],"unknowns":[]}
+{"cmd":"xxd -r - out","effects":["write/modify rule /w/out"],"unknowns":[]}
+{"cmd":"xxd in out","effects":["write/truncate rule /w/out","read rule /w/in"],"unknowns":[]}
 {"cmd":"yq --inplace '.a=1' f.yaml","effects":["write/modify rule ?"],"unknowns":[]}
 {"cmd":"zsh -help ./s.sh","effects":[],"unknowns":["unknown-command"]}
 {"cmd":"zsh -n +n s.sh","effects":["run rule ? possible"],"unknowns":[]}

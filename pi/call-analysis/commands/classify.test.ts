@@ -333,6 +333,7 @@ describe("effects", () => {
     },
     cp: { effects: [write({ positionals: "-1" })], arity: { "*": { booleans: ["-r"] } } },
     ar: { effects: [write({ positionals: "..-2" }, { when: { positionals: ["x"] } })] },
+    db: { effects: [write({ positionals: "1" }, { when: { positionals: ["put", "*.db"] } })] },
     sel: { effects: [write({ positionals: "--" })], arity: { "*": { booleans: ["-a"] } } },
   };
   const effects = (name: string, words: string[]) => classify({ name, words: words.map(word) }, commandsFrom(rules)).effects;
@@ -384,6 +385,8 @@ describe("effects", () => {
       ["cp", [], []],
       ["ar", ["x", "a", "b", "c"], ["a", "b"]],
       ["ar", ["y", "a", "b", "c"], []],
+      ["db", ["put", "a.db", "k"], ["a.db"]],
+      ["db", ["put", "a", "k"], []],
       ["sel", ["-a", "a", "--", "b", "c"], ["b", "c"]],
       ["sel", ["a", "b"], []],
     ];

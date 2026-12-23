@@ -141,7 +141,7 @@ const Arity = Type.Record(Type.String(), ArityScope, {
 const PositionalSelector = Type.String({
   pattern: "^(--|-?[1-9][0-9]*|[1-9][0-9]*\\.\\.|\\.\\.-[1-9][0-9]*)$",
   description:
-    "Positionals counted from 1 after the literal positionals of `when`: `N` the Nth, `N..` the Nth and later, `-N` the Nth from the end, `..-N` all up to the Nth from the end, `--` all after a `--` that ends the options.",
+    "Positionals counted from 1 after those that the leading globs without `*` of `when.positionals` match: `N` the Nth, `N..` the Nth and later, `-N` the Nth from the end, `..-N` all up to the Nth from the end, `--` all after a `--` that ends the options.",
 });
 
 /** The kinds of effect. */

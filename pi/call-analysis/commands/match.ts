@@ -543,6 +543,19 @@ function surePositionals(forall: Forall): number[] | undefined {
 }
 
 /**
+ * The literal prefix of a glob list: the globs before the first that holds a
+ * `*`. Each of these matches one text only.
+ *
+ * @param globs The globs, in order.
+ *
+ * @returns The number of globs in the literal prefix.
+ */
+function literalPrefixLength(globs: readonly string[]): number {
+  const i = globs.findIndex((g) => g.includes("*"));
+  return i < 0 ? globs.length : i;
+}
+
+/**
  * The positionals that a selector picks (`PositionalSelector` in `schema.ts`).
  *
  * @param selector The selector.
@@ -587,7 +600,7 @@ export function effectTargets(item: EffectItem & { targets: NonNullable<EffectIt
   if (ctx.exist.hasDynamic) return undefined;
   const { options, positionals } = item.targets;
   const values = options ? possibleValues(options, ctx.exist) : [];
-  const picked = positionals === undefined ? [] : selectPositionals(positionals, item.when?.positionals?.length ?? 0, ctx.forall());
+  const picked = positionals === undefined ? [] : selectPositionals(positionals, literalPrefixLength(item.when?.positionals ?? []), ctx.forall());
   if (!values || !picked) return undefined;
   const targets = [...values, ...picked.map((i) => ({ value: ctx.exist.words[i]!.text, word: i }))];
   if (targets.some((t) => someGlob(item.opaque ?? [], t.value))) return undefined;

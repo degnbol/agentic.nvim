@@ -473,6 +473,10 @@ function surePositionals(forall) {
   }
   return indices;
 }
+function literalPrefixLength(globs) {
+  const i2 = globs.findIndex((g) => g.includes("*"));
+  return i2 < 0 ? globs.length : i2;
+}
 function selectPositionals(selector, skip, forall) {
   const all = surePositionals(forall);
   if (!all) return void 0;
@@ -492,7 +496,7 @@ function effectTargets(item, ctx) {
   if (ctx.exist.hasDynamic) return void 0;
   const { options, positionals } = item.targets;
   const values = options ? possibleValues(options, ctx.exist) : [];
-  const picked = positionals === void 0 ? [] : selectPositionals(positionals, item.when?.positionals?.length ?? 0, ctx.forall());
+  const picked = positionals === void 0 ? [] : selectPositionals(positionals, literalPrefixLength(item.when?.positionals ?? []), ctx.forall());
   if (!values || !picked) return void 0;
   const targets = [...values, ...picked.map((i2) => ({ value: ctx.exist.words[i2].text, word: i2 }))];
   if (targets.some((t) => someGlob(item.opaque ?? [], t.value))) return void 0;
@@ -607,7 +611,32 @@ var commands_default = {
       }
     ]
   },
-  column: {},
+  column: {
+    arity: {
+      "*": {
+        takers: [
+          "-c",
+          "-s",
+          "-o"
+        ],
+        booleans: [
+          "-t",
+          "-x"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ]
+  },
   eza: {},
   lsd: {},
   bat: {
@@ -760,7 +789,49 @@ var commands_default = {
       }
     ]
   },
-  nl: {},
+  nl: {
+    arity: {
+      "*": {
+        takers: [
+          "-b",
+          "-d",
+          "-f",
+          "-h",
+          "-i",
+          "-l",
+          "-n",
+          "-s",
+          "-v",
+          "-w",
+          "--body-numbering",
+          "--section-delimiter",
+          "--footer-numbering",
+          "--header-numbering",
+          "--line-increment",
+          "--join-blank-lines",
+          "--number-format",
+          "--number-separator",
+          "--starting-line-number",
+          "--number-width"
+        ],
+        booleans: [
+          "-p",
+          "--no-renumber"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ]
+  },
   less: {
     effects: [
       {
@@ -774,7 +845,19 @@ var commands_default = {
       }
     ]
   },
-  zless: {},
+  zless: {
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ]
+  },
   gzip: {
     arity: {
       "*": {
@@ -827,11 +910,329 @@ var commands_default = {
       }
     ]
   },
-  gzcat: {},
-  bzcat: {},
-  xzcat: {},
-  lz4cat: {},
-  zstdcat: {},
+  gzcat: {
+    arity: {
+      "*": {
+        takers: [
+          "-S",
+          "--suffix"
+        ],
+        booleans: [
+          "-c",
+          "-d",
+          "-f",
+          "-k",
+          "-l",
+          "-n",
+          "-N",
+          "-q",
+          "-r",
+          "-t",
+          "-v",
+          "-V",
+          "-1",
+          "-2",
+          "-3",
+          "-4",
+          "-5",
+          "-6",
+          "-7",
+          "-8",
+          "-9",
+          "--stdout",
+          "--decompress",
+          "--force",
+          "--keep",
+          "--list",
+          "--quiet",
+          "--recursive",
+          "--test",
+          "--verbose"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ]
+  },
+  bzcat: {
+    arity: {
+      "*": {
+        takers: [],
+        booleans: [
+          "-c",
+          "-d",
+          "-f",
+          "-k",
+          "-L",
+          "-q",
+          "-s",
+          "-t",
+          "-v",
+          "-V",
+          "-z",
+          "--small",
+          "--quiet",
+          "--verbose",
+          "--keep",
+          "--force",
+          "--stdout"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ]
+  },
+  xzcat: {
+    arity: {
+      "*": {
+        takers: [
+          "-S",
+          "-F",
+          "-C",
+          "-T",
+          "-M",
+          "--suffix",
+          "--format",
+          "--check",
+          "--threads",
+          "--memlimit",
+          "--memlimit-decompress",
+          "--memlimit-mt-decompress"
+        ],
+        booleans: [
+          "-c",
+          "-d",
+          "-f",
+          "-k",
+          "-l",
+          "-q",
+          "-t",
+          "-v",
+          "--files",
+          "--files0",
+          "--stdout",
+          "--decompress",
+          "--force",
+          "--keep",
+          "--list",
+          "--quiet",
+          "--test",
+          "--verbose"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        kind: "read",
+        targets: {
+          options: [
+            "files",
+            "files0"
+          ]
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          options: [
+            "files",
+            "files0"
+          ]
+        },
+        kind: "read"
+      }
+    ]
+  },
+  lz4cat: {
+    calls: [
+      {
+        unless: [
+          {
+            options: [
+              "rm",
+              "b",
+              "e",
+              "i"
+            ]
+          }
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        takers: [
+          "-D"
+        ],
+        booleans: [
+          "-B",
+          "-c",
+          "-d",
+          "-f",
+          "-k",
+          "-m",
+          "-q",
+          "-r",
+          "-t",
+          "-v",
+          "-z"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        kind: "read",
+        targets: {
+          options: [
+            "D"
+          ]
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ]
+  },
+  zstdcat: {
+    calls: [
+      {
+        unless: [
+          {
+            options: [
+              "rm",
+              "output-dir-flat",
+              "output-dir-mirror",
+              "trace",
+              "train",
+              "train-cover",
+              "train-fastcover",
+              "train-legacy",
+              "b"
+            ]
+          }
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        takers: [
+          "-o",
+          "-D",
+          "--filelist",
+          "--output-dir-flat",
+          "--output-dir-mirror",
+          "--trace"
+        ],
+        booleans: [
+          "-c",
+          "-d",
+          "-f",
+          "-k",
+          "-q",
+          "-r",
+          "-v",
+          "--stdout",
+          "--decompress",
+          "--force",
+          "--keep",
+          "--rm",
+          "--quiet",
+          "--verbose"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "write",
+        mode: "truncate",
+        targets: {
+          options: [
+            "o"
+          ]
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        kind: "read",
+        targets: {
+          options: [
+            "D",
+            "patch-from"
+          ]
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        kind: "read",
+        targets: {
+          options: [
+            "filelist"
+          ]
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          options: [
+            "filelist"
+          ]
+        },
+        kind: "read"
+      }
+    ]
+  },
   tar: {
     arity: {
       "*": {
@@ -1388,7 +1789,172 @@ var commands_default = {
       }
     ]
   },
-  zgrep: {},
+  zgrep: {
+    arity: {
+      "*": {
+        takers: [
+          "-e",
+          "-f",
+          "-A",
+          "-B",
+          "-C",
+          "-m",
+          "-d",
+          "-D",
+          "--regexp",
+          "--file",
+          "--after-context",
+          "--before-context",
+          "--context",
+          "--max-count",
+          "--include",
+          "--exclude",
+          "--exclude-dir",
+          "--label"
+        ],
+        booleans: [
+          "-r",
+          "-R",
+          "-i",
+          "-n",
+          "-l",
+          "-L",
+          "-c",
+          "-v",
+          "-w",
+          "-x",
+          "-o",
+          "-q",
+          "-s",
+          "-h",
+          "-H",
+          "-E",
+          "-F",
+          "-G",
+          "-P",
+          "-z",
+          "-Z",
+          "-a",
+          "-I",
+          "-b",
+          "--recursive",
+          "--ignore-case",
+          "--line-number",
+          "--count",
+          "--invert-match",
+          "--word-regexp",
+          "--line-regexp",
+          "--only-matching",
+          "--quiet",
+          "--silent",
+          "--no-filename",
+          "--with-filename",
+          "--color",
+          "--colour",
+          "-y",
+          "-U",
+          "-p",
+          "-O",
+          "-S"
+        ]
+      }
+    },
+    effects: [
+      {
+        when: {
+          unless: [
+            {
+              options: [
+                "e",
+                "f",
+                "regexp",
+                "file"
+              ]
+            }
+          ]
+        },
+        kind: "read",
+        targets: {
+          positionals: "2.."
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          options: [
+            "e",
+            "f",
+            "regexp",
+            "file"
+          ]
+        },
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        kind: "read",
+        targets: {
+          options: [
+            "f",
+            "file"
+          ]
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        when: {
+          options: [
+            "r",
+            "R",
+            "recursive"
+          ],
+          unless: [
+            {
+              positionals: [
+                "*",
+                "*"
+              ]
+            },
+            {
+              options: [
+                "e",
+                "f",
+                "regexp",
+                "file"
+              ]
+            }
+          ]
+        },
+        kind: "read"
+      },
+      {
+        when: {
+          options: [
+            "r",
+            "R",
+            "recursive"
+          ],
+          unless: [
+            {
+              positionals: [
+                "*"
+              ]
+            }
+          ]
+        },
+        kind: "read"
+      }
+    ]
+  },
   rg: {
     effects: [
       {
@@ -1812,7 +2378,37 @@ var commands_default = {
       }
     ]
   },
-  comm: {},
+  comm: {
+    arity: {
+      "*": {
+        takers: [
+          "--output-delimiter"
+        ],
+        booleans: [
+          "-1",
+          "-2",
+          "-3",
+          "-i",
+          "-z",
+          "--check-order",
+          "--nocheck-order",
+          "--total",
+          "--zero-terminated"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ]
+  },
   git: {
     arity: {
       "": {
@@ -2832,7 +3428,47 @@ var commands_default = {
       }
     ]
   },
-  cut: {},
+  cut: {
+    arity: {
+      "*": {
+        takers: [
+          "-b",
+          "-c",
+          "-d",
+          "-f",
+          "-F",
+          "-O",
+          "--bytes",
+          "--characters",
+          "--delimiter",
+          "--fields",
+          "--output-delimiter"
+        ],
+        booleans: [
+          "-n",
+          "-s",
+          "-w",
+          "-z",
+          "--complement",
+          "--no-partial",
+          "--only-delimited",
+          "--whitespace-delimited",
+          "--zero-terminated"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ]
+  },
   tr: {},
   jq: {
     arity: {
@@ -3012,6 +3648,47 @@ var commands_default = {
     ]
   },
   xxd: {
+    arity: {
+      "": {
+        takers: [
+          "-c",
+          "-g",
+          "-l",
+          "-n",
+          "-o",
+          "-s",
+          "-R",
+          "-cols",
+          "-groupsize",
+          "-len",
+          "-name",
+          "-seek"
+        ],
+        booleans: [
+          "-a",
+          "-b",
+          "-C",
+          "-d",
+          "-E",
+          "-e",
+          "-h",
+          "-i",
+          "-p",
+          "-r",
+          "-u",
+          "-v",
+          "-ps",
+          "-plain",
+          "-postscript",
+          "-include",
+          "-revert",
+          "-autoskip",
+          "-bits",
+          "-capitalize",
+          "-uppercase"
+        ]
+      }
+    },
     effects: [
       {
         kind: "write",
@@ -3021,13 +3698,197 @@ var commands_default = {
         },
         not_files: [
           "-"
+        ],
+        when: {
+          unless: [
+            {
+              options: [
+                "r",
+                "revert"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        kind: "write",
+        mode: "modify",
+        targets: {
+          positionals: "2"
+        },
+        not_files: [
+          "-"
+        ],
+        when: {
+          options: [
+            "r",
+            "revert"
+          ]
+        }
+      },
+      {
+        kind: "read",
+        targets: {
+          positionals: "1"
+        },
+        not_files: [
+          "-"
         ]
       }
     ]
   },
-  hexdump: {},
-  od: {},
-  strings: {},
+  hexdump: {
+    arity: {
+      "*": {
+        takers: [
+          "-e",
+          "-f",
+          "-n",
+          "-s"
+        ],
+        booleans: [
+          "-b",
+          "-c",
+          "-C",
+          "-d",
+          "-o",
+          "-v",
+          "-x"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        kind: "read",
+        targets: {
+          options: [
+            "f"
+          ]
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ]
+  },
+  od: {
+    arity: {
+      "*": {
+        takers: [
+          "-A",
+          "-j",
+          "-N",
+          "-S",
+          "-t",
+          "--address-radix",
+          "--skip-bytes",
+          "--read-bytes",
+          "--format",
+          "--endian"
+        ],
+        booleans: [
+          "-a",
+          "-b",
+          "-B",
+          "-c",
+          "-d",
+          "-D",
+          "-e",
+          "-f",
+          "-F",
+          "-h",
+          "-H",
+          "-i",
+          "-I",
+          "-l",
+          "-L",
+          "-o",
+          "-O",
+          "-s",
+          "-v",
+          "-w",
+          "-x",
+          "-X",
+          "--output-duplicates",
+          "--traditional",
+          "--width",
+          "--strings"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-",
+          "+*"
+        ]
+      }
+    ]
+  },
+  strings: {
+    arity: {
+      "*": {
+        takers: [
+          "-n",
+          "-t",
+          "-e",
+          "-T",
+          "-s",
+          "-arch",
+          "--bytes",
+          "--radix",
+          "--encoding",
+          "--target",
+          "--output-separator"
+        ],
+        booleans: [
+          "-a",
+          "-o",
+          "-d",
+          "-f",
+          "-w",
+          "-0",
+          "-1",
+          "-2",
+          "-3",
+          "-4",
+          "-5",
+          "-6",
+          "-7",
+          "-8",
+          "-9",
+          "--all",
+          "--data",
+          "--print-file-name",
+          "--include-all-whitespace"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ]
+  },
   base64: {
     effects: [
       {
@@ -3038,12 +3899,117 @@ var commands_default = {
             "o",
             "output"
           ]
-        }
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        kind: "read",
+        targets: {
+          positionals: "1"
+        },
+        not_files: [
+          "-"
+        ]
+      },
+      {
+        kind: "read",
+        targets: {
+          options: [
+            "i",
+            "input"
+          ]
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ],
+    arity: {
+      "*": {
+        takers: [
+          "-b",
+          "-o",
+          "-w",
+          "--break",
+          "--input",
+          "--output",
+          "--wrap"
+        ],
+        booleans: [
+          "-d",
+          "-D",
+          "-h",
+          "--decode",
+          "--ignore-garbage"
+        ]
+      }
+    }
+  },
+  base32: {
+    arity: {
+      "*": {
+        takers: [
+          "-w",
+          "--wrap"
+        ],
+        booleans: [
+          "-d",
+          "-i",
+          "--decode",
+          "--ignore-garbage"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
       }
     ]
   },
-  base32: {},
-  basenc: {},
+  basenc: {
+    arity: {
+      "*": {
+        takers: [
+          "-w",
+          "--wrap"
+        ],
+        booleans: [
+          "-d",
+          "-i",
+          "--decode",
+          "--ignore-garbage",
+          "--base64",
+          "--base64url",
+          "--base58",
+          "--base32",
+          "--base32hex",
+          "--base16",
+          "--base2msbf",
+          "--base2lsbf",
+          "--z85"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ]
+  },
   md5: {
     arity: {
       "*": {
@@ -3493,6 +4459,53 @@ var commands_default = {
         positionals: [
           "read"
         ]
+      }
+    ],
+    arity: {
+      "": {
+        takers: [
+          "-host",
+          "-container"
+        ],
+        booleans: [
+          "-currentHost",
+          "-verbose"
+        ]
+      },
+      read: {
+        takers: [
+          "-app"
+        ],
+        booleans: [
+          "-g"
+        ]
+      }
+    },
+    effects: [
+      {
+        when: {
+          positionals: [
+            "read",
+            "/*.plist"
+          ]
+        },
+        kind: "read",
+        targets: {
+          positionals: "1"
+        }
+      },
+      {
+        when: {
+          unless: [
+            {
+              positionals: [
+                "read",
+                "/*.plist"
+              ]
+            }
+          ]
+        },
+        kind: "read"
       }
     ]
   },
@@ -6574,7 +7587,33 @@ var commands_default = {
       }
     ]
   },
-  paste: {},
+  paste: {
+    arity: {
+      "*": {
+        takers: [
+          "-d",
+          "--delimiters"
+        ],
+        booleans: [
+          "-s",
+          "-z",
+          "--serial",
+          "--zero-terminated"
+        ]
+      }
+    },
+    effects: [
+      {
+        kind: "read",
+        targets: {
+          positionals: "1.."
+        },
+        not_files: [
+          "-"
+        ]
+      }
+    ]
+  },
   tac: {
     arity: {
       "*": {
@@ -16642,7 +17681,7 @@ var Arity = build_default.Record(build_default.String(), ArityScope, {
 });
 var PositionalSelector = build_default.String({
   pattern: "^(--|-?[1-9][0-9]*|[1-9][0-9]*\\.\\.|\\.\\.-[1-9][0-9]*)$",
-  description: "Positionals counted from 1 after the literal positionals of `when`: `N` the Nth, `N..` the Nth and later, `-N` the Nth from the end, `..-N` all up to the Nth from the end, `--` all after a `--` that ends the options."
+  description: "Positionals counted from 1 after those that the leading globs without `*` of `when.positionals` match: `N` the Nth, `N..` the Nth and later, `-N` the Nth from the end, `..-N` all up to the Nth from the end, `--` all after a `--` that ends the options."
 });
 var EFFECT_KINDS = ["read", "write", "net", "run", "sys"];
 var WRITE_MODES = ["truncate", "append", "modify", "delete", "format"];
