@@ -24635,7 +24635,7 @@ var nodeFileAccess = {
 function run2(cmd, args2, cwd) {
   const result = spawnSync(cmd, args2, { cwd, encoding: "utf8", timeout: SUBPROCESS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
   if (result.error) return void 0;
-  return { status: result.status, stdout: result.stdout };
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 var hasUnreadWord = (words2) => words2.some((w) => w.knowledge !== "static" || w.text.startsWith("-") || w.text.includes("="));
 function searchFile(name2, dirs, cwd, read) {
@@ -24714,11 +24714,13 @@ var justReader = (words2, cwd, read, memo) => {
   if (typeof source !== "string") return void 0;
   const text = readRegularFile(source);
   if (text === void 0 || read(source) !== text || justfileHidesText(text)) return void 0;
-  const commands = recipeCommands(
-    dump,
-    words2.map((w) => w.text)
-  );
-  return commands ? { dir: posix3.dirname(source), commands } : void 0;
+  const names = words2.map((w) => w.text);
+  const commands = recipeCommands(dump, names);
+  if (!commands) return void 0;
+  const dryRun = run2("just", ["--dry-run", "--color", "never", ...names], cwd);
+  if (dryRun?.status !== 0 || dryRun.stderr !== commands.map((c) => `${c}
+`).join("")) return void 0;
+  return { dir: posix3.dirname(source), commands };
 };
 var READERS = new Map([
   ["make", makeReader],

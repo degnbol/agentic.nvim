@@ -53,10 +53,10 @@ export const nodeFileAccess: FileAccess = {
 };
 
 /** Runs a command and waits at most `SUBPROCESS_TIMEOUT_MS`. Undefined when it does not start or does not end in time. */
-function run(cmd: string, args: string[], cwd?: string): { status: number | null; stdout: string } | undefined {
+function run(cmd: string, args: string[], cwd?: string): { status: number | null; stdout: string; stderr: string } | undefined {
   const result = spawnSync(cmd, args, { cwd, encoding: "utf8", timeout: SUBPROCESS_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
   if (result.error) return undefined;
-  return { status: result.status, stdout: result.stdout };
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
 /** Whether any word is not static, an option, or a `NAME=value` assignment. */
@@ -151,8 +151,11 @@ const justfileHidesText = (text: string) => /(?<![\w])x['"]/.test(text) || /(^|\
 /**
  * The commands `just` runs for its recipes, from its own parse of the
  * justfile that `cwd` finds. Declines when the bytes `read` gives differ from
- * disk, as `just` reads the disk itself, and for a `just` that
- * {@link isSupportedJust} does not support.
+ * disk, as `just` reads the disk itself, for a `just` that
+ * {@link isSupportedJust} does not support, and when `just --dry-run` lists
+ * other commands, as a `just` release can run recipes differently than its dump
+ * shows. The dry run runs no code: the commands are read only from a justfile
+ * whose assignments are literals and whose `dry-run` setting is `all`.
  */
 const justReader: Reader = (words, cwd, read, memo) => {
   if (cwd === undefined || hasUnreadWord(words)) return undefined;
@@ -178,11 +181,12 @@ const justReader: Reader = (words, cwd, read, memo) => {
   if (typeof source !== "string") return undefined;
   const text = readRegularFile(source);
   if (text === undefined || read(source) !== text || justfileHidesText(text)) return undefined;
-  const commands = justCommands(
-    dump,
-    words.map((w) => w.text),
-  );
-  return commands ? ({ dir: posix.dirname(source), commands } satisfies Code) : undefined;
+  const names = words.map((w) => w.text);
+  const commands = justCommands(dump, names);
+  if (!commands) return undefined;
+  const dryRun = run("just", ["--dry-run", "--color", "never", ...names], cwd);
+  if (dryRun?.status !== 0 || dryRun.stderr !== commands.map((c) => `${c}\n`).join("")) return undefined;
+  return { dir: posix.dirname(source), commands } satisfies Code;
 };
 
 /** The reader of each command name that runs code it reads. */
