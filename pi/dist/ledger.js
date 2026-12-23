@@ -24102,8 +24102,8 @@ var PlainDump = build_default.Object(
   },
   strict
 );
-var JUST_SERIES = "1.60";
-var justSeries = (version) => version.match(/^just (\d+\.\d+)\.\d+\n?$/)?.[1];
+var JUST_MAJOR_MINOR = "1.60";
+var justMajorMinor = (version) => version.match(/^just (\d+\.\d+)\.\d+\n?$/)?.[1];
 var DEFAULT_SETTINGS = {
   allow_duplicate_recipes: false,
   allow_duplicate_variables: false,
@@ -24686,12 +24686,12 @@ var makeReader = (words2, cwd, read) => {
 var justfileHidesText = (text) => /(?<![\w])x['"]/.test(text) || /(^|\n)\s*import[\s?]/.test(text);
 var justReader = (words2, cwd, read, memo) => {
   if (cwd === void 0 || hasUnreadWord(words2)) return void 0;
-  const seriesKey = "just\0--version";
-  if (!memo.has(seriesKey)) {
+  const versionKey = "just\0--version";
+  if (!memo.has(versionKey)) {
     const version = run2("just", ["--version"])?.stdout;
-    memo.set(seriesKey, version === void 0 ? void 0 : justSeries(version));
+    memo.set(versionKey, version === void 0 ? void 0 : justMajorMinor(version));
   }
-  if (memo.get(seriesKey) !== JUST_SERIES) return void 0;
+  if (memo.get(versionKey) !== JUST_MAJOR_MINOR) return void 0;
   const key = `just\0${cwd}`;
   if (!memo.has(key)) {
     const result = run2("just", ["--dump", "--dump-format", "json"], cwd);

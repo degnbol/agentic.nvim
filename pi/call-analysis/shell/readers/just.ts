@@ -69,20 +69,20 @@ type Recipe = Static<typeof PlainRecipe>;
 type Assignments = Dump["assignments"];
 
 /**
- * The `just` release series, as `MAJOR.MINOR`, whose dump and run semantics
- * {@link recipeCommands} models. A new series can run a justfile differently
- * than its dump shows, so a reader of another series' dump declines.
+ * The `MAJOR.MINOR` of the `just` releases whose dump and run semantics
+ * {@link recipeCommands} models. A release of another `MAJOR.MINOR` can run a
+ * justfile differently than its dump shows, so a reader of its dump declines.
  */
-export const JUST_SERIES = "1.60";
+export const JUST_MAJOR_MINOR = "1.60";
 
 /**
- * The release series of a `just` release.
+ * The `MAJOR.MINOR` of a `just` release.
  *
  * @param version The output of `just --version`, such as `just 1.60.0\n`.
  *
  * @returns `MAJOR.MINOR`, or undefined for a prerelease or any other text.
  */
-export const justSeries = (version: string): string | undefined => version.match(/^just (\d+\.\d+)\.\d+\n?$/)?.[1];
+export const justMajorMinor = (version: string): string | undefined => version.match(/^just (\d+\.\d+)\.\d+\n?$/)?.[1];
 
 /** The settings of a justfile that sets none, without the null-valued ones. */
 const DEFAULT_SETTINGS = {
@@ -240,7 +240,7 @@ function resolveName(dump: Dump, name: string): string | undefined {
  * The shell commands `just NAMES…` runs, in execution order: each recipe's
  * dependencies before `&&`, its body, then the dependencies after `&&`. A
  * recipe runs once per invocation, except that the dependencies after `&&`
- * run against their own record of what ran ({@link JUST_SERIES} behaviour).
+ * run against their own record of what ran (just {@link JUST_MAJOR_MINOR} behaviour).
  *
  * @param dump The parsed JSON of `just --dump --dump-format json`. A null
  *             member counts as absent.
