@@ -1,14 +1,22 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { JUST_SERIES, recipeCommands } from "./just.ts";
+import { JUST_SERIES, justSeries, recipeCommands } from "./just.ts";
+
+test("justSeries gives MAJOR.MINOR of a release only", () => {
+  assert.equal(justSeries("just 1.60.0\n"), "1.60");
+  assert.equal(justSeries("just 1.60.12"), "1.60");
+  assert.equal(justSeries("just 1.60.0-rc1\n"), undefined);
+  assert.equal(justSeries("error: unknown\n"), undefined);
+});
 
 const hostJust = spawnSync("just", ["--version"], { encoding: "utf8" });
 
 test("the just on PATH is of the modelled series", { skip: hostJust.error !== undefined && "no just on PATH" }, () => {
   const version = hostJust.stdout.trim();
-  assert.ok(
-    version.startsWith(`just ${JUST_SERIES}.`),
+  assert.equal(
+    justSeries(hostJust.stdout),
+    JUST_SERIES,
     `${version} is on PATH; the just reader models just ${JUST_SERIES} and declines every justfile of another series. Check the just changelog against just.ts, then set JUST_SERIES.`,
   );
 });

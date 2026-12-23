@@ -5,12 +5,25 @@
 local M = {}
 local vim_health = vim.health
 
+--- Reports whether an executable is on PATH.
+--- @param exe string
+--- @param report_missing fun(msg: string)
+local function check_exe(exe, report_missing)
+    if vim.fn.executable(exe) == 1 then
+        vim_health.ok(exe .. ": installed")
+    else
+        report_missing(
+            exe .. ": not found in PATH (see :h agentic-requirements)"
+        )
+    end
+end
+
 function M.check()
     local Config = require("agentic.config")
 
     vim_health.start("agentic.nvim")
     local nvim_version = tostring(vim.version())
-    if vim.version.ge(vim.version(), { 0, 13, 0 }) then
+    if vim.fn.has("nvim-0.13") == 1 then
         vim_health.ok("Neovim version " .. nvim_version)
     else
         vim_health.error(
@@ -18,11 +31,7 @@ function M.check()
         )
     end
     for _, exe in ipairs({ "git", "rg" }) do
-        if vim.fn.executable(exe) == 1 then
-            vim_health.ok(exe .. ": installed")
-        else
-            vim_health.error(exe .. ": not found in PATH")
-        end
+        check_exe(exe, vim_health.error)
     end
 
     vim_health.start("pi")
@@ -55,13 +64,7 @@ function M.check()
         table.insert(optional_exes, 1, formatter)
     end
     for _, exe in ipairs(optional_exes) do
-        if vim.fn.executable(exe) == 1 then
-            vim_health.ok(exe .. ": installed")
-        else
-            vim_health.info(
-                exe .. ": not installed (see :h agentic-requirements)"
-            )
-        end
+        check_exe(exe, vim_health.info)
     end
     local Clipboard = require("agentic.ui.clipboard")
     if Clipboard.is_img_clip_installed() then

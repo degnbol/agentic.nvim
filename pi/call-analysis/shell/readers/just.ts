@@ -75,6 +75,15 @@ type Assignments = Dump["assignments"];
  */
 export const JUST_SERIES = "1.60";
 
+/**
+ * The release series of a `just` release.
+ *
+ * @param version The output of `just --version`, such as `just 1.60.0\n`.
+ *
+ * @returns `MAJOR.MINOR`, or undefined for a prerelease or any other text.
+ */
+export const justSeries = (version: string): string | undefined => version.match(/^just (\d+\.\d+)\.\d+\n?$/)?.[1];
+
 /** The settings of a justfile that sets none, without the null-valued ones. */
 const DEFAULT_SETTINGS = {
   allow_duplicate_recipes: false,

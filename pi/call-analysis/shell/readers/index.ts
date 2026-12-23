@@ -6,7 +6,7 @@ import { isSafeVarName, SHELL_C_COMMANDS, scriptFileSource } from "../special.ts
 import { type FileAccess, MAX_READ_BYTES } from "../walk.ts";
 import type { Word } from "../words.ts";
 import { keyPaths } from "./config-keys.ts";
-import { JUST_SERIES, recipeCommands as justCommands } from "./just.ts";
+import { JUST_SERIES, justSeries, recipeCommands as justCommands } from "./just.ts";
 import { builtinPatterns, type PatternRule, recipeCommands as makeCommands } from "./make.ts";
 import type { Code, ReadFile, Reader } from "./types.ts";
 
@@ -156,10 +156,15 @@ const justfileHidesText = (text: string) => /(?<![\w])x['"]/.test(text) || /(^|\
  */
 const justReader: Reader = (words, cwd, read, memo) => {
   if (cwd === undefined || hasUnreadWord(words)) return undefined;
+  const seriesKey = "just\0--version";
+  if (!memo.has(seriesKey)) {
+    const version = run("just", ["--version"])?.stdout;
+    memo.set(seriesKey, version === undefined ? undefined : justSeries(version));
+  }
+  if (memo.get(seriesKey) !== JUST_SERIES) return undefined;
   const key = `just\0${cwd}`;
   if (!memo.has(key)) {
-    const series = run("just", ["--version"])?.stdout.match(/^just (\d+\.\d+)\.\d+\n?$/)?.[1];
-    const result = series === JUST_SERIES ? run("just", ["--dump", "--dump-format", "json"], cwd) : undefined;
+    const result = run("just", ["--dump", "--dump-format", "json"], cwd);
     let dump: unknown;
     try {
       dump = result?.status === 0 ? JSON.parse(result.stdout) : undefined;
