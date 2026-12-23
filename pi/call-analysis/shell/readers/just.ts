@@ -68,21 +68,23 @@ type Dump = Static<typeof PlainDump>;
 type Recipe = Static<typeof PlainRecipe>;
 type Assignments = Dump["assignments"];
 
-/**
- * The `MAJOR.MINOR` of the `just` releases whose dump and run semantics
- * {@link recipeCommands} models. A release of another `MAJOR.MINOR` can run a
- * justfile differently than its dump shows, so a reader of its dump declines.
- */
-export const JUST_MAJOR_MINOR = "1.60";
+/** The lowest `[MAJOR, MINOR]` of `just` whose dump {@link recipeCommands} reads. */
+export const JUST_MIN_MAJOR_MINOR = [1, 60] as const;
 
 /**
- * The `MAJOR.MINOR` of a `just` release.
+ * Whether a `just` is at least {@link JUST_MIN_MAJOR_MINOR}.
  *
  * @param version The output of `just --version`, such as `just 1.60.0\n`.
  *
- * @returns `MAJOR.MINOR`, or undefined for a prerelease or any other text.
+ * @returns False also for text that does not start with `just MAJOR.MINOR.PATCH`.
  */
-export const justMajorMinor = (version: string): string | undefined => version.match(/^just (\d+\.\d+)\.\d+\n?$/)?.[1];
+export function isSupportedJust(version: string): boolean {
+  const match = version.match(/^just (\d+)\.(\d+)\.\d+/);
+  if (!match) return false;
+  const [major, minor] = [Number(match[1]), Number(match[2])];
+  const [minMajor, minMinor] = JUST_MIN_MAJOR_MINOR;
+  return major > minMajor || (major === minMajor && minor >= minMinor);
+}
 
 /** The settings of a justfile that sets none, without the null-valued ones. */
 const DEFAULT_SETTINGS = {
@@ -240,7 +242,7 @@ function resolveName(dump: Dump, name: string): string | undefined {
  * The shell commands `just NAMES…` runs, in execution order: each recipe's
  * dependencies before `&&`, its body, then the dependencies after `&&`. A
  * recipe runs once per invocation, except that the dependencies after `&&`
- * run against their own record of what ran (just {@link JUST_MAJOR_MINOR} behaviour).
+ * run against their own record of what ran (just 1.60 behaviour).
  *
  * @param dump The parsed JSON of `just --dump --dump-format json`. A null
  *             member counts as absent.

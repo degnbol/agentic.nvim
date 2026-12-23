@@ -66,6 +66,20 @@ function M.check()
     for _, exe in ipairs(optional_exes) do
         check_exe(exe, vim_health.info)
     end
+    if vim.fn.executable("just") == 1 then
+        local just_version = vim.version.parse(
+            vim.system({ "just", "--version" }):wait().stdout or "",
+            { strict = false }
+        )
+        if not just_version or vim.version.lt(just_version, { 1, 60, 0 }) then
+            vim_health.warn(
+                string.format(
+                    "just %s: justfiles are read with just >= 1.60 only",
+                    tostring(just_version)
+                )
+            )
+        end
+    end
     local Clipboard = require("agentic.ui.clipboard")
     if Clipboard.is_img_clip_installed() then
         vim_health.ok("hakonharnes/img-clip.nvim: installed")

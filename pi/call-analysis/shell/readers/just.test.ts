@@ -1,23 +1,24 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { JUST_MAJOR_MINOR, justMajorMinor, recipeCommands } from "./just.ts";
+import { isSupportedJust, JUST_MIN_MAJOR_MINOR, recipeCommands } from "./just.ts";
 
-test("justMajorMinor gives MAJOR.MINOR of a release only", () => {
-  assert.equal(justMajorMinor("just 1.60.0\n"), "1.60");
-  assert.equal(justMajorMinor("just 1.60.12"), "1.60");
-  assert.equal(justMajorMinor("just 1.60.0-rc1\n"), undefined);
-  assert.equal(justMajorMinor("error: unknown\n"), undefined);
+test("isSupportedJust holds from just 1.60 on", () => {
+  assert.equal(isSupportedJust("just 1.60.0\n"), true);
+  assert.equal(isSupportedJust("just 1.61.0-rc1\n"), true);
+  assert.equal(isSupportedJust("just 2.0.0"), true);
+  assert.equal(isSupportedJust("just 1.59.9\n"), false);
+  assert.equal(isSupportedJust("just 0.99.0\n"), false);
+  assert.equal(isSupportedJust("error: unknown\n"), false);
 });
 
 const hostJust = spawnSync("just", ["--version"], { encoding: "utf8" });
 
-test("the just on PATH is of the modelled MAJOR.MINOR", { skip: hostJust.error !== undefined && "no just on PATH" }, () => {
+test("the just on PATH is supported", { skip: hostJust.error !== undefined && "no just on PATH" }, () => {
   const version = hostJust.stdout.trim();
-  assert.equal(
-    justMajorMinor(hostJust.stdout),
-    JUST_MAJOR_MINOR,
-    `${version} is on PATH; the just reader models just ${JUST_MAJOR_MINOR}.x and declines every justfile of another just. Check the just changelog against just.ts, then set JUST_MAJOR_MINOR.`,
+  assert.ok(
+    isSupportedJust(hostJust.stdout),
+    `${version} is on PATH; the just reader needs just ${JUST_MIN_MAJOR_MINOR.join(".")} or later.`,
   );
 });
 

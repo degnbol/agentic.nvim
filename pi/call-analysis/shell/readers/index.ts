@@ -6,7 +6,7 @@ import { isSafeVarName, SHELL_C_COMMANDS, scriptFileSource } from "../special.ts
 import { type FileAccess, MAX_READ_BYTES } from "../walk.ts";
 import type { Word } from "../words.ts";
 import { keyPaths } from "./config-keys.ts";
-import { JUST_MAJOR_MINOR, justMajorMinor, recipeCommands as justCommands } from "./just.ts";
+import { isSupportedJust, recipeCommands as justCommands } from "./just.ts";
 import { builtinPatterns, type PatternRule, recipeCommands as makeCommands } from "./make.ts";
 import type { Code, ReadFile, Reader } from "./types.ts";
 
@@ -151,17 +151,17 @@ const justfileHidesText = (text: string) => /(?<![\w])x['"]/.test(text) || /(^|\
 /**
  * The commands `just` runs for its recipes, from its own parse of the
  * justfile that `cwd` finds. Declines when the bytes `read` gives differ from
- * disk, as `just` reads the disk itself, and for a `just` of another
- * `MAJOR.MINOR` than {@link JUST_MAJOR_MINOR}.
+ * disk, as `just` reads the disk itself, and for a `just` that
+ * {@link isSupportedJust} does not support.
  */
 const justReader: Reader = (words, cwd, read, memo) => {
   if (cwd === undefined || hasUnreadWord(words)) return undefined;
   const versionKey = "just\0--version";
   if (!memo.has(versionKey)) {
     const version = run("just", ["--version"])?.stdout;
-    memo.set(versionKey, version === undefined ? undefined : justMajorMinor(version));
+    memo.set(versionKey, version !== undefined && isSupportedJust(version));
   }
-  if (memo.get(versionKey) !== JUST_MAJOR_MINOR) return undefined;
+  if (memo.get(versionKey) !== true) return undefined;
   const key = `just\0${cwd}`;
   if (!memo.has(key)) {
     const result = run("just", ["--dump", "--dump-format", "json"], cwd);

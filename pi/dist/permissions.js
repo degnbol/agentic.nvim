@@ -24100,8 +24100,14 @@ var PlainDump = build_default.Object(
   },
   strict
 );
-var JUST_MAJOR_MINOR = "1.60";
-var justMajorMinor = (version) => version.match(/^just (\d+\.\d+)\.\d+\n?$/)?.[1];
+var JUST_MIN_MAJOR_MINOR = [1, 60];
+function isSupportedJust(version) {
+  const match2 = version.match(/^just (\d+)\.(\d+)\.\d+/);
+  if (!match2) return false;
+  const [major, minor] = [Number(match2[1]), Number(match2[2])];
+  const [minMajor, minMinor] = JUST_MIN_MAJOR_MINOR;
+  return major > minMajor || major === minMajor && minor >= minMinor;
+}
 var DEFAULT_SETTINGS = {
   allow_duplicate_recipes: false,
   allow_duplicate_variables: false,
@@ -24687,9 +24693,9 @@ var justReader = (words2, cwd, read, memo) => {
   const versionKey = "just\0--version";
   if (!memo.has(versionKey)) {
     const version = run2("just", ["--version"])?.stdout;
-    memo.set(versionKey, version === void 0 ? void 0 : justMajorMinor(version));
+    memo.set(versionKey, version !== void 0 && isSupportedJust(version));
   }
-  if (memo.get(versionKey) !== JUST_MAJOR_MINOR) return void 0;
+  if (memo.get(versionKey) !== true) return void 0;
   const key = `just\0${cwd}`;
   if (!memo.has(key)) {
     const result = run2("just", ["--dump", "--dump-format", "json"], cwd);

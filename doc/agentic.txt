@@ -85,8 +85,7 @@ Optional:
   |agentic-config-tool-display|).
 - GNU make on PATH, to read the commands a makefile runs (`make lint`,
   |agentic-permissions-shell|).
-- just 1.60.x on PATH, to read the commands a justfile runs (`just lint`).
-  A `just` other than 1.60.x is not read.
+- just >= 1.60 on PATH, to read the commands a justfile runs (`just lint`).
 
 TREESITTER PARSERS                              *agentic-requirements-parsers*
 
