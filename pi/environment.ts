@@ -13,6 +13,7 @@
 import { basename } from "node:path";
 import { machine, release, type as osType } from "node:os";
 import { type ExtensionAPI, getShellConfig } from "@earendil-works/pi-coding-agent";
+import { canonical, gitRoot } from "./lib/paths.ts";
 
 /** The flag that names the editor that hosts pi, e.g. `Neovim 0.12.0`. */
 export const EDITOR_FLAG = "agentic-editor";
@@ -80,8 +81,7 @@ async function gitState(pi: ExtensionAPI, root: string): Promise<string[]> {
 async function environment(pi: ExtensionAPI, cwd: string): Promise<{ section: string; state: string }> {
   const shell = shellName(pi.getSettings().shellPath);
   const editor = pi.getFlag(EDITOR_FLAG);
-  const top = await pi.exec("git", ["rev-parse", "--show-toplevel"], { cwd });
-  const root = top.code === 0 ? top.stdout.trim() : undefined;
+  const root = gitRoot(canonical(cwd));
   const section = [
     `- Platform: ${osType()}-${release()}-${machine()}`,
     ...(shell ? [`- Shell: ${shell}`] : []),

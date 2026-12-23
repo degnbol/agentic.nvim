@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { describe, test } from "node:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, test } from "node:test";
 import type { BeforeAgentStartEventResult, ExecResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import register, { EDITOR_FLAG, STATE_TYPE } from "./environment.ts";
 
@@ -9,9 +12,16 @@ type Handler = (
   ctx: { cwd: string },
 ) => Promise<BeforeAgentStartEventResult | undefined>;
 
+const root = realpathSync(mkdtempSync(join(tmpdir(), "environment-")));
+after(() => rmSync(root, { recursive: true }));
+// A work tree with a subdirectory, and a directory outside any work tree.
+const repo = join(root, "repo");
+const sub = join(repo, "sub");
+const outside = join(root, "outside");
+for (const dir of [join(repo, ".git"), sub, outside]) mkdirSync(dir, { recursive: true });
+
 /** The outputs of the git commands, by their arguments joined with spaces. */
 const GIT: Record<string, string> = {
-  "rev-parse --show-toplevel": "/repo\n",
   "rev-parse --abbrev-ref HEAD": "main\n",
   "status --porcelain": " M a.lua\n?? b.lua\n",
   "log -3 --oneline --format=%h (%ar) %an: %s": "abc1234 (2 days ago) T: init\n",
@@ -23,12 +33,13 @@ const GIT: Record<string, string> = {
  *
  * @param shellPath The `shellPath` setting.
  * @param git The outputs of the git commands. A command not in it fails.
+ * @param cwd The session's working directory.
  *
  * @returns `start`, which runs `before_agent_start` and returns the
  *          `environment_info` section and the handler's message, and
  *          `calls`, the exec calls.
  */
-function load(shellPath: string | undefined, git: Record<string, string> = GIT) {
+function load(shellPath: string | undefined, git: Record<string, string> = GIT, cwd = sub) {
   const flags = new Map<string, string>();
   const calls: string[][] = [];
   let handler: Handler | undefined;
@@ -49,7 +60,7 @@ function load(shellPath: string | undefined, git: Record<string, string> = GIT) 
   flags.set(EDITOR_FLAG, "Neovim 0.12.0");
   const start = async () => {
     const options: Options = { sections: {} };
-    const result = await handler?.({ systemPromptOptions: options }, { cwd: "/repo/sub" });
+    const result = await handler?.({ systemPromptOptions: options }, { cwd });
     return { section: options.sections.environment_info ?? "", message: result?.message };
   };
   return { start, calls };
@@ -65,7 +76,7 @@ describe("environment", () => {
   test("the section holds the facts that stay, the first run's message those that change", async () => {
     const { start } = load("/bin/sh");
     const { section, message } = await start();
-    assertLines(section, ["- Shell: sh", "- Editor: Neovim 0.12.0", "- This is a Git repository.", "- Project root: /repo"]);
+    assertLines(section, ["- Shell: sh", "- Editor: Neovim 0.12.0", "- This is a Git repository.", `- Project root: ${repo}`]);
     assert.match(section.split("\n")[0] ?? "", /^- Platform: \S+-\S+-\S+$/);
     assert.doesNotMatch(section, /date|branch|Changed|commits/);
     assert.equal(message?.customType, STATE_TYPE);
@@ -96,9 +107,10 @@ describe("environment", () => {
   });
 
   test("outside a git repository the project root is the cwd", async () => {
-    const { start } = load(undefined, {});
+    const { start, calls } = load(undefined, GIT, outside);
     const { section, message } = await start();
     assert.doesNotMatch(section + String(message?.content), /Git|branch|commits/);
-    assert.match(section, /^- Project root: \/repo\/sub$/m);
+    assertLines(section, [`- Project root: ${outside}`]);
+    assert.deepEqual(calls, []);
   });
 });

@@ -95,7 +95,7 @@ describe("gateBlock", () => {
     const edit = (id: string) => ({ type: "tool_call", toolName: "edit", toolCallId: id, input: { path: "y.req", edits: [] } }) as ToolCallEvent;
     stub.assistantMessage("c1");
     const block = await gateBlock(stub.pi.events, edit("c1"), stub.ctx);
-    assert.match(block?.reason ?? "", /^first\n\nDoc: .*req\.md .*\nRequired guidance/);
+    assert.match(block?.reason ?? "", /^first\n\nDoc: .*req\.md\.\nRequired guidance/);
     stub.assistantMessage("c2");
     assert.deepEqual(await gateBlock(stub.pi.events, edit("c2"), stub.ctx), { block: true, reason: "first" });
   });

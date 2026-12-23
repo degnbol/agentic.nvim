@@ -17,9 +17,9 @@ import {
   isGuidanceFile,
   matchCommands,
   matchCwd,
-  matchedText,
   matchPath,
   matchText,
+  matchWrite,
   type Root,
   type Trigger,
 } from "./match.ts";
@@ -239,11 +239,10 @@ export function defaultExpandOptions(): ExpandOptions {
  *
  * @returns `event`: see {@link Matched.event}. `cwd`: the `path` triggers of
  *          the cwd (see {@link matchCwd}). `target`: the `prompt` triggers of
- *          a prompt, the `command` triggers of a command, or the `path`
- *          triggers of a file access, without those of the file at the path
- *          itself for a read or search. For a file access that writes, also
- *          the `content` triggers of `text`, after the `path` triggers and
- *          one per file.
+ *          a prompt, the `command` triggers of a command, the triggers of a
+ *          write (see {@link matchWrite}) for an edit, create, rewrite or
+ *          delete, else the `path` triggers of files without a `content`
+ *          list, except the file at the path itself.
  */
 export function matchEvent(table: Trigger[], event: TriggerEvent): Matched {
   const cwd = matchCwd(table, event.cwd);
@@ -253,10 +252,9 @@ export function matchEvent(table: Trigger[], event: TriggerEvent): Matched {
     case "command":
       return { event: "command", cwd, target: matchCommands(table, event.command) };
   }
-  const byPath = matchPath(table, event.path);
-  if (event.event === "read" || event.event === "search") return { event: event.event, cwd, target: byPath.filter((t) => t.file !== event.path) };
-  const pathFiles = new Set(byPath.map((t) => t.file));
-  return { event: event.event, cwd, target: [...byPath, ...matchText(table, "content", event.text).filter((t) => !pathFiles.has(t.file))] };
+  if (event.event !== "read" && event.event !== "search") return { event: event.event, cwd, target: matchWrite(table, event.path, event.text) };
+  const target = matchPath(table, event.path).filter((t) => !t.lists.includes("content") && t.file !== event.path);
+  return { event: event.event, cwd, target };
 }
 
 /**
@@ -332,9 +330,9 @@ export function mergeSelected(parts: { selected: Selected; target?: string }[]):
   return out;
 }
 
-/** Returns the line that points to the file of `t`, with the entry as written. */
+/** Returns the line that points to the file of `t`. */
 export function pointerLine(t: Trigger): string {
-  return `Doc: ${t.file} (${matchedText(t)}).`;
+  return `Doc: ${t.file}.`;
 }
 
 /** Returns the hint of the doc trigger `t`: for a topic, the listing of its directory, else its pointer line. */

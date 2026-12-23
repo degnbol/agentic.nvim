@@ -7519,9 +7519,11 @@ function topicTriggers(file, base) {
     fail(file, "is not a mapping of match lists");
   for (const key of Object.keys(data)) if (!KINDS.includes(key)) fail(file, `unknown key ${key}`);
   const actions = parseActions(file, {});
+  const lists = KINDS.filter((k) => k in data);
   return parseMatchLists(file, data, base).map((entry) => ({
     file,
     topic: true,
+    lists,
     ...entry,
     actions,
     scratch: false,
@@ -7547,10 +7549,12 @@ function fileTriggers(file, fileLimit, base) {
   const keys = fileKeys(file, fm);
   if (!KINDS.some((k) => k in fm)) fail(file, `has no match list (${KINDS.join(", ")})`);
   const skill = basename(file) === "SKILL.md" ? typeof fm.name === "string" ? fm.name : basename(dirname2(file)) : void 0;
+  const lists = KINDS.filter((k) => k in fm);
   return parseMatchLists(file, fm, base).map((entry) => ({
     file,
     topic: false,
     ...skill === void 0 ? {} : { skill },
+    lists,
     ...entry,
     ...keys,
     injectable: skill === void 0 && body.length <= fileLimit
@@ -7564,7 +7568,7 @@ function sidecarTriggers(file, fileLimit) {
   const patterns = stem === "" ? ["**"] : [stem, `.${stem}`, `${stem}.*`, `.${stem}.*`];
   return patterns.map((pattern) => {
     const resolved = join2(dirname2(file), pattern);
-    return { file, topic: false, kind: "path", pattern, resolved, exclude: false, regex: triggerRegex("path", resolved), ...keys, scratch: true, injectable: body.length <= fileLimit };
+    return { file, topic: false, lists: ["path"], kind: "path", pattern, resolved, exclude: false, regex: triggerRegex("path", resolved), ...keys, scratch: true, injectable: body.length <= fileLimit };
   });
 }
 function readEach(files, read) {
@@ -7587,6 +7591,7 @@ function isTriggerFileName(name) {
   return name === TOPIC_FILE || name.endsWith(".md");
 }
 var memory = /* @__PURE__ */ new Map();
+var CODE_STAMP = createHash("sha1").update(readFileSync(fileURLToPath(import.meta.url))).digest("hex");
 function readCache(file) {
   try {
     const { stamp, table, errors } = JSON.parse(readFileSync(file, "utf8"));
@@ -7599,7 +7604,7 @@ async function rootTable(root, fileLimit, cache) {
   if (!existsSync(root.dir)) return { table: [], errors: [] };
   const { dirs, files } = walkDir(root.dir, isTriggerFileName);
   const stamp = createHash("sha1").update([...dirs, ...files].map((p) => `${p}\0${statSync2(p).mtimeMs}`).join("\n")).digest("hex");
-  const key = `${root.dir}\0${root.base ?? ""}\0${fileLimit}\0${statSync2(fileURLToPath(import.meta.url)).mtimeMs}`;
+  const key = `${root.dir}\0${root.base ?? ""}\0${fileLimit}\0${CODE_STAMP}`;
   const cacheFile = cache && join2(cache.dir, `${createHash("sha1").update(key).digest("hex")}.json`);
   const hit = memory.get(key) ?? (cacheFile ? readCache(cacheFile) : void 0);
   if (hit?.stamp === stamp) {
@@ -7646,14 +7651,19 @@ function firstPerFile(table, kind, test) {
 function matchText(table, kind, text2) {
   return firstPerFile(table, kind, (t) => t.regex.test(text2));
 }
-function matchedText(t) {
-  return `matched ${t.kind} "${t.pattern}"`;
-}
 function matchPath(table, path) {
   return firstPerFile(table, "path", (t) => t.regex.test(t.resolved.includes("/") ? path : basename(path)));
 }
 function matchCwd(table, dir) {
-  return firstPerFile(table, "path", (t) => t.resolved.startsWith("/") && t.regex.test(dir));
+  return firstPerFile(table, "path", (t) => !t.lists.includes("content") && t.resolved.startsWith("/") && t.regex.test(dir));
+}
+function matchWrite(table, path, text2) {
+  const byContent = matchText(table, "content", text2);
+  const contentFiles = new Set(byContent.map((t) => t.file));
+  return [
+    ...matchPath(table, path).filter((t) => !t.lists.includes("content") || contentFiles.has(t.file)),
+    ...byContent.filter((t) => !t.lists.includes("path"))
+  ];
 }
 function stripLiterals(command) {
   const heredoc = /(^|[^<])<<-?["']?([A-Za-z_][A-Za-z0-9_]*)["']?/;
@@ -7692,7 +7702,7 @@ function topicHint(t) {
     const title = file.endsWith(".md") ? markdownTitle(readFileSync2(file, "utf8")) : void 0;
     return `- ${relative(dir, file)}${title === void 0 ? "" : `: ${title}`}`;
   });
-  return [`Docs: ${dir}/ (${matchedText(t)}).`, ...entries].join("\n");
+  return [`Docs: ${dir}/`, ...entries].join("\n");
 }
 
 // ../pi/triggers/core.ts
@@ -7778,10 +7788,9 @@ function matchEvent(table, event) {
     case "command":
       return { event: "command", cwd, target: matchCommands(table, event.command) };
   }
-  const byPath = matchPath(table, event.path);
-  if (event.event === "read" || event.event === "search") return { event: event.event, cwd, target: byPath.filter((t) => t.file !== event.path) };
-  const pathFiles = new Set(byPath.map((t) => t.file));
-  return { event: event.event, cwd, target: [...byPath, ...matchText(table, "content", event.text).filter((t) => !pathFiles.has(t.file))] };
+  if (event.event !== "read" && event.event !== "search") return { event: event.event, cwd, target: matchWrite(table, event.path, event.text) };
+  const target = matchPath(table, event.path).filter((t) => !t.lists.includes("content") && t.file !== event.path);
+  return { event: event.event, cwd, target };
 }
 function selectTriggers(matched, event, state) {
   const path = event.type === "file" ? event.path : void 0;
@@ -7803,7 +7812,7 @@ function selectTriggers(matched, event, state) {
   return out;
 }
 function pointerLine(t) {
-  return `Doc: ${t.file} (${matchedText(t)}).`;
+  return `Doc: ${t.file}.`;
 }
 function hintText(t) {
   return t.topic ? topicHint(t) : pointerLine(t);
@@ -7816,12 +7825,11 @@ function options() {
   return dirs === void 0 ? defaults : { ...defaults, trustedDirs: dirs.split(":").filter(Boolean).map((d) => canonical(expandHome(d))) };
 }
 async function text(t, kind, inject, opts) {
-  const match = matchedText(t);
   if (t.skill !== void 0) {
     if (kind === "stale")
       return `/${t.skill} was loaded before the last compaction \u2014 only the head of SKILL.md (up to 5k tokens) is preserved. Re-invoke the Skill tool if you need the full content.`;
-    if (kind === "required") return `Load /${t.skill} skill first (${match}).`;
-    return `Skill /${t.skill} (${match}).`;
+    if (kind === "required") return `Load /${t.skill} skill first.`;
+    return `Skill /${t.skill}.`;
   }
   if (inject) {
     const { guidanceText } = await import("./triggers-chunks/guidance-text-Y4V3ZPLH.js");

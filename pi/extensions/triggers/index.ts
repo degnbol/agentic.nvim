@@ -37,7 +37,7 @@ import {
   selectTriggers,
   type TriggerEvent,
 } from "../../triggers/core.ts";
-import { loadSidecars, loadTable, matchedText, type Trigger } from "../../triggers/match.ts";
+import { loadSidecars, loadTable, type Trigger } from "../../triggers/match.ts";
 
 const CUSTOM_TYPE = "trigger";
 const CLAIM_TYPE = "trigger-claim";
@@ -45,7 +45,7 @@ const CLAIM_TYPE = "trigger-claim";
 /** Returns the text that names the file of `t`: for a skill, its command and path; else its hint. */
 function triggerText(t: Trigger): string {
   if (t.skill === undefined) return hintText(t);
-  return `Skill /skill:${t.skill}: ${t.file} (${matchedText(t)}).`;
+  return `Skill /skill:${t.skill}: ${t.file}.`;
 }
 
 /**

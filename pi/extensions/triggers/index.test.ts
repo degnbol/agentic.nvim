@@ -55,7 +55,7 @@ describe("inject", () => {
     const stub = load();
     await stub.emit("input", { text: "use injword", source: "interactive", streamingBehavior: "steer" });
     assert.equal(stub.sent.length, 1);
-    assert.match(stub.sent[0].content, /^Doc: .*inj\.md \(matched prompt "injword"\)\.\nInject body\n@part\.md\n\n==> .*@part\.md \(.*\) <==\nPart text$/);
+    assert.match(stub.sent[0].content, /^Doc: .*inj\.md\.\nInject body\n@part\.md\n\n==> .*@part\.md \(.*\) <==\nPart text$/);
     assert.deepEqual(stub.sent[0].details, { files: [inj], injected: [inj] });
   });
   test("body and inclusions within totalLimit", async () => {
@@ -66,7 +66,7 @@ describe("inject", () => {
   test("a body over fileLimit gives the pointer", async () => {
     const stub = load({ injection: { fileLimit: 5 } });
     await stub.emit("tool_call", { toolName: "read", toolCallId: "r", input: { path: "x.inj" } });
-    assert.equal(stub.sent[0].content, `Doc: ${inj} (matched path "*.inj").`);
+    assert.equal(stub.sent[0].content, `Doc: ${inj}.`);
   });
   test("an injected text counts as a read: a required edit after it passes", async () => {
     const dir = join(root, "both");
@@ -82,7 +82,7 @@ describe("inject", () => {
   test("an event that the inject list does not name gives the pointer", async () => {
     const stub = load();
     await stub.emit("tool_call", edit("e", "x.inj"));
-    assert.equal(stub.sent[0].content, `Doc: ${inj} (matched path "*.inj").`);
+    assert.equal(stub.sent[0].content, `Doc: ${inj}.`);
   });
 });
 
@@ -92,7 +92,7 @@ describe("required", () => {
     stub.assistantMessage("c1", "c2");
     const first = (await gate(stub, edit("c1", "y.req"))) as Block;
     assert.equal(first.block, true);
-    assert.match(first.reason, /^Doc: .*req\.md \(matched path "\*\.req"\)\.\nRequired guidance\n\nChange the call [^\n]*$/);
+    assert.match(first.reason, /^Doc: .*req\.md\.\nRequired guidance\n\nChange the call [^\n]*$/);
     const sibling = (await gate(stub, edit("c2", "y.req"))) as Block;
     assert.equal(sibling.reason, `The guidance of \`${req}\` is in the block of a sibling call.\n\n${NEXT_STEP}`);
     stub.assistantMessage("c3");
@@ -102,7 +102,7 @@ describe("required", () => {
     const stub = load();
     stub.assistantMessage("c1");
     const { reason } = (await gate(stub, edit("c1", "z.both"))) as Block;
-    assert.match(reason, /^Doc: .*req\.md .*\nRequired guidance\n\nDoc: .*ptr\.md \(matched path "\*\.both"\)\. Read it\.\n\nChange the call [^\n]*$/);
+    assert.match(reason, /^Doc: .*req\.md\.\nRequired guidance\n\nDoc: .*ptr\.md\. Read it\.\n\nChange the call [^\n]*$/);
   });
   test("a claimed doc counts as hinted", async () => {
     const stub = load();
@@ -114,7 +114,7 @@ describe("required", () => {
   test("without a claim, a read gets the pointer", async () => {
     const stub = load();
     await stub.emit("tool_call", { toolName: "read", toolCallId: "r", input: { path: "y.req" } });
-    assert.match(stub.sent[0].content, /^Doc: .*req\.md \(matched path "\*\.req"\)\.$/);
+    assert.match(stub.sent[0].content, /^Doc: .*req\.md\.$/);
   });
 });
 
@@ -124,7 +124,7 @@ describe("topic", () => {
     stub.readCall("r", join(topic, "a.md"));
     await stub.emit("input", { text: "use topicword", source: "interactive", streamingBehavior: "steer" });
     assert.equal(stub.sent.length, 1);
-    assert.equal(stub.sent[0].content, `Docs: ${topic}/ (matched prompt "topicword").\n- a.md: A`);
+    assert.equal(stub.sent[0].content, `Docs: ${topic}/\n- a.md: A`);
   });
 });
 
@@ -140,7 +140,7 @@ describe("content", () => {
     await stub.emit("tool_call", write("w1", "import libword\n"));
     await stub.emit("tool_call", write("w2", "import libword\n"));
     assert.equal(stub.sent.length, 1);
-    assert.equal(stub.sent[0].content, `Doc: ${lib} (matched content "libword").`);
+    assert.equal(stub.sent[0].content, `Doc: ${lib}.`);
   });
   test("an edit's new text hints", async () => {
     const stub = load();
@@ -156,7 +156,7 @@ describe("content", () => {
     const stub = load();
     stub.assistantMessage("w1");
     const { reason } = (await gate(stub, write("w1", "guardword"))) as Block;
-    assert.match(reason, /^Doc: .*guard\.md \(matched content "guardword"\)\.\nGuard doc\n\nChange the call [^\n]*$/);
+    assert.match(reason, /^Doc: .*guard\.md\.\nGuard doc\n\nChange the call [^\n]*$/);
   });
   test("a frontmatter of the old form is reported with the new form", async () => {
     const old = join(root, "old");
@@ -187,7 +187,7 @@ describe("skill directories", () => {
     const stub = load({}, [loaded]);
     stub.assistantMessage("c1");
     const { reason } = (await gate(stub, edit("c1", "x.loaded"))) as Block;
-    assert.equal(reason, `Skill /skill:loaded: ${loaded} (matched path "*.loaded"). Read it.\n\n${NEXT_STEP}`);
+    assert.equal(reason, `Skill /skill:loaded: ${loaded}. Read it.\n\n${NEXT_STEP}`);
   });
   test("a skill block in a user message counts as a read of its SKILL.md", async () => {
     const stub = load({}, [loaded]);
@@ -282,12 +282,12 @@ describe("guidance files beside their targets", () => {
     const call = (toolName: string, id: string, path: string) => gate(stub, { type: "tool_call", toolName, toolCallId: id, input: { path, edits: [], content: "" } });
     return { ...stub, call };
   }
-  const pointer = (file: string) => `Doc: ${file} (matched path "**"). Read it.\n\n${NEXT_STEP}`;
+  const pointer = (file: string) => `Doc: ${file}. Read it.\n\n${NEXT_STEP}`;
 
   test("a read of a target hints the guidance file; after its read, the edit passes", async () => {
     const { call, sent, readCall } = loadSmall();
     assert.equal(await call("read", "r1", at("guided", "pi", "pi.md")), undefined);
-    assert.equal(sent[0].content, `Doc: ${dirFile} (matched path "**").`);
+    assert.equal(sent[0].content, `Doc: ${dirFile}.`);
     readCall("r2", dirFile);
     assert.equal(await call("edit", "c1", at("guided", "pi", "pi.md")), undefined);
   });
@@ -301,7 +301,7 @@ describe("guidance files beside their targets", () => {
     assistantMessage("c1");
     assert.deepEqual(await call("edit", "c1", at("guided", "pi", "pi.md")), {
       block: true,
-      reason: `Doc: ${dirFile} (matched path "**").\nDir guidance\n\n${NEXT_STEP}`,
+      reason: `Doc: ${dirFile}.\nDir guidance\n\n${NEXT_STEP}`,
     });
     assistantMessage("c2");
     assert.equal(await call("edit", "c2", at("guided", "pi", "pi.md")), undefined);
@@ -309,7 +309,7 @@ describe("guidance files beside their targets", () => {
   test("a write of a new file gets the guidance files of its directories", async () => {
     const { call, assistantMessage } = loadSmall();
     assistantMessage("c1");
-    assert.match((await call("write", "c1", "guided/pi/new/n.md"))?.reason ?? "", /^Doc: .*guided\/\.agents\.md .*\nDir guidance\n\nChange the call [^\n]*$/);
+    assert.match((await call("write", "c1", "guided/pi/new/n.md"))?.reason ?? "", /^Doc: .*guided\/\.agents\.md\.\nDir guidance\n\nChange the call [^\n]*$/);
   });
   test("an edit of a guidance file gets nothing from it", async () => {
     const { call, sent } = loadSmall();
@@ -332,7 +332,7 @@ describe("guidance files beside their targets", () => {
     const { reason } = (await call("edit", "c1", at("multi", "x.md"))) as Block;
     assert.equal(
       reason,
-      [`Doc: ${at("multi", ".x.agents.md")} (matched path "x.*").\nFile guidance`, `Doc: ${at("multi", ".agents.md")} (matched path "**").\nMulti guidance`, NEXT_STEP].join(
+      [`Doc: ${at("multi", ".x.agents.md")}.\nFile guidance`, `Doc: ${at("multi", ".agents.md")}.\nMulti guidance`, NEXT_STEP].join(
         "\n\n",
       ),
     );
@@ -348,7 +348,7 @@ describe("guidance files beside their targets", () => {
   test("a required doc and a guidance file give one block", async () => {
     const { call, assistantMessage } = loadSmall();
     assistantMessage("c1");
-    assert.match((await call("edit", "c1", at("guided", "y.req")))?.reason ?? "", /^Doc: .*req\.md .*\nRequired guidance\n\nDoc: .*guided\/\.agents\.md .*\nDir guidance\n\nChange the call [^\n]*$/);
+    assert.match((await call("edit", "c1", at("guided", "y.req")))?.reason ?? "", /^Doc: .*req\.md\.\nRequired guidance\n\nDoc: .*guided\/\.agents\.md\.\nDir guidance\n\nChange the call [^\n]*$/);
   });
 });
 
@@ -374,7 +374,7 @@ describe("bash", () => {
     const { bash, assistantMessage } = loadZsh();
     assistantMessage("b1");
     const { reason } = (await bash("b1", "sed -i s/a/b/ guided/g.md")) as Block;
-    assert.match(reason, new RegExp(`^Doc: ${at("guided", ".agents.md")} .* Applies to ${at("guided", "g.md")}\\.\\nDir guidance\\n`));
+    assert.match(reason, new RegExp(`^Doc: ${at("guided", ".agents.md")}\\. Applies to ${at("guided", "g.md")}\\.\\nDir guidance\\n`));
   });
   test("two required targets give one block that names both", async () => {
     const { bash, assistantMessage } = loadZsh();

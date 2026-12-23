@@ -30,7 +30,7 @@ import {
   selectTriggers,
   type TriggerEvent,
 } from "./core.ts";
-import { loadSidecars, loadTable, matchedText, type Trigger } from "./match.ts";
+import { loadSidecars, loadTable, type Trigger } from "./match.ts";
 
 /**
  * An event of the hook. `read`: a read of the file `path`; `search`: a search
@@ -87,12 +87,11 @@ function options(): ExpandOptions {
  * @param opts The expansion options of the guidance text.
  */
 async function text(t: Trigger, kind: Output["kind"], inject: boolean, opts: ExpandOptions): Promise<string> {
-  const match = matchedText(t);
   if (t.skill !== undefined) {
     if (kind === "stale")
       return `/${t.skill} was loaded before the last compaction — only the head of SKILL.md (up to 5k tokens) is preserved. Re-invoke the Skill tool if you need the full content.`;
-    if (kind === "required") return `Load /${t.skill} skill first (${match}).`;
-    return `Skill /${t.skill} (${match}).`;
+    if (kind === "required") return `Load /${t.skill} skill first.`;
+    return `Skill /${t.skill}.`;
   }
   if (inject) {
     // Imported here: its dependencies load only for an injected text.

@@ -29,7 +29,11 @@ depend on the provider. `cli.ts` is the adapter for the Claude Code hook
 
 ## Match lists
 
-Each is a non-empty list of strings.
+Each is a non-empty list of strings. A file with `path` and `content`
+lists matches a write only when both match: its path list the path, its
+content list the new text. Such a file does not match the cwd, or an event
+without new text (a read, a search, a delete, a shell write). For path OR
+content, use two files that include shared prose with `@`.
 
 - `prompt`: a word in the text the user typed, between non-word characters.
   Case-insensitive unless the entry has an uppercase letter.
@@ -41,7 +45,8 @@ Each is a non-empty list of strings.
     start, no `~/` or `**` start): against the directory that holds
     `.agents`, `.pi` or `.claude`, or for a user directory the git root of
     the cwd. `./name` matches only the base's `name`.
-  - `!` excludes (quote it: `"!*.x"`). It does not exclude a `content` match.
+  - `!` excludes (quote it: `"!*.x"`). A list needs one entry that is not
+    `!`, such as `"*"`.
   - An absolute or relative entry also matches the cwd.
 - `command`: a command name that a shell call runs.
 
@@ -53,9 +58,9 @@ Each is a non-empty list of strings.
 | `prompt` | `prompt` |
 | `search` | `path` against the directory of a grep, find or ls |
 | `read` | `path` of a read, or of a grep, find or ls of a file |
-| `edit` | `path` or `content` of an edit of an existing file |
-| `create` | `path` or `content` of a write or edit of a new file |
-| `rewrite` | `path` or `content` of a write of an existing file |
+| `edit` | `path`, `content` or both of an edit of an existing file |
+| `create` | `path`, `content` or both of a write or edit of a new file |
+| `rewrite` | `path`, `content` or both of a write of an existing file |
 | `delete` | `path` of a file that a shell call deletes |
 | `command` | `command` of a shell call |
 
@@ -65,8 +70,7 @@ file, `required` and `inject` become `hint`.
 
 The action lists name events. An event that no list names gets `hint`.
 
-- `hint`: `Doc: <path> (matched <kind> "<entry>").` once per session, for a
-  `SKILL.md` the skill.
+- `hint`: `Doc: <path>.` once per session, for a `SKILL.md` the skill.
 - `inject`: the body and its inclusions once per session.
 - `required`: a block of the call until the agent has read the file or
   loaded its skill. The first block holds the body. Not under `/tmp`

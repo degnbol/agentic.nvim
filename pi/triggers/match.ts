@@ -12,7 +12,7 @@ import { splitFrontmatter } from "../lib/frontmatter.ts";
 import { canonical, expandHome } from "../lib/paths.ts";
 import { writeAtomic } from "../lib/write-atomic.ts";
 
-/** The match lists, by what their entries match. A pointer line names the kind of its match. */
+/** The match lists, by what their entries match. */
 const KINDS = ["prompt", "content", "path", "command"] as const;
 export type Kind = (typeof KINDS)[number];
 /** The kinds whose entries match text (see {@link Trigger.regex}). */
@@ -57,6 +57,11 @@ export interface Trigger {
   topic: boolean;
   /** For a `SKILL.md`, the skill name: its frontmatter `name`, else the name of its directory. */
   skill?: string;
+  /**
+   * The match lists that the file declares, including a `path` list whose
+   * relative entries were dropped for lack of a base.
+   */
+  lists: Kind[];
   kind: Kind;
   /**
    * The entry as written in the frontmatter. For a guidance file beside its
@@ -273,9 +278,11 @@ function topicTriggers(file: string, base: string | undefined): Trigger[] {
     fail(file, "is not a mapping of match lists");
   for (const key of Object.keys(data)) if (!(KINDS as readonly string[]).includes(key)) fail(file, `unknown key ${key}`);
   const actions = parseActions(file, {});
+  const lists = KINDS.filter((k) => k in data);
   return parseMatchLists(file, data as Record<string, unknown>, base).map((entry) => ({
     file,
     topic: true,
+    lists,
     ...entry,
     actions,
     scratch: false,
@@ -324,10 +331,12 @@ function fileTriggers(file: string, fileLimit: number, base: string | undefined)
   const keys = fileKeys(file, fm);
   if (!KINDS.some((k) => k in fm)) fail(file, `has no match list (${KINDS.join(", ")})`);
   const skill = basename(file) === "SKILL.md" ? (typeof fm.name === "string" ? fm.name : basename(dirname(file))) : undefined;
+  const lists = KINDS.filter((k) => k in fm);
   return parseMatchLists(file, fm, base).map((entry) => ({
     file,
     topic: false,
     ...(skill === undefined ? {} : { skill }),
+    lists,
     ...entry,
     ...keys,
     injectable: skill === undefined && body.length <= fileLimit,
@@ -357,7 +366,7 @@ export function sidecarTriggers(file: string, fileLimit: number): Trigger[] {
   const patterns = stem === "" ? ["**"] : [stem, `.${stem}`, `${stem}.*`, `.${stem}.*`];
   return patterns.map((pattern) => {
     const resolved = join(dirname(file), pattern);
-    return { file, topic: false, kind: "path", pattern, resolved, exclude: false, regex: triggerRegex("path", resolved), ...keys, scratch: true, injectable: body.length <= fileLimit };
+    return { file, topic: false, lists: ["path"], kind: "path", pattern, resolved, exclude: false, regex: triggerRegex("path", resolved), ...keys, scratch: true, injectable: body.length <= fileLimit };
   });
 }
 
@@ -416,6 +425,13 @@ interface Cached extends TriggerLoad {
 
 const memory = new Map<string, Cached>();
 
+/**
+ * The hash of the code that runs: this module's file, or the bundle that
+ * holds it, as loaded. A process that loaded other code, also one whose file
+ * changed after its load, gives another hash.
+ */
+const CODE_STAMP = createHash("sha1").update(readFileSync(fileURLToPath(import.meta.url))).digest("hex");
+
 /** Returns the disk cache entry in `file`, or undefined when it is missing or not a cache entry. */
 function readCache(file: string): Cached | undefined {
   try {
@@ -434,8 +450,8 @@ function readCache(file: string): Cached | undefined {
  * Returns the triggers of the trigger files under the root, or none when its
  * directory does not exist, skipping a file that cannot be read or is not of
  * the form. Cached in memory, and in `cache` when given, per directory, base
- * and `fileLimit`, until a file or a directory under the root, or the code of
- * this module (its file, or the bundle that holds it), changes. A load with
+ * and `fileLimit`, until a file or a directory under the root changes, and
+ * per the code that runs (see {@link CODE_STAMP}). A load with
  * an error other than a form error is not cached.
  *
  * @throws {Error} When the root's tree cannot be walked or stat'ed.
@@ -451,7 +467,7 @@ async function rootTable(root: Root, fileLimit: number, cache: DiskCache | undef
   const stamp = createHash("sha1")
     .update([...dirs, ...files].map((p) => `${p}\0${statSync(p).mtimeMs}`).join("\n"))
     .digest("hex");
-  const key = `${root.dir}\0${root.base ?? ""}\0${fileLimit}\0${statSync(fileURLToPath(import.meta.url)).mtimeMs}`;
+  const key = `${root.dir}\0${root.base ?? ""}\0${fileLimit}\0${CODE_STAMP}`;
   const cacheFile = cache && join(cache.dir, `${createHash("sha1").update(key).digest("hex")}.json`);
   const hit = memory.get(key) ?? (cacheFile ? readCache(cacheFile) : undefined);
   if (hit?.stamp === stamp) {
@@ -528,11 +544,6 @@ export function matchText(table: Trigger[], kind: TextKind, text: string): Trigg
   return firstPerFile(table, kind, (t) => t.regex.test(text));
 }
 
-/** Returns `matched <kind> "<entry>"` for `t`: its kind and its entry as written. */
-export function matchedText(t: Trigger): string {
-  return `matched ${t.kind} "${t.pattern}"`;
-}
-
 /**
  * Returns the `path` triggers that match `path`, one per file: a resolved
  * pattern with `/` against `path`, one without against its basename. A file
@@ -549,13 +560,32 @@ export function matchPath(table: Trigger[], path: string): Trigger[] {
  * Returns the `path` triggers whose resolved pattern is absolute (written
  * with `~`, `/`, or relative to a base) and matches the directory `dir` or a
  * path inside it, one per file. A file with such an exclusion that matches
- * has none.
+ * has none, and so has a file with a `content` list: the cwd is not a write.
  *
  * @param table The triggers.
  * @param dir A canonical absolute directory.
  */
 export function matchCwd(table: Trigger[], dir: string): Trigger[] {
-  return firstPerFile(table, "path", (t) => t.resolved.startsWith("/") && t.regex.test(dir));
+  return firstPerFile(table, "path", (t) => !t.lists.includes("content") && t.resolved.startsWith("/") && t.regex.test(dir));
+}
+
+/**
+ * Returns the triggers of a write, one per file. A file with `path` and
+ * `content` lists matches when its `path` list matches the path (see
+ * {@link matchPath}) and its `content` list the text; a file with one of
+ * them, by that one. The `path` triggers come first.
+ *
+ * @param table The triggers.
+ * @param path The canonical absolute path that the write targets.
+ * @param text The new text of the write; empty when not known.
+ */
+export function matchWrite(table: Trigger[], path: string, text: string): Trigger[] {
+  const byContent = matchText(table, "content", text);
+  const contentFiles = new Set(byContent.map((t) => t.file));
+  return [
+    ...matchPath(table, path).filter((t) => !t.lists.includes("content") || contentFiles.has(t.file)),
+    ...byContent.filter((t) => !t.lists.includes("path")),
+  ];
 }
 
 /** Returns `command` without heredoc bodies and single-quoted strings. */
