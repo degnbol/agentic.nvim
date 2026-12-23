@@ -27,9 +27,11 @@ import { registerGate } from "../../permissions/gate.ts";
 import {
   defaultExpandOptions,
   docRoots,
+  type FileEvent,
   fileEvent,
   guidanceFilesOf,
   hintText,
+  isFileEvent,
   matchEvent,
   mergeSelected,
   type Selected,
@@ -74,7 +76,7 @@ function newText(input: { content?: unknown; edits?: unknown }): string {
  *
  * @returns The events; none when the analysis throws.
  */
-function commandFileEvents(analyse: (src: string, cwd: string) => Analysis, command: string, cwd: string): TriggerEvent[] {
+function commandFileEvents(analyse: (src: string, cwd: string) => Analysis, command: string, cwd: string): FileEvent[] {
   let analysis: Analysis;
   try {
     analysis = analyse(command, cwd);
@@ -203,7 +205,7 @@ export default function (pi: ExtensionAPI) {
    * message.
    */
   async function select(ctx: ExtensionContext, events: TriggerEvent[]): Promise<ReturnType<typeof mergeSelected>> {
-    const paths = events.flatMap((e) => (e.type === "file" ? [e.path] : []));
+    const paths = events.flatMap((e) => (isFileEvent(e) ? [e.path] : []));
     const triggers = await table(ctx, paths);
     const { hinted, injected } = messageFiles(ctx);
     const read = new Set([...readPaths(ctx), ...injected, ...sentInjected]);
@@ -211,7 +213,7 @@ export default function (pi: ExtensionAPI) {
       const matched = matchEvent(triggers, event);
       const claimed = [...matched.cwd, ...matched.target].filter((t) => guidanceClaimed(ctx, CLAIM_TYPE, t.file)).map((t) => t.file);
       const seen = new Set([...hinted, ...sent, ...claimed]);
-      return { selected: selectTriggers(matched, event, { seen, read, stale: new Set() }), ...(event.type === "file" ? { target: event.path } : {}) };
+      return { selected: selectTriggers(matched, event, { seen, read, stale: new Set() }), ...(isFileEvent(event) ? { target: event.path } : {}) };
     });
     return mergeSelected(parts);
   }

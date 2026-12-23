@@ -6,8 +6,9 @@ import { after, describe, test } from "node:test";
 import {
   docRoots,
   type FileEffect,
+  type FileEvent,
   fileEvent,
-  guidanceEvent,
+  fileEventType,
   guidanceFilesOf,
   hintText,
   matchEvent,
@@ -107,8 +108,7 @@ writeFileSync(join(topic, "triggers.yaml"), "prompt: [topicword]\n");
 writeFileSync(join(topic, "a.md"), "# A\n");
 const table = (await loadTable(docRoots(sub), LIMIT)).table;
 const files = (triggers: Trigger[]) => triggers.map((t) => t.file);
-type PathEvent = Extract<TriggerEvent, { type: "file" }>;
-const access = (effect: FileEffect, text = "", cwd = "/") => fileEvent(cwd, effect, text) as PathEvent;
+const access = (effect: FileEffect, text = "", cwd = "/") => fileEvent(cwd, effect, text)!;
 const read = (path: string) => access({ kind: "read", path });
 const search = (dir: string) => access({ kind: "read", dir });
 const edit = (path: string, text = "", cwd = "/") => access({ kind: "write", mode: "modify", path }, text, cwd);
@@ -121,7 +121,7 @@ chmodSync(locked, 0);
 const dirLink = join(root, "dir-link");
 symlinkSync(sub, dirLink);
 
-describe("guidanceEvent", () => {
+describe("fileEventType", () => {
   // Before the file's after hook removes `root`.
   after(() => chmodSync(locked, 0o755));
   const missing = join(root, "missing.txt");
@@ -149,7 +149,7 @@ describe("guidanceEvent", () => {
     ["a run", { kind: "run", path: gateway }, undefined],
     ["a net effect", { kind: "net", mode: "get" }, undefined],
   ];
-  for (const [name, effect, expected] of cases) test(name, () => assert.equal(guidanceEvent(effect), expected));
+  for (const [name, effect, expected] of cases) test(name, () => assert.equal(fileEventType(effect), expected));
 });
 
 describe("relative path of a project doc", () => {
@@ -204,14 +204,8 @@ describe("matchEvent", () => {
       assert.deepEqual(files(matched.cwd), []);
     });
   });
-  test("a write of a new path is a create, of an existing one a rewrite", () => {
-    assert.equal(matchEvent(table, write(join(root, "new.txt"))).event, "create");
-    assert.equal(matchEvent(table, write(gateway)).event, "rewrite");
-  });
   test("a search matches the directory", () => {
-    const matched = matchEvent(table, search(sub));
-    assert.equal(matched.event, "search");
-    assert.ok(files(matched.target).includes(gateway));
+    assert.ok(files(matchEvent(table, search(sub)).target).includes(gateway));
   });
 });
 
@@ -279,8 +273,8 @@ describe("mergeSelected", () => {
 });
 
 describe("fileEvent", () => {
-  test("a delete keeps a symlink's own path", () => assert.equal((fileEvent("/", { kind: "write", mode: "delete", path: dirLink }) as PathEvent).path, dirLink));
-  test("another access resolves it", () => assert.equal((fileEvent("/", { kind: "read", path: dirLink }) as PathEvent).path, sub));
+  test("a delete keeps a symlink's own path", () => assert.equal(fileEvent("/", { kind: "write", mode: "delete", path: dirLink })!.path, dirLink));
+  test("another access resolves it", () => assert.equal(fileEvent("/", { kind: "read", path: dirLink })!.path, sub));
 });
 
 describe("guidanceFilesOf", () => {
@@ -322,7 +316,7 @@ describe("guidance files beside their targets", () => {
   mkdirSync(join(base, ".git"), { recursive: true });
   writeFileSync(join(base, ".agents.md"), `---\n${EDITS}\n---\nDir guidance\n`);
   const triggersOf = (path: string) => [...table, ...guidanceFilesOf(path).flatMap((f) => sidecarTriggers(f, LIMIT))];
-  const select = (event: PathEvent) =>
+  const select = (event: FileEvent) =>
     files(selectTriggers(matchEvent(triggersOf(event.path), event), event, { seen: new Set(), read: new Set(), stale: new Set() }).required);
   test("a create in a directory with .agents.md is blocked", () => assert.deepEqual(select(write(join(base, "new.md"))), [join(base, ".agents.md")]));
   test("an edit of the guidance file is not blocked by it", () => assert.deepEqual(select(edit(join(base, ".agents.md"))), []));

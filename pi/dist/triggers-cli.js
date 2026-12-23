@@ -7706,6 +7706,9 @@ function topicHint(t) {
 }
 
 // ../pi/triggers/core.ts
+function isFileEvent(event) {
+  return event.type !== "prompt" && event.type !== "command";
+}
 function ancestorRoots(cwd, sub) {
   const stop = gitRoot(cwd);
   const roots = [];
@@ -7717,7 +7720,7 @@ function ancestorRoots(cwd, sub) {
 function isDirectory(path) {
   return statOf(path, true)?.isDirectory() ?? false;
 }
-function guidanceEvent(effect) {
+function fileEventType(effect) {
   const path = effect.path ?? effect.dir;
   if (path === void 0) return void 0;
   const deletes = effect.kind === "write" && effect.mode === "delete";
@@ -7737,10 +7740,10 @@ function guidanceEvent(effect) {
 }
 function fileEvent(cwd, effect, text2 = "", possible = false) {
   const target = effect.path ?? effect.dir;
-  const event = guidanceEvent(effect);
-  if (target === void 0 || event === void 0) return void 0;
-  const path = event === "delete" ? join3(canonical(dirname4(target)), basename2(target)) : canonical(target);
-  return { type: "file", cwd, event, path, text: text2, ...possible ? { possible: true } : {} };
+  const type = fileEventType(effect);
+  if (target === void 0 || type === void 0) return void 0;
+  const path = type === "delete" ? join3(canonical(dirname4(target)), basename2(target)) : canonical(target);
+  return { type, cwd, path, text: text2, ...possible ? { possible: true } : {} };
 }
 function statOf(path, follow) {
   try {
@@ -7784,22 +7787,21 @@ function matchEvent(table, event) {
   const cwd = matchCwd(table, event.cwd);
   switch (event.type) {
     case "prompt":
-      return { event: "prompt", cwd, target: matchText(table, "prompt", event.text) };
+      return { cwd, target: matchText(table, "prompt", event.text) };
     case "command":
-      return { event: "command", cwd, target: matchCommands(table, event.command) };
+      return { cwd, target: matchCommands(table, event.command) };
   }
-  if (event.event !== "read" && event.event !== "search") return { event: event.event, cwd, target: matchWrite(table, event.path, event.text) };
-  const target = matchPath(table, event.path).filter((t) => !t.lists.includes("content") && t.file !== event.path);
-  return { event: event.event, cwd, target };
+  if (event.type !== "read" && event.type !== "search") return { cwd, target: matchWrite(table, event.path, event.text) };
+  return { cwd, target: matchPath(table, event.path).filter((t) => !t.lists.includes("content") && t.file !== event.path) };
 }
 function selectTriggers(matched, event, state) {
-  const path = event.type === "file" ? event.path : void 0;
-  const possible = event.type === "file" && event.possible;
+  const path = isFileEvent(event) ? event.path : void 0;
+  const possible = isFileEvent(event) && event.possible;
   const out = { hints: [], injected: [], required: [], stale: [] };
   const done = /* @__PURE__ */ new Set();
   const targets = new Set(matched.target);
   for (const t of [...matched.target, ...matched.cwd]) {
-    const listed = t.actions[targets.has(t) ? matched.event : "cwd"];
+    const listed = t.actions[targets.has(t) ? event.type : "cwd"];
     const action = possible && listed !== "none" ? "hint" : listed;
     if (action === "none" || done.has(t.file) || state.read.has(t.file)) continue;
     done.add(t.file);
@@ -7876,7 +7878,7 @@ async function run(input) {
   const roots = [...docRoots(cwd), { dir: claudeSkills, base: gitRoot(cwd) }, ...ancestorRoots(cwd, join4(".claude", "skills"))];
   const cache = { dir: join4(xdgCacheHome(), "agent-triggers"), onError: (err) => process.stderr.write(`The trigger cache is not written: ${err.message}
 `) };
-  const sidecars = loadSidecars(event.type === "file" ? guidanceFilesOf(event.path) : [], opts.fileLimit);
+  const sidecars = loadSidecars(isFileEvent(event) ? guidanceFilesOf(event.path) : [], opts.fileLimit);
   const docs = await loadTable(roots, opts.fileLimit, cache);
   for (const error of [...docs.errors, ...sidecars.errors]) process.stderr.write(`Skipped ${error}
 `);

@@ -25,6 +25,7 @@ import {
   fileEvent,
   guidanceFilesOf,
   hintText,
+  isFileEvent,
   matchEvent,
   pointerLine,
   selectTriggers,
@@ -166,7 +167,7 @@ export async function run(input: Input): Promise<Output[]> {
   const opts = options();
   const roots = [...docRoots(cwd), { dir: claudeSkills, base: gitRoot(cwd) }, ...ancestorRoots(cwd, join(".claude", "skills"))];
   const cache = { dir: join(xdgCacheHome(), "agent-triggers"), onError: (err: Error) => process.stderr.write(`The trigger cache is not written: ${err.message}\n`) };
-  const sidecars = loadSidecars(event.type === "file" ? guidanceFilesOf(event.path) : [], opts.fileLimit);
+  const sidecars = loadSidecars(isFileEvent(event) ? guidanceFilesOf(event.path) : [], opts.fileLimit);
   const docs = await loadTable(roots, opts.fileLimit, cache);
   for (const error of [...docs.errors, ...sidecars.errors]) process.stderr.write(`Skipped ${error}\n`);
   const table = [...docs.table, ...sidecars.table];

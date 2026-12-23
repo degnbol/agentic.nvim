@@ -13,7 +13,7 @@ import { DEFAULT_LIMITS } from "../lib/settings.ts";
 import { topicHint } from "./listing.ts";
 import {
   DIR_GUIDANCE,
-  type EventName,
+  type EventType,
   isGuidanceFile,
   matchCommands,
   matchCwd,
@@ -27,25 +27,29 @@ import {
 /** What a call does to one target. At most one of `path` and `dir` names the target. */
 export type FileEffect = { kind: EffectKind; mode?: WriteMode | NetMode; path?: string; dir?: string };
 
-/** The events of a file access. */
-export type FileEventName = Exclude<EventName, "cwd" | "prompt" | "command">;
+/** The event types of a file access. */
+export type FileEventType = Exclude<EventType, "cwd" | "prompt" | "command">;
+
+/**
+ * A file access `type` of `path`. `cwd` and `path` are canonical absolute
+ * paths. `text`: the new text that the access writes, empty when not known.
+ * `possible`: the call may not make the access.
+ */
+export type FileEvent = { type: FileEventType; cwd: string; path: string; text: string; possible?: true };
 
 /**
  * An event that triggers can match. `cwd` and `path` are canonical absolute
  * paths. `prompt`: the text that the user typed. `command`: a shell call.
- * `file`: the file access `event` of `path`, with `text` the new text that
- * it writes there, empty when not known. `possible`: the call may not make
- * the access.
  */
-export type TriggerEvent =
-  | { type: "prompt"; cwd: string; text: string }
-  | { type: "command"; cwd: string; command: string }
-  | { type: "file"; cwd: string; event: FileEventName; path: string; text: string; possible?: true };
+export type TriggerEvent = { type: "prompt"; cwd: string; text: string } | { type: "command"; cwd: string; command: string } | FileEvent;
+
+/** Whether `event` is a file access. */
+export function isFileEvent(event: TriggerEvent): event is FileEvent {
+  return event.type !== "prompt" && event.type !== "command";
+}
 
 /** The triggers of an event: of its cwd, and of its target (prompt text, path, new text or command). */
 export interface Matched {
-  /** The event name of the target matches. */
-  event: EventName;
   cwd: Trigger[];
   target: Trigger[];
 }
@@ -87,9 +91,9 @@ function isDirectory(path: string): boolean {
 }
 
 /**
- * Returns the event of a file access. The target is `path`, else `dir`, and
- * its kind comes from the file system: after symlinks, but for a delete of
- * the symlink itself. A target that cannot be read counts as missing.
+ * Returns the event type of a file access. The target is `path`, else `dir`,
+ * and its kind comes from the file system: after symlinks, but for a delete
+ * of the symlink itself. A target that cannot be read counts as missing.
  *
  * @param effect What the call does to the target.
  *
@@ -100,7 +104,7 @@ function isDirectory(path: string): boolean {
  *          delete. Undefined for a target that is not known, another kind,
  *          a format, and a write of a directory or of a `dir` target.
  */
-export function guidanceEvent(effect: FileEffect): FileEventName | undefined {
+export function fileEventType(effect: FileEffect): FileEventType | undefined {
   const path = effect.path ?? effect.dir;
   if (path === undefined) return undefined;
   const deletes = effect.kind === "write" && effect.mode === "delete";
@@ -121,23 +125,23 @@ export function guidanceEvent(effect: FileEffect): FileEventName | undefined {
 
 /**
  * Returns the trigger event of a file access, or undefined when it has none
- * (see {@link guidanceEvent}).
+ * (see {@link fileEventType}).
  *
  * @param cwd The canonical cwd of the call.
  * @param effect What the call does, its target absolute.
  * @param text The new text that it writes; empty when not known.
  * @param possible The call may not make the access.
  *
- * @returns A `file` event of the canonical target; for a delete, the
- *          target's own name in its canonical directory, as a delete
- *          removes a symlink, not what it points to.
+ * @returns An event of the canonical target; for a delete, the target's own
+ *          name in its canonical directory, as a delete removes a symlink,
+ *          not what it points to.
  */
-export function fileEvent(cwd: string, effect: FileEffect, text = "", possible = false): TriggerEvent | undefined {
+export function fileEvent(cwd: string, effect: FileEffect, text = "", possible = false): FileEvent | undefined {
   const target = effect.path ?? effect.dir;
-  const event = guidanceEvent(effect);
-  if (target === undefined || event === undefined) return undefined;
-  const path = event === "delete" ? join(canonical(dirname(target)), basename(target)) : canonical(target);
-  return { type: "file", cwd, event, path, text, ...(possible ? { possible: true as const } : {}) };
+  const type = fileEventType(effect);
+  if (target === undefined || type === undefined) return undefined;
+  const path = type === "delete" ? join(canonical(dirname(target)), basename(target)) : canonical(target);
+  return { type, cwd, path, text, ...(possible ? { possible: true as const } : {}) };
 }
 
 /**
@@ -237,31 +241,30 @@ export function defaultExpandOptions(): ExpandOptions {
  * @param table The triggers.
  * @param event The event.
  *
- * @returns `event`: see {@link Matched.event}. `cwd`: the `path` triggers of
- *          the cwd (see {@link matchCwd}). `target`: the `prompt` triggers of
- *          a prompt, the `command` triggers of a command, the triggers of a
- *          write (see {@link matchWrite}) for an edit, create, rewrite or
- *          delete, else the `path` triggers of files without a `content`
- *          list, except the file at the path itself.
+ * @returns `cwd`: the `path` triggers of the cwd (see {@link matchCwd}).
+ *          `target`: the `prompt` triggers of a prompt, the `command`
+ *          triggers of a command, the triggers of a write (see
+ *          {@link matchWrite}) for an edit, create, rewrite or delete, else
+ *          the `path` triggers of files without a `content` list, except
+ *          the file at the path itself.
  */
 export function matchEvent(table: Trigger[], event: TriggerEvent): Matched {
   const cwd = matchCwd(table, event.cwd);
   switch (event.type) {
     case "prompt":
-      return { event: "prompt", cwd, target: matchText(table, "prompt", event.text) };
+      return { cwd, target: matchText(table, "prompt", event.text) };
     case "command":
-      return { event: "command", cwd, target: matchCommands(table, event.command) };
+      return { cwd, target: matchCommands(table, event.command) };
   }
-  if (event.event !== "read" && event.event !== "search") return { event: event.event, cwd, target: matchWrite(table, event.path, event.text) };
-  const target = matchPath(table, event.path).filter((t) => !t.lists.includes("content") && t.file !== event.path);
-  return { event: event.event, cwd, target };
+  if (event.type !== "read" && event.type !== "search") return { cwd, target: matchWrite(table, event.path, event.text) };
+  return { cwd, target: matchPath(table, event.path).filter((t) => !t.lists.includes("content") && t.file !== event.path) };
 }
 
 /**
  * Sorts the matched triggers of an event into what the agent gets, at most
- * one trigger per file. The action of a trigger is that of its file for the
- * event of `matched`, for a target trigger, else for `cwd`; for a possible
- * file access, at most `hint`. A trigger whose action is `none` is left out,
+ * one trigger per file. The action of a target trigger is that of its file
+ * for the event type, of a cwd trigger that for `cwd`. For a possible file
+ * access, the action is at most `hint`. A trigger whose action is `none` is left out,
  * and the next trigger of its file decides.
  *
  * @param matched The triggers of `event` (see {@link matchEvent}).
@@ -277,13 +280,13 @@ export function matchEvent(table: Trigger[], event: TriggerEvent): Matched {
  *          the action `inject` that are injectable; `hints`, the others.
  */
 export function selectTriggers(matched: Matched, event: TriggerEvent, state: { seen: Set<string>; read: Set<string>; stale: Set<string> }): Selected {
-  const path = event.type === "file" ? event.path : undefined;
-  const possible = event.type === "file" && event.possible;
+  const path = isFileEvent(event) ? event.path : undefined;
+  const possible = isFileEvent(event) && event.possible;
   const out: Selected = { hints: [], injected: [], required: [], stale: [] };
   const done = new Set<string>();
   const targets = new Set(matched.target);
   for (const t of [...matched.target, ...matched.cwd]) {
-    const listed = t.actions[targets.has(t) ? matched.event : "cwd"];
+    const listed = t.actions[targets.has(t) ? event.type : "cwd"];
     const action = possible && listed !== "none" ? "hint" : listed;
     if (action === "none" || done.has(t.file) || state.read.has(t.file)) continue;
     done.add(t.file);

@@ -20,7 +20,7 @@ export type TextKind = "prompt" | "content";
 
 /** The events that a match comes from. */
 const EVENTS = ["cwd", "prompt", "search", "read", "edit", "create", "rewrite", "delete", "command"] as const;
-export type EventName = (typeof EVENTS)[number];
+export type EventType = (typeof EVENTS)[number];
 /** The action lists: what the agent gets for a match of an event that the list names. */
 const ACTIONS = ["hint", "inject", "required", "none"] as const;
 export type Action = (typeof ACTIONS)[number];
@@ -77,7 +77,7 @@ export interface Trigger {
   /** Whether the entry is a `path` exclusion (starts with `!`): its file matches no path that it matches. */
   exclude: boolean;
   /** The action of the file for each event. */
-  actions: Record<EventName, Action>;
+  actions: Record<EventType, Action>;
   /** Whether `required` holds for paths under /tmp too. */
   scratch: boolean;
   /**
@@ -225,15 +225,15 @@ function parseMatchLists(file: string, lists: Record<string, unknown>, base: str
  *                 of events, an event is in two lists, or `required` names
  *                 `cwd` or `prompt`.
  */
-function parseActions(file: string, fm: Record<string, unknown>): Record<EventName, Action> {
-  const actions = Object.fromEntries(EVENTS.map((e) => [e, "hint"])) as Record<EventName, Action>;
-  const listed = new Map<EventName, Action>();
+function parseActions(file: string, fm: Record<string, unknown>): Record<EventType, Action> {
+  const actions = Object.fromEntries(EVENTS.map((e) => [e, "hint"])) as Record<EventType, Action>;
+  const listed = new Map<EventType, Action>();
   for (const action of ACTIONS) {
     const value = fm[action];
     if (value === undefined) continue;
     if (!Array.isArray(value) || !value.length || !value.every((v) => EVENTS.includes(v)))
       fail(file, `${action} is not a non-empty list of events (${EVENTS.join(", ")})`);
-    for (const event of value as EventName[]) {
+    for (const event of value as EventType[]) {
       const other = listed.get(event);
       if (other !== undefined) fail(file, `${event} is in both ${other} and ${action}`);
       listed.set(event, action);
